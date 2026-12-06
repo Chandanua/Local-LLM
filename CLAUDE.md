@@ -1,5 +1,13 @@
 # Local-LLM: rules for Claude Code
 
+## Working mode (from 2026-12-06)
+- No CLI sessions for this project. Claude (the owner's claude.ai chat, Opus) is brain AND builder: it plans, edits, tests and commits directly on the laptop.
+- Free workers are called with tools/worker.mjs (metadata logged to docs/worker-log.csv):
+  - --to local = qwen3.5:4b on our GPU (default; private, may see code). --to local-coder = qwen2.5-coder:7b.
+  - --to free-auto / --to gemini = OmniRoute free cloud models. Plain text only: a built-in gate blocks code, keys and IPs.
+  - Cloud key comes from the Windows user variable OMNIROUTE_API_KEY (owner sets it; never print it).
+- Delegate drafts first; Claude checks, fixes and applies every result. docs/STATUS.md is updated after every finished item.
+
 ## What this is
 - Local AI assistant app: backend/server.js (Express 4, ESM, ~1,759 lines, ~50 KB) + frontend/ (React 18 + Vite 4). Owner: Chandan.
 - Goal: grow it step by step into a private local "JARVIS". The owner pastes ONE task at a time. Do only that task.

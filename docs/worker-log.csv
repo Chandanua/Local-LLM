@@ -1,0 +1,6 @@
+time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
+2026-12-06T17:02:34.518Z,local,qwen3.5:4b,true,7927,22,2,2,
+2026-12-06T17:02:45.546Z,local-coder,qwen2.5-coder:7b,true,10769,54,39,19,
+2026-12-06T17:02:45.621Z,free-auto,auto/coding:free,false,1,24,0,,blocked: looks like code (cloud workers get plain text only)
+2026-12-06T17:02:45.706Z,free-auto,auto/coding:free,false,1,21,0,,blocked: looks like a secret  key or IP address
+2026-12-06T17:02:46.047Z,free-auto,auto/coding:free,false,285,33,0,,OMNIROUTE_API_KEY is not set (owner step)
