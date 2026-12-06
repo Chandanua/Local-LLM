@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from 'cors';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -25,6 +24,37 @@ const NUM_CTX = readPositiveInt('NUM_CTX', 32768);
 const NUM_PREDICT = readPositiveInt('NUM_PREDICT', 2048);
 const KEEP_ALIVE = process.env.KEEP_ALIVE || '30m';
 
+// --- P1.1 security settings ---
+const PORT = readPositiveInt('PORT', 3001);
+const API_TOKEN = process.env.API_TOKEN || '';
+if (API_TOKEN.length < 32) {
+  throw new Error('API_TOKEN is missing or shorter than 32 characters. Set it in backend/.env (see backend/.env.example).');
+}
+const API_TOKEN_BUF = Buffer.from(API_TOKEN);
+const ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(id) {
+  return typeof id === 'string' && UUID_RE.test(id);
+}
+
+function sendError(res, status, code, message) {
+  return res.status(status).json({ error: { code, message } });
+}
+
+function httpError(status, code, message) {
+  return Object.assign(new Error(message), { status, code });
+}
+
+// Wrap async route handlers so a rejected promise reaches the error middleware instead of crashing Node.
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
 const app = express();
 
 const upload = multer({
@@ -35,8 +65,29 @@ const upload = multer({
   },
 });
 
-app.use(cors());
-app.use(express.json());
+app.disable('x-powered-by');
+
+// --- P1.1 security gate (audit H1). Order: Host, Origin, token. Only our own frontend (through the
+// Vite proxy, which adds the token) and local tools that know the token can use the API.
+app.use((req, res, next) => {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (!ALLOWED_HOSTS.has(host)) {
+    return sendError(res, 403, 'FORBIDDEN_HOST', 'Host not allowed');
+  }
+  const origin = req.headers.origin;
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return sendError(res, 403, 'FORBIDDEN_ORIGIN', 'Origin not allowed');
+  }
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
+    const auth = String(req.headers.authorization || '');
+    const given = Buffer.from(auth.startsWith('Bearer ') ? auth.slice(7) : '');
+    if (given.length !== API_TOKEN_BUF.length || !crypto.timingSafeEqual(given, API_TOKEN_BUF)) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Missing or wrong API token');
+    }
+  }
+  return next();
+});
+app.use(express.json({ limit: '2mb' }));
 
 const BASE_SYSTEM_PROMPT = `You are a highly skilled developer assistant.
 
@@ -209,31 +260,30 @@ function buildSystemPrompt(mode) {
 loadProfileMemory();
 ensureChatsRoot();
 
-const SESSION_COOKIE_NAME = 'chat_session_id';
 const MAX_HISTORY_MESSAGES = 20;
-const historyBySessionId = new Map();
-const ragStoreBySessionId = new Map();
+const historyByChatId = new Map();
+const ragStoreByChatId = new Map();
 
 // Central RAG configuration. These values are tuned for stability rather than
 // aggressiveness. If you change them, do it deliberately and re-run rag-eval.
 //
 // MAX_RAG_DOCUMENTS:
 //   Upper bound on in-memory chunks per session. Higher values increase recall
-//   but also memory usage. Safe range: 200–2000.
+//   but also memory usage. Safe range: 200Ã¢â‚¬â€œ2000.
 //
 // INITIAL_RETRIEVAL_K:
 //   Depth of the first-stage vector search. Too low misses candidates; too high
-//   wastes work on weak matches. Safe range: 5–20.
+//   wastes work on weak matches. Safe range: 5Ã¢â‚¬â€œ20.
 //
 // FINAL_CONTEXT_CHUNKS:
 //   How many chunks are actually injected into the prompt. More chunks give
 //   more context but also increase prompt length and risk of dilution.
-//   Safe range: 2–6.
+//   Safe range: 2Ã¢â‚¬â€œ6.
 //
 // RAG_CONFIDENCE_THRESHOLD:
 //   Below this scalar we treat retrieval as too weak and fall back to an
 //   explicit "I don't know from these docs" style answer.
-//   Safe range: 0.25–0.5.
+//   Safe range: 0.25Ã¢â‚¬â€œ0.5.
 //
 // EMBEDDING_MODEL:
 //   Name of the Ollama embedding model. Changing this will change behaviour
@@ -245,8 +295,17 @@ const FINAL_CONTEXT_CHUNKS = 4;
 const GLOBAL_RAG_DEBUG = process.env.RAG_DEBUG === '1';
 const RAG_CONFIDENCE_THRESHOLD = 0.35;
 
+// Audit H2: only UUID ids, and the resolved path must stay inside CHATS_ROOT.
 function getChatFilePath(chatId) {
-  return path.join(CHATS_ROOT, `${chatId}.json`);
+  if (!isUuid(chatId)) {
+    throw httpError(400, 'BAD_REQUEST', 'Invalid chat id');
+  }
+  const root = path.resolve(CHATS_ROOT);
+  const filePath = path.resolve(root, `${chatId}.json`);
+  if (!filePath.startsWith(root + path.sep)) {
+    throw httpError(400, 'BAD_REQUEST', 'Invalid chat id');
+  }
+  return filePath;
 }
 
 function generateChatTitle(firstUserMessage) {
@@ -267,7 +326,7 @@ function generateChatTitle(firstUserMessage) {
   let base = limitedWords.join(' ');
 
   if (base.length > 80) {
-    base = `${base.slice(0, 77)}…`;
+    base = `${base.slice(0, 77)}Ã¢â‚¬Â¦`;
   }
 
   if (!base) return 'New chat';
@@ -484,47 +543,26 @@ function attachChatMetadataToResponse(payload, chatId) {
   }
 }
 
-function parseCookies(cookieHeader) {
-  if (!cookieHeader) return {};
-  return cookieHeader.split(';').reduce((acc, part) => {
-    const [rawKey, ...rest] = part.trim().split('=');
-    if (!rawKey) return acc;
-    acc[rawKey] = decodeURIComponent(rest.join('=') ?? '');
-    return acc;
-  }, {});
-}
-
-function getOrCreateSessionId(req, res) {
-  const cookies = parseCookies(req.headers.cookie);
-  let sessionId = cookies[SESSION_COOKIE_NAME];
-
-  if (!sessionId) {
-    sessionId = crypto.randomUUID();
-    res.setHeader(
-      'Set-Cookie',
-      `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax`
-    );
-  }
-
-  return sessionId;
-}
-
-function getHistory(sessionId) {
-  const history = historyBySessionId.get(sessionId);
+// Audit H3: the cookie session (and its crash-prone parser) is gone. In-memory history and the
+// RAG store are keyed by chat id, so files attached to one chat no longer leak into another (M7).
+function getHistory(chatId) {
+  if (!chatId) return [];
+  const history = historyByChatId.get(chatId);
   return Array.isArray(history) ? history : [];
 }
 
-function setHistory(sessionId, messages) {
+function setHistory(chatId, messages) {
+  if (!chatId) return;
   const trimmed = messages.slice(-MAX_HISTORY_MESSAGES);
-  historyBySessionId.set(sessionId, trimmed);
+  historyByChatId.set(chatId, trimmed);
 }
 
-function resetHistory(sessionId) {
-  historyBySessionId.delete(sessionId);
+function resetHistory(chatId) {
+  historyByChatId.delete(chatId);
 }
 
-function resetRag(sessionId) {
-  ragStoreBySessionId.delete(sessionId);
+function resetRag(chatId) {
+  ragStoreByChatId.delete(chatId);
 }
 
 function inferSourceKind(file) {
@@ -987,7 +1025,7 @@ function cosineSimilarity(a, b) {
 //   4) embed all chunks and attach metadata
 // We store everything in-memory per session to keep the system local and
 // easy to reset during development.
-async function indexFilesForSession(sessionId, files) {
+async function indexFilesForSession(chatId, files) {
   const texts = [];
   const metadatas = [];
 
@@ -1039,10 +1077,10 @@ async function indexFilesForSession(sessionId, files) {
     metadata: metadatas[index],
   }));
 
-  const existing = ragStoreBySessionId.get(sessionId) || [];
+  const existing = ragStoreByChatId.get(chatId) || [];
   const combined = existing.concat(docs);
   const trimmed = combined.slice(-MAX_RAG_DOCUMENTS);
-  ragStoreBySessionId.set(sessionId, trimmed);
+  ragStoreByChatId.set(chatId, trimmed);
 
   return docs;
 }
@@ -1170,8 +1208,8 @@ function buildContextSystemMessage(ragResult) {
 //   4) apply simple heuristics (length, density, recency, domain)
 //   5) pick final chunks and derive a scalar confidence
 // All scoring knobs are kept explicit to make debugging and tuning easier.
-async function buildRagContext(sessionId, question, { debug = false } = {}) {
-  const docs = ragStoreBySessionId.get(sessionId);
+async function buildRagContext(chatId, question, { debug = false } = {}) {
+  const docs = ragStoreByChatId.get(chatId);
   if (!docs || !docs.length || typeof question !== 'string' || !question.trim()) {
     return null;
   }
@@ -1324,7 +1362,7 @@ async function buildRagContext(sessionId, question, { debug = false } = {}) {
     const sources = final.map((entry) => {
       const meta = entry.doc.metadata || {};
       const preview = entry.doc.text.length > 260
-        ? `${entry.doc.text.slice(0, 260)}…`
+        ? `${entry.doc.text.slice(0, 260)}Ã¢â‚¬Â¦`
         : entry.doc.text;
 
       return {
@@ -1430,7 +1468,7 @@ async function buildRagContext(sessionId, question, { debug = false } = {}) {
       const summariseEntry = (entry, stage) => {
         const meta = entry.doc.metadata || {};
         const text = entry.doc.text || '';
-        const preview = text.length > 200 ? `${text.slice(0, 200)}…` : text;
+        const preview = text.length > 200 ? `${text.slice(0, 200)}Ã¢â‚¬Â¦` : text;
         return {
           file: meta.fileName || 'unknown',
           chunk: typeof meta.chunkIndex === 'number' ? meta.chunkIndex + 1 : null,
@@ -1474,7 +1512,7 @@ async function buildRagContext(sessionId, question, { debug = false } = {}) {
   }
 }
 
-app.get('/chats', (req, res) => {
+app.get('/api/chats', (req, res) => {
   try {
     const summaries = listChatSummaries();
     const chats = summaries.map((summary) => {
@@ -1499,10 +1537,10 @@ app.get('/chats', (req, res) => {
   }
 });
 
-app.get('/chats/:id', (req, res) => {
+app.get('/api/chats/:id', (req, res) => {
   const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ error: 'Missing chat id' });
+  if (!isUuid(id)) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
   }
 
   const chat = loadChatById(id);
@@ -1513,12 +1551,7 @@ app.get('/chats/:id', (req, res) => {
   return res.json(chat);
 });
 
-app.post('/chats', (req, res) => {
-  const sessionId = getOrCreateSessionId(req, res);
-
-  resetHistory(sessionId);
-  resetRag(sessionId);
-
+app.post('/api/chats', (req, res) => {
   const id = crypto.randomUUID();
   const nowIso = new Date().toISOString();
   const chat = {
@@ -1537,10 +1570,10 @@ app.post('/chats', (req, res) => {
   return res.status(201).json(saved);
 });
 
-app.patch('/chats/:id/title', (req, res) => {
+app.patch('/api/chats/:id', (req, res) => {
   const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ error: 'Missing chat id' });
+  if (!isUuid(id)) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
   }
 
   const rawTitle = req.body && typeof req.body.title === 'string' ? req.body.title : null;
@@ -1568,10 +1601,10 @@ app.patch('/chats/:id/title', (req, res) => {
   return res.json(saved);
 });
 
-app.delete('/chats/:id', (req, res) => {
+app.delete('/api/chats/:id', (req, res) => {
   const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ error: 'Missing chat id' });
+  if (!isUuid(id)) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
   }
 
   try {
@@ -1587,15 +1620,23 @@ app.delete('/chats/:id', (req, res) => {
   }
 });
 
-app.post('/chat/reset', (req, res) => {
-  const sessionId = getOrCreateSessionId(req, res);
-  resetHistory(sessionId);
-  resetRag(sessionId);
+app.post('/api/chat/reset', (req, res) => {
+  const chatId = req.body?.chatId;
+  if (chatId !== undefined && !isUuid(chatId)) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
+  }
+  if (chatId) {
+    resetHistory(chatId);
+    resetRag(chatId);
+  }
   return res.json({ ok: true });
 });
 
-app.post('/upload', upload.array('files'), async (req, res) => {
-  const sessionId = getOrCreateSessionId(req, res);
+app.post('/api/upload', upload.array('files'), asyncRoute(async (req, res) => {
+  const chatId = req.body?.chatId;
+  if (!isUuid(chatId)) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Upload needs a valid chatId form field');
+  }
   const files = Array.isArray(req.files) ? req.files : [];
 
   if (!files.length) {
@@ -1603,7 +1644,7 @@ app.post('/upload', upload.array('files'), async (req, res) => {
   }
 
   try {
-    const docs = await indexFilesForSession(sessionId, files);
+    const docs = await indexFilesForSession(chatId, files);
     return res.json({
       ok: true,
       count: docs.length,
@@ -1613,27 +1654,30 @@ app.post('/upload', upload.array('files'), async (req, res) => {
     console.error('[rag] Failed to index uploaded files', err);
     return res.status(500).json({ error: 'Failed to index uploaded files' });
   }
-});
+}));
 
-app.post('/chat', async (req, res) => {
+app.post('/api/chat', asyncRoute(async (req, res) => {
   const { message, mode, ragDebug, chatId: rawChatId } = req.body ?? {};
-  const sessionId = getOrCreateSessionId(req, res);
   const chatId =
     typeof rawChatId === 'string' && rawChatId.trim().length > 0
       ? rawChatId.trim()
       : null;
 
+  if (chatId && !isUuid(chatId)) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
+  }
+
   if (typeof message !== 'string') {
     return res.status(400).json({ error: 'Invalid body. Expected { "message": string }' });
   }
 
-  if (req.body?.reset === true) {
-    resetHistory(sessionId);
-    resetRag(sessionId);
+  if (req.body?.reset === true && chatId) {
+    resetHistory(chatId);
+    resetRag(chatId);
   }
 
   try {
-    let history = getHistory(sessionId);
+    let history = getHistory(chatId);
 
     if (chatId) {
       const persistentChat = loadChatById(chatId);
@@ -1646,7 +1690,7 @@ app.post('/chat', async (req, res) => {
     }
     const effectiveDebug = GLOBAL_RAG_DEBUG || Boolean(ragDebug);
 
-    const ragResult = await buildRagContext(sessionId, message, { debug: effectiveDebug });
+    const ragResult = await buildRagContext(chatId, message, { debug: effectiveDebug });
 
     // If we have RAG context but the overall confidence is below our threshold,
     // short-circuit to a conservative fallback instead of asking the model to
@@ -1664,16 +1708,16 @@ app.post('/chat', async (req, res) => {
         const updatedChat = loadChatById(chatId);
         const fromDisk = buildHistoryFromPersistentChat(updatedChat);
         if (fromDisk.length) {
-          setHistory(sessionId, fromDisk);
+          setHistory(chatId, fromDisk);
         } else {
-          setHistory(sessionId, [
+          setHistory(chatId, [
             ...history,
             { role: 'user', content: message },
             { role: 'assistant', content: fallbackReply },
           ]);
         }
       } else {
-        setHistory(sessionId, [
+        setHistory(chatId, [
           ...history,
           { role: 'user', content: message },
           { role: 'assistant', content: fallbackReply },
@@ -1740,16 +1784,16 @@ app.post('/chat', async (req, res) => {
       const updatedChat = loadChatById(chatId);
       const fromDisk = buildHistoryFromPersistentChat(updatedChat);
       if (fromDisk.length) {
-        setHistory(sessionId, fromDisk);
+        setHistory(chatId, fromDisk);
       } else {
-        setHistory(sessionId, [
+        setHistory(chatId, [
           ...history,
           { role: 'user', content: message },
           { role: 'assistant', content: reply },
         ]);
       }
     } else {
-      setHistory(sessionId, [
+      setHistory(chatId, [
         ...history,
         { role: 'user', content: message },
         { role: 'assistant', content: reply },
@@ -1774,10 +1818,31 @@ app.post('/chat', async (req, res) => {
   } catch (err) {
     return res.status(502).json({ error: `Failed to reach Ollama: ${err?.message ?? 'Unknown error'}` });
   }
+}));
+
+// Unknown routes (including the old pre-/api paths) get a JSON 404.
+app.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'No such route'));
+
+// Audit L5/L6/L20: every error becomes JSON, never an HTML stack trace. The stack is logged server-side only.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  let status = Number(err?.status) || 500;
+  let code = err?.code || 'INTERNAL';
+  if (err?.type === 'entity.too.large') { status = 413; code = 'PAYLOAD_TOO_LARGE'; }
+  else if (err?.type === 'entity.parse.failed') { status = 400; code = 'BAD_REQUEST'; }
+  else if (err instanceof multer.MulterError) { status = 400; code = err.code; }
+  if (status >= 500) console.error('[error]', req.method, req.path, err);
+  const message = status >= 500 ? 'Internal server error' : String(err?.message || 'Bad request');
+  return sendError(res, status, String(code), message);
 });
 
-const port = process.env.PORT ? Number(process.env.PORT) : 3001;
-app.listen(port, () => {
-  console.log(`Backend listening on http://localhost:${port}`);
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason);
+});
+
+// Audit H1: listen on loopback only, never on the Wi-Fi/LAN interfaces.
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`Backend listening on http://127.0.0.1:${PORT} (loopback only, token required)`);
   console.log(`[config] chat=${CHAT_MODEL} embed=${EMBED_MODEL} ollama=${OLLAMA_HOST} num_ctx=${NUM_CTX} data=${DATA_DIR}`);
 });

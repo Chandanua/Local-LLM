@@ -20,7 +20,11 @@ function App() {
     } catch (err) {
     }
 
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    // Fallback must still be UUID-shaped: the backend rejects any other chat id (P1.1).
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
   };
 
   useEffect(() => {
@@ -29,7 +33,7 @@ function App() {
     const loadChatsAndStartNew = async () => {
       let loadedChats = [];
       try {
-        const res = await fetch('/chats');
+        const res = await fetch('/api/chats');
         if (res.ok) {
           const data = await res.json();
           if (!cancelled && Array.isArray(data)) {
@@ -47,7 +51,7 @@ function App() {
               emptyChats.map(async (chat) => {
                 if (!chat?.id) return;
                 try {
-                  await fetch(`/chats/${encodeURIComponent(chat.id)}`, {
+                  await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
                     method: 'DELETE',
                   });
                 } catch (err) {
@@ -67,7 +71,7 @@ function App() {
       }
 
       try {
-        await fetch('/chat/reset', { method: 'POST' });
+        await fetch('/api/chat/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       } catch (err) {
       }
 
@@ -99,7 +103,7 @@ function App() {
     stopTypingOut();
 
     try {
-      await fetch('/chat/reset', { method: 'POST' });
+      await fetch('/api/chat/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     } catch (err) {
     }
 
@@ -122,7 +126,7 @@ function App() {
     if (!trimmed || trimmed === currentTitle) return;
 
     try {
-      const res = await fetch(`/chats/${encodeURIComponent(chat.id)}/title`, {
+      const res = await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: trimmed }),
@@ -162,7 +166,7 @@ function App() {
     if (!confirmed) return;
 
     try {
-      const res = await fetch(`/chats/${encodeURIComponent(chat.id)}`, {
+      const res = await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
         method: 'DELETE',
       });
 
@@ -198,7 +202,7 @@ function App() {
     stopTypingOut();
 
     try {
-      const res = await fetch(`/chats/${encodeURIComponent(id)}`);
+      const res = await fetch(`/api/chats/${encodeURIComponent(id)}`);
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
@@ -340,7 +344,7 @@ function App() {
     setWaitingChatId(chatId);
 
     try {
-      const res = await fetch('/chat', {
+      const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: trimmed, mode, chatId }),

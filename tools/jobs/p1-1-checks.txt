@@ -1,0 +1,22 @@
+Write a Node.js 22 ES module script (no dependencies, use the built-in fetch) named security-checks.mjs.
+
+It tests a local HTTP API at BASE = process.env.API_BASE || 'http://127.0.0.1:3001'.
+The token is read from process.env.API_TOKEN. Never print the token.
+
+Run these checks in order. Each check prints one line: PASS or FAIL, the check name, expected status, actual status.
+At the end print "N/M passed" and exit with code 1 if any check failed.
+
+1. "no token" : GET BASE + '/api/chats' with no Authorization header -> expect 401.
+2. "with token" : GET BASE + '/api/chats' with header Authorization: 'Bearer ' + token -> expect 200 and the body must be a JSON array.
+3. "bad origin" : same as 2 plus header Origin: 'https://evil.example' -> expect 403.
+4. "good origin" : same as 2 plus header Origin: 'http://localhost:5173' -> expect 200.
+5. "path traversal" : GET BASE + '/api/chats/..%2Fmemory%2Fprofile' with the token -> expect 400.
+6. "bad json" : POST BASE + '/api/chat' with the token, header Content-Type: application/json, body the string '{bad' -> expect 400, and the response body must be JSON with an "error" object that has a "code" field.
+7. "bad cookie" : GET BASE + '/api/chats' with the token and header Cookie: 'x=%E0' -> expect 200 (server must not crash).
+8. "still alive" : GET BASE + '/api/chats' with the token -> expect 200 (proves the server survived check 7).
+9. "old route gone" : GET BASE + '/chats' with the token -> expect 404.
+10. "bad host" : GET BASE + '/api/chats' with the token and header Host: 'evil.example:3001' -> expect 403.
+
+Note for check 10: Node's fetch does not allow overriding the Host header, so implement check 10 with the built-in node:http module (http.request with headers { Host: 'evil.example:3001', Authorization: ... }).
+
+Reply with ONE JavaScript code block only, no explanations.

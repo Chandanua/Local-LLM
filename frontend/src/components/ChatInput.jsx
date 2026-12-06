@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-export default function ChatInput({ onSend, disabled, autoFocus = false }) {
+export default function ChatInput({ onSend, disabled, autoFocus = false, chatId }) {
   const [value, setValue] = useState('');
   const [isLocked, setIsLocked] = useState(false);
   const [attachments, setAttachments] = useState([]);
@@ -42,13 +42,15 @@ export default function ChatInput({ onSend, disabled, autoFocus = false }) {
     if (attachments.length > 0) {
       try {
         const formData = new FormData();
+        // P1.1: uploads belong to a chat now (no cookie session); text fields go before files for multer.
+        if (chatId) formData.append('chatId', chatId);
         attachments.forEach((att) => {
           if (att.file) {
             formData.append('files', att.file, att.name);
           }
         });
 
-        const res = await fetch('/upload', {
+        const res = await fetch('/api/upload', {
           method: 'POST',
           body: formData,
         });

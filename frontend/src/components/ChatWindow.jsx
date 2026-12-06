@@ -115,6 +115,7 @@ export default function ChatWindow({
       <footer className="border-t border-[#1f2933] glass-effect-strong backdrop-blur px-4 py-3 md:px-6 shadow-elevated">
         <ChatInput
           key={chat?.id ?? 'no-chat'}
+          chatId={chat?.id}
           onSend={onSendMessage}
           disabled={!chat || isBusy}
           autoFocus={true}
