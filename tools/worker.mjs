@@ -73,10 +73,13 @@ async function callOllama(model, system, prompt, max, ctx) {
 async function callCloud(model, system, prompt, max) {
   const key = cloudKey();
   if (!key) throw new Error('OMNIROUTE_API_KEY is not set (owner step)');
-  const r = await post(`${OMNI}/chat/completions`, { model, max_tokens: max, temperature: 0.2,
+  // Cloud models often "think" first and spend hidden tokens; give them room (min 2000) or the answer comes back empty.
+  const r = await post(`${OMNI}/chat/completions`, { model, max_tokens: Math.max(max, 2000), temperature: 0.2,
     messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] },
   { Authorization: `Bearer ${key}` });
-  return { text: r.choices?.[0]?.message?.content ?? '', tokens: r.usage?.completion_tokens, model: r.model };
+  const text = r.choices?.[0]?.message?.content ?? '';
+  if (!text.trim()) throw new Error(`empty answer from ${r.model || model}`);
+  return { text, tokens: r.usage?.completion_tokens, model: r.model };
 }
 
 if (arg('list-cloud', false) === true) {

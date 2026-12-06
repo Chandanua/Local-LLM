@@ -4,3 +4,8 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-06T17:02:45.621Z,free-auto,auto/coding:free,false,1,24,0,,blocked: looks like code (cloud workers get plain text only)
 2026-12-06T17:02:45.706Z,free-auto,auto/coding:free,false,1,21,0,,blocked: looks like a secret  key or IP address
 2026-12-06T17:02:46.047Z,free-auto,auto/coding:free,false,285,33,0,,OMNIROUTE_API_KEY is not set (owner step)
+2026-12-06T17:16:24.625Z,free-auto,openai/gpt-oss-20b,true,1251,54,0,60,
+2026-12-06T17:16:26.759Z,gemini,gemini-3-flash-preview,true,2050,56,16,76,
+2026-12-06T17:16:39.333Z,free-auto,openai/gpt-oss-20b,true,1081,54,95,112,
+2026-12-06T17:16:42.164Z,gemini,gemini-3-flash-preview,true,2717,54,124,210,
+2026-12-06T17:16:43.421Z,free-auto,openai/gpt-oss-20b,true,1151,56,151,141,
