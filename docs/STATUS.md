@@ -36,7 +36,20 @@
     | Unknown evidence ids | 0 | - |
     Observed: in 2 of 3 runs the model first answered in plain text and needed the one nudge before calling finish.
     Cancel (live): lands in about 0.24 s, both during planning and mid-run.
-  - Next: P3.4 Runs view (RunPanel + RunTimeline, live SSE, cancel), P3.5 tool-call validity eval.
+  - P3.4 DONE - 3add581: Chat / Runs switch at the top (both views stay mounted, so a typed message or a live run
+    survives switching). RunPanel: goal, workspace (new GET /api/workspaces), mode, Start, recent runs with status
+    chips. RunTimeline: plan as a checklist, each step with model, tokens and time, tool calls with arguments and a
+    result that opens on click, the result with evidence links that scroll to and open the tool result, Cancel.
+    Each event carries seq (its steps row id); after a network error, or 35 s without even a ping, the page
+    reconnects with ?after=<seq> and gets only what it missed.
+    Browser check (Chrome, test backend 3002 + Vite proxy): run "Which file defines the /api/health route?"
+    finished in 23 s with app.js line 559, evidence t3.1 jumped to the read_file result showing that line; a second
+    run cancelled midway showed Cancelled in the timeline and the list; backend stopped mid-run -> page showed
+    "Connection lost, reconnecting (try 5)", then after the restart "Cancelled - the server stopped while this run
+    was active". No console errors. Fixed during the check: the finishing step said "Answered without a tool call"
+    (finish writes no tool row) -> now "Called finish"; and a dead backend behind the Vite proxy left the page
+    on "Running" forever -> the 35 s silence watchdog. Backend tests 156/156, lint 0 errors, build OK.
+  - Next: P3.5 tool-call validity eval (max 2 extra model pulls, max 7 GB, C: keeps 30 GB free).
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
 | Criterion | Result | Evidence |
