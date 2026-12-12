@@ -6,6 +6,13 @@
 ## Current step
 - P1 code done - waiting for owner browser check, then tag p1-done
 
+## Master B progress (P2 part 1)
+- Part 0 (p1-4 check starts its own backend, npm check scripts) DONE - commit 4684ea2.
+- Part A (P2.1 testable) DONE - commits 817c612, d96d87a. CI run on d96d87a: success.
+- Part B (P2.2 streaming + Stop) not started.
+- Part C (P2.3 token budget + metadata) not started.
+- Part D (P2.4 Markdown) not started.
+
 ## Master A progress (P1.4 - P1.6)
 - Part A (P1.4) DONE - commit 6983622.
 - Part B (P1.5) DONE - commit 093b4f2.
@@ -73,6 +80,10 @@
   All earlier checks re-run on the final code: security 12/12, health 11/11, p1-4 8/8, p1-5 33/33, build ok, UI runs 17/17, 19/19, 3/3.
   Also: PDFs printed by Edge and Chrome index and are used in answers, a broken PDF is 'failed' (5/5); old time strings unchanged (3/3).
   One hand-made minimal PDF was rejected by pdf-parse ('bad XRef entry'); same parse call as before P1.5, cause not investigated.
+- 2026-12-12 P2.1 testable (audit M31) - 817c612 + d96d87a: backend/app.js exports createApp(config), server.js only starts it; chunking,
+  scoring, prompts, ids, safe files and Ollama calls in backend/src/; vitest + supertest (22 tests, stub Ollama); ESLint 9 flat config +
+  Prettier in both packages (errors only; 12 warnings left); .github/workflows/ci.yml; engines node >= 22.
+  Proof: security 12/12, health 11/11, p1-4 8/8, p1-5 33/33, p1-6 19/19, build ok, CI success.
 
 ## Open / blockers
 - Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
