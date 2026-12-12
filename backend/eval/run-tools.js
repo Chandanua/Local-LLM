@@ -196,7 +196,8 @@ async function main() {
 
   // Warm-up (not measured): loads the model, so the first case does not pay for it. Then where it runs.
   console.log(`warming up ${model} at num_ctx ${numCtx} ...`);
-  await llm.chat({ messages: [{ role: 'user', content: 'Say OK.' }], seed: 0 });
+  const warm = createAgentLlm(ollama, { model, numCtx, numPredict: 16, keepAlive: '10m', timeoutMs: 300000, think });
+  await warm.chat({ messages: [{ role: 'user', content: 'Say OK.' }], seed: 0 });
   const ps = await (await ollama.ps()).json();
   const loaded = ps.models?.find((m) => m.name === model || m.model === model || m.name === `${model}:latest`);
   const gpuShare = loaded?.size ? loaded.size_vram / loaded.size : null;
