@@ -5,7 +5,18 @@
 
 ## Current step
 - Master C DONE (claude.ai chat took over from the CLI on 2026-12-13; Parts C-F: P2.7-P2.10). P2 exit report below.
-  Next: Master D (P3.1-P3.5, read-only agent).
+- Master D in progress (P3.1-P3.5, read-only agent; OpenCode not installed; P3.6-P3.8 not started):
+  - P3.1 DONE - beeabc8: better-sqlite3 13.2.0 (prebuilt, no compiling); <DATA_DIR>\local-llm.db, WAL, foreign
+    keys; migrations recorded in schema_migrations; 003_agent.sql = runs, steps, audit (append-only by trigger),
+    approvals; npm run db:backup keeps 7 (local date). Verified on a temp DATA_DIR: tables approvals, audit, runs,
+    schema_migrations, steps. Your real data folder gets local-llm.db the next time you start the backend.
+  - P3.2 DONE - 080d24b: tool registry (zod schemas -> Ollama tool definitions; errors returned as results) and
+    list_dir, read_file, grep, finish. Paths resolved through the real path of the nearest existing ancestor;
+    outside WORKSPACES, node_modules, .git and secret files (.env*, *.pem, *.key, id_rsa*) refused. Tests 139/139
+    incl. a junction escape. zod 4.6.7 instead of zod 3 + zod-to-json-schema: zod 3 has a HIGH advisory
+    (GHSA-mrhx-c7xc-m3w5, fixed in 4.6.6) and zod 4 has JSON Schema built in. Audit 0.
+  - Owner: add WORKSPACES=E:\Projects\Local-LLM to backend\.env before using Runs (I never edit .env).
+  - Next: P3.3 agent loop + runs API, P3.4 timeline UI, P3.5 tool-call validity eval.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
 | Criterion | Result | Evidence |
