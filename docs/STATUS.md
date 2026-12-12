@@ -10,7 +10,7 @@
 - Part 0 (p1-4 check starts its own backend, npm check scripts) DONE - commit 4684ea2.
 - Part A (P2.1 testable) DONE - commits 817c612, d96d87a. CI run on d96d87a: success.
 - Part B (P2.2 streaming + Stop) DONE - commit 0131338.
-- Part C (P2.3 token budget + metadata) not started.
+- Part C (P2.3 token budget + metadata) DONE - commit 55a90bb.
 - Part D (P2.4 Markdown) not started.
 
 ## Master A progress (P1.4 - P1.6)
@@ -89,6 +89,12 @@
   flags.stopped, nothing written -> message marked failed STOPPED; no JSON fallback (check scripts updated: model failures are error events).
   Proof: p2-2-checks 9/9 ("Say hello" first token median 115 ms, 95-267, 3 runs; 44.7 tok/s; GPU 89% -> 2% 2 s after Stop); browser stream run
   15/15; 25 unit tests; all earlier checks green.
+- 2026-12-12 P2.3 options, token budget, metadata (audit H6, M34, M35, L31) - 55a90bb: src/llm/budget.js + src/chat/context.js fit
+  system, question, chunks (fewer if history < 1,500 tokens) and history into num_ctx; dropped turns go into a <=150-token summary kept in the
+  chat file (trim goes to 80% of the room so it is not redone every turn); temperature 0.2/0.5/0.6 by mode, seed from message id; meta.usage;
+  cut-off chip + Continue; truncation warning; one retry then EMPTY_REPLY. MAX_HISTORY is now only a 1000-message safety bound.
+  Proof: p2-3-checks 7/7 (3,000 words + 10 turns in num_ctx 8192: codename still answered via summary, no truncation flag; cut off at 76,
+  Continue starts at 77); first token / speed for 3 messages 620/352/450 ms, 51/50/49 tok/s; browser 7/7; 42 unit tests; earlier checks green.
 
 ## Open / blockers
 - Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
