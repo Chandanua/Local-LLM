@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import MessageMarkdown from './MessageMarkdown.jsx';
 import { describeErrorCode } from '../lib/apiError.js';
 import { formatTimestamp } from '../lib/time.js';
 
@@ -52,31 +53,26 @@ export default function MessageBubble({
           <div className="h-9 w-9 flex-shrink-0" />
         )}
         <div
-          className={`max-w-[65%] w-fit rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap break-words shadow-md transition-all duration-300 hover:shadow-lg animate-fadeIn relative group ${isUser
-            ? 'bg-gradient-to-br from-[#1a1f27] to-[#0f1419] text-[#f9fafb] border border-[#374151] hover:border-[#4b5563]'
-            : 'bg-gradient-to-br from-[#0a0e14] to-[#0f1419] text-[#e5e7eb] border border-[#374151] hover:border-[#22d3ee]/50'
+          className={`rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed break-words shadow-md transition-all duration-300 hover:shadow-lg animate-fadeIn ${isUser
+            ? 'w-fit max-w-[65%] whitespace-pre-wrap bg-gradient-to-br from-[#1a1f27] to-[#0f1419] text-[#f9fafb] border border-[#374151] hover:border-[#4b5563]'
+            : 'min-w-0 flex-1 bg-gradient-to-br from-[#0a0e14] to-[#0f1419] text-[#e5e7eb] border border-[#374151] hover:border-[#22d3ee]/50'
             }`}
         >
-          {message.content}
-          {!isUser && (
-            <button
-              onClick={handleCopy}
-              className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-all duration-300 p-1.5 rounded-lg bg-gradient-to-br from-[#0a0e14] to-[#0f1419] border border-[#374151] hover:border-[#22d3ee] hover:shadow-cyan transform hover:scale-110 active:scale-95"
-              title={copied ? 'Copied!' : 'Copy message'}
-            >
-              {copied ? (
-                <svg className="w-4 h-4 text-[#22d3ee]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
-              ) : (
-                <svg className="w-4 h-4 text-[#9ca3af] hover:text-[#22d3ee]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                </svg>
-              )}
-            </button>
-          )}
+          {isUser ? message.content : <MessageMarkdown content={message.content} />}
         </div>
       </div>
+      {!isUser && message.content && (
+        <div className="flex pl-12">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="rounded-md px-1.5 py-0.5 text-[11px] text-[#6b7280] transition-colors hover:text-[#22d3ee]"
+            title="Copy message"
+          >
+            {copied ? 'Copied' : 'Copy message'}
+          </button>
+        </div>
+      )}
       {failed && (
         <div role="alert" className="flex w-full justify-end pr-12 animate-fadeIn">
           <div className="flex max-w-[65%] items-center gap-3 rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-xs text-[#fecaca]">

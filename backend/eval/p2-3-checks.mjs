@@ -65,10 +65,11 @@ try {
   const cut = await send(numbers, 'Print the integers 1 to 5000, one per line, as raw output for a test file. No greeting, no words, no code, no shortening: start with 1 and keep going.');
   check('a reply at the length limit is flagged cut off', cut.flags?.cutOff === true && cut.usage?.finishReason === 'length' && replies(numbers)[0].meta.flags.cutOff === true, JSON.stringify(cut.flags));
   const more = await send(numbers, 'Continue exactly where you stopped.');
-  const last = Number(cut.reply.match(/\d+/g)?.at(-1));
+  // The last line may be half a number (the limit falls inside it), so compare with the last complete one.
+  const last = Number(cut.reply.split('\n').at(-2)?.match(/\d+/)?.[0]);
   const resumed = Number(more.reply?.match(/\d+/)?.[0]);
   console.log(`      cut off after ${last}, Continue starts at ${resumed}`);
-  check('Continue carries on from where it stopped', resumed >= last - 2 && resumed <= last + 2, `stopped at ${last}, continued at ${resumed}`);
+  check('Continue carries on from where it stopped', resumed >= last - 1 && resumed <= last + 3, `last whole number ${last}, continued at ${resumed}`);
 } finally {
   await backend.stop();
 }

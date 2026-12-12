@@ -32,8 +32,9 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
         <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-[#22d3ee]/50 bg-gradient-to-br from-[#22d3ee]/30 to-[#a78bfa]/30 text-[11px] font-bold text-[#f9fafb] shadow-cyan">
           AI
         </div>
+        {/* Plain text while it is being written; the finished message is shown as Markdown. */}
         {text ? (
-          <div data-testid="streaming-text" className="w-fit min-w-0 max-w-[65%] whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
+          <div data-testid="streaming-text" className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
             {text}
           </div>
         ) : (

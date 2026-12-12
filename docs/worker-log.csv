@@ -36,3 +36,4 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-12T15:46:10.715Z,local,qwen3.5:4b,true,9572,525,282,61,
 2026-12-12T15:50:33.306Z,local,qwen3.5:4b,true,35679,1968,2138,1100,
 2026-12-12T15:57:48.772Z,local,qwen3.5:4b,true,2209,592,416,84,
+2026-12-12T16:11:13.258Z,local,qwen3.5:4b,true,1975,461,285,53,
