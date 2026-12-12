@@ -16,7 +16,27 @@
     incl. a junction escape. zod 4.6.7 instead of zod 3 + zod-to-json-schema: zod 3 has a HIGH advisory
     (GHSA-mrhx-c7xc-m3w5, fixed in 4.6.6) and zod 4 has JSON Schema built in. Audit 0.
   - Owner: add WORKSPACES=E:\Projects\Local-LLM to backend\.env before using Runs (I never edit .env).
-  - Next: P3.3 agent loop + runs API, P3.4 timeline UI, P3.5 tool-call validity eval.
+  - P3.3 DONE - fbfc0f6: agent loop (src/agent/loop.js): plan with format = plan schema, then steps with the mode's
+    tools; broken argument JSON repaired (jsonrepair 3.15.0), checked with zod, re-asked once; 3 failed steps =
+    format_failure; a text-only reply gets one nudge, then no_tool_call; caps steps 25 / tokens 300k / 20 min
+    (AGENT_MAX_*); compaction past 70% of num_ctx. Runs API: POST/GET /api/runs, GET /api/runs/:id,
+    /api/runs/:id/events (SSE: status, plan, step, tool_call, tool_result, final, end; late subscribers get a replay
+    from the steps table), POST /api/runs/:id/cancel. One run at a time; every tool call is a steps row and an audit
+    row (allow, resolved_by policy); a run left active by a stopped server is closed as cancelled on start.
+    Deviation from book 9.4: run_system.md has one extra line telling the model that tool results carry ids like
+    "t3.1" to use as evidence (finish evidence is checked against real ids; unknown ids are reported).
+    Tests 155/155 (16 new), lint 0 errors.
+    Live (test backend, qwen3.5:4b, goal "Which file defines the /api/health route? Cite the line."), 3 runs:
+    | Measure | Median | Range |
+    |---|---|---|
+    | Result | 3/3 finished, all said backend/app.js line 559 (correct) | - |
+    | Time to final | 23.0 s | 19.9-25.2 s |
+    | Tokens | 16,475 | 14,239-16,906 |
+    | Tool calls valid first time | 14/14 | - |
+    | Unknown evidence ids | 0 | - |
+    Observed: in 2 of 3 runs the model first answered in plain text and needed the one nudge before calling finish.
+    Cancel (live): lands in about 0.24 s, both during planning and mid-run.
+  - Next: P3.4 Runs view (RunPanel + RunTimeline, live SSE, cancel), P3.5 tool-call validity eval.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
 | Criterion | Result | Evidence |
