@@ -1,0 +1,28 @@
+Write a Node.js 22 ES module named backend/src/config/index.js (no dependencies; only built-in modules).
+
+It reads process.env, validates every value, and exports:
+  export const config = Object.freeze({...})      // one frozen object (nested objects frozen too)
+  export function redactedSummary(cfg = config)   // returns a plain object safe to log
+
+Variables (name, default, rule). On any invalid value throw new Error(`Invalid <NAME>="<value>": <reason>`), always naming the variable. An empty string counts as "not set" (use the default).
+- HOST       default "127.0.0.1". MUST be one of "127.0.0.1", "::1", "localhost", else throw (security: loopback only).
+- PORT       default 3001. Integer 1..65535.
+- API_TOKEN  required, string of at least 32 characters, else throw with a message that says to set it in backend/.env. Never put the token value in an error message.
+- ALLOWED_ORIGINS default "http://localhost:5173,http://127.0.0.1:5173". Comma separated, trimmed, empty items dropped. Each must start with http:// or https://. Export as an array of strings.
+- DATA_DIR   default "D:\LLM storage". Non-empty string.
+- OLLAMA_HOST default "http://127.0.0.1:11434". Must start with http:// or https://. Remove trailing slashes.
+- CHAT_MODEL default "qwen3.5:4b". Non-empty string.
+- EMBED_MODEL default "embeddinggemma". Non-empty string.
+- NUM_CTX    default 32768. Positive integer (the whole string must be digits, so "12abc" is invalid).
+- NUM_PREDICT default 2048. Positive integer.
+- KEEP_ALIVE default "30m". Non-empty string.
+- OLLAMA_TIMEOUT_MS default 120000. Positive integer.
+- OCR_LANG   default "eng". String of letters, digits, "+" and "_" only (for example "eng" or "eng+deu").
+- MAX_UPLOAD_MB default 10. Positive integer.
+- RAG_DEBUG  default false. Accept "1" or "true" (any case) as true, "0" or "false" or unset as false, anything else is invalid.
+
+The exported config object has these property names (camelCase): host, port, apiToken, allowedOrigins, dataDir, ollamaHost, chatModel, embedModel, numCtx, numPredict, keepAlive, ollamaTimeoutMs, ocrLang, maxUploadMb, ragDebug.
+
+redactedSummary returns the same properties, except apiToken is replaced by the string `set (${N} chars)`.
+
+Write small helper functions for string, positive integer, and boolean parsing. Keep the code short and plain. Output only the JavaScript code, no explanation.

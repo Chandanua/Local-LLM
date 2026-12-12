@@ -1,0 +1,23 @@
+Write a Node.js 22 ES module script named health-checks.mjs (no dependencies, built-in fetch, ESM imports from node:*).
+
+It tests a local HTTP API at BASE = (process.env.API_BASE || 'http://127.0.0.1:3001') without trailing slashes.
+Token: use process.env.API_TOKEN if set, otherwise read the line starting with API_TOKEN= from the file ../.env (relative to this script's directory, use fileURLToPath(import.meta.url)). Trim it. If it is missing print "API_TOKEN not found" and exit 1. Never print the token.
+
+Helper: async function call(pathname, { method = 'GET', headers = {}, body } = {}) that returns { status, json, text }. It must catch fetch errors and return { status: 0, json: null, text: error message }. json is the parsed body or null if the body is not JSON.
+
+Checks, run in this order. Each prints one line "PASS name" or "FAIL name (detail)". Keep a counter of passes and total.
+1. "health without token -> 401": GET /api/health with no Authorization header. Expect status 401.
+2. "401 body has error.requestId": the json from check 1 must have json.error.requestId as a non-empty string and json.error.code as a string.
+3. "warm-up chat request": POST /api/chat with Authorization Bearer token, Content-Type application/json, body {"message":"Say OK."}. Expect status 200. (This loads the chat model.)
+4. "health with token -> 200": GET /api/health with the token. Expect status 200.
+5. "health ok": json.ok === true.
+6. "ollama reachable": json.ollama.reachable === true.
+7. "chat model present": json.chatModel.present === true.
+8. "embed model present": json.embedModel.present === true.
+9. "db ok": json.db.ok === true.
+10. "chat model fully on GPU": json.chatModel.fullyOnGpu === true.
+11. "unknown route -> 404 with requestId": GET /api/nope with the token. Expect 404 and json.error.requestId is a non-empty string.
+
+Checks 5-10 must use the json from check 4 (if check 4 failed, print FAIL for each of them with detail "no health body").
+At the end print "N/M passed" and call process.exit(1) if any check failed, else exit 0.
+Output only the JavaScript code, no explanation.

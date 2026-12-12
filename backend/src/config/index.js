@@ -1,0 +1,103 @@
+// One place that reads and validates every setting (audit M29, M30, L26; H1 for HOST).
+// Invalid values throw an Error that names the variable. The token value is never put in a message.
+
+const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
+
+// An unset or empty variable means "use the default".
+function raw(env, name) {
+  const v = env[name];
+  if (v === undefined) return undefined;
+  const t = String(v).trim();
+  return t === '' ? undefined : t;
+}
+
+function bad(name, value, reason, showValue = true) {
+  const shown = showValue ? `="${value}"` : '';
+  return new Error(`Invalid ${name}${shown}: ${reason}`);
+}
+
+function str(env, name, fallback) {
+  const v = raw(env, name);
+  return v === undefined ? fallback : v;
+}
+
+function int(env, name, fallback, { min = 1, max = Number.MAX_SAFE_INTEGER } = {}) {
+  const v = raw(env, name);
+  if (v === undefined) return fallback;
+  // The whole string must be digits: "12abc", "1.5" and "-3" are rejected.
+  if (!/^\d+$/.test(v)) throw bad(name, v, 'expected a whole number');
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    throw bad(name, v, `expected a whole number from ${min} to ${max}`);
+  }
+  return n;
+}
+
+function bool(env, name, fallback) {
+  const v = raw(env, name);
+  if (v === undefined) return fallback;
+  const l = v.toLowerCase();
+  if (l === '1' || l === 'true') return true;
+  if (l === '0' || l === 'false') return false;
+  throw bad(name, v, 'expected 1, true, 0 or false');
+}
+
+function httpUrl(env, name, fallback) {
+  const v = str(env, name, fallback);
+  if (!/^https?:\/\/\S+$/i.test(v)) throw bad(name, v, 'must start with http:// or https://');
+  return v.replace(/\/+$/, '');
+}
+
+export function loadConfig(env = process.env) {
+  const host = str(env, 'HOST', '127.0.0.1');
+  if (!LOOPBACK_HOSTS.includes(host.toLowerCase())) {
+    throw bad('HOST', host, `must be one of ${LOOPBACK_HOSTS.join(', ')} (the API must never listen on the network)`);
+  }
+
+  const apiToken = raw(env, 'API_TOKEN') ?? '';
+  if (apiToken.length < 32) {
+    throw bad('API_TOKEN', '', 'missing or shorter than 32 characters. Set it in backend/.env (see backend/.env.example)', false);
+  }
+
+  const allowedOrigins = str(env, 'ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!allowedOrigins.length) throw bad('ALLOWED_ORIGINS', '', 'needs at least one origin', false);
+  for (const o of allowedOrigins) {
+    if (!/^https?:\/\/[^/\s]+$/i.test(o)) {
+      throw bad('ALLOWED_ORIGINS', o, 'each origin must look like http://host:port (no path)');
+    }
+  }
+
+  const ocrLang = str(env, 'OCR_LANG', 'eng');
+  if (!/^[A-Za-z0-9_+]+$/.test(ocrLang)) {
+    throw bad('OCR_LANG', ocrLang, 'only letters, digits, + and _ are allowed (for example eng or eng+deu)');
+  }
+
+  const cfg = {
+    host: host.toLowerCase(),
+    port: int(env, 'PORT', 3001, { max: 65535 }),
+    apiToken,
+    allowedOrigins: Object.freeze(allowedOrigins),
+    dataDir: str(env, 'DATA_DIR', 'D:\\LLM storage'),
+    ollamaHost: httpUrl(env, 'OLLAMA_HOST', 'http://127.0.0.1:11434'),
+    chatModel: str(env, 'CHAT_MODEL', 'qwen3.5:4b'),
+    embedModel: str(env, 'EMBED_MODEL', 'embeddinggemma'),
+    numCtx: int(env, 'NUM_CTX', 32768),
+    numPredict: int(env, 'NUM_PREDICT', 2048),
+    keepAlive: str(env, 'KEEP_ALIVE', '30m'),
+    ollamaTimeoutMs: int(env, 'OLLAMA_TIMEOUT_MS', 120000),
+    ocrLang,
+    maxUploadMb: int(env, 'MAX_UPLOAD_MB', 10),
+    ragDebug: bool(env, 'RAG_DEBUG', false),
+  };
+  return Object.freeze(cfg);
+}
+
+// Everything safe to log: the token is replaced by its length.
+export function redactedSummary(cfg = config) {
+  return { ...cfg, apiToken: `set (${cfg.apiToken.length} chars)` };
+}
+
+export const config = loadConfig();

@@ -4,7 +4,7 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- P1.2 done - next P1.3 (config module, /api/health, logging)
+- P1.3 done - next P1.4 (mode picker, honest errors, no destructive mount sweep)
 
 ## Plan (book chapter 5)
 - P0 gate  : real-world app test -> tag p0-done -> fast-forward main.
@@ -40,8 +40,20 @@
   (qwen3.5:4b, /api routes + token, Node 22, env table, removed false claims: Word/PowerPoint parsing, character streaming, working rag-eval.js);
   <title> Local-LLM, welcome text fixed, unused mockData.js archived to _archive/; CLAUDE.md working-mode line updated; eng.traineddata
   copied to <DATA_DIR>	essdata (original kept; P1.6 switches tesseract to it).
+- 2026-12-12 P1.3 config + health + logging (audit M29, M30, L26, M5, H9):
+  backend/src/config/index.js validates every setting (HOST must be loopback, API_TOKEN 32+, ints/URLs/origins/bool) and exports one frozen
+  object + redacted summary; server.js reads no env itself. GET /api/health (HTTP 200 even when Ollama is down). Startup checks warn with the exact
+  pull command and warm up the chat model (same num_ctx as real chats). Request ids + one log line per request (no query/headers/bodies);
+  all sendError bodies carry requestId. Ollama errors: 503 OLLAMA_DOWN, 502 MODEL_MISSING, 504 TIMEOUT, 502 UPSTREAM; 120 s timeout on chat + embed.
+  Dependencies: cors removed (unused), npm update (express 4.22.3, no major bumps), npm audit --omit=dev = 0 vulnerabilities, script "npm run audit".
+  Proof: security-checks 12/12; health-checks 11/11 (incl. chat model fully on GPU); NUM_CTX=abc and HOST=0.0.0.0 refuse to start naming the variable;
+  Ollama stopped -> /api/health 200 reachable:false, /api/chat 503 OLLAMA_DOWN, and after docker start the same backend process answered (reachable again in ~6 s);
+  CHAT_MODEL=nope:1b -> startup WARNING with pull command, /api/chat 502 MODEL_MISSING.
 
 ## Open / blockers
+- multer is still 1.4.5-lts.2 (last 1.x). npm audit reports 0, but multer 2.5.0 is the current release; a major bump needs an owner decision and an upload re-test.
+- Other routes still return the old string error shape ({ error: "..." }); only sendError routes carry code + requestId. Unify in P1.4.
+- Tesseract still loads eng from backend/ (cwd); OCR_LANG is wired in, offline data folder switch is P1.6.
 - OmniRoute key is stored as user variable OMNIROUTE_API_KEY (existing key reused 2026-12-06); rotating it is optional.
 - History rewrite to drop old node_modules from git history (book 12.5) - not done, owner decision.
 - backend/rag-eval.js is out of date (old /chat URL, no token); rebuild in P2.
@@ -63,3 +75,6 @@
 | 2026-12-06 | P1.1 security-check script draft | local (qwen3.5:4b) | partly useful: right skeleton, 5 bugs fixed by Claude (URLs, wrong method, unused checks) |
 | 2026-12-12 | P1.2 notices table | local-coder | ok, 12/12 rows matched the JSON, used as-is (42 s) |
 | 2026-12-12 | P1.2 README setup draft, intro polish | none | skipped: setup written from verified facts (package.json scripts, vite.config.js, server.js); intro polish optional |
+| 2026-12-12 | P1.3 config module draft | local-coder | rejected as code, rewritten by Claude: `export const config = config` redeclared, crashed on unset vars (.toLowerCase of undefined), token never validated + hard-coded "32 chars", "12abc" accepted, no origin/port/lang validation. Kept only the helper-function idea (57 s) |
+| 2026-12-12 | P1.3 health-checks.mjs draft | local (qwen3.5:4b) | fixed by Claude: right checks and PASS/FAIL skeleton, but unanchored token regex, no exit when token missing, 6 repeated health calls instead of one, no timeout on warm-up (73 s) |
+| 2026-12-12 | P1.3 commit message | local (qwen3.5:4b) | used with small edits (12 s) |

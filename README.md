@@ -245,6 +245,7 @@ All endpoints are under `/api` and need the header `Authorization: Bearer <API_T
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| `GET` | `/api/health` | Status of Ollama, both models, the data folder (always HTTP 200; check `ok`) |
 | `GET` | `/api/chats` | List all saved chat sessions |
 | `GET` | `/api/chats/:id` | Get a specific chat with full message history |
 | `POST` | `/api/chats` | Create a new chat session |
@@ -325,7 +326,13 @@ Set these in `backend/.env` (template: `backend/.env.example`).
 | `NUM_PREDICT` | `2048` | Max tokens generated per reply |
 | `KEEP_ALIVE` | `30m` | How long Ollama keeps models loaded |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API |
-| `RAG_DEBUG` | `0` | Set to `1` to enable global RAG debug logging |
+| `HOST` | `127.0.0.1` | Listen address. Only `127.0.0.1`, `::1` or `localhost` are accepted |
+| `OLLAMA_TIMEOUT_MS` | `120000` | Give up on an Ollama request after this many ms |
+| `OCR_LANG` | `eng` | OCR language for images |
+| `MAX_UPLOAD_MB` | `10` | Largest single upload in MB |
+| `RAG_DEBUG` | `0` | Set to `1` (or `true`) to enable global RAG debug logging |
+
+A wrong value (for example `NUM_CTX=abc`) stops the backend at startup with a message naming the variable.
 
 ---
 
@@ -371,7 +378,7 @@ This profile is injected into every system prompt. The built-in mode prompts are
 
 ## 📌 Project status
 
-P0 and P1.1 done; see `docs/STATUS.md` for progress.
+P0, P1.1, P1.2 and P1.3 done; see `docs/STATUS.md` for progress.
 
 ---
 

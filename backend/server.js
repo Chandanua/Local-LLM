@@ -6,38 +6,30 @@ import multer from 'multer';
 import pdfParse from 'pdf-parse';
 import Tesseract from 'tesseract.js';
 
-// --- Minimal config (P0.1). Full config module comes in P1. ---
-function readPositiveInt(name, fallback) {
-  const raw = process.env[name];
-  if (raw === undefined || raw === '') return fallback;
-  const n = Number.parseInt(raw, 10);
-  if (!Number.isInteger(n) || n <= 0 || String(n) !== String(raw).trim()) {
-    throw new Error(`Invalid ${name}="${raw}": expected a positive integer`);
-  }
-  return n;
-}
-const OLLAMA_HOST = (process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/+$/, '');
-const CHAT_MODEL = process.env.CHAT_MODEL || 'qwen3.5:4b';
-const EMBED_MODEL = process.env.EMBED_MODEL || 'embeddinggemma';
-const DATA_DIR = process.env.DATA_DIR || 'D:\\LLM storage';
-const NUM_CTX = readPositiveInt('NUM_CTX', 32768);
-const NUM_PREDICT = readPositiveInt('NUM_PREDICT', 2048);
-const KEEP_ALIVE = process.env.KEEP_ALIVE || '30m';
+import { config, redactedSummary } from './src/config/index.js';
+import { getHealth, runStartupChecks } from './src/health.js';
+import { mapOllamaError, mapOllamaHttpError } from './src/ollama-errors.js';
 
-// --- P1.1 security settings ---
-const PORT = readPositiveInt('PORT', 3001);
-const API_TOKEN = process.env.API_TOKEN || '';
-if (API_TOKEN.length < 32) {
-  throw new Error('API_TOKEN is missing or shorter than 32 characters. Set it in backend/.env (see backend/.env.example).');
-}
+// All settings come from the validated config module (P1.3); server.js reads no environment variables itself.
+const {
+  host: HOST,
+  port: PORT,
+  apiToken: API_TOKEN,
+  ollamaHost: OLLAMA_HOST,
+  chatModel: CHAT_MODEL,
+  embedModel: EMBED_MODEL,
+  dataDir: DATA_DIR,
+  numCtx: NUM_CTX,
+  numPredict: NUM_PREDICT,
+  keepAlive: KEEP_ALIVE,
+  ollamaTimeoutMs: OLLAMA_TIMEOUT_MS,
+  ocrLang: OCR_LANG,
+  maxUploadMb: MAX_UPLOAD_MB,
+  ragDebug: RAG_DEBUG,
+} = config;
 const API_TOKEN_BUF = Buffer.from(API_TOKEN);
-const ALLOWED_ORIGINS = new Set(
-  (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-);
-const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const ALLOWED_ORIGINS = new Set(config.allowedOrigins);
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isUuid(id) {
@@ -45,7 +37,7 @@ function isUuid(id) {
 }
 
 function sendError(res, status, code, message) {
-  return res.status(status).json({ error: { code, message } });
+  return res.status(status).json({ error: { code, message, requestId: res.locals?.requestId } });
 }
 
 function httpError(status, code, message) {
@@ -60,12 +52,33 @@ const app = express();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB per file
+    fileSize: MAX_UPLOAD_MB * 1024 * 1024, // per file
     files: 10,
   },
 });
 
 app.disable('x-powered-by');
+
+// --- P1.3 request log (first middleware). One line per request: id, method, path (no query string),
+// status, duration. Headers, bodies and the query string are never logged (they can hold secrets).
+app.use((req, res, next) => {
+  const id = crypto.randomUUID().slice(0, 8);
+  res.locals.requestId = id;
+  const started = process.hrtime.bigint();
+  const logPath = req.originalUrl.split('?')[0];
+  let finished = false;
+  res.on('finish', () => {
+    finished = true;
+    const ms = Number((process.hrtime.bigint() - started) / 1000000n);
+    console.log(`[req ${id}] ${req.method} ${logPath} ${res.statusCode} ${ms}ms`);
+  });
+  res.on('close', () => {
+    if (finished) return;
+    const ms = Number((process.hrtime.bigint() - started) / 1000000n);
+    console.log(`[req ${id}] ${req.method} ${logPath} aborted ${ms}ms`);
+  });
+  next();
+});
 
 // --- P1.1 security gate (audit H1). Order: Host, Origin, token. Only our own frontend (through the
 // Vite proxy, which adds the token) and local tools that know the token can use the API.
@@ -292,7 +305,7 @@ const MAX_RAG_DOCUMENTS = 1000;
 const EMBEDDING_MODEL = EMBED_MODEL;
 const INITIAL_RETRIEVAL_K = 10;
 const FINAL_CONTEXT_CHUNKS = 4;
-const GLOBAL_RAG_DEBUG = process.env.RAG_DEBUG === '1';
+const GLOBAL_RAG_DEBUG = RAG_DEBUG;
 const RAG_CONFIDENCE_THRESHOLD = 0.35;
 
 // Audit H2: only UUID ids, and the resolved path must stay inside CHATS_ROOT.
@@ -634,7 +647,7 @@ async function extractTextFromFile(file) {
 
   if (mime.startsWith('image/')) {
     try {
-      const result = await Tesseract.recognize(file.buffer, 'eng');
+      const result = await Tesseract.recognize(file.buffer, OCR_LANG);
       if (result?.data?.text) {
         return result.data.text;
       }
@@ -976,6 +989,7 @@ async function embedTexts(texts) {
       keep_alive: KEEP_ALIVE,
       options: { num_gpu: 0 },
     }),
+    signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -1512,6 +1526,11 @@ async function buildRagContext(chatId, question, { debug = false } = {}) {
   }
 }
 
+// P1.3: a dependency being down is reported in the body, never as a 5xx.
+app.get('/api/health', asyncRoute(async (req, res) => {
+  res.json(await getHealth(config));
+}));
+
 app.get('/api/chats', (req, res) => {
   try {
     const summaries = listChatSummaries();
@@ -1759,20 +1778,21 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
         keep_alive: KEEP_ALIVE,
         options: { num_ctx: NUM_CTX, num_predict: NUM_PREDICT, temperature: 0.3 },
       }),
+      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
     });
 
     if (!ollamaRes.ok) {
       const text = await ollamaRes.text().catch(() => '');
-      return res
-        .status(502)
-        .json({ error: `Ollama error: HTTP ${ollamaRes.status}${text ? ` - ${text}` : ''}` });
+      console.error(`[chat ${res.locals.requestId}] Ollama HTTP ${ollamaRes.status}: ${text.slice(0, 300)}`);
+      const m = mapOllamaHttpError(ollamaRes.status, text, CHAT_MODEL);
+      return sendError(res, m.status, m.code, m.message);
     }
 
     const data = await ollamaRes.json();
     const reply = data?.message?.content;
 
     if (typeof reply !== 'string') {
-      return res.status(502).json({ error: 'Ollama response missing message.content' });
+      return sendError(res, 502, 'UPSTREAM', 'Ollama response missing message.content');
     }
 
     if (chatId) {
@@ -1816,7 +1836,11 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
 
     return res.json(responsePayload);
   } catch (err) {
-    return res.status(502).json({ error: `Failed to reach Ollama: ${err?.message ?? 'Unknown error'}` });
+    // Errors we threw on purpose (httpError) keep their own status and code.
+    if (Number.isInteger(err?.status) && typeof err?.code === 'string') throw err;
+    console.error(`[chat ${res.locals.requestId}] failed:`, err, 'cause:', err?.cause);
+    const m = mapOllamaError(err);
+    return sendError(res, m.status, m.code, m.message);
   }
 }));
 
@@ -1832,7 +1856,7 @@ app.use((err, req, res, next) => {
   if (err?.type === 'entity.too.large') { status = 413; code = 'PAYLOAD_TOO_LARGE'; }
   else if (err?.type === 'entity.parse.failed') { status = 400; code = 'BAD_REQUEST'; }
   else if (err instanceof multer.MulterError) { status = 400; code = err.code; }
-  if (status >= 500) console.error('[error]', req.method, req.path, err);
+  if (status >= 500) console.error(`[error ${res.locals?.requestId}]`, req.method, req.path, err);
   const message = status >= 500 ? 'Internal server error' : String(err?.message || 'Bad request');
   return sendError(res, status, String(code), message);
 });
@@ -1841,8 +1865,9 @@ process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
 });
 
-// Audit H1: listen on loopback only, never on the Wi-Fi/LAN interfaces.
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Backend listening on http://127.0.0.1:${PORT} (loopback only, token required)`);
-  console.log(`[config] chat=${CHAT_MODEL} embed=${EMBED_MODEL} ollama=${OLLAMA_HOST} num_ctx=${NUM_CTX} data=${DATA_DIR}`);
+// Audit H1: config refuses any HOST that is not loopback, so this never listens on the Wi-Fi/LAN interfaces.
+app.listen(PORT, HOST, () => {
+  console.log(`Backend listening on http://${HOST}:${PORT} (loopback only, token required)`);
+  console.log('[config]', JSON.stringify(redactedSummary(config)));
+  runStartupChecks(config).catch((err) => console.error('[startup] checks failed:', err));
 });
