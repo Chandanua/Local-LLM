@@ -4,7 +4,12 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- P1.3 done - next P1.4 (mode picker, honest errors, no destructive mount sweep)
+- Master A: P1.4 done; P1.5 (do not lose data) next.
+
+## Master A progress (P1.4 - P1.6)
+- Part A (P1.4) DONE - commit 6983622.
+- Part B (P1.5) not started.
+- Part C (P1.6) not started.
 
 ## Plan (book chapter 5)
 - P0 gate  : real-world app test -> tag p0-done -> fast-forward main.
@@ -49,10 +54,15 @@
   Proof: security-checks 12/12; health-checks 11/11 (incl. chat model fully on GPU); NUM_CTX=abc and HOST=0.0.0.0 refuse to start naming the variable;
   Ollama stopped -> /api/health 200 reachable:false, /api/chat 503 OLLAMA_DOWN, and after docker start the same backend process answered (reachable again in ~6 s);
   CHAT_MODEL=nope:1b -> startup WARNING with pull command, /api/chat 502 MODEL_MISSING.
+- 2026-12-12 P1.4 frontend correctness + one error shape (audit H7, M6, L16, L19, L17) - 6983622:
+  mode picker wired App -> ChatWindow -> ChatInput and kept per chat; /api/chat returns the persona used (all 5 option keys exist in
+  DEV_MODE_PROMPTS); failed send = error row + Retry under the user message, no fake assistant message; mount-time DELETE sweep and
+  "?? chats[0]" removed; health banner (30 s poll); 11 old-style errors now use sendError; sidebar "Local-LLM" (was invisible: removed animate-shimmer).
+  Proof (test backend, port 3002, temp data): security 12/12, health 11/11, p1-4-checks 8/8, npm run build ok, headless Edge UI run 17/17.
 
 ## Open / blockers
 - multer is still 1.4.5-lts.2 (last 1.x). npm audit reports 0, but multer 2.5.0 is the current release; a major bump needs an owner decision and an upload re-test.
-- Other routes still return the old string error shape ({ error: "..." }); only sendError routes carry code + requestId. Unify in P1.4.
+- UI: the centre heading "Start a new chat" is invisible (.animate-shimmer overrides bg-clip-text, present since the initial commit). Not fixed: outside P1.4.
 - Tesseract still loads eng from backend/ (cwd); OCR_LANG is wired in, offline data folder switch is P1.6.
 - OmniRoute key is stored as user variable OMNIROUTE_API_KEY (existing key reused 2026-12-06); rotating it is optional.
 - History rewrite to drop old node_modules from git history (book 12.5) - not done, owner decision.
@@ -78,3 +88,7 @@
 | 2026-12-12 | P1.3 config module draft | local-coder | rejected as code, rewritten by Claude: `export const config = config` redeclared, crashed on unset vars (.toLowerCase of undefined), token never validated + hard-coded "32 chars", "12abc" accepted, no origin/port/lang validation. Kept only the helper-function idea (57 s) |
 | 2026-12-12 | P1.3 health-checks.mjs draft | local (qwen3.5:4b) | fixed by Claude: right checks and PASS/FAIL skeleton, but unanchored token regex, no exit when token missing, 6 repeated health calls instead of one, no timeout on warm-up (73 s) |
 | 2026-12-12 | P1.3 commit message | local (qwen3.5:4b) | used with small edits (12 s) |
+| 2026-12-12 | P1.4 readApiError helper (spec only) | free-auto (gpt-oss-20b) | used with one fix: object error lacking code/message no longer prints raw JSON (3 s) |
+| 2026-12-12 | P1.4 status banner component (spec only) | free-auto (gpt-oss-20b) | used, restyled to the app colours, React import dropped (2 s) |
+| 2026-12-12 | P1.4 check script draft | local (qwen3.5:4b) | rejected, rewritten: import of non-existent node:fetch, const reassigned, double-encoded body, wrong App.jsx path, docker restart not in finally (35 s) |
+| 2026-12-12 | P1.4 commit message | local (qwen3.5:4b) | fixed: returned one long bullet instead of lines (6 s) |
