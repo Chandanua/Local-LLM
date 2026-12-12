@@ -1,8 +1,8 @@
 # 🧠 Local-LLM — Private AI Chat Assistant
 
-A **fully local, privacy-first AI chat application** powered by [Ollama](https://ollama.com) and the Llama 3 8B model. No cloud APIs, no data leaves your machine — your conversations stay yours.
+A **fully local, privacy-first AI chat application** powered by [Ollama](https://ollama.com) and the Qwen3.5 4B model. The app itself calls no cloud APIs and no data leaves your machine — your conversations stay yours.
 
-Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM delivers a polished ChatGPT-style experience that runs entirely on your hardware.
+Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM delivers a ChatGPT-style experience that runs on your own hardware. It is a work in progress: a private local assistant that is being grown step by step.
 
 ---
 
@@ -11,11 +11,11 @@ Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM deli
 ### 💬 Conversational Chat
 - **Persistent chat history** — Conversations are saved to disk as JSON files and survive server restarts.
 - **Multi-chat support** — Create, rename, switch between, and delete chat sessions via a sidebar.
-- **Typing animation** — Assistant responses stream in character-by-character for a natural feel.
+- **Typing animation** — The reply is generated in full first, then shown with a typing animation. Real token streaming is not built yet.
 - **Context-aware** — Maintains a rolling history window (last 20 messages) so the model remembers what you discussed.
 
 ### 🎭 Developer Modes
-Switch between **five personality modes** to get the kind of help you need:
+The backend has **five personality modes**. The mode picker in the UI has a known bug (audit H7, fix planned in P1.4).
 
 | Mode | Personality | Best For |
 |------|-------------|----------|
@@ -32,10 +32,10 @@ Upload documents and ask questions grounded in their content:
   - 📄 **PDFs** — Extracted via `pdf-parse`
   - 🖼️ **Images** — OCR via `Tesseract.js` (screenshots, scanned docs)
   - 💻 **Code files** — `.js`, `.ts`, `.py`, `.java`, `.go`, `.rs`, `.rb`, `.php`, `.html`, `.css`, `.json`, `.sql`, `.sh`, and more
-  - 📝 **Documents** — `.txt`, `.md`, `.doc`, `.docx`, `.ppt`, `.pptx`
+  - 📝 **Documents** — `.txt` and `.md` (Word and PowerPoint files are not parsed yet)
 - **Smart chunking** — Content is split differently based on file type (code is grouped by function/class, documents by paragraph, OCR by cleaned lines).
 - **Hybrid retrieval** — Combines vector similarity (via Ollama embeddings) with keyword scoring for more accurate results.
-- **Confidence threshold** — If retrieval quality is too low, the system honestly says "I don't have enough information" instead of hallucinating.
+- **Confidence threshold** — If retrieval quality is too low, the system says "I don't have enough reliable information" instead of answering from weak matches.
 - **Multi-file upload** — Attach up to 10 files (10 MB each) in a single upload.
 
 ### 🎤 Voice Input
@@ -45,7 +45,8 @@ Upload documents and ask questions grounded in their content:
 - **Screen capture** — Take a screenshot directly from the chat input, which is then OCR'd and indexed for RAG.
 
 ### 🔒 Fully Local & Private
-- All processing happens on `localhost` — no external API calls.
+- All processing happens on `localhost` — the app makes no external API calls.
+- The API listens only on `127.0.0.1` and every `/api` request needs a secret token.
 - Chat history is stored as plain JSON files on your local drive.
 - Embeddings are generated locally via Ollama.
 
@@ -57,8 +58,10 @@ Upload documents and ask questions grounded in their content:
 Local-LLM/
 ├── backend/                 # Node.js + Express API server
 │   ├── server.js            # Main server — chat, RAG, file upload, history
-│   ├── rag-eval.js          # Dev-only RAG evaluation harness
-│   ├── eng.traineddata      # Tesseract OCR language data (English)
+│   ├── rag-eval.js          # Old RAG evaluation harness (out of date, see below)
+│   ├── eval/                # Measurement and security-check scripts
+│   ├── .env.example         # Settings template (copy to .env)
+│   ├── eng.traineddata      # Tesseract OCR language data (local copy, not in git)
 │   └── package.json
 │
 ├── frontend/                # React + Vite SPA
@@ -72,13 +75,15 @@ Local-LLM/
 │   │   │   ├── ChatInput.jsx    # Input bar — text, files, voice, modes
 │   │   │   ├── MessageBubble.jsx# Individual message rendering
 │   │   │   └── MessageList.jsx  # Scrollable message container
-│   │   └── data/
-│   │       └── mockData.js      # Sample data for development
-│   ├── vite.config.js       # Vite config with API proxy
+│   ├── vite.config.js       # Vite config with API proxy (adds the token)
 │   ├── tailwind.config.cjs  # TailwindCSS configuration
 │   ├── postcss.config.cjs   # PostCSS configuration
 │   └── package.json
 │
+├── docs/                    # STATUS.md (progress) and worker log
+├── tools/                   # worker.mjs - helper for free AI workers (development only)
+├── LICENSE
+├── THIRD_PARTY_NOTICES.md
 └── README.md
 ```
 
@@ -87,8 +92,9 @@ Local-LLM/
 ```
 ┌──────────────┐     HTTP      ┌──────────────┐     HTTP      ┌──────────────┐
 │   Frontend   │ ────────────► │   Backend    │ ────────────► │    Ollama    │
-│  React/Vite  │ ◄──────────── │  Express.js  │ ◄──────────── │  (llama3:8b) │
-│  Port 5173   │    JSON       │  Port 3001   │    JSON       │  Port 11434  │
+│  React/Vite  │ ◄──────────── │  Express.js  │ ◄──────────── │ (qwen3.5:4b) │
+│  Port 5173   │    JSON       │  127.0.0.1   │    JSON       │  Port 11434  │
+│              │               │  Port 3001   │               │              │
 └──────────────┘               └──────┬───────┘               └──────────────┘
                                       │
                                ┌──────┴───────┐
@@ -99,9 +105,9 @@ Local-LLM/
                                └──────────────┘
 ```
 
-1. **Frontend** sends user messages to the backend via `/chat`.
+1. **Frontend** sends user messages to the backend via `/api/chat` (the Vite dev proxy adds the secret token).
 2. **Backend** retrieves conversation history, builds a system prompt based on the selected mode, optionally injects RAG context from uploaded files, and forwards everything to Ollama.
-3. **Ollama** runs the Llama 3 8B model locally and returns the response.
+3. **Ollama** runs the Qwen3.5 4B model locally and returns the response.
 4. **Backend** persists the exchange to disk and sends the reply back to the frontend.
 5. **Frontend** renders the response with a typing animation.
 
@@ -114,7 +120,7 @@ Local-LLM/
 |------------|---------|
 | **Node.js** | Runtime environment |
 | **Express.js** | HTTP API framework |
-| **Ollama** | Local LLM inference (`llama3:8b`) + embeddings (`embeddinggemma`) |
+| **Ollama** | Local LLM inference (`qwen3.5:4b`) + embeddings (`embeddinggemma`) |
 | **pdf-parse** | PDF text extraction |
 | **Tesseract.js** | OCR for image files |
 | **Multer** | Multipart file upload handling |
@@ -135,26 +141,21 @@ Local-LLM/
 
 Before running the project, ensure you have:
 
-1. **Node.js** (v18 or later) — [Download](https://nodejs.org/)
-2. **Ollama** installed and running — [Install Ollama](https://ollama.com/download)
+1. **Node.js** 22 or later — [Download](https://nodejs.org/)
+2. **Ollama** 0.40 or later, running on `127.0.0.1:11434` (Docker or native) — [Install Ollama](https://ollama.com/download)
 3. **Required Ollama models** pulled:
 
 ```bash
-# Pull the chat model
-ollama pull llama3:8b
+# Chat model
+ollama pull qwen3.5:4b
 
-# Pull the embedding model (used for RAG)
+# Embedding model (used for RAG)
 ollama pull embeddinggemma
 ```
 
-4. **Storage directory** — The backend stores chats and profile data at `D:\LLM storage\`. Create this directory if it doesn't exist:
+If Ollama runs in Docker, run the same commands inside the container, for example `docker exec ollama-local ollama pull qwen3.5:4b`.
 
-```bash
-mkdir "D:\LLM storage\chats"
-mkdir "D:\LLM storage\memory"
-```
-
-> **Note:** You can change the storage path by editing `CHATS_ROOT` and `PROFILE_PATH` in `backend/server.js`.
+4. **Storage directory** — Chats and the profile are stored in `D:\LLM storage` by default. Change it with `DATA_DIR` in `backend/.env`. The backend creates the folders it needs.
 
 ---
 
@@ -163,19 +164,54 @@ mkdir "D:\LLM storage\memory"
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/your-username/Local-LLM.git
+git clone https://github.com/Chandanua/Local-LLM.git
 cd Local-LLM
 ```
 
-### 2. Start Ollama
+### 2. Configure the Backend
 
-Make sure the Ollama service is running on `http://localhost:11434`:
+Copy the settings template and set a secret token (32 or more characters). The backend refuses to start without it.
 
 ```bash
-ollama serve
+cd backend
+copy .env.example .env      # Windows (use cp on macOS/Linux)
+```
+
+Generate a token and paste it as `API_TOKEN` in `backend/.env`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
 ### 3. Install & Start the Backend
+
+```bash
+cd backend
+npm install
+npm start
+```
+
+The backend listens on **http://127.0.0.1:3001** only (not on your network) and needs the token for every `/api` request.
+
+### 4. Install & Start the Frontend
+
+Open a new terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend starts on **http://localhost:5173**. Its dev proxy forwards `/api` requests to the backend and adds the token automatically (read from `backend/.env`; it is never put in the browser bundle).
+
+### 5. Open the App
+
+Navigate to **http://localhost:5173** in your browser and start chatting!
+
+---
+
+## 🔌 API Endpoints### 3. Install & Start the Backend
 
 ```bash
 cd backend
@@ -205,16 +241,18 @@ Navigate to **http://localhost:5173** in your browser and start chatting!
 
 ## 🔌 API Endpoints
 
+All endpoints are under `/api` and need the header `Authorization: Bearer <API_TOKEN>`.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/chats` | List all saved chat sessions |
-| `GET` | `/chats/:id` | Get a specific chat with full message history |
-| `POST` | `/chats` | Create a new chat session |
-| `PATCH` | `/chats/:id/title` | Rename a chat session |
-| `DELETE` | `/chats/:id` | Delete a chat session |
-| `POST` | `/chat` | Send a message and receive an AI response |
-| `POST` | `/chat/reset` | Reset the current session (history + RAG) |
-| `POST` | `/upload` | Upload files for RAG indexing |
+| `GET` | `/api/chats` | List all saved chat sessions |
+| `GET` | `/api/chats/:id` | Get a specific chat with full message history |
+| `POST` | `/api/chats` | Create a new chat session |
+| `PATCH` | `/api/chats/:id` | Rename a chat session (body: `{ "title": "..." }`) |
+| `DELETE` | `/api/chats/:id` | Delete a chat session |
+| `POST` | `/api/chat` | Send a message and receive an AI response |
+| `POST` | `/api/chat/reset` | Reset the current session (history + RAG) |
+| `POST` | `/api/upload` | Upload files for RAG indexing |
 
 ### Chat Request Body
 
@@ -254,22 +292,7 @@ Navigate to **http://localhost:5173** in your browser and start chatting!
 
 ## 🧪 RAG Evaluation
 
-A built-in evaluation harness is included for testing RAG retrieval quality:
-
-```bash
-cd backend
-
-# 1. Make sure the backend is running (npm start)
-# 2. Upload your test documents through the UI
-# 3. Run the evaluation
-node rag-eval.js
-```
-
-The script sends predefined questions to the `/chat` endpoint with `ragDebug: true` and checks:
-- Whether the expected source file appears in the results.
-- Whether the answer contains required keywords.
-
-Edit `TEST_CASES` in `rag-eval.js` to add your own test scenarios.
+`backend/rag-eval.js` is an old evaluation harness. It still calls the pre-security `/chat` URL without a token, so it does not work today. A new RAG evaluation is planned for phase P2 (see `docs/STATUS.md`).
 
 ---
 
@@ -280,7 +303,7 @@ Edit `TEST_CASES` in `rag-eval.js` to add your own test scenarios.
 | Constant | Default | Description |
 |----------|---------|-------------|
 | `MAX_RAG_DOCUMENTS` | `1000` | Max in-memory chunks per session |
-| `EMBEDDING_MODEL` | `embeddinggemma` | Ollama embedding model name |
+| `EMBEDDING_MODEL` | `embeddinggemma` | Ollama embedding model name (set with `EMBED_MODEL` in `.env`) |
 | `INITIAL_RETRIEVAL_K` | `10` | Top-K candidates from vector search |
 | `FINAL_CONTEXT_CHUNKS` | `4` | Chunks injected into the prompt |
 | `RAG_CONFIDENCE_THRESHOLD` | `0.35` | Below this, falls back to "I don't know" |
@@ -288,16 +311,27 @@ Edit `TEST_CASES` in `rag-eval.js` to add your own test scenarios.
 
 ### Environment Variables
 
+Set these in `backend/.env` (template: `backend/.env.example`).
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | `3001` | Backend server port |
+| `API_TOKEN` | none (required) | Secret token, 32+ characters, sent as `Authorization: Bearer ...` |
+| `PORT` | `3001` | Backend port (loopback only) |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server URL |
+| `CHAT_MODEL` | `qwen3.5:4b` | Chat model |
+| `EMBED_MODEL` | `embeddinggemma` | Embedding model (runs on CPU) |
+| `DATA_DIR` | `D:\LLM storage` | Folder for chats and profile |
+| `NUM_CTX` | `32768` | Context window tokens |
+| `NUM_PREDICT` | `2048` | Max tokens generated per reply |
+| `KEEP_ALIVE` | `30m` | How long Ollama keeps models loaded |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API |
 | `RAG_DEBUG` | `0` | Set to `1` to enable global RAG debug logging |
 
 ---
 
 ## 📁 Data Storage
 
-All data is stored locally on your machine:
+All data is stored locally on your machine, in `DATA_DIR` (default `D:\LLM storage`):
 
 ```
 D:\LLM storage\
@@ -310,7 +344,7 @@ D:\LLM storage\
 
 ### Profile Memory
 
-The system maintains a persistent profile at `D:\LLM storage\memory\profile.json`:
+The backend keeps a profile file at `<DATA_DIR>\memory\profile.json`. It is created with defaults on first start; you can edit it by hand. The model does not learn or update it by itself:
 
 ```json
 {
@@ -321,7 +355,7 @@ The system maintains a persistent profile at `D:\LLM storage\memory\profile.json
 }
 ```
 
-This profile is injected into every system prompt so the AI maintains a consistent personality across sessions.
+This profile is injected into every system prompt. The built-in mode prompts are currently written for the owner and address the user as "Chandan"; making that configurable is future work.
 
 ---
 
@@ -335,9 +369,15 @@ This profile is injected into every system prompt so the AI maintains a consiste
 
 ---
 
+## 📌 Project status
+
+P0 and P1.1 done; see `docs/STATUS.md` for progress.
+
+---
+
 ## 📄 License
 
-This project is open source and available under the [MIT License](LICENSE).
+MIT covers this repository's code. Models and language data are under their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 

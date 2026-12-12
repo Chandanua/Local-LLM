@@ -1,10 +1,10 @@
 # STATUS - Local-LLM
 
 ## Mode (from 2026-12-06)
-- No CLI. Claude (owner's chat) is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs.
+- From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- P1.1 done (2026-12-06). Next: P1.2 clean repo, then P1.3 config module + /api/health.
+- P1.2 done - next P1.3 (config module, /api/health, logging)
 
 ## Plan (book chapter 5)
 - P0 gate  : real-world app test -> tag p0-done -> fast-forward main.
@@ -35,8 +35,16 @@
   Proof: backend/eval/security-checks.mjs 12/12 PASS; weak token refused; netstat shows only 127.0.0.1:3001;
   proxy GET 200 and upload ok; browser chat answered through the proxy.
 
+- 2026-12-12 P1.2 repo clean-up (audit M28, M4 part 1, L25, L35, L17): LICENSE (MIT) + "license" in both package.json; THIRD_PARTY_NOTICES.md
+  (models: qwen3.5:4b Apache-2.0, embeddinggemma Gemma Terms of Use; 12 npm packages checked against node_modules); README made truthful
+  (qwen3.5:4b, /api routes + token, Node 22, env table, removed false claims: Word/PowerPoint parsing, character streaming, working rag-eval.js);
+  <title> Local-LLM, welcome text fixed, unused mockData.js archived to _archive/; CLAUDE.md working-mode line updated; eng.traineddata
+  copied to <DATA_DIR>	essdata (original kept; P1.6 switches tesseract to it).
+
 ## Open / blockers
-- Owner: create a new OmniRoute key, save it as user variable OMNIROUTE_API_KEY; then Claude updates pal config; then owner deletes the old key.
+- OmniRoute key is stored as user variable OMNIROUTE_API_KEY (existing key reused 2026-12-06); rotating it is optional.
+- History rewrite to drop old node_modules from git history (book 12.5) - not done, owner decision.
+- backend/rag-eval.js is out of date (old /chat URL, no token); rebuild in P2.
 - DISPROVEN: ports exposed to the LAN. ollama-local and omniroute publish only on 127.0.0.1.
 - UNPROVEN: qwen3.5:4b speed varied 33 vs 51 tok/s between two rounds at the same settings.
 - Free RAM often under 3 GB (WSL/Docker VM ~7 GB). Consider a WSL memory limit (owner decision).
@@ -53,3 +61,5 @@
 | 2026-12-06 | worker.mjs smoke test | local, local-coder | ok (8 s, 11 s); cloud gate blocked code + IP as intended |
 | 2026-12-06 | cloud worker test | free-auto, gemini | ok (1-3 s) after raising cloud max_tokens (thinking models) |
 | 2026-12-06 | P1.1 security-check script draft | local (qwen3.5:4b) | partly useful: right skeleton, 5 bugs fixed by Claude (URLs, wrong method, unused checks) |
+| 2026-12-12 | P1.2 notices table | local-coder | ok, 12/12 rows matched the JSON, used as-is (42 s) |
+| 2026-12-12 | P1.2 README setup draft, intro polish | none | skipped: setup written from verified facts (package.json scripts, vite.config.js, server.js); intro polish optional |

@@ -81,8 +81,7 @@ export default function ChatWindow({
                   Start a new chat
                 </h2>
                 <p className="mb-6 text-sm">
-                  This is a purely frontend mock of a ChatGPT-like interface. Try one of these
-                  prompts:
+                  Your private assistant, running on this laptop. Try one of these prompts:
                 </p>
                 <div className="grid gap-3 text-left text-sm md:grid-cols-2">
                   {[

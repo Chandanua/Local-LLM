@@ -10,3 +10,4 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-06T17:16:42.164Z,gemini,gemini-3-flash-preview,true,2717,54,124,210,
 2026-12-06T17:16:43.421Z,free-auto,openai/gpt-oss-20b,true,1151,56,151,141,
 2026-12-06T17:19:14.297Z,local,qwen3.5:4b,true,37462,1845,4012,1258,
+2026-12-12T09:35:52.272Z,local-coder,qwen2.5-coder:7b,true,42309,1513,976,294,

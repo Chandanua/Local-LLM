@@ -1,7 +1,7 @@
 # Local-LLM: rules for Claude Code
 
 ## Working mode (from 2026-12-06)
-- No CLI sessions for this project. Claude (the owner's claude.ai chat, Opus) is brain AND builder: it plans, edits, tests and commits directly on the laptop.
+- From 2026-12-12 the owner may use Claude Code CLI sessions again, or the claude.ai chat. In both, call free workers with node tools/worker.mjs (preferred; works with Windows paths). pal is optional.
 - Free workers are called with tools/worker.mjs (metadata logged to docs/worker-log.csv):
   - --to local = qwen3.5:4b on our GPU (default; private, may see code). --to local-coder = qwen2.5-coder:7b.
   - --to free-auto / --to gemini = OmniRoute free cloud models. Plain text only: a built-in gate blocks code, keys and IPs.
