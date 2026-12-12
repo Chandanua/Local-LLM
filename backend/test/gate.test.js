@@ -91,4 +91,10 @@ describe('contextMessage', () => {
     expect(contextMessage('not-covered', 'ignored')).not.toContain('ignored');
     expect(contextMessage('no-files', 'ignored')).toMatch(/no files are attached/);
   });
+
+  it('not-covered names the searched files, at most five', () => {
+    expect(contextMessage('not-covered', '', { fileNames: ['a.pdf', 'b.md'] })).toContain('(a.pdf, b.md)');
+    const many = ['1', '2', '3', '4', '5', '6', '7'].map((n) => `${n}.txt`);
+    expect(contextMessage('not-covered', '', { fileNames: many })).toContain('5.txt and 2 more');
+  });
 });

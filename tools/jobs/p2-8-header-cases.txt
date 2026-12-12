@@ -1,0 +1,7 @@
+You help test a function that decides whether ONE line of source code starts a function, method, class or route handler.
+Give 16 lines that SHOULD count as a header and 16 lines that should NOT. Mix JavaScript, TypeScript, Python, Go, Rust, Java and C#.
+Positive examples must include: an async arrow function assigned to a const, an Express route like app.get('/users', ...), a Python method inside a class (indented), a Go method with a receiver, a Rust pub fn, a Java public static method, a JS class getter, a TypeScript method with a return type.
+Negative examples must include: if, else if, for, while, switch, catch, try, a plain function call ending with a semicolon, a return statement, a variable holding a number in parentheses, a comment that mentions function, a Python if/elif, a JS test call like it('works', () => {.
+Answer ONLY as two plain lists in this exact format, one line of code per row, no explanations:
+HEADER: <line> => <name>
+NOT: <line>

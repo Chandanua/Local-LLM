@@ -107,9 +107,10 @@ export function loadConfig(env = process.env) {
     tessdataDir: path.resolve(str(env, 'TESSDATA_DIR', path.join(dataDir, 'tessdata'))),
     maxUploadMb: int(env, 'MAX_UPLOAD_MB', 10),
     ragDebug: bool(env, 'RAG_DEBUG', false),
-    // P2.7: top raw cosine needed before document chunks are injected. 0.28 comes from the P2.6 baseline:
-    // fewer than 10% of out-of-scope questions score above it (see backend/eval/results).
-    ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.28),
+    // P2.7: top raw cosine needed before document chunks are injected. Rule (book P2.7): fewer than 10% of the
+    // eval's out-of-scope questions may score above it. P2.6 baseline max 0.277 -> 0.28; after the P2.8 chunkers
+    // max 0.287 -> 0.29. Re-derive after every retrieval change (see backend/eval/results).
+    ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.29),
   };
   return Object.freeze(cfg);
 }

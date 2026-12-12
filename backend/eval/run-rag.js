@@ -101,6 +101,10 @@ function print(result) {
   console.log(`out of scope (n=${out.n}) top cosine min/median/max = ${show(out.topCosine.min)} / ${show(out.topCosine.median)} / ${show(out.topCosine.max)}`);
   console.log(`in scope       top cosine min/median/max = ${show(result.inScope.topCosine.min)} / ${show(result.inScope.topCosine.median)} / ${show(result.inScope.topCosine.max)}`);
   console.log(`suggested minimum confidence (top cosine, < 10% of out-of-scope above it) = ${show(out.suggestedMinConfidence)}`);
+  if (result.gate) {
+    const g = result.gate;
+    console.log(`gate in use: RAG_MIN_CONFIDENCE=${show(g.ragMinConfidence)}  out-of-scope above it: ${g.outOfScopeAbove}/${out.n}  in-scope below it: ${g.inScopeBelow}`);
+  }
 }
 
 async function main() {
@@ -156,6 +160,10 @@ async function main() {
       },
       cases: results,
     };
+    // P2.7: the gate threshold the backend used, and how many questions of each kind pass it.
+    const inUse = results.find((c) => typeof c.threshold === 'number')?.threshold ?? null;
+    const passing = (list) => (inUse === null ? null : list.filter((c) => (c.topCosine ?? -1) >= inUse).length);
+    result.gate = { ragMinConfidence: inUse, outOfScopeAbove: passing(outOfScope), inScopeBelow: inUse === null ? null : inScope.length - passing(inScope) };
 
     const dir = path.join(HERE, 'results');
     mkdirSync(dir, { recursive: true });

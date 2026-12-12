@@ -32,20 +32,20 @@ const MAX_HISTORY_MESSAGES = 1000;
 //
 // MAX_RAG_DOCUMENTS:
 //   Upper bound on in-memory chunks per session. Higher values increase recall
-//   but also memory usage. Safe range: 200Ã¢â‚¬â€œ2000.
+//   but also memory usage. Safe range: 200-2000.
 //
 // INITIAL_RETRIEVAL_K:
 //   Depth of the first-stage vector search. Too low misses candidates; too high
-//   wastes work on weak matches. Safe range: 5Ã¢â‚¬â€œ20.
+//   wastes work on weak matches. Safe range: 5-20.
 //
 // FINAL_CONTEXT_CHUNKS:
 //   How many chunks are actually injected into the prompt. More chunks give
 //   more context but also increase prompt length and risk of dilution.
-//   Safe range: 2Ã¢â‚¬â€œ6.
+//   Safe range: 2-6.
 //
 // RAG_MIN_CONFIDENCE (config, P2.7):
 //   Below this top cosine, a document-directed question is told "your files do not cover this".
-//   Set from the P2.6 baseline; re-run eval:rag before changing it. Default 0.28.
+//   Set from the eval's out-of-scope questions; re-run eval:rag before changing it. Default 0.29 (P2.8).
 //
 // EMBEDDING_MODEL:
 //   Name of the Ollama embedding model. Changing this will change behaviour
@@ -58,6 +58,13 @@ const FINAL_CONTEXT_CHUNKS = 4;
 // Types we cannot read yet. Reading them as text would index garbage.
 const UNSUPPORTED_EXT = /\.(docx?|pptx?|xlsx?|od[tsp]|zip|rar|7z|gz|tar|exe|dll|msi|bin|iso|mp3|wav|mp4|mov|avi|mkv)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i;
+
+// The citation label of a chunk. Indexes built before P2.8 have no label, so it is rebuilt from the old fields.
+function chunkLabel(meta, index) {
+  if (meta.label) return meta.label;
+  if (meta.fileName && typeof meta.chunkIndex === 'number') return `${meta.fileName} #${meta.chunkIndex + 1}`;
+  return meta.fileName || `snippet #${index + 1}`;
+}
 
 function sendError(res, status, code, message) {
   return res.status(status).json({ error: { code, message, requestId: res.locals?.requestId } });
@@ -179,8 +186,21 @@ export function createApp(config) {
 
     if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
       try {
-        const data = await pdfParse(file.buffer);
-        return { text: typeof data?.text === 'string' ? data.text : '' };
+        // pdf-parse's own page renderer, but the text is kept per page so chunks carry page numbers (M25).
+        const pages = [];
+        const pagerender = async (pageData) => {
+          const content = await pageData.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
+          let lastY;
+          let text = '';
+          for (const item of content.items) {
+            text += lastY === item.transform[5] || !lastY ? item.str : `\n${item.str}`;
+            lastY = item.transform[5];
+          }
+          pages[(pageData.pageNumber ?? pages.length + 1) - 1] = text;
+          return text;
+        };
+        const data = await pdfParse(file.buffer, { pagerender });
+        return { text: typeof data?.text === 'string' ? data.text : '', pages: Array.from(pages, (p) => p ?? '') };
       } catch (err) {
         console.error('[rag] Failed to parse PDF', name, err?.message ?? err);
         return { status: 'failed', warning: 'This PDF could not be read' };
@@ -273,6 +293,7 @@ export function createApp(config) {
       const chunkObjects = chunkBySourceKind(extracted.text, {
         sourceKind,
         fileName: file.originalname,
+        pages: extracted.pages,
       });
       if (!chunkObjects.length) {
         report.status = 'empty';
@@ -295,6 +316,11 @@ export function createApp(config) {
           chunkIndex: i,
           sourceKind,
           functionName: chunk.functionName || null,
+          // P2.8: citation label ("<file> p.3", "<file> L10-L42", "<file> #2"), where it came from, and a hash.
+          label: chunk.label,
+          page: chunk.page ?? null,
+          lines: chunk.lines ?? null,
+          sha256: chunk.sha256,
           indexedAt,
         });
       }
@@ -474,22 +500,20 @@ export function createApp(config) {
       const parts = final.map((entry, index) => {
         const { doc } = entry;
         const meta = doc.metadata || {};
-        const labels = [];
-        if (meta.fileName) labels.push(meta.fileName);
-        if (typeof meta.chunkIndex === 'number') labels.push(`chunk #${meta.chunkIndex + 1}`);
-        const label = labels.length ? labels.join(' / ') : `snippet #${index + 1}`;
-        return `Source ${index + 1} [${label}]:\n${doc.text}`;
+        return `Source ${index + 1} [${chunkLabel(meta, index)}]:\n${doc.text}`;
       });
 
       const sources = final.map((entry) => {
         const meta = entry.doc.metadata || {};
+        // (This used to end with a double-encoded "..." character that showed as garbage in the Sources panel.)
         const preview = entry.doc.text.length > 260
-          ? `${entry.doc.text.slice(0, 260)}Ã¢â‚¬Â¦`
+          ? `${entry.doc.text.slice(0, 260)}…`
           : entry.doc.text;
 
         return {
           fileId: meta.fileId || null,
           chunkId: entry.doc.id,
+          label: chunkLabel(meta, 0),
           file: meta.fileName || 'unknown',
           chunk: typeof meta.chunkIndex === 'number' ? meta.chunkIndex + 1 : null,
           kind: meta.sourceKind || null,
@@ -860,7 +884,7 @@ export function createApp(config) {
           messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}` });
         }
         messagesForOllama.push(...plan.kept.map(({ role, content }) => ({ role, content })));
-        const contextSystemMessage = contextMessage(decision, contextText);
+        const contextSystemMessage = contextMessage(decision, contextText, { fileNames: indexedFiles.map((f) => f.name) });
         if (contextSystemMessage) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage });
         }

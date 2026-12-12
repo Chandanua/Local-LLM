@@ -49,15 +49,22 @@ export function decideInjection({ directed, confidence, threshold, hasChunks, ha
   return confident ? 'background' : 'plain';
 }
 
+// Up to five file names, for messages that tell the model which files were searched.
+const listFiles = (names) => {
+  const shown = names.slice(0, 5).join(', ');
+  return names.length > 5 ? `${shown} and ${names.length - 5} more` : shown;
+};
+
 // The system message that goes with each decision (null = nothing added).
-export function contextMessage(decision, contextText) {
+// fileNames: the files in this chat's index; naming them keeps a small model from claiming it cannot see them.
+export function contextMessage(decision, contextText, { fileNames = [] } = {}) {
   if (decision === 'cite' && contextText) {
     return [
       "Material from the user's documents for this question:",
       '',
       contextText,
       '',
-      'Answer from this material. Cite the label of each source you use in square brackets, for example [notes.md / chunk #2].',
+      'Answer from this material. Cite the label of each source you use in square brackets, for example [notes.pdf p.2].',
       'If the material does not answer the question, say so plainly instead of guessing.',
     ].join('\n');
   }
@@ -69,8 +76,10 @@ export function contextMessage(decision, contextText) {
     ].join('\n');
   }
   if (decision === 'not-covered') {
+    const which = fileNames.length ? ` (${listFiles(fileNames)})` : '';
     return [
-      "The user's uploaded files in this chat were searched for this question, and none of them cover it.",
+      `The user's uploaded files in this chat${which} were searched for this question, and none of them cover it.`,
+      'You do have these files; they just do not mention this.',
       'Begin with one short sentence saying so, for example: "Your files don\'t cover this."',
       'Then answer from general knowledge with a clear caveat. Do not say you cannot access the files.',
     ].join(' ');

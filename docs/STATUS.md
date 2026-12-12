@@ -4,7 +4,7 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- Master C in progress (claude.ai chat took over from the CLI on 2026-12-13): Part C done, next Part D (P2.8 chunkers).
+- Master C in progress (claude.ai chat took over from the CLI on 2026-12-13): Parts C and D done, next Part E (P2.9 hybrid retrieval).
 - P1 browser check by the owner is still pending; tag p1-done after it (main untouched until then).
 
 ## Master C progress (finish P2)
@@ -30,7 +30,23 @@
     after rewording the instruction, 0 of 3.
   - Note: check:security and check:health default to port 3001; for a test backend run them with API_BASE=http://127.0.0.1:3002.
   - Worker use: free-auto drafted the phrase lists (partly used); local qwen3.5:4b drafted gate tests (3 bugs fixed by hand).
-- Part D (P2.8 chunkers) not started.
+- Part D (P2.8 chunkers) DONE - commit see git log "(P2.8)".
+  - Code: headers no longer include if/for/while/switch/catch/...; detects arrow functions, Express routes, methods,
+    Python/Go/Rust/Java/C# forms; decorators and doc comments stay with their function. Labels "<file> L<a>-L<b>".
+  - Every kind is capped by the book's capChunks (1,600 chars, 200 overlap, merge < 200); documents group a heading
+    with its paragraphs; fences and indented blocks keep their newlines; PDFs are read per page ("<file> p.<n>");
+    OCR keeps short numbers and table line breaks. Each chunk stores a SHA-256.
+  - backend/app.js before -> after: 57 chunks (31 named "if", max 5,567 chars) -> 47 chunks (0 "if", max 1,600).
+  - eval:rag vs baseline: recall@1 0.636 -> 0.773, recall@5 0.909 -> 0.909, MRR 0.758 -> 0.812,
+    in prompt 0.909 -> 0.864 (q12 moved from rank 3 to 5; a keyword case for P2.9). Two runs, identical numbers.
+  - Gate threshold re-derived by the book rule: off-topic max went 0.277 -> 0.287, so RAG_MIN_CONFIDENCE 0.28 -> 0.29
+    (0 of 8 off-topic above it; the 2 real questions below it, q02 and q17, were already misses). Re-derive after P2.9.
+  - The eval now records the gate threshold in use and how many questions pass it.
+  - Fixed on the way: every Sources preview ended in a double-encoded "..." (garbage characters) since before P1.
+  - Not-covered wording now names the searched files: wrong "I don't have access" answers 1 of 6 -> 0 of 6 in a long
+    chat (unproven, small sample; 0 of 6 in fresh chats either way).
+  - Checks: npm test 96/96; lint 0 errors (backend warnings 5 -> 2); build OK; check:p1 8/8, 33/33, 19/19; p2-7 12/12 (x2).
+  - Worker use: local qwen3.5:4b drafted header test lines (weak: 8 of 16 positives, several invalid; negatives used).
 - Part E (P2.9 hybrid retrieval) not started.
 - Part F (P2.10 ingestion) not started.
 

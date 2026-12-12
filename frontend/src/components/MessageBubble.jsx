@@ -134,7 +134,8 @@ export default function MessageBubble({
             </div>
             <div className="space-y-1.5">
               {sources.map((src, index) => {
-                const fileLabel = src?.file || 'Unknown file';
+                // P2.8: "auth-flow.pdf p.3", "store.js L10-L42"; older answers only have the file name.
+                const fileLabel = src?.label || src?.file || 'Unknown file';
                 const kindLabel = src?.kind || 'document';
                 const rawPreview = typeof src?.preview === 'string' ? src.preview : '';
                 const trimmedPreview = rawPreview.trim();

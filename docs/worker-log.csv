@@ -54,3 +54,4 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-12T18:53:08.049Z,local,qwen3.5:4b,true,16700,2430,2252,602,
 2026-12-12T19:28:25.868Z,free-auto,openai/gpt-oss-20b,true,2793,808,941,1555,
 2026-12-12T19:35:00.242Z,local,qwen3.5:4b,true,27024,5454,3925,1014,
+2026-12-12T19:49:35.664Z,local,qwen3.5:4b,true,16797,966,592,203,

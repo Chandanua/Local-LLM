@@ -166,7 +166,7 @@ describe('routes with a stub Ollama', () => {
     expect(none.at(-1).data.ragDebug).toEqual({
       final: [],
       confidence: null,
-      gate: { directed: false, decision: 'plain', topCosine: null, threshold: 0.28 },
+      gate: { directed: false, decision: 'plain', topCosine: null, threshold: 0.29 },
     });
   });
 
