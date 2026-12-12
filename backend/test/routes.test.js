@@ -48,6 +48,16 @@ describe('security gate', () => {
     expect(res.body.error.code).toBe('UNAUTHORIZED');
   });
 
+  it('401 without the token whatever the letter case of the path', async () => {
+    // Express matches routes without regard to case, so the token gate has to do the same.
+    for (const route of ['/API/chats', '/Api/profile', '/api/CHATS', '/aPi/health']) {
+      const res = await request(app).get(route).set('Host', HOST);
+      expect(res.status, route).toBe(401);
+    }
+    expect((await request(app).patch('/API/profile').set('Host', HOST).send({ name: 'x' })).status).toBe(401);
+    expect((await as(request(app).get('/API/chats'))).status).toBe(200);
+  });
+
   it('403 for a foreign Origin or Host', async () => {
     expect((await as(request(app).get('/api/chats')).set('Origin', 'https://evil.example')).status).toBe(403);
     expect((await as(request(app).get('/api/chats')).set('Host', 'evil.example:3999')).status).toBe(403);

@@ -132,12 +132,15 @@ export function createApp(config) {
     if (origin && !ALLOWED_ORIGINS.has(origin)) {
       return sendError(res, 403, 'FORBIDDEN_ORIGIN', 'Origin not allowed');
     }
-    if (req.path === '/api' || req.path.startsWith('/api/')) {
-      const auth = String(req.headers.authorization || '');
-      const given = Buffer.from(auth.startsWith('Bearer ') ? auth.slice(7) : '');
-      if (given.length !== API_TOKEN_BUF.length || !crypto.timingSafeEqual(given, API_TOKEN_BUF)) {
-        return sendError(res, 401, 'UNAUTHORIZED', 'Missing or wrong API token');
-      }
+    return next();
+  });
+  // Mounted on the path, not compared by hand: Express matches routes without regard to letter case, and a
+  // string test on req.path let "/API/..." through without the token.
+  app.use('/api', (req, res, next) => {
+    const auth = String(req.headers.authorization || '');
+    const given = Buffer.from(auth.startsWith('Bearer ') ? auth.slice(7) : '');
+    if (given.length !== API_TOKEN_BUF.length || !crypto.timingSafeEqual(given, API_TOKEN_BUF)) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Missing or wrong API token');
     }
     return next();
   });
