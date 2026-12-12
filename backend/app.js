@@ -28,6 +28,11 @@ import { createIndexStore, INDEX_FORMAT, isFileId } from './src/rag/index-store.
 import { prefixFor } from './src/rag/prefix.js';
 import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/extract.js';
 import { openDb } from './src/db/index.js';
+import { createRegistry } from './src/tools/registry.js';
+import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
+import { createAgentLlm } from './src/agent/llm.js';
+import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
+import { createRunService } from './src/agent/runs.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -187,6 +192,18 @@ export function createApp(config) {
   // P3.1: SQLite for agent runs, steps, audit and approvals (chats move in with P4).
   const db = openDb(DATA_DIR);
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
+  // P3.3: agent runs. Only read-only tools exist until the policy file (P3.6).
+  const AGENT_MODEL = config.agentModel;
+  const runs = createRunService({
+    store: db,
+    registry: createRegistry(READ_ONLY_TOOLS),
+    model: AGENT_MODEL,
+    promptVersion: AGENT_PROMPT_VERSION,
+    llmFor: () => createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS }),
+    budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
+    profile: () => profileStore.get(),
+  });
+  const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
   function resetRag(chatId) {
     indexStore.remove(chatId);
@@ -981,6 +998,66 @@ export function createApp(config) {
     }
   }));
 
+  // --- P3.3 agent runs (book 4.3.5). A run is queued at once and executes when the GPU is free; its progress is
+  // read from GET /api/runs/:id or followed live on /api/runs/:id/events (past events first, then live ones).
+  app.post('/api/runs', (req, res) => {
+    const body = req.body ?? {};
+    const goal = typeof body.goal === 'string' ? body.goal.trim() : '';
+    if (!goal || goal.length > 4000) return sendError(res, 400, 'BAD_REQUEST', 'goal must be text of 1 to 4000 characters');
+    const mode = body.mode ?? 'plan';
+    if (!['plan', 'act'].includes(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be plan or act');
+    if (body.chatId != null && !isUuid(body.chatId)) return sendError(res, 400, 'BAD_REQUEST', 'chatId must be a chat id');
+    if (!config.workspaces.length) {
+      return sendError(res, 409, 'NO_WORKSPACE', 'No workspace is set up. Add WORKSPACES to backend/.env and restart.');
+    }
+    let workspace = body.workspace;
+    if (workspace == null && config.workspaces.length === 1) [workspace] = config.workspaces;
+    const allowed = typeof workspace === 'string' && path.isAbsolute(workspace)
+      ? config.workspaces.find((w) => sameDir(w, workspace))
+      : undefined;
+    if (!allowed) return sendError(res, 400, 'BAD_WORKSPACE', 'workspace must be one of the folders in WORKSPACES');
+    return res.status(201).json(runs.start({ goal, workspace: allowed, mode, chatId: body.chatId ?? null }));
+  });
+
+  app.get('/api/runs', (req, res) => {
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    res.json({ runs: runs.list({ limit, status }) });
+  });
+
+  app.get('/api/runs/:id', (req, res) => {
+    const run = isUuid(req.params.id) ? runs.get(req.params.id) : null;
+    if (!run) return sendError(res, 404, 'NOT_FOUND', 'No such run');
+    return res.json(run);
+  });
+
+  app.get('/api/runs/:id/events', (req, res) => {
+    const { id } = req.params;
+    if (!isUuid(id) || !runs.get(id)) return sendError(res, 404, 'NOT_FOUND', 'No such run');
+    const sse = openSse(res);
+    let unsubscribe = () => {};
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      unsubscribe();
+      sse.close();
+    };
+    res.on('close', close);
+    unsubscribe = runs.subscribe(id, (name, data) => sse.send(name, data), () => {
+      sse.send('end', { runId: id });
+      close();
+    }) ?? (() => {});
+    if (closed) unsubscribe(); // the run had already ended: the replay above was everything
+    return undefined;
+  });
+
+  app.post('/api/runs/:id/cancel', (req, res) => {
+    const result = isUuid(req.params.id) ? runs.cancel(req.params.id) : null;
+    if (!result) return sendError(res, 404, 'NOT_FOUND', 'No such run');
+    return res.json({ runId: req.params.id, ...result });
+  });
+
   // Unknown routes (including the old pre-/api paths) get a JSON 404.
   app.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'No such route'));
 
@@ -1000,8 +1077,10 @@ export function createApp(config) {
   });
 
   app.locals.db = db;
+  app.locals.runs = runs;
   app.locals.shutdown = async () => {
     await ocr.shutdown();
+    await runs.shutdown(); // every run writes its final row before the db closes
     db.close();
   };
   return app;

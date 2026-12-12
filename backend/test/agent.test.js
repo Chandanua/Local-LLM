@@ -1,0 +1,343 @@
+// P3.3: the agent loop (with a scripted fake model), the run service (trace, audit, live events, cancel) and the
+// runs API (with the stub Ollama).
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../app.js';
+import { loadConfig } from '../src/config/index.js';
+import { openDb } from '../src/db/index.js';
+import { runAgent } from '../src/agent/loop.js';
+import { createRunService } from '../src/agent/runs.js';
+import { parsePlan } from '../src/agent/plan.js';
+import { checkCalls } from '../src/agent/toolcalls.js';
+import { createRegistry } from '../src/tools/registry.js';
+import { READ_ONLY_TOOLS } from '../src/tools/readonly.js';
+import { sseEvents } from '../eval/sse.mjs';
+import { STUB_PLAN, startStubOllama, toolCall } from './stubOllama.js';
+
+const TOKEN = 't'.repeat(40);
+const HOST = '127.0.0.1:3998';
+const registry = createRegistry(READ_ONLY_TOOLS);
+
+let base;
+let workspace;
+beforeAll(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  base = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-agent-'));
+  workspace = path.join(base, 'ws');
+  fs.mkdirSync(path.join(workspace, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'hello\nworld\n');
+  fs.writeFileSync(path.join(workspace, 'src', 'health.js'), "app.get('/api/health', handler);\n");
+});
+afterAll(() => {
+  fs.rmSync(base, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+const finishArgs = (evidence = [], status = 'done') => ({
+  status, summary: 'done', changed_files: [], evidence, verification: 'read-only',
+});
+const reply = (message) => ({ message: { role: 'assistant', content: '', ...message }, prompt_eval_count: 10, eval_count: 5 });
+const calls = (...list) => reply({ tool_calls: list });
+
+// A fake model: the plan request gets STUB_PLAN, every other request the next scripted reply (or a function of it).
+function fakeLlm(script) {
+  const seen = [];
+  return {
+    seen,
+    async chat(req) {
+      seen.push({ ...req, messages: [...req.messages] }); // the loop keeps appending to its array; Ollama gets a copy too
+      if (req.format) return reply({ content: JSON.stringify(STUB_PLAN) });
+      const next = script.shift();
+      return typeof next === 'function' ? next(req) : (next ?? reply({ content: 'nothing to do' }));
+    },
+  };
+}
+function fakeTrace() {
+  const events = [];
+  return {
+    events,
+    status: (s) => events.push(['status', s]),
+    plan: (p) => events.push(['plan', p]),
+    model: (step, r, extra) => events.push(['model', step, extra]),
+    tool: (step, id, call, outcome) => events.push(['tool', id, call.name, outcome.ok]),
+    final: (status, details) => events.push(['final', status, details]),
+  };
+}
+const run = (overrides = {}) => ({ id: 'r1', goal: 'find the health route', workspace, mode: 'plan', seed: 7, ...overrides });
+
+describe('agent loop (book 8.2)', () => {
+  it('list_dir -> read_file -> finish ends finished, with tool ids fed back as evidence', async () => {
+    const llm = fakeLlm([
+      calls(toolCall('list_dir', { path: '.' })),
+      calls(toolCall('read_file', { path: 'src/health.js' })),
+      calls(toolCall('finish', finishArgs([{ claim: 'route on line 1', tool_result_id: 't2.1' }]))),
+    ]);
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm, registry, trace })).toBe('finished');
+    expect(trace.events.filter((e) => e[0] === 'tool').map((e) => e.slice(1))).toEqual([
+      ['t1.1', 'list_dir', true], ['t2.1', 'read_file', true],
+    ]);
+    const [, , final] = trace.events.at(-1);
+    expect(final.unknownEvidence).toEqual([]);
+    // The read_file result reached the model with its id, and only the plan-mode tools were offered.
+    const last = llm.seen.at(-1);
+    expect(last.messages.at(-1)).toMatchObject({ role: 'tool', tool_name: 'read_file' });
+    expect(last.messages.at(-1).content).toContain('"tool_result_id":"t2.1"');
+    expect(last.tools.map((t) => t.function.name).sort()).toEqual(['finish', 'grep', 'list_dir', 'read_file']);
+    expect(last.messages[0].role).toBe('system');
+    expect(last.messages[0].content).toContain(workspace);
+  });
+
+  it('evidence pointing at a tool result that never existed is reported', async () => {
+    const llm = fakeLlm([calls(toolCall('finish', finishArgs([{ claim: 'made up', tool_result_id: 't9.9' }])))]);
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm, registry, trace })).toBe('finished');
+    expect(trace.events.at(-1)[2].unknownEvidence).toEqual(['t9.9']);
+  });
+
+  it('finish with status blocked ends blocked', async () => {
+    const llm = fakeLlm([calls(toolCall('finish', finishArgs([], 'blocked')))]);
+    expect(await runAgent(run(), { llm, registry, trace: fakeTrace() })).toBe('blocked');
+  });
+
+  it('arguments sent as a broken JSON string are repaired and the call counts as not first-attempt valid', async () => {
+    const llm = fakeLlm([
+      calls({ function: { name: 'read_file', arguments: '{"path": "a.txt",}' } }),
+      calls(toolCall('finish', finishArgs([{ claim: 'hello', tool_result_id: 't1.1' }]))),
+    ]);
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm, registry, trace })).toBe('finished');
+    const models = trace.events.filter((e) => e[0] === 'model');
+    expect(models[0][2].validCall).toBe(0);
+    expect(models[1][2].validCall).toBe(1);
+    expect(trace.events.find((e) => e[0] === 'tool')).toEqual(['tool', 't1.1', 'read_file', true]);
+  });
+
+  it('an unknown tool is re-asked once per step; three failed steps end in format_failure', async () => {
+    const bad = () => calls(toolCall('delete_everything', {}));
+    const llm = fakeLlm(Array.from({ length: 6 }, bad));
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm, registry, trace })).toBe('format_failure');
+    const reasks = llm.seen.filter((r) => r.messages.at(-1).content?.includes('unknown tool "delete_everything"'));
+    expect(reasks).toHaveLength(3);
+    expect(trace.events.at(-1)[2].error).toContain('delete_everything');
+  });
+
+  it('a re-ask that succeeds keeps the run going', async () => {
+    const llm = fakeLlm([
+      calls(toolCall('list_dir', {})), // path missing
+      calls(toolCall('list_dir', { path: '.' })),
+      calls(toolCall('finish', finishArgs())),
+    ]);
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm, registry, trace })).toBe('finished');
+    expect(trace.events.find((e) => e[0] === 'model')[2]).toMatchObject({ validCall: 0, reasked: true });
+  });
+
+  it('a tool call printed as text counts as a format problem', () => {
+    const { calls: found, problems } = checkCalls(reply({ content: '<tool_call>{"name":"list_dir"}</tool_call>' }), registry, 'plan');
+    expect(found).toEqual([]);
+    expect(problems[0]).toContain('printed as text');
+  });
+
+  it('step_cap, token_cap and no_tool_call (after one nudge) end the run with their names', async () => {
+    const looping = () => calls(toolCall('list_dir', { path: '.' }));
+    expect(await runAgent(run(), { llm: fakeLlm(Array.from({ length: 5 }, looping)), registry, trace: fakeTrace(), budget: { maxSteps: 3 } }))
+      .toBe('step_cap');
+    expect(await runAgent(run(), { llm: fakeLlm(Array.from({ length: 5 }, looping)), registry, trace: fakeTrace(), budget: { maxTokens: 40 } }))
+      .toBe('token_cap');
+    const quiet = fakeLlm([reply({ content: 'I think it is in app.js' }), reply({ content: 'Still app.js' })]);
+    expect(await runAgent(run(), { llm: quiet, registry, trace: fakeTrace() })).toBe('no_tool_call');
+    expect(quiet.seen.at(-1).messages.at(-1).content).toContain('You did not call a tool');
+  });
+
+  it('a model error ends in provider_error and an abort in cancelled', async () => {
+    const failing = { chat: async () => { throw Object.assign(new Error('Ollama is not reachable'), { status: 503, code: 'OLLAMA_DOWN' }); } };
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm: failing, registry, trace })).toBe('provider_error');
+    expect(trace.events.at(-1)[2]).toMatchObject({ code: 'OLLAMA_DOWN' });
+
+    const controller = new AbortController();
+    const llm = fakeLlm([() => { controller.abort(); return calls(toolCall('list_dir', { path: '.' })); }]);
+    expect(await runAgent(run(), { llm, registry, trace: fakeTrace(), signal: controller.signal })).toBe('cancelled');
+  });
+
+  it('an unreadable plan is a format_failure, not a crash', async () => {
+    const llm = { chat: async () => reply({ content: '{"goal": "x"}' }) };
+    const trace = fakeTrace();
+    expect(await runAgent(run(), { llm, registry, trace })).toBe('format_failure');
+    expect(() => parsePlan('{"goal": "x", "steps": [], "done_when": []}')).toThrow(/schema/);
+  });
+});
+
+describe('run service (book 8.12.1)', () => {
+  const service = (dir, llm) => {
+    const store = openDb(dir);
+    return { store, runs: createRunService({ store, registry, llmFor: () => llm, model: 'fake', promptVersion: 'test', budget: {} }) };
+  };
+
+  it('stores the trace and the audit, and a live subscriber sees every event then the end', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const llm = fakeLlm([
+      async () => { await gate; return calls(toolCall('read_file', { path: 'a.txt' })); },
+      calls(toolCall('finish', finishArgs([{ claim: 'hello', tool_result_id: 't1.1' }]))),
+    ]);
+    const { store, runs } = service(path.join(base, 'svc1'), llm);
+    const { runId, status } = runs.start({ goal: 'what is in a.txt', workspace, mode: 'plan' });
+    expect(status).toBe('queued');
+
+    await new Promise((resolve) => setTimeout(resolve, 20)); // the run is now waiting on the model
+    const seen = [];
+    let ended = 0;
+    const unsubscribe = runs.subscribe(runId, (name, data) => seen.push([name, data]), () => { ended += 1; });
+    release();
+    await runs.idle();
+    unsubscribe();
+
+    expect(ended).toBe(1);
+    const names = seen.map(([n]) => n);
+    expect(names[0]).toBe('status');
+    expect(names).toEqual(expect.arrayContaining(['plan', 'step', 'tool_call', 'tool_result', 'final']));
+    expect(names.indexOf('tool_call')).toBeLessThan(names.indexOf('tool_result'));
+    expect(seen.every(([, d]) => d.runId === runId)).toBe(true);
+    expect(seen.find(([n]) => n === 'tool_result')[1]).toMatchObject({ toolCallId: 't1.1', ok: true });
+
+    const saved = runs.get(runId);
+    expect(saved).toMatchObject({ status: 'finished', model: 'fake', prompt_version: 'test', tier: 'local' });
+    expect(saved.steps.map((s) => s.kind)).toEqual(['plan', 'model', 'tool', 'model', 'final']);
+    expect(saved.tokens_in).toBeGreaterThan(0);
+    const audit = store.all('SELECT * FROM audit WHERE run_id = ?', runId);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ tool: 'read_file', decision: 'allow', resolved_by: 'policy', tool_call_id: 't1.1', mode: 'plan' });
+    // Real path: the temp folder can be a short 8.3 name on Windows (CHANDA~1), which the tools resolve.
+    expect(JSON.parse(audit[0].args_json).pathAbs).toBe(fs.realpathSync.native(path.join(workspace, 'a.txt')));
+
+    // A subscriber after the end gets the same events from the steps table, then the end at once.
+    const replay = [];
+    let replayEnded = false;
+    runs.subscribe(runId, (name) => replay.push(name), () => { replayEnded = true; });
+    expect(replayEnded).toBe(true);
+    expect(replay.filter((n) => n !== 'status')).toEqual(names.filter((n) => n !== 'status'));
+    store.close();
+  });
+
+  it('runs one at a time; cancel stops a running and a queued run', async () => {
+    const waitForAbort = (req) => new Promise((resolve, reject) => {
+      req.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    });
+    const llm = { chat: async (req) => (req.format ? reply({ content: JSON.stringify(STUB_PLAN) }) : waitForAbort(req)) };
+    const { store, runs } = service(path.join(base, 'svc2'), llm);
+    const first = runs.start({ goal: 'one', workspace, mode: 'plan' });
+    const second = runs.start({ goal: 'two', workspace, mode: 'plan' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runs.get(first.runId).status).toBe('running');
+    expect(runs.get(second.runId).status).toBe('queued');
+    expect(runs.cancel(second.runId)).toEqual({ status: 'cancelling' });
+    expect(runs.cancel(first.runId)).toEqual({ status: 'cancelling' });
+    await runs.idle();
+    expect(runs.get(first.runId).status).toBe('cancelled');
+    expect(runs.get(second.runId).status).toBe('cancelled');
+    expect(runs.cancel(first.runId)).toEqual({ status: 'cancelled' });
+    expect(runs.cancel('nope')).toBeNull();
+    store.close();
+  });
+
+  it('a run left active by a stopped server is closed as cancelled on the next start', () => {
+    const dir = path.join(base, 'svc3');
+    const store = openDb(dir);
+    store.run(`INSERT INTO runs (id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
+      VALUES ('old', 'g', 'plan', 'local', 'm', 'v', 0, 'running', 'now')`);
+    createRunService({ store, registry, llmFor: () => null, model: 'm', promptVersion: 'v', budget: {} });
+    expect(store.get("SELECT status FROM runs WHERE id = 'old'").status).toBe('cancelled');
+    expect(store.get("SELECT kind, error FROM steps WHERE run_id = 'old'")).toMatchObject({ kind: 'error' });
+    store.close();
+  });
+});
+
+describe('runs API (book 4.3.5)', () => {
+  let stub;
+  let app;
+  let bare;
+  const dataDirs = [];
+  const as = (req) => req.set('Host', HOST).set('Authorization', `Bearer ${TOKEN}`);
+  const make = (extra = {}) => {
+    const dataDir = fs.mkdtempSync(path.join(base, 'api-'));
+    dataDirs.push(dataDir);
+    return createApp(loadConfig({
+      API_TOKEN: TOKEN, PORT: '3998', DATA_DIR: dataDir, OLLAMA_HOST: stub.url, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', ...extra,
+    }));
+  };
+
+  beforeAll(async () => {
+    stub = await startStubOllama();
+    app = make({ WORKSPACES: workspace });
+    bare = make();
+  });
+  afterAll(async () => {
+    await app.locals.shutdown();
+    await bare.locals.shutdown();
+    await stub.close();
+  });
+
+  it('validates the request', async () => {
+    const post = (body, target = app) => as(request(target).post('/api/runs')).send(body);
+    expect((await post({})).body.error.code).toBe('BAD_REQUEST');
+    expect((await post({ goal: 'x'.repeat(4001) })).status).toBe(400);
+    expect((await post({ goal: 'g', mode: 'auto' })).status).toBe(400);
+    expect((await post({ goal: 'g', chatId: 'not-a-uuid' })).status).toBe(400);
+    const outside = await post({ goal: 'g', workspace: base });
+    expect([outside.status, outside.body.error.code]).toEqual([400, 'BAD_WORKSPACE']);
+    expect((await post({ goal: 'g', workspace: 'ws' })).status).toBe(400); // relative paths are never matched
+    const none = await post({ goal: 'g' }, bare);
+    expect([none.status, none.body.error.code]).toEqual([409, 'NO_WORKSPACE']);
+    expect((await request(app).post('/api/runs').set('Host', HOST).send({ goal: 'g' })).status).toBe(401);
+    expect((await as(request(app).get('/api/runs/not-a-uuid'))).status).toBe(404);
+    expect((await as(request(app).get('/api/runs/00000000-0000-4000-8000-000000000000/events'))).status).toBe(404);
+    expect((await as(request(app).post('/api/runs/00000000-0000-4000-8000-000000000000/cancel'))).status).toBe(404);
+  });
+
+  it('runs a goal end to end against the stub model and replays its events', async () => {
+    stub.state.agentScript.push(
+      { tool_calls: [toolCall('grep', { pattern: '/api/health', literal: true })] },
+      { tool_calls: [toolCall('finish', finishArgs([{ claim: 'src/health.js line 1', tool_result_id: 't1.1' }]))] },
+    );
+    const started = await as(request(app).post('/api/runs')).send({ goal: 'Which file defines /api/health?', workspace: workspace.toUpperCase() });
+    expect(started.status).toBe(201);
+    expect(started.body.status).toBe('queued');
+    await app.locals.runs.idle();
+
+    const { body: run } = await as(request(app).get(`/api/runs/${started.body.runId}`));
+    expect(run.status).toBe('finished');
+    expect(run.model).toBe('test-model');
+    const tool = run.steps.find((s) => s.kind === 'tool');
+    expect(JSON.parse(tool.result_json).result.results[0]).toMatchObject({ file: 'src/health.js', line: 1 });
+
+    const list = await as(request(app).get('/api/runs?limit=5'));
+    expect(list.body.runs[0].id).toBe(started.body.runId);
+
+    const events = sseEvents((await as(request(app).get(`/api/runs/${started.body.runId}/events`))).text);
+    const names = events.map((e) => e.event);
+    expect(names[0]).toBe('status');
+    expect(names.at(-1)).toBe('end');
+    expect(names).toEqual(expect.arrayContaining(['plan', 'step', 'tool_call', 'tool_result', 'final']));
+    expect(events.find((e) => e.event === 'final').data).toMatchObject({ status: 'finished', unknownEvidence: [] });
+
+    // The agent call used the agent options (book 8.2.1): not streamed, thinking off, tools sent.
+    const agentCall = stub.requests.find((r) => r.path === '/api/chat' && r.body?.tools);
+    expect(agentCall.body).toMatchObject({ model: 'test-model', stream: false, think: false });
+    expect(agentCall.body.options.temperature).toBe(0.2);
+  });
+
+  it('an Ollama 500 is tried once more, then the run ends in provider_error', async () => {
+    stub.state.agentScript.push({ httpStatus: 500 }, { httpStatus: 500 });
+    const started = await as(request(app).post('/api/runs')).send({ goal: 'g' });
+    await app.locals.runs.idle();
+    const { body: run } = await as(request(app).get(`/api/runs/${started.body.runId}`));
+    expect(run.status).toBe('provider_error');
+    expect(stub.state.agentScript).toHaveLength(0);
+  }, 15000);
+});

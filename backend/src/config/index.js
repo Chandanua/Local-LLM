@@ -128,6 +128,11 @@ export function loadConfig(env = process.env) {
     ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.25),
     // P3.2: folders the agent may read (semicolon-separated absolute paths). Empty = no agent runs.
     workspaces: pathList(env, 'WORKSPACES'),
+    // P3.3: agent runs (book 8.2.4 caps). The agent model defaults to the chat model.
+    agentModel: str(env, 'AGENT_MODEL', str(env, 'CHAT_MODEL', 'qwen3.5:4b')),
+    agentMaxSteps: int(env, 'AGENT_MAX_STEPS', 25, { max: 200 }),
+    agentMaxMinutes: int(env, 'AGENT_MAX_MINUTES', 20, { max: 240 }),
+    agentMaxTokens: int(env, 'AGENT_MAX_TOKENS', 300000, { min: 1000 }),
   };
   return Object.freeze(cfg);
 }

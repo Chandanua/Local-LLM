@@ -3,9 +3,32 @@ import http from 'node:http';
 
 const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_count: 2, eval_duration: 1e8 };
 
+// P3.3 agent runs: a plan request (format with "steps") gets state.plan; a request with tools takes the next
+// message from state.agentScript (a function gets the request body), or a plain "stub reply" when it is empty.
+export const STUB_PLAN = {
+  goal: 'stub goal',
+  assumptions: [],
+  steps: [{ id: 1, action: 'look around', tool: 'list_dir', expected: 'a listing', verify: 'the listing is not empty' }],
+  done_when: ['the answer is found'],
+  risks: [],
+};
+export const toolCall = (name, args) => ({ function: { name, arguments: args } });
+
+function agentChat(json, state, send) {
+  if (json.format?.properties?.steps) {
+    const content = typeof state.plan === 'string' ? state.plan : JSON.stringify(state.plan ?? STUB_PLAN);
+    return send({ message: { role: 'assistant', content }, ...FINAL });
+  }
+  let next = state.agentScript.shift();
+  if (typeof next === 'function') next = next(json);
+  if (next?.httpStatus) return send({ error: 'scripted failure' }, next.httpStatus);
+  return send({ message: { role: 'assistant', content: '', ...(next ?? { content: 'stub reply' }) }, ...FINAL });
+}
+
 // The last user message picks the behaviour: "SLOW" never finishes, "BROKEN" errors, anything else answers.
-function chat(json, entry, res, send) {
+function chat(json, entry, res, send, state) {
   const last = json.messages.at(-1)?.content ?? '';
+  if (json.tools?.length || json.format?.properties?.steps) return agentChat(json, state, send);
   if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
   if (!json.stream) return send({ message: { role: 'assistant', content: 'stub reply' }, ...FINAL });
 
@@ -37,6 +60,7 @@ function chat(json, entry, res, send) {
 
 export async function startStubOllama() {
   const requests = [];
+  const state = { agentScript: [], plan: null };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -44,8 +68,12 @@ export async function startStubOllama() {
       const json = body ? JSON.parse(body) : null;
       const entry = { path: req.url, body: json, aborted: false };
       requests.push(entry);
-      const send = (value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
-      if (req.url === '/api/chat') return chat(json, entry, res, send);
+      const send = (value, status = 200) => {
+        res.statusCode = status;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(value));
+      };
+      if (req.url === '/api/chat') return chat(json, entry, res, send, state);
       // Every text gets the same vector, except text with "OFFTOPIC", which points the other way (cosine 0).
       if (req.url === '/api/embed') {
         return send({ embeddings: json.input.map((t) => (String(t).includes('OFFTOPIC') ? [0, 1, 0] : [1, 0, 0])) });
@@ -62,6 +90,7 @@ export async function startStubOllama() {
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     requests,
+    state,
     close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
   };
 }
