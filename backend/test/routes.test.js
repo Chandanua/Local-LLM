@@ -117,6 +117,14 @@ describe('routes with a stub Ollama', () => {
     expect(read(chat.id).messages[1].meta).toMatchObject({ flags: { cutOff: true }, usage: { finishReason: 'length' } });
   });
 
+  it('flags a prompt that nearly fills the window, so older text may be missing', async () => {
+    const chat = await newChat();
+    // the stub reports 4,000 prompt tokens; this app has num_ctx 4096 and keeps 512 for the answer
+    const done = sseEvents((await send({ chatId: chat.id, message: 'LONG list' }, small)).text).at(-1);
+    expect(done.data.flags).toEqual({ cutOff: true, truncated: true });
+    expect(read(chat.id).messages[1].meta.flags.truncated).toBe(true);
+  });
+
   it('asks once more for an empty answer, then reports EMPTY_REPLY', async () => {
     const chat = await newChat();
     const before = stub.requests.length;
