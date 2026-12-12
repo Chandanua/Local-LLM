@@ -3,17 +3,14 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { createOllama } from './llm/ollama.js';
 
 const PROBE_TIMEOUT_MS = 2000;
 
-async function probe(cfg, method, urlPath, body) {
+// request: (options) => fetch Response, for example ollama.tags.
+async function probe(request) {
   try {
-    const res = await fetch(`${cfg.ollamaHost}${urlPath}`, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
+    const res = await request({ signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     if (!res.ok) return { ok: false, status: res.status, data: null };
     return { ok: true, status: res.status, data: await res.json() };
   } catch (err) {
@@ -43,11 +40,12 @@ async function checkDataDir(dir) {
 }
 
 export async function getHealth(cfg) {
+  const ollama = createOllama(cfg.ollamaHost);
   const [version, tags, show, ps, db] = await Promise.all([
-    probe(cfg, 'GET', '/api/version'),
-    probe(cfg, 'GET', '/api/tags'),
-    probe(cfg, 'POST', '/api/show', { model: cfg.chatModel }),
-    probe(cfg, 'GET', '/api/ps'),
+    probe(ollama.version),
+    probe(ollama.tags),
+    probe((options) => ollama.show(cfg.chatModel, options)),
+    probe(ollama.ps),
     checkDataDir(cfg.dataDir),
   ]);
 
@@ -97,17 +95,11 @@ export async function runStartupChecks(cfg, log = console) {
 
   if (h.ollama.reachable && h.chatModel.present) {
     // Same num_ctx as real chats, otherwise Ollama would reload the model on the first question.
-    fetch(`${cfg.ollamaHost}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: cfg.chatModel,
-        messages: [],
-        keep_alive: cfg.keepAlive,
-        options: { num_ctx: cfg.numCtx },
-      }),
-      signal: AbortSignal.timeout(cfg.ollamaTimeoutMs),
-    })
+    createOllama(cfg.ollamaHost)
+      .chat(
+        { model: cfg.chatModel, messages: [], keep_alive: cfg.keepAlive, options: { num_ctx: cfg.numCtx } },
+        { signal: AbortSignal.timeout(cfg.ollamaTimeoutMs) },
+      )
       .then((res) => log.log(`[startup] warm-up of ${cfg.chatModel}: HTTP ${res.status}`))
       .catch((err) => warn(`warm-up of ${cfg.chatModel} failed: ${err?.cause?.code || err?.name || err}`));
   }

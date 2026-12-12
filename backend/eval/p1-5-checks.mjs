@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { call, check, done, sleep, startBackend, docker, waitForOllama } from './lib.mjs';
 import { createChatStore } from '../src/chat-store.js';
-import { makeChatTitle } from '../src/title.js';
+import { makeChatTitle } from '../src/chat/title.js';
 
 const DATA = path.resolve(process.env.TEST_DATA_DIR || path.join(os.tmpdir(), 'llm-test-data'));
 if (DATA.toLowerCase().startsWith('d:\\llm storage')) throw new Error('refusing to test against the real data folder');

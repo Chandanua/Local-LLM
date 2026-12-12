@@ -58,7 +58,10 @@ Upload documents and ask questions grounded in their content:
 ```
 Local-LLM/
 ├── backend/                 # Node.js + Express API server
-│   ├── server.js            # Main server — chat, RAG, file upload, history
+│   ├── server.js            # Starts the app: config, listen, startup checks
+│   ├── app.js               # Express app — routes, RAG pipeline, chat
+│   ├── src/                 # config, chat (store, titles, prompts), rag, llm, lib, ocr, health
+│   ├── test/                # Unit and route tests (npm test, no Ollama needed)
 │   ├── rag-eval.js          # Old RAG evaluation harness (out of date, see below)
 │   ├── eval/                # Measurement and security-check scripts
 │   ├── .env.example         # Settings template (copy to .env)

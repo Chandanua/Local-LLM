@@ -10,12 +10,23 @@
     "audit": "npm audit --audit-level=high",
     "check:security": "node eval/security-checks.mjs",
     "check:health": "node eval/health-checks.mjs",
-    "check:p1": "node eval/p1-4-checks.mjs && node eval/p1-5-checks.mjs && node eval/p1-6-checks.mjs"
+    "check:p1": "node eval/p1-4-checks.mjs && node eval/p1-5-checks.mjs && node eval/p1-6-checks.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write ."
   },
   "dependencies": {
     "express": "^4.18.3",
     "multer": "^1.4.5-lts.1",
     "pdf-parse": "^1.1.1",
     "tesseract.js": "^4.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "prettier": "3.10.2",
+    "supertest": "7.3.2",
+    "vitest": "5.1.2"
   }
 }

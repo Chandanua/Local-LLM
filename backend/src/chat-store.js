@@ -5,37 +5,14 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { makeChatTitle } from './title.js';
+import { makeChatTitle } from './chat/title.js';
+import { safeResolve, writeFileAtomic } from './lib/fsSafe.js';
+import { isUuid } from './lib/ids.js';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NEW_TITLE = 'New chat';
 
 function persistenceError(message, cause) {
   return Object.assign(new Error(message, { cause }), { status: 500, code: 'PERSISTENCE', expose: true });
-}
-
-// Windows can refuse a rename for a moment (antivirus, indexer), so try a few times.
-function renameWithRetry(from, to) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      fs.renameSync(from, to);
-      return;
-    } catch (err) {
-      if (attempt >= 5 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * attempt);
-    }
-  }
-}
-
-export function writeFileAtomic(file, text) {
-  const tmp = `${file}.tmp`;
-  try {
-    fs.writeFileSync(tmp, text, 'utf8');
-    renameWithRetry(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
 }
 
 // Keep one exact copy of a damaged file next to it (not one per read).
@@ -77,10 +54,10 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
   }
 
   const fileFor = (id) => {
-    if (!UUID_RE.test(String(id))) {
+    if (!isUuid(String(id))) {
       throw Object.assign(new Error('Invalid chat id'), { status: 400, code: 'BAD_REQUEST', expose: true });
     }
-    return path.join(root, `${id}.json`);
+    return safeResolve(root, `${id}.json`);
   };
 
   const isDeleted = (id) => deleted.has(id);
@@ -99,7 +76,7 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
 
     let data;
     try {
-      data = JSON.parse(raw.replace(/^﻿/, ''));
+      data = JSON.parse(raw.replace(/^\uFEFF/, ''));
       const usable = data && typeof data === 'object' && !Array.isArray(data)
         && (data.messages === undefined || Array.isArray(data.messages));
       if (!usable) throw new Error('not a chat object');
@@ -146,7 +123,7 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
     for (const name of names) {
       if (!name.endsWith('.json')) continue;
       const id = path.basename(name, '.json');
-      if (!UUID_RE.test(id)) continue; // .tombstones.json, .corrupt- copies, anything else
+      if (!isUuid(id)) continue; // .tombstones.json, .corrupt- copies, anything else
       try {
         const chat = load(id);
         if (chat) chats.push(chat);

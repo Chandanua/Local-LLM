@@ -102,8 +102,6 @@ export function loadConfig(env = process.env) {
 }
 
 // Everything safe to log: the token is replaced by its length.
-export function redactedSummary(cfg = config) {
+export function redactedSummary(cfg) {
   return { ...cfg, apiToken: `set (${cfg.apiToken.length} chars)` };
 }
-
-export const config = loadConfig();
