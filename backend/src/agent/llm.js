@@ -2,7 +2,8 @@
 // tried once more after 2 s, then thrown (the loop ends the run with provider_error, book 8.2.4).
 import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from '../ollama-errors.js';
 
-export function createAgentLlm(ollama, { model, numCtx, numPredict = 2048, keepAlive, timeoutMs = 120000, retryDelayMs = 2000 }) {
+// think: false for the agent (book 8.2.1); the tool-call eval (P3.5) can switch it on with --think.
+export function createAgentLlm(ollama, { model, numCtx, numPredict = 2048, keepAlive, timeoutMs = 120000, retryDelayMs = 2000, think = false }) {
   async function once(body, signal) {
     let res;
     try {
@@ -26,7 +27,7 @@ export function createAgentLlm(ollama, { model, numCtx, numPredict = 2048, keepA
         model,
         messages,
         stream: false,
-        think: false,
+        think,
         keep_alive: keepAlive,
         options: { num_ctx: numCtx, num_predict: numPredict, temperature, ...(seed === undefined ? {} : { seed }) },
         ...(tools?.length ? { tools } : {}),

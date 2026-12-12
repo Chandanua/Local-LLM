@@ -17,6 +17,7 @@
     "format": "prettier --write .",
     "check:p2": "node eval/p2-2-checks.mjs && node eval/p2-3-checks.mjs && node eval/p2-5-checks.mjs && node eval/p2-7-checks.mjs && node eval/p2-10-checks.mjs",
     "eval:rag": "node eval/run-rag.js",
+    "eval:tools": "node eval/run-tools.js",
     "db:backup": "node --env-file-if-exists=.env scripts/db-backup.mjs",
     "eval:diff": "node eval/diff.js"
   },
