@@ -4,7 +4,22 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- Master C in progress (claude.ai chat took over from the CLI on 2026-12-13): Parts C and D done, next Part E (P2.9 hybrid retrieval).
+- Master C DONE (claude.ai chat took over from the CLI on 2026-12-13; Parts C-F: P2.7-P2.10). P2 exit report below.
+  Next: Master D (P3.1-P3.5, read-only agent).
+
+## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
+| Criterion | Result | Evidence |
+|---|---|---|
+| First token under 1 s, short prompt | PASS: 80 / 82 / 358 ms, median 82 ms (warm) | eval/demo-m1-m2.mjs |
+| Stop ends generation within 1 s | PASS in p2-2 checks; UI part in owner check D2 | Master B, p2-2-checks |
+| npm test passes, CI runs lint + tests on push | PASS: 121/121; CI success on P2.7, P2.8, P2.9, P2.10 | gh run list |
+| eval:rag prints recall@5 + MRR, results committed | PASS: baseline 0.909 / 0.758 -> 1.000 / 0.909 | eval/results/*.json |
+| General question in a chat with documents: normal answer | PASS (3 of 3 runs, no canned refusal) | p2-7-checks, demo M2 |
+| Code renders highlighted with a Copy button | PASS (browser 19/19) | Master B P2.4 |
+| Demo M1 (runs and streams) | PASS 8/8 scripted steps; Stop-in-UI step = D2 | demo-m1-m2.mjs |
+| Demo M2 (answers from my files with citations) | PASS 6/6: page labels "auth-flow.pdf p.2", restart keeps index, delete removes chunks, recall@5 1.000 >= 0.8 | demo-m1-m2.mjs |
+- Verdict: P2 meets its exit criteria on test backends. Tag p2-done (and p1-done) only after the owner's browser
+  check (D2) - not tagged, main untouched.
 - P1 browser check by the owner is still pending; tag p1-done after it (main untouched until then).
 
 ## Master C progress (finish P2)
