@@ -1,3 +1,4 @@
 dist
 eval/results
 package-lock.json
+eval/fixtures

@@ -15,7 +15,9 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "check:p2": "node eval/p2-2-checks.mjs && node eval/p2-3-checks.mjs && node eval/p2-5-checks.mjs"
+    "check:p2": "node eval/p2-2-checks.mjs && node eval/p2-3-checks.mjs && node eval/p2-5-checks.mjs",
+    "eval:rag": "node eval/run-rag.js",
+    "eval:diff": "node eval/diff.js"
   },
   "dependencies": {
     "express": "^4.18.3",

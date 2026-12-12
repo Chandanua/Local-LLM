@@ -142,6 +142,29 @@ describe('routes with a stub Ollama', () => {
     expect(sent).not.toMatch(/chandan/i);
   });
 
+  it('sends retrieval details in done only when the request asks for them', async () => {
+    const chat = await newChat();
+    await as(request(app).post('/api/upload'))
+      .field('chatId', chat.id)
+      .attach('files', Buffer.from('The ferry leaves from pier four at noon.'), 'ferry.txt');
+    const events = sseEvents((await send({ chatId: chat.id, message: 'which pier', ragDebug: true })).text);
+    const done = events.at(-1).data;
+    expect(done.ragDebug.final).toHaveLength(1);
+    expect(done.ragDebug.final[0]).toMatchObject({ file: 'ferry.txt', rank: 1, injected: true, textPreview: expect.stringContaining('pier four') });
+    expect(done.ragDebug.final[0].chunkId).toBeTruthy();
+    expect(done.ragDebug.final[0].score).toEqual(expect.any(Number));
+    expect(done.ragDebug.confidence).toEqual(expect.any(Number));
+    for (const flag of [undefined, false, 'true']) {
+      const plain = sseEvents((await send({ chatId: chat.id, message: 'which pier', ragDebug: flag })).text);
+      expect(plain.at(-1).event).toBe('done');
+      for (const { data } of plain) expect(data).not.toHaveProperty('ragDebug');
+    }
+    // a chat without documents still answers the question the eval asks
+    const empty = await newChat();
+    const none = sseEvents((await send({ chatId: empty.id, message: 'which pier', ragDebug: true })).text);
+    expect(none.at(-1).data.ragDebug).toEqual({ final: [], confidence: null });
+  });
+
   it('flags an answer cut off at the length limit', async () => {
     const chat = await newChat();
     const done = sseEvents((await send({ chatId: chat.id, message: 'LONG list' })).text).at(-1);

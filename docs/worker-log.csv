@@ -50,3 +50,5 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-12T18:31:08.809Z,free-auto,openai/gpt-oss-safeguard-20b,true,6220,2218,952,2500,
 2026-12-12T18:31:42.470Z,gemini,gemini-3-flash-preview,true,30297,2218,1261,7996,
 2026-12-12T18:37:44.998Z,local,qwen3.5:4b,true,6437,625,337,78,
+2026-12-12T18:43:12.037Z,local,qwen3.5:4b,true,32667,2877,2961,900,
+2026-12-12T18:53:08.049Z,local,qwen3.5:4b,true,16700,2430,2252,602,

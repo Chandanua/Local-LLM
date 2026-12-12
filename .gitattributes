@@ -1,0 +1,2 @@
+# The eval corpus must be byte for byte the same on every machine, or retrieval results would differ.
+backend/eval/fixtures/** -text

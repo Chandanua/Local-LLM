@@ -26,7 +26,7 @@ import { computeKeywordScore, cosineSimilarity, detectQueryDomain, filterDocsByD
 const MAX_HISTORY_MESSAGES = 1000;
 
 // Central RAG configuration. These values are tuned for stability rather than
-// aggressiveness. If you change them, do it deliberately and re-run rag-eval.
+// aggressiveness. If you change them, do it deliberately and re-run npm run eval:rag.
 //
 // MAX_RAG_DOCUMENTS:
 //   Upper bound on in-memory chunks per session. Higher values increase recall
@@ -153,8 +153,6 @@ export function createApp(config) {
   const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
   const ragStoreByChatId = new Map();
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
-
-  const GLOBAL_RAG_DEBUG = RAG_DEBUG;
 
   function resetRag(chatId) {
     ragStoreByChatId.delete(chatId);
@@ -499,131 +497,23 @@ export function createApp(config) {
         };
       });
 
-      let debugInfo = undefined;
-      if (debug) {
-        const buildReasonForEntry = (entry, stage) => {
-          const scoring = entry.scoring || {};
-
-          const reasons = [];
-
-          // Vector similarity is usually the main signal.
-          const vectorScore =
-            typeof scoring.vectorScore === 'number'
-              ? scoring.vectorScore
-              : typeof entry.score === 'number'
-              ? entry.score
-              : null;
-          if (vectorScore !== null) {
-            if (vectorScore >= 0.6) {
-              reasons.push('high vector similarity');
-            } else if (vectorScore >= 0.4) {
-              reasons.push('moderate vector similarity');
-            } else if (vectorScore >= 0.25) {
-              reasons.push('some vector similarity');
-            }
-          }
-
-          // Keyword overlap can strongly boost code / config lookups.
-          const keywordScore =
-            typeof scoring.keywordScore === 'number'
-              ? scoring.keywordScore
-              : typeof entry.keywordScore === 'number'
-              ? entry.keywordScore
-              : null;
-          if (keywordScore !== null && keywordScore >= 0.2) {
-            if (keywordScore >= 0.6) {
-              reasons.push('strong keyword match');
-            } else if (keywordScore >= 0.4) {
-              reasons.push('keyword match');
-            } else {
-              reasons.push('weak keyword match');
-            }
-          }
-
-          // Domain factor reflects whether the chunk matches the inferred query domain.
-          if (typeof scoring.domainFactor === 'number') {
-            if (scoring.domainFactor > 1.05) {
-              reasons.push('domain match');
-            } else if (scoring.domainFactor < 0.99) {
-              reasons.push('domain mismatch penalty');
-            }
-          }
-
-          // Length and density heuristics.
-          if (typeof scoring.lengthFactor === 'number' && scoring.lengthFactor < 1) {
-            reasons.push('short chunk penalty');
-          }
-
-          if (typeof scoring.densityFactor === 'number') {
-            if (scoring.densityFactor > 1.02) {
-              reasons.push('high information density');
-            } else if (scoring.densityFactor < 0.9) {
-              reasons.push('low information density penalty');
-            }
-          }
-
-          // Recency bias.
-          if (typeof scoring.recencyFactor === 'number') {
-            if (scoring.recencyFactor > 1.02) {
-              reasons.push('recently indexed document');
-            } else if (scoring.recencyFactor < 0.99) {
-              reasons.push('old document penalty');
-            }
-          }
-
-          if (!reasons.length) {
-            if (stage === 'retrieved') {
-              return 'Candidate because: baseline similarity passed initial filter.';
-            }
-            if (stage === 'reranked') {
-              return 'Ranked because: hybrid score was competitive after heuristics.';
-            }
-            return 'Selected because: hybrid score remained competitive after all heuristics.';
-          }
-
-          const prefix =
-            stage === 'final'
-              ? 'Selected because: '
-              : stage === 'reranked'
-              ? 'Ranked because: '
-              : 'Candidate because: ';
-
-          return `${prefix}${reasons.join(' + ')}.`;
-        };
-
-        const summariseEntry = (entry, stage) => {
-          const meta = entry.doc.metadata || {};
-          const text = entry.doc.text || '';
-          const preview = text.length > 200 ? `${text.slice(0, 200)}Ã¢â‚¬Â¦` : text;
-          return {
-            file: meta.fileName || 'unknown',
-            chunk: typeof meta.chunkIndex === 'number' ? meta.chunkIndex + 1 : null,
-            kind: meta.sourceKind || null,
-            score: entry.score, // pure vector similarity
-            keywordScore: entry.keywordScore ?? 0,
-            adjustedScore: entry.adjustedScore ?? null, // final score after all heuristics
-            // Detailed breakdown of how the score was derived (only present for reranked/final).
-            scoring: entry.scoring || null,
-            reason: buildReasonForEntry(entry, stage),
-            preview,
-          };
-        };
-
-        debugInfo = {
-          domain,
-          totalIndexedChunks: docs.length,
-          candidateChunks: docsForDomain.length,
-          retrieved: topK.map((entry) => summariseEntry(entry, 'retrieved')),
-          reranked: reranked.map((entry) => summariseEntry(entry, 'reranked')),
-          final: final.map((entry) => summariseEntry(entry, 'final')),
-          confidence: {
-            score: confidenceScore,
-            threshold: RAG_CONFIDENCE_THRESHOLD,
-            maxAdjustedScore,
-            avgAdjustedScore,
-          },
-        };
-      }
+      // What the eval reads (P2.6): the ranking as it is, with the raw cosine next to the adjusted score.
+      // The chat route adds `injected` once the token budget has decided how many chunks are really sent.
+      const debugInfo = !debug ? undefined : {
+        final: reranked.map((entry, index) => ({
+          chunkId: entry.doc.id,
+          file: entry.doc.metadata?.fileName || 'unknown',
+          rank: index + 1,
+          score: entry.adjustedScore,
+          cosine: entry.score,
+          textPreview: entry.doc.text.slice(0, 200),
+          text: entry.doc.text,
+        })),
+        confidence: confidenceScore,
+        topCosine: reranked[0].score,
+        threshold: RAG_CONFIDENCE_THRESHOLD,
+        chunksIndexed: docs.length,
+      };
 
       return {
         contextText: parts.join('\n\n'),
@@ -851,10 +741,10 @@ export function createApp(config) {
       }
     };
 
-    const effectiveDebug = GLOBAL_RAG_DEBUG || Boolean(ragDebug);
+    const wantDebug = ragDebug === true;
     let ragResult;
     try {
-      ragResult = await buildRagContext(chatId, message, { debug: effectiveDebug });
+      ragResult = await buildRagContext(chatId, message, { debug: wantDebug || RAG_DEBUG });
     } catch (err) {
       const failure = asFailure(err);
       logFailure(err);
@@ -890,6 +780,15 @@ export function createApp(config) {
       };
     }
 
+    // Retrieval details go out only when this request asked for them, in the done event.
+    const sentChunks = weakEvidence ? 0 : plan.chunks;
+    const retrieval = ragResult?.debug ?? { final: [], confidence: null };
+    if (retrieval.final.length) retrieval.final = retrieval.final.map((c) => ({ ...c, injected: c.rank <= sentChunks }));
+    if (RAG_DEBUG) {
+      const top = retrieval.final.slice(0, FINAL_CONTEXT_CHUNKS).map((c) => `${c.file}:${c.score.toFixed(3)}`).join(' ');
+      console.log(`[rag ${res.locals.requestId}] confidence=${retrieval.confidence?.toFixed(3) ?? '-'} ${top}`);
+    }
+
     const sse = openSse(res);
     const meta = {
       chatId,
@@ -899,7 +798,6 @@ export function createApp(config) {
       sources: ragResult?.sources ?? [],
     };
     if (turn) meta.chat = turn.chat;
-    if (ragResult?.debug && (effectiveDebug || weakEvidence)) meta.ragDebug = ragResult.debug;
     sse.send('meta', meta);
 
     let reply = '';
@@ -985,7 +883,7 @@ export function createApp(config) {
         }
         messageId = saved.replyId;
       }
-      sse.send('done', { messageId, usage, flags });
+      sse.send('done', { messageId, usage, flags, ...(wantDebug ? { ragDebug: retrieval } : {}) });
     } catch (err) {
       if (stopped.signal.aborted) {
         // Keep what was already written. With nothing written, the message can simply be retried.

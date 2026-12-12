@@ -66,7 +66,6 @@ Local-LLM/
 │   ├── app.js               # Express app — routes, RAG pipeline, chat
 │   ├── src/                 # config, chat (context, summary, titles), llm (incl. prompts), rag, lib, ocr, health
 │   ├── test/                # Unit and route tests (npm test, no Ollama needed)
-│   ├── rag-eval.js          # Old RAG evaluation harness (out of date, see below)
 │   ├── eval/                # Measurement and security-check scripts
 │   ├── .env.example         # Settings template (copy to .env)
 │   ├── eng.traineddata      # Tesseract OCR language data (local copy, not in git)
@@ -298,7 +297,22 @@ before the answer starts (bad input, unknown chat) gets a normal JSON error with
 
 ## 🧪 RAG Evaluation
 
-`backend/rag-eval.js` is an old evaluation harness. It still calls the pre-security `/chat` URL without a token, so it does not work today. A new RAG evaluation is planned for phase P2 (see `docs/STATUS.md`).
+`npm run eval:rag` measures how well document search finds the right text. It uploads the files in
+`backend/eval/fixtures/` (fictional documents) into a new chat, asks the 30 questions in `backend/eval/cases/rag.json`
+and writes recall@1, recall@5, MRR and the score distribution to `backend/eval/results/`. Run it against a test
+backend, never the one that holds your chats:
+
+```powershell
+# terminal 1, in backend/ (NUM_PREDICT=32 only shortens the answers, which the eval does not read)
+$env:PORT=3002; $env:DATA_DIR="$env:TEMP\llm-eval"; $env:NUM_PREDICT=32
+$env:TESSDATA_DIR="D:\LLM storage\tessdata"; npm start
+
+# terminal 2, in backend/
+npm run eval:rag -- --label after-my-change
+npm run eval:diff -- baseline after-my-change
+```
+
+A request with `"ragDebug": true` gets the ranked chunks and the confidence in the `done` event.
 
 ---
 
@@ -336,7 +350,7 @@ Set these in `backend/.env` (template: `backend/.env.example`).
 | `OCR_LANG` | `eng` | OCR language for images (for example `eng+deu`) |
 | `TESSDATA_DIR` | `<DATA_DIR>\tessdata` | Folder with `<lang>.traineddata` files; OCR reads them locally and never downloads |
 | `MAX_UPLOAD_MB` | `10` | Largest single upload in MB |
-| `RAG_DEBUG` | `0` | Set to `1` (or `true`) to enable global RAG debug logging |
+| `RAG_DEBUG` | `0` | Set to `1` (or `true`) to log, per question, which chunks document search ranked first (file names and scores) |
 
 A wrong value (for example `NUM_CTX=abc`) stops the backend at startup with a message naming the variable.
 

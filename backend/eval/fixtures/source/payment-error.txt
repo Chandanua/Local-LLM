@@ -1,0 +1,6 @@
+Payment Failed
+Error Code PG-504: Gateway Timeout
+Order Number: 48213
+Seats are held for 10 minutes
+Please retry in 30 seconds
+Retry
