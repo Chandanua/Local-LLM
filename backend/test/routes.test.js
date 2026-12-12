@@ -15,15 +15,18 @@ const HOST = '127.0.0.1:3999'; // the test config's port, so this Host is on the
 let stub;
 let dataDir;
 let app;
+let small; // the same data, with a context window that only fits a short history
 
 beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   stub = await startStubOllama();
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-routes-'));
-  app = createApp(loadConfig({
+  const env = {
     API_TOKEN: TOKEN, PORT: '3999', DATA_DIR: dataDir, OLLAMA_HOST: stub.url,
     CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed',
-  }));
+  };
+  app = createApp(loadConfig(env));
+  small = createApp(loadConfig({ ...env, NUM_CTX: '4096', NUM_PREDICT: '512' }));
 });
 
 afterAll(async () => {
@@ -35,7 +38,7 @@ afterAll(async () => {
 
 const as = (req) => req.set('Host', HOST).set('Authorization', `Bearer ${TOKEN}`);
 const newChat = async () => (await as(request(app).post('/api/chats'))).body;
-const send = (body) => as(request(app).post('/api/chat')).send(body);
+const send = (body, target = app) => as(request(target).post('/api/chat')).send(body);
 const read = (id) => JSON.parse(fs.readFileSync(path.join(dataDir, 'chats', `${id}.json`), 'utf8'));
 
 describe('security gate', () => {
@@ -95,6 +98,45 @@ describe('routes with a stub Ollama', () => {
     const res = await send({ chatId: '3f2b8c1e-9a4d-4e7b-8c2a-1d5f6a7b8c9d', message: 'hi' });
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('sets temperature by mode, a seed from the message id, and stores both with the usage', async () => {
+    const chat = await newChat();
+    await send({ chatId: chat.id, message: 'review this', mode: 'code_reviewer' });
+    const request1 = stub.requests.findLast((r) => r.path === '/api/chat').body;
+    expect(request1.options).toMatchObject({ temperature: 0.2, num_ctx: 32768, num_predict: 2048 });
+    expect(read(chat.id).messages[1].meta.seed).toBe(request1.options.seed);
+    await send({ chatId: chat.id, message: 'and now chat', mode: 'dev_buddy' });
+    expect(stub.requests.findLast((r) => r.path === '/api/chat').body.options.temperature).toBe(0.6);
+  });
+
+  it('flags an answer cut off at the length limit', async () => {
+    const chat = await newChat();
+    const done = sseEvents((await send({ chatId: chat.id, message: 'LONG list' })).text).at(-1);
+    expect(done.data.flags).toEqual({ cutOff: true });
+    expect(read(chat.id).messages[1].meta).toMatchObject({ flags: { cutOff: true }, usage: { finishReason: 'length' } });
+  });
+
+  it('asks once more for an empty answer, then reports EMPTY_REPLY', async () => {
+    const chat = await newChat();
+    const before = stub.requests.length;
+    const events = sseEvents((await send({ chatId: chat.id, message: 'EMPTY please' })).text);
+    const calls = stub.requests.slice(before).filter((r) => r.path === '/api/chat');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].body.options.seed).toBe(calls[0].body.options.seed + 1);
+    expect(events.at(-1).data.code).toBe('EMPTY_REPLY');
+    expect(read(chat.id).messages).toHaveLength(1);
+  });
+
+  it('summarises turns that no longer fit, once, and sends the summary first', async () => {
+    const chat = await newChat();
+    await send({ chatId: chat.id, message: `first ${'word '.repeat(4000)}` });
+    const before = stub.requests.length;
+    for (const message of ['second', 'third']) await send({ chatId: chat.id, message }, small);
+    const calls = stub.requests.slice(before).filter((r) => r.path === '/api/chat');
+    expect(calls.filter((r) => r.body.format)).toHaveLength(1);
+    expect(calls.at(-1).body.messages[1]).toEqual({ role: 'system', content: 'Earlier in this conversation (summary): stub summary' });
+    expect(read(chat.id).summary).toMatchObject({ summary: 'stub summary', uptoMessageId: read(chat.id).messages[1].id });
   });
 
   it('closing the connection stops the model and saves the partial answer', async () => {

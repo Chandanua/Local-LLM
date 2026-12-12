@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { describeErrorCode } from '../lib/apiError.js';
 import { formatTimestamp } from '../lib/time.js';
 
+const CHIP = 'rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide';
+
 export default function MessageBubble({
   message,
   isFirstInGroup = true,
   showTimestamp = true,
   onRetry,
+  onContinue,
 }) {
   const isUser = message.role === 'user';
   // failed: set by this browser session; meta.failed: saved by the backend (survives a reload).
@@ -16,7 +19,7 @@ export default function MessageBubble({
   const sources = Array.isArray(message.sources) ? message.sources : null;
   const hasSources = !isUser && sources && sources.length > 0;
 
-  const stopped = !isUser && Boolean(message.meta?.flags?.stopped);
+  const flags = (!isUser && message.meta?.flags) || {};
 
   const [copied, setCopied] = useState(false);
 
@@ -90,11 +93,24 @@ export default function MessageBubble({
           </div>
         </div>
       )}
-      {stopped && (
-        <div className="pl-11">
-          <span className="rounded-full border border-[#374151] px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#9ca3af]">
-            Stopped
-          </span>
+      {(flags.stopped || flags.cutOff || flags.truncated) && (
+        <div className="flex flex-wrap items-center gap-2 pl-11">
+          {flags.stopped && <span className={`${CHIP} border-[#374151] text-[#9ca3af]`}>Stopped</span>}
+          {flags.cutOff && <span className={`${CHIP} border-[#374151] text-[#9ca3af]`}>Cut off at the length limit</span>}
+          {flags.truncated && (
+            <span role="status" className={`${CHIP} border-[#b45309] text-[#fcd34d]`}>
+              Chat too long: older parts may be missing
+            </span>
+          )}
+          {flags.cutOff && onContinue && (
+            <button
+              type="button"
+              onClick={onContinue}
+              className="rounded-full border border-[#22d3ee]/60 px-2.5 py-0.5 text-xs font-medium text-[#a5f3fc] transition-all duration-300 hover:bg-[#164e63]"
+            >
+              Continue
+            </button>
+          )}
         </div>
       )}
       {hasSources && (

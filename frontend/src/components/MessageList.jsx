@@ -1,6 +1,6 @@
 import MessageBubble from './MessageBubble.jsx';
 
-export default function MessageList({ messages, onRetry, isBusy = false }) {
+export default function MessageList({ messages, onRetry, onContinue, isBusy = false }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       {messages.map((msg, index) => {
@@ -20,6 +20,7 @@ export default function MessageList({ messages, onRetry, isBusy = false }) {
               showTimestamp={isLastInGroup}
               // Retry only on the newest message, so a retried message keeps its place in the history.
               onRetry={!next && !isBusy ? onRetry : undefined}
+              onContinue={!next && !isBusy ? onContinue : undefined}
             />
           </div>
         );

@@ -161,8 +161,8 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
   // What the model sees: earlier answered turns only.
   function historyOf(messages) {
     return messages
-      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && !m.meta?.failed)
-      .map((m) => ({ role: m.role, content: m.content }))
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content && !m.meta?.failed)
+      .map((m) => ({ id: m.id, role: m.role, content: m.content }))
       .slice(-maxHistory);
   }
 
@@ -201,7 +201,7 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
 
     const title = chat.title === NEW_TITLE ? makeChatTitle(content) : chat.title;
     const saved = save({ ...chat, title, messages });
-    return { messageId: message.id, history, chat: { id, title, updatedAt: saved?.updatedAt } };
+    return { messageId: message.id, history, summary: chat.summary ?? null, chat: { id, title, updatedAt: saved?.updatedAt } };
   }
 
   // Step 2a: the model call failed; keep the message and remember why.
@@ -229,5 +229,11 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
     return saved && { ...saved, replyId: reply.id };
   }
 
-  return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply };
+  // Stands in for the messages up to uptoMessageId once they no longer fit into the prompt (P2.3).
+  function setSummary(id, summary) {
+    const chat = load(id);
+    return chat ? save({ ...chat, summary }) : null;
+  }
+
+  return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply, setSummary };
 }

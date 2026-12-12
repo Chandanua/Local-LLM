@@ -15,6 +15,7 @@ export default function ChatWindow({
   mode = 'dev_buddy',
   onModeChange,
   onRetry,
+  onContinue,
   onEnsureChat,
 }) {
   const scrollRef = useRef(null);
@@ -83,7 +84,7 @@ export default function ChatWindow({
         {chat ? (
           hasMessages ? (
             <>
-              <MessageList messages={chat.messages} onRetry={onRetry} isBusy={isBusy} />
+              <MessageList messages={chat.messages} onRetry={onRetry} onContinue={onContinue} isBusy={isBusy} />
               {isBusy && <StreamingBubble key={chatKey} stream={stream} streamKey={chatKey} onGrow={followStream} />}
             </>
           ) : (

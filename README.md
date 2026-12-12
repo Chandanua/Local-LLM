@@ -12,7 +12,8 @@ Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM deli
 - **Persistent chat history** — Conversations are saved to disk as JSON files and survive server restarts. Your message is saved before the model is called; if no answer comes, it stays in the chat with a Retry button.
 - **Multi-chat support** — Create, rename, switch between, and delete chat sessions via a sidebar.
 - **Typing animation** — The reply is generated in full first, then shown with a typing animation. Real token streaming is not built yet.
-- **Context-aware** — Maintains a rolling history window (last 20 messages) so the model remembers what you discussed.
+- **Context-aware** — Sends as much of the chat as fits the model's context window; older turns are folded into a short running summary.
+- **Stop and Continue** — Stop an answer at any time; an answer cut off at the length limit can be continued.
 
 ### 🎭 Developer Modes
 Pick one of **five personality modes** in the chat box; each chat remembers its mode until the page is reloaded.

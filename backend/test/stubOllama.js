@@ -6,6 +6,7 @@ const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_cou
 // The last user message picks the behaviour: "SLOW" never finishes, "BROKEN" errors, anything else answers.
 function chat(json, entry, res, send) {
   const last = json.messages.at(-1)?.content ?? '';
+  if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
   if (!json.stream) return send({ message: { role: 'assistant', content: 'stub reply' }, ...FINAL });
 
   res.setHeader('Content-Type', 'application/x-ndjson');
@@ -18,6 +19,15 @@ function chat(json, entry, res, send) {
     const timer = setInterval(() => line({ message: { content: 'tick ' }, done: false }), 20);
     res.on('close', () => { clearInterval(timer); entry.aborted = true; });
     return undefined;
+  }
+  if (last.includes('EMPTY')) {
+    line({ message: { content: '' }, ...FINAL });
+    return res.end();
+  }
+  if (last.includes('LONG')) {
+    line({ message: { content: 'one two ' }, done: false });
+    line({ message: { content: '' }, ...FINAL, done_reason: 'length', prompt_eval_count: 4000 });
+    return res.end();
   }
   line({ message: { content: 'stub ' }, done: false });
   line({ message: { content: 'reply' }, done: false });

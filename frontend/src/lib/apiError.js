@@ -40,6 +40,7 @@ const CODE_TEXT = {
   UPSTREAM: 'Could not get an answer from Ollama',
   PERSISTENCE: 'The chat could not be saved',
   STOPPED: 'Stopped before an answer',
+  EMPTY_REPLY: 'The model returned an empty answer',
 };
 
 export function describeErrorCode(code) {

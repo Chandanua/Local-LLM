@@ -105,6 +105,15 @@ Tone:
 };
 
 // The persona key that is really used: unknown or odd values fall back to dev_buddy.
+// Careful work gets a low temperature, chatting a higher one (P2.3, audit M35).
+export const TEMPERATURE_BY_MODE = Object.freeze({
+  code_reviewer: 0.2,
+  debugger: 0.2,
+  optimizer: 0.2,
+  mentor: 0.5,
+  dev_buddy: 0.6,
+});
+
 export function resolveMode(mode) {
   return typeof mode === 'string' && Object.hasOwn(DEV_MODE_PROMPTS, mode) ? mode : 'dev_buddy';
 }

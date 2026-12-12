@@ -299,7 +299,8 @@ function App() {
         if (content) addReply({ content, sources, meta: { flags: { stopped: true } } });
         else markFailed({ code: 'STOPPED', message: 'Stopped before an answer' });
       } else if (done) {
-        addReply({ id: done.messageId ?? undefined, content, sources, meta: done.usage ? { usage: done.usage } : undefined });
+        const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags } });
       } else {
         markFailed({ code: 'UPSTREAM', message: 'The answer broke off before it was finished' });
       }
@@ -351,6 +352,7 @@ function App() {
           onSendMessage={handleSendMessage}
           onEnsureChat={() => ensureServerChat(activeChat)}
           onRetry={handleRetry}
+          onContinue={() => handleSendMessage('Continue exactly where you stopped.')}
           isBusy={Boolean(activeKey) && busyKeys.includes(activeKey)}
           stream={stream}
           onStop={handleStop}

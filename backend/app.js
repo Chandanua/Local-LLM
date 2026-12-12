@@ -12,12 +12,16 @@ import { createChatStore } from './src/chat-store.js';
 import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
-import { BASE_SYSTEM_PROMPT, DEV_MODE_PROMPTS, resolveMode } from './src/chat/prompts.js';
+import { BASE_SYSTEM_PROMPT, DEV_MODE_PROMPTS, TEMPERATURE_BY_MODE, resolveMode } from './src/chat/prompts.js';
+import { planContext } from './src/chat/context.js';
+import { SUMMARY_FORMAT, readSummary, summaryMessages } from './src/chat/summary.js';
+import { estimateTokens, kindOf, updateRatio } from './src/llm/budget.js';
 import { isUuid } from './src/lib/ids.js';
 import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
 import { computeKeywordScore, cosineSimilarity, detectQueryDomain, filterDocsByDomain } from './src/rag/score.js';
 
-const MAX_HISTORY_MESSAGES = 20;
+// Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
+const MAX_HISTORY_MESSAGES = 1000;
 
 // Central RAG configuration. These values are tuned for stability rather than
 // aggressiveness. If you change them, do it deliberately and re-run rag-eval.
@@ -669,6 +673,7 @@ export function createApp(config) {
 
       return {
         contextText: parts.join('\n\n'),
+        parts,
         sources,
         debug: debugInfo,
         // Lightweight scalar that callers can use for conservative fallback behaviour.
@@ -777,6 +782,40 @@ export function createApp(config) {
     return res.json({ files: reports });
   }));
 
+  // Tokens per character, learned per model from what Ollama reports.
+  const ratioByModel = new Map();
+  const seedFor = (id) => parseInt(crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 7), 16);
+
+  // One extra model call that folds the turns which no longer fit into the chat's summary. If it fails,
+  // the answer is still given, without them, and the summary is tried again next time.
+  const summarise = async (chatId, plan, signal) => {
+    const ratio = ratioByModel.get(CHAT_MODEL) ?? 0.25;
+    try {
+      const res = await ollama.chat({
+        model: CHAT_MODEL,
+        stream: false,
+        think: false,
+        keep_alive: KEEP_ALIVE,
+        format: SUMMARY_FORMAT,
+        messages: summaryMessages({
+          previous: plan.previous,
+          evicted: plan.evicted,
+          maxChars: Math.floor((NUM_CTX - 800) / (ratio * 1.4)),
+        }),
+        options: { num_ctx: NUM_CTX, num_predict: 300, temperature: 0 },
+      }, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const summary = readSummary((await res.json()).message?.content);
+      if (!summary) throw new Error('empty summary');
+      chatStore.setSummary(chatId, { summary, uptoMessageId: plan.evicted.at(-1).id });
+      return summary;
+    } catch (err) {
+      if (signal.aborted) throw err;
+      console.warn(`[chat] could not summarise ${plan.evicted.length} older messages:`, err?.message ?? err);
+      return plan.previous;
+    }
+  };
+
   // Numbers from the last chunk of a streamed answer.
   const usageOf = (final, ttftMs) => ({
     in: final.prompt_eval_count ?? null,
@@ -862,6 +901,27 @@ export function createApp(config) {
       ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD
     );
 
+    const system = buildSystemPrompt(mode);
+    const ratio = ratioByModel.get(CHAT_MODEL);
+    const plan = planContext({
+      numCtx: NUM_CTX,
+      numPredict: NUM_PREDICT,
+      estimate: (text) => estimateTokens(text, kindOf(text), ratio),
+      system,
+      user: message,
+      history: turn?.history,
+      summary: turn?.summary,
+      ragParts: ragResult?.parts,
+    });
+    // Only the chunks that fit are sent, so only their sources are listed.
+    if (ragResult?.parts) {
+      ragResult = {
+        ...ragResult,
+        contextText: ragResult.parts.slice(0, plan.chunks).join('\n\n'),
+        sources: ragResult.sources.slice(0, plan.chunks),
+      };
+    }
+
     const sse = openSse(res);
     const meta = {
       chatId,
@@ -882,53 +942,78 @@ export function createApp(config) {
       sse.send('token', { t: text });
     };
 
+    const seed = turn ? seedFor(turn.messageId) : undefined;
+    const flags = {};
+
     try {
       let final = null;
       if (weakEvidence) {
         addToken("I don't have enough reliable information in the provided documents to answer this confidently.");
       } else {
-        const messagesForOllama = [
-          { role: 'system', content: buildSystemPrompt(mode) },
-          ...(turn?.history ?? []),
-        ];
+        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]);
+        const summary = plan.evicted.length ? await summarise(chatId, plan, signal) : plan.previous;
 
+        const messagesForOllama = [{ role: 'system', content: system }];
+        if (summary) {
+          messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}` });
+        }
+        messagesForOllama.push(...plan.kept.map(({ role, content }) => ({ role, content })));
         const contextSystemMessage = buildContextSystemMessage(ragResult);
         if (contextSystemMessage) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage });
         }
-
         messagesForOllama.push({ role: 'user', content: message });
 
-        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]);
-        const stream = ollama.chatStream({
-          model: CHAT_MODEL,
-          messages: messagesForOllama,
-          think: false,
-          keep_alive: KEEP_ALIVE,
-          options: { num_ctx: NUM_CTX, num_predict: NUM_PREDICT, temperature: 0.3 },
-        }, { signal });
+        // An empty answer is asked for once more with another seed, then reported.
+        for (let attempt = 0; attempt < 2 && !reply; attempt += 1) {
+          final = null;
+          const stream = ollama.chatStream({
+            model: CHAT_MODEL,
+            messages: messagesForOllama,
+            think: false,
+            keep_alive: KEEP_ALIVE,
+            options: {
+              num_ctx: NUM_CTX,
+              num_predict: NUM_PREDICT,
+              temperature: TEMPERATURE_BY_MODE[resolveMode(mode)],
+              ...(seed === undefined ? {} : { seed: seed + attempt }),
+            },
+          }, { signal });
 
-        for await (const part of stream) {
-          if (part.message?.content) addToken(part.message.content);
-          if (part.done) final = part;
+          for await (const part of stream) {
+            if (part.message?.content) addToken(part.message.content);
+            if (part.done) final = part;
+          }
+          stopped.signal.throwIfAborted();
+          if (!final) {
+            throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama ended the answer early' });
+          }
+          if (final.done_reason !== 'stop') break;
         }
-        stopped.signal.throwIfAborted();
-        if (!final) {
-          throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama ended the answer early' });
+        if (!reply && final.done_reason === 'stop') {
+          throw ollamaFailure({ status: 502, code: 'EMPTY_REPLY', message: 'The model returned an empty answer' });
         }
+
+        const promptChars = messagesForOllama.reduce((sum, m) => sum + m.content.length, 0);
+        const measured = updateRatio(ratioByModel.get(CHAT_MODEL), final.prompt_eval_count, promptChars);
+        if (measured) ratioByModel.set(CHAT_MODEL, measured);
+        if (final.done_reason === 'length') flags.cutOff = true;
+        // A prompt this close to the window means Ollama may have cut the oldest part off.
+        if (final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
       }
 
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
       if (turn) {
-        const saved = chatStore.addReply(chatId, turn.messageId, reply, usage ? { usage } : undefined);
+        const stored = { ...(usage ? { usage, seed } : {}), ...(Object.keys(flags).length ? { flags } : {}) };
+        const saved = chatStore.addReply(chatId, turn.messageId, reply, Object.keys(stored).length ? stored : undefined);
         if (!saved) {
           sse.send('error', { code: 'NOT_FOUND', message: 'This chat was deleted', requestId: res.locals.requestId });
           return;
         }
         messageId = saved.replyId;
       }
-      sse.send('done', { messageId, usage });
+      sse.send('done', { messageId, usage, flags });
     } catch (err) {
       if (stopped.signal.aborted) {
         // Keep what was already written. With nothing written, the message can simply be retried.
@@ -939,6 +1024,7 @@ export function createApp(config) {
             chatStore.addReply(chatId, turn.messageId, reply, {
               flags: { stopped: true },
               usage: { in: null, out: null, finishReason: 'stopped', ttftMs, tokPerSec: null },
+              seed,
             });
           } catch (saveError) {
             console.error(`[chat ${res.locals.requestId}] could not save the stopped answer`, saveError);
