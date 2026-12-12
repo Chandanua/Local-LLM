@@ -71,6 +71,8 @@
   text; worker stopped on SIGINT/SIGTERM. Proof: p1-6-checks 19/19 x3, image 1 median 517 ms (500-562) vs image 2 138 ms (122-140) with the
   embedder already loaded; no non-localhost connection in the backend process during OCR; no traineddata file created or changed.
   All earlier checks re-run on the final code: security 12/12, health 11/11, p1-4 8/8, p1-5 33/33, build ok, UI runs 17/17, 19/19, 3/3.
+  Also: PDFs printed by Edge and Chrome index and are used in answers, a broken PDF is 'failed' (5/5); old time strings unchanged (3/3).
+  One hand-made minimal PDF was rejected by pdf-parse ('bad XRef entry'); same parse call as before P1.5, cause not investigated.
 
 ## Open / blockers
 - Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
