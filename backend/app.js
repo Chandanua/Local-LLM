@@ -1019,6 +1019,11 @@ export function createApp(config) {
     return res.status(201).json(runs.start({ goal, workspace: allowed, mode, chatId: body.chatId ?? null }));
   });
 
+  // P3.4: what the Runs view offers: the folders from WORKSPACES, the modes and the agent model.
+  app.get('/api/workspaces', (req, res) => {
+    res.json({ workspaces: config.workspaces, modes: ['plan', 'act'], agentModel: AGENT_MODEL });
+  });
+
   app.get('/api/runs', (req, res) => {
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
@@ -1044,10 +1049,12 @@ export function createApp(config) {
       sse.close();
     };
     res.on('close', close);
+    // ?after=<seq>: a reconnecting client gets only the events it has not seen (P3.4).
+    const after = /^\d+$/.test(String(req.query.after ?? '')) ? Number(req.query.after) : 0;
     unsubscribe = runs.subscribe(id, (name, data) => sse.send(name, data), () => {
       sse.send('end', { runId: id });
       close();
-    }) ?? (() => {});
+    }, { after }) ?? (() => {});
     if (closed) unsubscribe(); // the run had already ended: the replay above was everything
     return undefined;
   });

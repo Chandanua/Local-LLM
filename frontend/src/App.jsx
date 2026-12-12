@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
+import RunsView from './components/RunsView.jsx';
 import { readApiError } from './lib/apiError.js';
 import { streamChat } from './lib/streamChat.js';
 import { createStreamStore } from './lib/streamStore.js';
@@ -26,6 +27,8 @@ function App() {
   const [stream] = useState(createStreamStore);
   const controllersRef = useRef(new Map());
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
+  const [view, setView] = useState('chat');
   // Persona is remembered per chat (audit H7); unknown chats use dev_buddy.
   const [modeByChat, setModeByChat] = useState({});
   // draft key -> promise of the server id, so one draft is created only once
@@ -70,6 +73,7 @@ function App() {
   }, []);
 
   const handleNewChat = async () => {
+    setView('chat');
     await resetServerMemory();
     setActiveChatId(null);
     setDraftChat(newDraft());
@@ -137,6 +141,7 @@ function App() {
   };
 
   const handleSelectChat = async (id) => {
+    setView('chat');
     setDraftChat(null);
     setActiveChatId(id);
 
@@ -363,6 +368,24 @@ function App() {
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <HealthBanner />
+        <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
+          {[['chat', 'Chat'], ['runs', 'Runs']].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setView(value)}
+              aria-pressed={view === value}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${view === value ? 'bg-[#111827] text-[#22d3ee]' : 'text-[#9ca3af] hover:bg-[#0b1120] hover:text-[#e5e7eb]'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        {/* Both views stay mounted, so a typed message or a live run survives switching back and forth. */}
+        <div className={view === 'runs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <RunsView />
+        </div>
+        <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow
           chat={activeChat}
           onSendMessage={handleSendMessage}
@@ -377,6 +400,7 @@ function App() {
             if (activeKey) setModeByChat((prev) => ({ ...prev, [activeKey]: value }));
           }}
         />
+        </div>
       </div>
     </div>
   );

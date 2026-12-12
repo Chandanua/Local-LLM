@@ -283,6 +283,12 @@ describe('runs API (book 4.3.5)', () => {
     await stub.close();
   });
 
+  it('lists the workspaces, modes and agent model for the Runs view', async () => {
+    const { body } = await as(request(app).get('/api/workspaces'));
+    expect(body).toEqual({ workspaces: [path.resolve(workspace)], modes: ['plan', 'act'], agentModel: 'test-model' });
+    expect((await as(request(bare).get('/api/workspaces'))).body.workspaces).toEqual([]);
+  });
+
   it('validates the request', async () => {
     const post = (body, target = app) => as(request(target).post('/api/runs')).send(body);
     expect((await post({})).body.error.code).toBe('BAD_REQUEST');
@@ -325,6 +331,17 @@ describe('runs API (book 4.3.5)', () => {
     expect(names.at(-1)).toBe('end');
     expect(names).toEqual(expect.arrayContaining(['plan', 'step', 'tool_call', 'tool_result', 'final']));
     expect(events.find((e) => e.event === 'final').data).toMatchObject({ status: 'finished', unknownEvidence: [] });
+
+    // P3.4: every stored event carries its row's seq; ?after=<seq> replays only what came later.
+    const seqs = events.filter((e) => e.data.seq).map((e) => e.data.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    const toolSeq = events.find((e) => e.event === 'tool_result').data.seq;
+    const later = sseEvents((await as(request(app).get(`/api/runs/${started.body.runId}/events?after=${toolSeq}`))).text);
+    const laterNames = later.map((e) => e.event);
+    expect(laterNames).not.toContain('plan');
+    expect(laterNames).not.toContain('tool_call');
+    expect(laterNames).toEqual(expect.arrayContaining(['step', 'final', 'end']));
+    expect(later.filter((e) => e.data.seq).every((e) => e.data.seq > toolSeq)).toBe(true);
 
     // The agent call used the agent options (book 8.2.1): not streamed, thinking off, tools sent.
     const agentCall = stub.requests.find((r) => r.path === '/api/chat' && r.body?.tools);

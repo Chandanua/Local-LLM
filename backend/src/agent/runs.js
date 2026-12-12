@@ -19,10 +19,11 @@ export function summarizeResult(tool, result) {
   return 'done';
 }
 
-// One event (or two for a tool row) from a stored step row.
+// One event (or two for a tool row) from a stored step row. seq is the row id: a client that lost its connection
+// reconnects with ?after=<last seq> and gets only what it missed (P3.4).
 function eventsOf(runId, row) {
   const data = parse(row.result_json) ?? {};
-  const base = { runId, stepN: row.n };
+  const base = { runId, stepN: row.n, seq: row.id };
   switch (row.kind) {
     case 'plan': return [['plan', { ...base, plan: data }]];
     case 'model': return [['step', {
@@ -67,9 +68,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       latency_ms: fields.latencyMs ?? null, done_reason: fields.doneReason ?? null, valid_call: fields.validCall ?? null,
       error: fields.error ?? null, created_at: now(),
     };
-    store.run(`INSERT INTO steps (run_id, n, kind, model, tier, tool, args_json, result_json, decision, tokens_in, tokens_out,
+    const info = store.run(`INSERT INTO steps (run_id, n, kind, model, tier, tool, args_json, result_json, decision, tokens_in, tokens_out,
       latency_ms, done_reason, valid_call, error, created_at) VALUES (@run_id, @n, @kind, @model, @tier, @tool, @args_json,
       @result_json, @decision, @tokens_in, @tokens_out, @latency_ms, @done_reason, @valid_call, @error, @created_at)`, row);
+    row.id = Number(info.lastInsertRowid);
     for (const [event, data] of eventsOf(runId, row)) emit(runId, event, data);
   };
 
@@ -157,14 +159,14 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         : store.all('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?', limit);
     },
 
-    // Past events first (rebuilt from the steps table), then live ones. onEvent(name, data); returns unsubscribe.
-    // onEnd() is called once the run has ended (immediately for a run that already ended).
-    subscribe(id, onEvent, onEnd) {
+    // Past events first (rebuilt from the steps table, only rows after `after` when given), then live ones.
+    // onEvent(name, data); returns unsubscribe. onEnd() is called once the run has ended (at once if it already had).
+    subscribe(id, onEvent, onEnd, { after = 0 } = {}) {
       // Everything here is synchronous (better-sqlite3), so no event can slip in between the replay and the live feed.
       const run = store.get('SELECT status FROM runs WHERE id = ?', id);
       if (!run) return null;
       onEvent('status', { runId: id, status: run.status });
-      for (const row of store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id)) {
+      for (const row of store.all('SELECT * FROM steps WHERE run_id = ? AND id > ? ORDER BY id', id, after)) {
         for (const [name, data] of eventsOf(id, row)) onEvent(name, data);
       }
       if (!ACTIVE.has(run.status)) {
