@@ -71,7 +71,32 @@
     memory 2.8 -> 6.45 GB during one 30-question eval. The next request restarts it; the user sees one failed
     answer with Retry. eval:rag now retries once on a model error. Ollama documents no setting for this cache.
   - Checks: npm test 108/108; lint 0 errors (2 warnings); build OK; check:p1 8/8, 33/33, 19/19; p2-7 12/12.
-- Part F (P2.10 ingestion) not started.
+- Part F (P2.10 ingestion) DONE - commit see git log "(P2.10)".
+  - src/rag/extract.js: type from the first bytes plus the extension (PDF, ZIP/Office, old OLE Office, images);
+    .docx via mammoth 1.13.1 (BSD-2, npm audit 0) keeping headings as "#" lines; .doc/.ppt/.pptx/.xls/.xlsx,
+    archives, media and programs are "unsupported" with a reason; text must be valid UTF-8 (or UTF-16 with BOM).
+  - Upload allowlist checked by multer's fileFilter before a file is read into memory; refused files are still
+    reported, in upload order. 10 files, MAX_UPLOAD_MB each, MAX_UPLOAD_TOTAL_MB (50) together (413 otherwise).
+    One upload is processed at a time.
+  - Embedding in batches of 32, 60 s per batch, one retry on a 5xx; progress logged per batch.
+  - MAX_CHUNKS_PER_CHAT (5000): a file that would go over is refused ("Too big for this chat"); the old silent
+    eviction of the oldest chunks (1,000 cap) is gone. A file already in the chat (same SHA-256) is skipped
+    ("duplicate, skipped"), also twice in one upload. A PDF with no text layer is "empty" with the scan warning.
+  - Tests 121/121 (extract unit tests incl. a real .docx made with python-docx; route tests for order, statuses,
+    duplicates, batches of 32 + 8, budget refusal without eviction, 413). Fixtures: test/fixtures/sample.docx,
+    scanned-page.pdf (image-only PDF made with Pillow; a pypdf blank page is unreadable for pdf-parse 1.1.1).
+  - p2-10-checks 9/9 (real Ollama): .docx indexed and answered ("opens at 9:00 AM [handbook.docx #1]"), .pptx
+    unsupported, duplicate .md skipped, scanned PDF empty; 0.35 MB log = 262 chunks in 9 batches (186 s), its one
+    error line (PGW-4471) found and cited; a chat sent during that upload was answered in 15.6 s (it waits for at
+    most one batch, so large files no longer stall the server).
+  - 2 MB log (19,000 lines) measured once: 46 batches; the request took longer than Node fetch's 5-minute wait, so
+    the check now uses 0.35 MB. Updated on purpose: p1-5 expected a fake .docx to be "unsupported"; it is now
+    "failed" (damaged Word file), and a .pptx case keeps the "unsupported" path covered.
+  - FOUND (owner decisions D4, D5): embedding runs on the CPU (by design, so the chat model keeps the GPU) at about
+    23 s per batch of 32 chunks (~1.4 chunks/s); a 2 MB log takes about 17 minutes, longer than an HTTP request
+    should wait.
+  - Checks: npm test 121/121; lint 0 errors; build OK; check:p1 8/8, 34/34, 19/19; security 12/12; health 11/11;
+    eval:rag unchanged (0.818 / 1.000 / 0.909 / in prompt 1.000, third identical run).
 
 ## Master B progress (P2 part 1)
 - Part 0 (p1-4 check starts its own backend, npm check scripts) DONE - commit 4684ea2.
@@ -179,6 +204,14 @@
 - D2 Browser check of P1 + P2 (attachments as chips, "Ask my files" in the + menu, Sources with page/line labels),
   then tags p1-done / p2-done and fast-forward main - only with your OK.
 - D3 multer 1.x -> 2.x (major bump): decide in P2.10 or later; P2.10 itself stays on 1.x.
+- D4 Embedding speed (P2.10 finding): the embedder runs on the CPU, ~23 s per 32 chunks, so big files take minutes
+  (2 MB log ~17 min). Option to test (one measured experiment, your OK): let embeddinggemma use the GPU too
+  (0.7 GB next to the chat model's 3.7 GB on a 6 GB card) and check with "ollama ps" that the chat model still
+  shows 100% GPU at 32K context. Until then the UI should say large files take a while.
+- D5 Large uploads (P2.10 finding): indexing happens inside the upload request, so a file that needs more than a few
+  minutes outlives the request (Node's fetch gives up at 5 minutes; browsers may too) while the backend keeps
+  indexing. Proper fix: background indexing with progress (the book's job queue, P3/P4). Until then: keep files
+  under ~0.5 MB of plain text, or accept the wait.
 
 ## Open / blockers
 - Master B (P2.1-P2.4) is not yet tried by the owner in a real browser session.
@@ -194,7 +227,6 @@
 - backend/eng.traineddata (23 MB, untracked) is no longer read by the app (OCR uses <DATA_DIR>\tessdata). Left in place; owner may remove it.
 - OmniRoute key is stored as user variable OMNIROUTE_API_KEY (existing key reused 2026-12-06); rotating it is optional.
 - History rewrite to drop old node_modules from git history (book 12.5) - not done, owner decision.
-- backend/rag-eval.js is out of date (old /chat URL, no token); rebuild in P2.
 - DISPROVEN: ports exposed to the LAN. ollama-local and omniroute publish only on 127.0.0.1.
 - UNPROVEN: qwen3.5:4b speed varied 33 vs 51 tok/s between two rounds at the same settings.
 - Free RAM often under 3 GB (WSL/Docker VM ~7 GB). Consider a WSL memory limit (owner decision).

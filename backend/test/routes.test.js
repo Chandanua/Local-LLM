@@ -350,3 +350,78 @@ describe('routes with a stub Ollama', () => {
     server.close();
   });
 });
+
+// P2.10: honest, bounded ingestion (book 8.7.1), against the same stub Ollama.
+describe('uploads (P2.10)', () => {
+  const sendFiles = (chatId, files, target = app) => {
+    let r = as(request(target).post('/api/upload')).field('chatId', chatId);
+    for (const [content, name] of files) r = r.attach('files', content, name);
+    return r;
+  };
+  // A one-page PDF holding only an image, as a scanner makes it (made with Pillow; no text layer).
+  const blankPdf = () => fs.readFileSync(new URL('./fixtures/scanned-page.pdf', import.meta.url));
+  const docx = fs.readFileSync(new URL('./fixtures/sample.docx', import.meta.url));
+  const pptx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]);
+  const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x6e, 0x6f, 0x69, 0x72]); // "café noir" in Latin-1
+
+  it('reports every file honestly, in the order it was sent', async () => {
+    const chat = await newChat();
+    const res = await sendFiles(chat.id, [
+      [docx, 'handbook.docx'], [pptx, 'deck.pptx'], [Buffer.from('x'), 'thing.xyz'], [blankPdf(), 'scan.pdf'],
+      [latin1, 'menu.txt'], [Buffer.from('# Notes\n\nThe gate code is 7781.'), 'notes.md'],
+    ]);
+    expect(res.status).toBe(200);
+    const byName = Object.fromEntries(res.body.files.map((f) => [f.name, f]));
+    expect(res.body.files.map((f) => f.name)).toEqual(['handbook.docx', 'deck.pptx', 'thing.xyz', 'scan.pdf', 'menu.txt', 'notes.md']);
+    expect(byName['handbook.docx']).toMatchObject({ status: 'indexed', chunks: expect.any(Number) });
+    expect(byName['deck.pptx']).toMatchObject({ status: 'unsupported', warnings: [expect.stringMatching(/PowerPoint/)] });
+    expect(byName['thing.xyz']).toMatchObject({ status: 'unsupported', warnings: ['This file type (.xyz) is not supported'] });
+    expect(byName['scan.pdf']).toMatchObject({ status: 'empty', warnings: [expect.stringMatching(/scanned PDF/)] });
+    expect(byName['menu.txt']).toMatchObject({ status: 'unsupported', warnings: [expect.stringMatching(/UTF-8/)] });
+    expect(byName['notes.md']).toMatchObject({ status: 'indexed', chunks: 1 });
+
+    // the Word file keeps its headings, so sections stay together
+    const index = JSON.parse(fs.readFileSync(path.join(dataDir, 'index', `${chat.id}.json`), 'utf8'));
+    expect(index.chunks.find((c) => c.metadata.fileName === 'handbook.docx').text).toContain('## Opening hours');
+    expect(index.files.map((f) => f.name)).toEqual(['handbook.docx', 'notes.md']);
+  });
+
+  it('skips a file that is already in the chat, also within one upload (L14)', async () => {
+    const chat = await newChat();
+    const md = Buffer.from('# Ferry\n\nThe ferry leaves at noon.');
+    const first = await sendFiles(chat.id, [[md, 'ferry.md'], [md, 'ferry-copy.md']]);
+    expect(first.body.files.map((f) => [f.status, f.warnings])).toEqual([['indexed', []], ['indexed', ['duplicate, skipped']]]);
+    const again = await sendFiles(chat.id, [[md, 'ferry.md']]);
+    expect(again.body.files[0]).toMatchObject({ status: 'indexed', chunks: 1, warnings: ['duplicate, skipped'] });
+    expect((await as(request(app).get(`/api/documents?chatId=${chat.id}`))).body.files).toHaveLength(1);
+  });
+
+  it('embeds in batches of 32 (M3)', async () => {
+    const chat = await newChat();
+    const paragraph = (i) => `Paragraph ${i}. ${'lorem ipsum dolor sit amet '.repeat(55)}`;
+    const text = Array.from({ length: 40 }, (_, i) => paragraph(i)).join('\n\n');
+    const before = stub.requests.length;
+    const res = await sendFiles(chat.id, [[Buffer.from(text), 'long.txt']]);
+    expect(res.body.files[0]).toMatchObject({ status: 'indexed', chunks: 40 });
+    const sizes = stub.requests.slice(before).filter((r) => r.path === '/api/embed').map((r) => r.body.input.length);
+    expect(sizes).toEqual([32, 8]);
+  });
+
+  it('refuses a file over the chat budget instead of dropping older files, and an upload over the total size', async () => {
+    const tight = createApp(loadConfig({ ...env, MAX_CHUNKS_PER_CHAT: '3', MAX_UPLOAD_TOTAL_MB: '1' }));
+    try {
+      const chat = (await as(request(tight).post('/api/chats'))).body;
+      const big = Array.from({ length: 5 }, (_, i) => `Part ${i}. ${'words '.repeat(300)}`).join('\n\n');
+      const res = await sendFiles(chat.id, [[Buffer.from('Small note about the pier.'), 'small.md'], [Buffer.from(big), 'big.md']], tight);
+      expect(res.body.files.map((f) => f.status)).toEqual(['indexed', 'failed']);
+      expect(res.body.files[1].warnings[0]).toMatch(/Too big for this chat/);
+      expect((await as(request(tight).get(`/api/documents?chatId=${chat.id}`))).body.files.map((f) => f.name)).toEqual(['small.md']);
+
+      const huge = await sendFiles(chat.id, [[Buffer.alloc(1.5 * 1024 * 1024, 'a'), 'huge.txt']], tight);
+      expect(huge.status).toBe(413);
+      expect(huge.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    } finally {
+      await tight.locals.shutdown();
+    }
+  });
+});

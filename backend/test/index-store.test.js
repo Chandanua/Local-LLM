@@ -82,13 +82,13 @@ describe('createIndexStore', () => {
     expect(after.chunks.every((c) => c.metadata.fileId === 'bbbbbbbbbbbb')).toBe(true);
   });
 
-  it('keeps only the newest maxChunks and drops files with no chunks left', () => {
+  it('never drops older files or chunks when more are added (P2.10: the budget is checked before embedding)', () => {
     const id = '22222222-2222-4333-8444-555555555555';
-    const s = createIndexStore(root, { model: 'embed-a', maxChunks: 2, log: quiet });
+    const s = createIndexStore(root, { model: 'embed-a', log: quiet });
     s.add(id, [file('cccccccccccc', 'old.txt')], [chunk('cccccccccccc', 0)]);
     s.add(id, [file('dddddddddddd', 'new.txt')], [chunk('dddddddddddd', 0), chunk('dddddddddddd', 1)]);
-    expect(s.get(id).chunks).toHaveLength(2);
-    expect(s.listFiles(id).map((f) => f.name)).toEqual(['new.txt']);
+    expect(s.get(id).chunks).toHaveLength(3);
+    expect(s.listFiles(id).map((f) => f.name)).toEqual(['old.txt', 'new.txt']);
   });
 
   it('remove deletes the file on disk and the cached copy', () => {

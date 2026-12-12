@@ -26,6 +26,7 @@ import { rrf } from './src/rag/rrf.js';
 import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
 import { createIndexStore, INDEX_FORMAT, isFileId } from './src/rag/index-store.js';
 import { prefixFor } from './src/rag/prefix.js';
+import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/extract.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -33,9 +34,8 @@ const MAX_HISTORY_MESSAGES = 1000;
 // Central RAG configuration. These values are tuned for stability rather than
 // aggressiveness. If you change them, do it deliberately and re-run npm run eval:rag.
 //
-// MAX_RAG_DOCUMENTS:
-//   Upper bound on in-memory chunks per session. Higher values increase recall
-//   but also memory usage. Safe range: 200-2000.
+// MAX_CHUNKS_PER_CHAT (config, P2.10):
+//   A file that would take a chat over this many chunks is refused; nothing indexed is ever evicted.
 //
 // VECTOR_CANDIDATES / LEXICAL_CANDIDATES / RRF_K (P2.9, book 8.7.4):
 //   Two candidate lists of 40 (cosine and BM25), fused by reciprocal rank with k = 60.
@@ -51,7 +51,6 @@ const MAX_HISTORY_MESSAGES = 1000;
 // EMBEDDING_MODEL:
 //   Name of the Ollama embedding model. Changing this will change behaviour
 //   and should be treated as a new configuration, not a tuning knob.
-const MAX_RAG_DOCUMENTS = 1000;
 const VECTOR_CANDIDATES = 40;
 const LEXICAL_CANDIDATES = 40;
 const RRF_K = 60;
@@ -61,9 +60,7 @@ const NEIGHBOUR_EXPANSION = 2;
 const DEBUG_RANKS = 10;
 // The old fixed 0.35 gate (audit H4) is gone: the P2.7 gate uses RAG_MIN_CONFIDENCE from config.
 
-// Types we cannot read yet. Reading them as text would index garbage.
-const UNSUPPORTED_EXT = /\.(docx?|pptx?|xlsx?|od[tsp]|zip|rar|7z|gz|tar|exe|dll|msi|bin|iso|mp3|wav|mp4|mov|avi|mkv)$/i;
-const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i;
+// File types are decided in src/rag/extract.js (P2.10): first bytes plus extension, never the extension alone.
 
 // The citation label of a chunk. Indexes built before P2.8 have no label, so it is rebuilt from the old fields.
 function chunkLabel(meta, index) {
@@ -94,6 +91,8 @@ export function createApp(config) {
     ocrLang: OCR_LANG,
     tessdataDir: TESSDATA_DIR,
     maxUploadMb: MAX_UPLOAD_MB,
+    maxUploadTotalMb: MAX_UPLOAD_TOTAL_MB,
+    maxChunksPerChat: MAX_CHUNKS_PER_CHAT,
     ragDebug: RAG_DEBUG,
     ragMinConfidence: RAG_MIN_CONFIDENCE,
   } = config;
@@ -105,13 +104,29 @@ export function createApp(config) {
 
   const app = express();
 
+  // P2.10: at most 10 files of MAX_UPLOAD_MB each; a type we cannot read is refused before it is read into
+  // memory and reported (in upload order) as unsupported, never silently dropped.
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
       fileSize: MAX_UPLOAD_MB * 1024 * 1024, // per file
       files: 10,
     },
+    fileFilter: (req, file, cb) => {
+      const warning = uploadVerdict(file.originalname);
+      (req.uploadOrder ??= []).push({ name: file.originalname, warning });
+      cb(null, warning === null);
+    },
   });
+  const MAX_UPLOAD_TOTAL_BYTES = MAX_UPLOAD_TOTAL_MB * 1024 * 1024;
+
+  // P2.10: one upload is processed at a time, so two big uploads never embed at once.
+  let uploadQueue = Promise.resolve();
+  const oneAtATime = (fn) => {
+    const run = uploadQueue.then(fn, fn);
+    uploadQueue = run.catch(() => {});
+    return run;
+  };
 
   app.disable('x-powered-by');
 
@@ -167,53 +182,62 @@ export function createApp(config) {
 
   const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
   // P2.7: each chat's document index is persisted under <DATA_DIR>/index (survives restarts).
-  const indexStore = createIndexStore(path.join(DATA_DIR, 'index'), { model: EMBEDDING_MODEL, maxChunks: MAX_RAG_DOCUMENTS });
+  const indexStore = createIndexStore(path.join(DATA_DIR, 'index'), { model: EMBEDDING_MODEL });
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
 
   function resetRag(chatId) {
     indexStore.remove(chatId);
   }
 
-  function looksBinary(buffer) {
-    const sample = buffer.subarray(0, 8000);
-    let control = 0;
-    for (const byte of sample) {
-      if (byte === 0) return true;
-      if (byte < 9 || (byte > 13 && byte < 32)) control += 1;
-    }
-    return control > sample.length * 0.05;
+  // pdf-parse's own page renderer, but the text is kept per page so chunks carry page numbers (M25).
+  async function readPdf(buffer) {
+    const pages = [];
+    const pagerender = async (pageData) => {
+      const content = await pageData.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
+      let lastY;
+      let text = '';
+      for (const item of content.items) {
+        text += lastY === item.transform[5] || !lastY ? item.str : `\n${item.str}`;
+        lastY = item.transform[5];
+      }
+      pages[(pageData.pageNumber ?? pages.length + 1) - 1] = text;
+      return text;
+    };
+    const data = await pdfParse(buffer, { pagerender });
+    return { text: typeof data?.text === 'string' ? data.text : '', pages: Array.from(pages, (p) => p ?? '') };
   }
 
-  // Returns { text } or { status: 'failed' | 'unsupported', warning }. PDFs use pdf-parse, images use OCR,
-  // everything else is read as text. A file that cannot be read is reported, never guessed at.
+  // Returns { text, pages? } or { status: 'empty' | 'failed' | 'unsupported', warning }. P2.10: the type comes from
+  // the file's first bytes plus its extension; PDFs never fall through to text, .docx goes through mammoth, images
+  // through OCR, and text must be valid UTF-8. A file that cannot be read is reported, never guessed at.
   async function extractTextFromFile(file) {
-    const mime = file.mimetype || '';
     const name = file.originalname || '';
+    const kind = detectType(file.buffer, name);
+    if (kind.status) return kind;
 
-    if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
+    if (kind.type === 'pdf') {
       try {
-        // pdf-parse's own page renderer, but the text is kept per page so chunks carry page numbers (M25).
-        const pages = [];
-        const pagerender = async (pageData) => {
-          const content = await pageData.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
-          let lastY;
-          let text = '';
-          for (const item of content.items) {
-            text += lastY === item.transform[5] || !lastY ? item.str : `\n${item.str}`;
-            lastY = item.transform[5];
-          }
-          pages[(pageData.pageNumber ?? pages.length + 1) - 1] = text;
-          return text;
-        };
-        const data = await pdfParse(file.buffer, { pagerender });
-        return { text: typeof data?.text === 'string' ? data.text : '', pages: Array.from(pages, (p) => p ?? '') };
+        const pdf = await readPdf(file.buffer);
+        if (!pdf.text.trim() && !pdf.pages.some((p) => p.trim())) {
+          return { status: 'empty', warning: 'No text layer (scanned PDF); OCR of scanned PDFs is not supported yet' };
+        }
+        return pdf;
       } catch (err) {
         console.error('[rag] Failed to parse PDF', name, err?.message ?? err);
         return { status: 'failed', warning: 'This PDF could not be read' };
       }
     }
 
-    if (mime.startsWith('image/') || IMAGE_EXT.test(name)) {
+    if (kind.type === 'docx') {
+      try {
+        return { text: await docxToText(file.buffer) };
+      } catch (err) {
+        console.error('[rag] Failed to read .docx', name, err?.message ?? err);
+        return { status: 'failed', warning: 'This Word file could not be read' };
+      }
+    }
+
+    if (kind.type === 'image') {
       // An image is never read as text: if OCR fails, the file is reported as failed (audit L1).
       try {
         return { text: await ocr.recognize(file.buffer) };
@@ -226,45 +250,50 @@ export function createApp(config) {
       }
     }
 
-    if (UNSUPPORTED_EXT.test(name)) {
-      return { status: 'unsupported', warning: 'This file type cannot be read yet' };
-    }
-    if (file.buffer[0] === 0xff && file.buffer[1] === 0xfe) {
-      return { text: file.buffer.subarray(2).toString('utf16le') }; // Windows "Unicode" text files
-    }
-    if (looksBinary(file.buffer)) {
-      return { status: 'unsupported', warning: 'This looks like a binary file, not text' };
-    }
-    return { text: file.buffer.toString('utf8') };
+    return decodeText(file.buffer);
   }
 
-  // Thin wrapper around Ollama's embedding endpoint. Texts in, one vector per text out. A failure throws
-  // with a clear code (OLLAMA_DOWN, MODEL_MISSING, TIMEOUT, UPSTREAM) so the caller can tell the user.
+  // P2.10 (M3): embeddings go in batches of 32 inputs, 60 seconds per batch, one more try on a 5xx answer.
+  const EMBED_BATCH = 32;
+  const EMBED_BATCH_TIMEOUT_MS = 60000;
+
+  async function embedBatch(input) {
+    for (let attempt = 1; ; attempt += 1) {
+      let res;
+      try {
+        res = await ollama.embed(
+          { model: EMBEDDING_MODEL, input, keep_alive: KEEP_ALIVE, options: { num_gpu: 0 } },
+          { signal: AbortSignal.timeout(EMBED_BATCH_TIMEOUT_MS) },
+        );
+      } catch (err) {
+        throw ollamaFailure(mapOllamaError(err), err);
+      }
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (!Array.isArray(data?.embeddings) || data.embeddings.length !== input.length) {
+          throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama returned no embeddings' });
+        }
+        return data.embeddings;
+      }
+      const text = await res.text().catch(() => '');
+      console.error(`[rag] Embedding request failed: HTTP ${res.status} ${text.slice(0, 300)}`);
+      if (res.status >= 500 && attempt === 1) continue;
+      throw ollamaFailure(mapOllamaHttpError(res.status, text, EMBEDDING_MODEL));
+    }
+  }
+
+  // Texts in, one vector per text out. A failure throws with a clear code (OLLAMA_DOWN, MODEL_MISSING, TIMEOUT,
+  // UPSTREAM) so the caller can tell the user.
   async function embedTexts(texts) {
     const input = texts.filter((t) => typeof t === 'string' && t.trim().length > 0);
     if (!input.length) return [];
-
-    let res;
-    try {
-      res = await ollama.embed(
-        { model: EMBEDDING_MODEL, input, keep_alive: KEEP_ALIVE, options: { num_gpu: 0 } },
-        { signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS) },
-      );
-    } catch (err) {
-      throw ollamaFailure(mapOllamaError(err), err);
+    const batches = Math.ceil(input.length / EMBED_BATCH);
+    const out = [];
+    for (let b = 0; b < batches; b += 1) {
+      if (batches > 1) console.log(`[rag] embedding batch ${b + 1}/${batches}`);
+      out.push(...(await embedBatch(input.slice(b * EMBED_BATCH, (b + 1) * EMBED_BATCH))));
     }
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      console.error(`[rag] Embedding request failed: HTTP ${res.status} ${text.slice(0, 300)}`);
-      throw ollamaFailure(mapOllamaHttpError(res.status, text, EMBEDDING_MODEL));
-    }
-
-    const data = await res.json().catch(() => null);
-    if (!Array.isArray(data?.embeddings) || data.embeddings.length !== input.length) {
-      throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama returned no embeddings' });
-    }
-    return data.embeddings;
+    return out;
   }
 
   // P2.9 (book 8.7.3): the embedder gets task prefixes; stored chunk text stays as it was.
@@ -282,26 +311,36 @@ export function createApp(config) {
     return indexStore.reembed(chatId, embeddings);
   }
 
-  // Index uploaded files for one chat:
-  //   1) infer sourceKind (code / document / ocr / other)
-  //   2) extract text, 3) chunk it according to sourceKind
-  //   4) embed all chunks and attach metadata
-  // Returns one report per file: { name, status: 'indexed' | 'empty' | 'unsupported' | 'failed', chunks, chars, warnings }.
-  // The index is kept in memory per chat.
+  // Index uploaded files for one chat: read each file (by its real type), chunk it, embed all new chunks in
+  // batches, and add them to the chat's index on disk. Returns one report per file:
+  // { name, fileId, status: 'indexed' | 'empty' | 'unsupported' | 'failed', chunks, chars, warnings }.
+  // P2.10: a file already in the chat is skipped (L14), and a file that would take the chat over
+  // MAX_CHUNKS_PER_CHAT is refused before anything is embedded; nothing already indexed is ever dropped.
   async function indexFilesForSession(chatId, files) {
     const texts = [];
     const metadatas = [];
     const reports = [];
-
+    const fileEntries = [];
     const indexedAt = Date.now();
 
-    const fileEntries = [];
+    const existing = await loadIndex(chatId); // a stale index is rebuilt before new chunks join it
+    const known = new Map((existing?.files ?? []).map((f) => [f.sha256, f]));
+    let used = existing?.chunks.length ?? 0;
+
     for (const file of files) {
       // A stable id per file content (first 12 hex of SHA-256): chunk ids and DELETE /api/documents use it.
       const sha256 = crypto.createHash('sha256').update(file.buffer ?? Buffer.alloc(0)).digest('hex');
       const fileId = sha256.slice(0, 12);
       const report = { name: file.originalname, fileId, status: 'indexed', chunks: 0, chars: 0, warnings: [] };
       reports.push(report);
+
+      const same = known.get(sha256);
+      if (same) {
+        report.chunks = same.chunks ?? 0;
+        report.chars = same.chars ?? 0;
+        report.warnings.push('duplicate, skipped');
+        continue;
+      }
 
       const sourceKind = inferSourceKind(file);
       const extracted = await extractTextFromFile(file);
@@ -321,12 +360,23 @@ export function createApp(config) {
         report.warnings.push('No text was found in this file');
         continue;
       }
+      if (used + chunkObjects.length > MAX_CHUNKS_PER_CHAT) {
+        report.status = 'failed';
+        report.warnings.push(
+          `Too big for this chat: it would need ${chunkObjects.length} more parts and the chat already holds ${used} `
+          + `of ${MAX_CHUNKS_PER_CHAT}. Remove a file or use a new chat.`,
+        );
+        continue;
+      }
+      used += chunkObjects.length;
 
       report.chunks = chunkObjects.length;
       report.chars = extracted.text.trim().length;
-      fileEntries.push({
+      const entry = {
         fileId, name: file.originalname, kind: sourceKind, sha256, chunks: report.chunks, chars: report.chars, indexedAt,
-      });
+      };
+      fileEntries.push(entry);
+      known.set(sha256, entry); // the same file twice in one upload counts once
       for (let i = 0; i < chunkObjects.length; i += 1) {
         const chunk = chunkObjects[i];
         texts.push(chunk.text);
@@ -349,7 +399,6 @@ export function createApp(config) {
 
     if (!texts.length) return reports;
 
-    const existing = await loadIndex(chatId); // a stale index is rebuilt before new chunks join it
     const embeddings = await embedDocs(texts.map((text, i) => ({ text, title: metadatas[i].fileName })));
     const docs = embeddings.map((embedding, index) => ({
       // Stable chunk id: <fileId>-<chunk number> (book 8.7.5).
@@ -359,12 +408,6 @@ export function createApp(config) {
       metadata: metadatas[index],
     }));
 
-    // Uploading the same file again replaces its old chunks instead of duplicating them.
-    if (existing) {
-      for (const entry of fileEntries) {
-        if (existing.files.some((f) => f.fileId === entry.fileId)) indexStore.removeFile(chatId, entry.fileId);
-      }
-    }
     indexStore.add(chatId, fileEntries, docs);
 
     return reports;
@@ -575,25 +618,44 @@ export function createApp(config) {
     return res.json({ ok: true });
   });
 
-  app.post('/api/upload', upload.array('files'), asyncRoute(async (req, res) => {
+  // P2.10: an upload declared bigger than the total limit is refused before multer reads a byte of it.
+  const uploadTotalGuard = (req, res, next) => {
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > MAX_UPLOAD_TOTAL_BYTES + 64 * 1024) {
+      return sendError(res, 413, 'PAYLOAD_TOO_LARGE', `All files together may be at most ${MAX_UPLOAD_TOTAL_MB} MB`);
+    }
+    return next();
+  };
+
+  app.post('/api/upload', uploadTotalGuard, upload.array('files'), asyncRoute(async (req, res) => {
     const chatId = req.body?.chatId;
     if (!isUuid(chatId)) {
       return sendError(res, 400, 'BAD_REQUEST', 'Upload needs a valid chatId form field');
     }
     const files = Array.isArray(req.files) ? req.files : [];
+    const order = req.uploadOrder ?? files.map((f) => ({ name: f.originalname, warning: null }));
 
-    if (!files.length) {
+    if (!order.length) {
       return sendError(res, 400, 'BAD_REQUEST', 'No files uploaded');
+    }
+    // Without a Content-Length header the guard above cannot know the size, so the total is checked again here.
+    if (files.reduce((sum, f) => sum + (f.size ?? f.buffer?.length ?? 0), 0) > MAX_UPLOAD_TOTAL_BYTES) {
+      return sendError(res, 413, 'PAYLOAD_TOO_LARGE', `All files together may be at most ${MAX_UPLOAD_TOTAL_MB} MB`);
     }
     if (!chatStore.load(chatId)) {
       return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
     }
 
-    const reports = await indexFilesForSession(chatId, files);
+    const indexed = await oneAtATime(() => indexFilesForSession(chatId, files));
     if (chatStore.isDeleted(chatId)) {
       resetRag(chatId);
       return sendError(res, 404, 'NOT_FOUND', 'This chat was deleted');
     }
+    // One report per file, in the order the files were sent (the UI matches them by position).
+    let next = 0;
+    const reports = order.map(({ name, warning }) => (warning === null
+      ? indexed[next++]
+      : { name, fileId: null, status: 'unsupported', chunks: 0, chars: 0, warnings: [warning] }));
     return res.json({ files: reports });
   }));
 

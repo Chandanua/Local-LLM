@@ -87,10 +87,14 @@ try {
 
   // upload reports
   const c = await newChat();
-  const mixed = await upload(c, [['empty.txt', '', 'text/plain'], ['report.docx', new Uint8Array([80, 75, 3, 4, 0, 0]), 'application/octet-stream'], NOTE]);
-  const [empty, docx, note] = mixed.json?.files ?? [];
+  // P2.10 changed two answers on purpose: .docx is now read (mammoth), so a damaged one (just a ZIP header) is
+  // "failed"; .pptx is still not readable and stays "unsupported".
+  const zipHeader = new Uint8Array([80, 75, 3, 4, 0, 0]);
+  const mixed = await upload(c, [['empty.txt', '', 'text/plain'], ['report.docx', zipHeader, 'application/octet-stream'], NOTE, ['deck.pptx', zipHeader, 'application/octet-stream']]);
+  const [empty, docx, note, pptx] = mixed.json?.files ?? [];
   check('empty .txt -> status empty with a warning', empty?.status === 'empty' && empty.warnings.length > 0 && empty.chunks === 0, mixed.text.slice(0, 200));
-  check('.docx -> status unsupported', docx?.status === 'unsupported' && docx.chunks === 0);
+  check('damaged .docx -> status failed with a warning', docx?.status === 'failed' && docx.chunks === 0 && docx.warnings.length > 0, JSON.stringify(docx));
+  check('.pptx -> status unsupported', pptx?.status === 'unsupported' && pptx.chunks === 0, JSON.stringify(pptx));
   check('.md -> status indexed with chunks and chars', note?.status === 'indexed' && note.chunks > 0 && note.chars > 0);
   const ghost = await upload(randomUUID(), [NOTE]);
   check('upload to an unknown chat -> 404', ghost.status === 404, `status=${ghost.status}`);

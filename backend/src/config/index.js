@@ -106,6 +106,10 @@ export function loadConfig(env = process.env) {
     // Folder with <lang>.traineddata files (uncompressed). OCR reads from here and never downloads.
     tessdataDir: path.resolve(str(env, 'TESSDATA_DIR', path.join(dataDir, 'tessdata'))),
     maxUploadMb: int(env, 'MAX_UPLOAD_MB', 10),
+    // P2.10: all files of one upload together, and the chunks one chat may hold (a file over budget is refused;
+    // nothing already indexed is dropped).
+    maxUploadTotalMb: int(env, 'MAX_UPLOAD_TOTAL_MB', 50),
+    maxChunksPerChat: int(env, 'MAX_CHUNKS_PER_CHAT', 5000),
     ragDebug: bool(env, 'RAG_DEBUG', false),
     // P2.7: top raw cosine needed before document chunks are injected. Rule (book P2.7): fewer than 10% of the
     // eval's out-of-scope questions may score above it. P2.6 baseline max 0.277 -> 0.28; P2.8 max 0.287 -> 0.29;

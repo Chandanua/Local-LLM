@@ -14,7 +14,7 @@ const FILE_ID_RE = /^[0-9a-f]{12}$/;
 
 export const isFileId = (id) => typeof id === 'string' && FILE_ID_RE.test(id);
 
-export function createIndexStore(indexRoot, { model, maxChunks = 1000, log = console } = {}) {
+export function createIndexStore(indexRoot, { model, log = console } = {}) {
   const root = path.resolve(indexRoot);
   const cache = new Map();
   const fileFor = (chatId) => safeResolve(root, `${chatId}.json`);
@@ -54,17 +54,14 @@ export function createIndexStore(indexRoot, { model, maxChunks = 1000, log = con
     return save({ ...index, version: INDEX_FORMAT, model, dims: embeddings[0]?.length ?? index.dims, chunks });
   }
 
-  // Adds one upload's files and chunks. Keeps at most maxChunks (oldest dropped, as before; P2.10 changes this).
+  // Adds one upload's files and chunks. Nothing is ever dropped here: P2.10 refuses a file that would go over
+  // the chat's chunk budget before it is embedded (the old 1,000-chunk cap silently evicted the oldest files).
   function add(chatId, files, chunks) {
     const index = get(chatId) ?? empty(chatId);
     if (isStale(index) && index.chunks.length) throw new Error(`[index] ${chatId}: rebuild the index before adding to it`);
     const dims = chunks.find((c) => Array.isArray(c.embedding))?.embedding.length ?? index.dims;
-    const merged = index.chunks.concat(chunks).slice(-maxChunks);
-    const kept = new Set(merged.map((c) => c.metadata?.fileId));
     const allFiles = index.files.filter((f) => !files.some((n) => n.fileId === f.fileId)).concat(files);
-    return save({
-      ...index, version: INDEX_FORMAT, model, dims, files: allFiles.filter((f) => kept.has(f.fileId)), chunks: merged,
-    });
+    return save({ ...index, version: INDEX_FORMAT, model, dims, files: allFiles, chunks: index.chunks.concat(chunks) });
   }
 
   function listFiles(chatId) {
