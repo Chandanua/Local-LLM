@@ -385,7 +385,7 @@ This profile is injected into every system prompt. The built-in mode prompts are
 
 ## 📌 Project status
 
-P0, P1.1, P1.2 and P1.3 done; see `docs/STATUS.md` for progress.
+P0 done; P1 code done (P1.1 to P1.6), waiting for a browser check; see `docs/STATUS.md` for progress.
 
 ---
 

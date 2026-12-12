@@ -4,12 +4,12 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- Master A: P1.4 and P1.5 done; P1.6 (offline OCR) next.
+- P1 code done - waiting for owner browser check, then tag p1-done
 
 ## Master A progress (P1.4 - P1.6)
 - Part A (P1.4) DONE - commit 6983622.
 - Part B (P1.5) DONE - commit 093b4f2.
-- Part C (P1.6) not started.
+- Part C (P1.6) DONE - commit 446135b.
 
 ## Plan (book chapter 5)
 - P0 gate  : real-world app test -> tag p0-done -> fast-forward main.
@@ -65,12 +65,21 @@
   Embedding failures throw mapped errors; upload returns a status per file; attachment chips block the send; new chat = local draft until
   first send/upload, server issues the id; titles without sentence splitting; ISO 8601 times. README updated.
   Proof (test backends, temp data): p1-5-checks 33/33, security 12/12, health 11/11, p1-4 8/8, build ok, headless Edge UI run 19/19.
+- 2026-12-12 P1.6 offline OCR (audit M4, L1) - 446135b:
+  TESSDATA_DIR (default <DATA_DIR>\tessdata); backend/src/ocr.js keeps one lazy worker (langPath = cachePath = TESSDATA_DIR, gzip off,
+  cacheMethod readOnly), backend/src/job-queue.js runs one image at a time with a 60 s limit; a failed image is 'failed', never read as
+  text; worker stopped on SIGINT/SIGTERM. Proof: p1-6-checks 19/19 x3, image 1 median 517 ms (500-562) vs image 2 138 ms (122-140) with the
+  embedder already loaded; no non-localhost connection in the backend process during OCR; no traineddata file created or changed.
+  All earlier checks re-run on the final code: security 12/12, health 11/11, p1-4 8/8, p1-5 33/33, build ok, UI runs 17/17, 19/19, 3/3.
 
 ## Open / blockers
+- Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
+- NOT verified: real Ctrl+C shutdown (only the SIGINT handler raised inside the process), the 60 s limit on a real slow image (fake
+  worker with a short limit), voice input and screenshot capture.
 - Attachment index (RAG) is still in memory per chat: lost on backend restart (by design until P2).
 - multer is still 1.4.5-lts.2 (last 1.x). npm audit reports 0, but multer 2.5.0 is the current release; a major bump needs an owner decision and an upload re-test.
 - UI: the centre heading "Start a new chat" is invisible (.animate-shimmer overrides bg-clip-text, present since the initial commit). Not fixed: outside P1.4.
-- Tesseract still loads eng from backend/ (cwd); OCR_LANG is wired in, offline data folder switch is P1.6.
+- backend/eng.traineddata (23 MB, untracked) is no longer read by the app (OCR uses <DATA_DIR>\tessdata). Left in place; owner may remove it.
 - OmniRoute key is stored as user variable OMNIROUTE_API_KEY (existing key reused 2026-12-06); rotating it is optional.
 - History rewrite to drop old node_modules from git history (book 12.5) - not done, owner decision.
 - backend/rag-eval.js is out of date (old /chat URL, no token); rebuild in P2.
@@ -103,3 +112,6 @@
 | 2026-12-12 | P1.5 timestamp formatter (spec only) | free-auto (gpt-oss-20b) | used, shortened (2 s) |
 | 2026-12-12 | P1.5 check script draft (spec only) | free-auto (gpt-oss-safeguard-20b) | rebuilt: promise used as a file path, fs stream in FormData, endless poll loop, no restart or embed-model case; list of checks kept (7 s) |
 | 2026-12-12 | P1.5 commit message | local (qwen3.5:4b) | used, condensed (9 s) |
+| 2026-12-12 | P1.6 one-at-a-time queue with timeout (spec only) | free-auto (gpt-oss-20b) | fixed: started the next job before onTimeout, which would kill the worker that job had just taken; rewritten shorter (2 s) |
+| 2026-12-12 | P1.6 test-PNG PowerShell script | local (qwen3.5:4b) | rejected: GetGraphics/SaveAllAsPng do not exist, saved after dispose, no Add-Type (9 s) |
+| 2026-12-12 | P1.6 commit message | local (qwen3.5:4b) | used with small edits (7 s) |
