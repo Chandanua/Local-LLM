@@ -3,7 +3,20 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createIndexStore, isFileId } from '../src/rag/index-store.js';
+import { createIndexStore, INDEX_FORMAT, isFileId } from '../src/rag/index-store.js';
+import { prefixFor } from '../src/rag/prefix.js';
+
+describe('prefixFor (book 8.7.3)', () => {
+  it('adds EmbeddingGemma task prefixes, matches tags, and leaves unknown models alone', () => {
+    const p = prefixFor('embeddinggemma:latest');
+    expect(p.doc('hello', 'a.md')).toBe('title: a.md | text: hello');
+    expect(p.doc('hello')).toBe('title: none | text: hello');
+    expect(p.query('why', 'search')).toBe('task: search result | query: why');
+    expect(p.query('why', 'code')).toBe('task: code retrieval | query: why');
+    expect(prefixFor('nomic-embed-text').query('q')).toBe('search_query: q');
+    expect(prefixFor('something-else').doc('x', 't')).toBe('x');
+  });
+});
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'index-store-'));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -36,10 +49,26 @@ describe('createIndexStore', () => {
     expect(restarted.listFiles(chatId).map((f) => f.name)).toEqual(['notes.md']);
   });
 
-  it('ignores an index built with another embedding model', () => {
+  it('an index from another embedding model is stale: it cannot be added to until it is re-embedded (P2.9)', () => {
     const other = createIndexStore(root, { model: 'embed-b', log: quiet });
-    expect(other.get(chatId)).toBeNull();
-    expect(other.listFiles(chatId)).toEqual([]);
+    const index = other.get(chatId);
+    expect(other.isStale(index)).toBe(true);
+    expect(other.listFiles(chatId).map((f) => f.name)).toEqual(['notes.md']); // the files are still known
+    expect(() => other.add(chatId, [file('eeeeeeeeeeee', 'e.txt')], [chunk('eeeeeeeeeeee', 0)])).toThrow(/rebuild/);
+    expect(() => other.reembed(chatId, [[1, 2]])).toThrow(/mismatch/);
+    const rebuilt = other.reembed(chatId, [[0, 1], [1, 0]]);
+    expect(other.isStale(rebuilt)).toBe(false);
+    expect(rebuilt).toMatchObject({ model: 'embed-b', version: INDEX_FORMAT, dims: 2 });
+    expect(rebuilt.chunks.map((c) => c.text)).toEqual(['t0', 't1']); // texts kept, vectors replaced
+    // back to embed-a for the tests below (they expect its vectors)
+    createIndexStore(root, { model: 'embed-a', log: quiet }).reembed(chatId, [[0, 1, 0], [1, 1, 0]]);
+  });
+
+  it('an index written before P2.9 (format 1) is stale even with the same model', () => {
+    const id = '33333333-2222-4333-8444-555555555555';
+    fs.writeFileSync(path.join(root, `${id}.json`), JSON.stringify({ version: 1, chatId: id, model: 'embed-a', files: [], chunks: [chunk('ffffffffffff', 0)] }));
+    const s = createIndexStore(root, { model: 'embed-a', log: quiet });
+    expect(s.isStale(s.get(id))).toBe(true);
   });
 
   it('removes one file and its chunks, and says when there was nothing to remove', () => {

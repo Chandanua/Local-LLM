@@ -108,9 +108,10 @@ export function loadConfig(env = process.env) {
     maxUploadMb: int(env, 'MAX_UPLOAD_MB', 10),
     ragDebug: bool(env, 'RAG_DEBUG', false),
     // P2.7: top raw cosine needed before document chunks are injected. Rule (book P2.7): fewer than 10% of the
-    // eval's out-of-scope questions may score above it. P2.6 baseline max 0.277 -> 0.28; after the P2.8 chunkers
-    // max 0.287 -> 0.29. Re-derive after every retrieval change (see backend/eval/results).
-    ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.29),
+    // eval's out-of-scope questions may score above it. P2.6 baseline max 0.277 -> 0.28; P2.8 max 0.287 -> 0.29;
+    // P2.9 (prefixes) off-topic max 0.222, real questions min 0.317 -> 0.25, leaving room on both sides (n = 8).
+    // Re-derive after every retrieval change (see backend/eval/results).
+    ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.25),
   };
   return Object.freeze(cfg);
 }

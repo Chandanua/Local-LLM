@@ -42,9 +42,12 @@ export function isDirected(message, { attachmentsThisTurn = 0, askFiles = false,
 // The 2 x 2 table of book 8.7.6. hasChunks=false means retrieval found nothing at all.
 // hasFiles=false (the chat has no indexed files) turns a directed question into 'no-files', so the model
 // never claims to have searched documents that do not exist.
-export function decideInjection({ directed, confidence, threshold, hasChunks, hasFiles = true }) {
+// exactMatch (P2.9): a chunk holds an exact identifier from the question (NEXT_PUBLIC_API_URL); that is strong
+// evidence even when the cosine is low, so it counts as confident.
+export function decideInjection({ directed, confidence, threshold, hasChunks, hasFiles = true, exactMatch = false }) {
   if (directed && hasFiles === false) return 'no-files';
-  const confident = Boolean(hasChunks) && typeof confidence === 'number' && confidence >= threshold;
+  const confident = Boolean(hasChunks)
+    && (exactMatch === true || (typeof confidence === 'number' && confidence >= threshold));
   if (directed) return confident ? 'cite' : 'not-covered';
   return confident ? 'background' : 'plain';
 }

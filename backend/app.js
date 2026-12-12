@@ -20,9 +20,12 @@ import { SUMMARY_FORMAT, readSummary, summaryMessages } from './src/chat/summary
 import { estimateTokens, kindOf, updateRatio } from './src/llm/budget.js';
 import { isUuid } from './src/lib/ids.js';
 import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
-import { computeKeywordScore, cosineSimilarity, detectQueryDomain, filterDocsByDomain } from './src/rag/score.js';
+import { cosineSimilarity } from './src/rag/score.js';
+import { buildBm25, identifierHits, queryIdentifiers } from './src/rag/lexical.js';
+import { rrf } from './src/rag/rrf.js';
 import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
-import { createIndexStore, isFileId } from './src/rag/index-store.js';
+import { createIndexStore, INDEX_FORMAT, isFileId } from './src/rag/index-store.js';
+import { prefixFor } from './src/rag/prefix.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -34,25 +37,28 @@ const MAX_HISTORY_MESSAGES = 1000;
 //   Upper bound on in-memory chunks per session. Higher values increase recall
 //   but also memory usage. Safe range: 200-2000.
 //
-// INITIAL_RETRIEVAL_K:
-//   Depth of the first-stage vector search. Too low misses candidates; too high
-//   wastes work on weak matches. Safe range: 5-20.
+// VECTOR_CANDIDATES / LEXICAL_CANDIDATES / RRF_K (P2.9, book 8.7.4):
+//   Two candidate lists of 40 (cosine and BM25), fused by reciprocal rank with k = 60.
 //
-// FINAL_CONTEXT_CHUNKS:
-//   How many chunks are actually injected into the prompt. More chunks give
-//   more context but also increase prompt length and risk of dilution.
-//   Safe range: 2-6.
+// FINAL_CONTEXT_CHUNKS / NEAR_DUPLICATE / NEIGHBOUR_EXPANSION (P2.9):
+//   Keep the fused top 6, skip a chunk whose vector is > 0.98 similar to one already kept, and add the next
+//   chunk of the best 2. The token budget (P2.3) drops chunks from the end when the prompt would not fit.
 //
 // RAG_MIN_CONFIDENCE (config, P2.7):
 //   Below this top cosine, a document-directed question is told "your files do not cover this".
-//   Set from the eval's out-of-scope questions; re-run eval:rag before changing it. Default 0.29 (P2.8).
+//   Set from the eval's out-of-scope questions; re-run eval:rag before changing it.
 //
 // EMBEDDING_MODEL:
 //   Name of the Ollama embedding model. Changing this will change behaviour
 //   and should be treated as a new configuration, not a tuning knob.
 const MAX_RAG_DOCUMENTS = 1000;
-const INITIAL_RETRIEVAL_K = 10;
-const FINAL_CONTEXT_CHUNKS = 4;
+const VECTOR_CANDIDATES = 40;
+const LEXICAL_CANDIDATES = 40;
+const RRF_K = 60;
+const FINAL_CONTEXT_CHUNKS = 6;
+const NEAR_DUPLICATE = 0.98;
+const NEIGHBOUR_EXPANSION = 2;
+const DEBUG_RANKS = 10;
 // The old fixed 0.35 gate (audit H4) is gone: the P2.7 gate uses RAG_MIN_CONFIDENCE from config.
 
 // Types we cannot read yet. Reading them as text would index garbage.
@@ -261,6 +267,21 @@ export function createApp(config) {
     return data.embeddings;
   }
 
+  // P2.9 (book 8.7.3): the embedder gets task prefixes; stored chunk text stays as it was.
+  const prefix = prefixFor(EMBEDDING_MODEL);
+  const embedDocs = (items) => embedTexts(items.map(({ text, title }) => prefix.doc(text, title)));
+  const embedQuery = async (question) => (await embedTexts([prefix.query(question, 'search')]))[0] ?? null;
+
+  // An index built with another embedding model or format is re-embedded from its stored texts before it is
+  // searched or added to, so old and new vectors are never compared (I1). Returns the usable index or null.
+  async function loadIndex(chatId) {
+    const index = indexStore.get(chatId);
+    if (!index || !index.chunks.length || !indexStore.isStale(index)) return index;
+    console.log(`[index] ${chatId}: rebuilding ${index.chunks.length} chunks for ${EMBEDDING_MODEL} (format ${INDEX_FORMAT})`);
+    const embeddings = await embedDocs(index.chunks.map((c) => ({ text: c.text, title: c.metadata?.fileName })));
+    return indexStore.reembed(chatId, embeddings);
+  }
+
   // Index uploaded files for one chat:
   //   1) infer sourceKind (code / document / ocr / other)
   //   2) extract text, 3) chunk it according to sourceKind
@@ -328,7 +349,8 @@ export function createApp(config) {
 
     if (!texts.length) return reports;
 
-    const embeddings = await embedTexts(texts);
+    const existing = await loadIndex(chatId); // a stale index is rebuilt before new chunks join it
+    const embeddings = await embedDocs(texts.map((text, i) => ({ text, title: metadatas[i].fileName })));
     const docs = embeddings.map((embedding, index) => ({
       // Stable chunk id: <fileId>-<chunk number> (book 8.7.5).
       id: `${metadatas[index].fileId}-${String(metadatas[index].chunkIndex).padStart(4, '0')}`,
@@ -338,7 +360,6 @@ export function createApp(config) {
     }));
 
     // Uploading the same file again replaces its old chunks instead of duplicating them.
-    const existing = indexStore.get(chatId);
     if (existing) {
       for (const entry of fileEntries) {
         if (existing.files.some((f) => f.fileId === entry.fileId)) indexStore.removeFile(chatId, entry.fileId);
@@ -349,170 +370,74 @@ export function createApp(config) {
     return reports;
   }
 
-  // Core RAG pipeline for a single question. Steps:
-  //   1) embed the question
-  //   2) retrieve top-K candidates by vector similarity
-  //   3) compute a hybrid score (vectors + keywords)
-  //   4) apply simple heuristics (length, density, recency, domain)
-  //   5) pick final chunks and derive a scalar confidence
-  // All scoring knobs are kept explicit to make debugging and tuning easier.
+  // Lexical (BM25) index per chat, rebuilt only when that chat's index object changes.
+  const lexicalByIndex = new WeakMap();
+  const lexicalFor = (index) => {
+    if (!lexicalByIndex.has(index)) lexicalByIndex.set(index, buildBm25(index.chunks.map((c) => c.text)));
+    return lexicalByIndex.get(index);
+  };
+
+  // Retrieval v2 for one question (book 8.7.4, card P2.9):
+  //   1) vector list: top 40 chunks by cosine against the prefixed question
+  //   2) lexical list: chunks holding an exact identifier from the question, then the BM25 top 40
+  //   3) reciprocal rank fusion (k = 60) of the two lists
+  //   4) keep the top 6, skipping near-duplicates (cosine > 0.98 to a chunk already kept)
+  //   5) add the next chunk of the best 2 results; they go last, so the token budget drops them first
+  // No domain filter and no length, density, recency or domain multipliers any more (M13, M18).
   async function buildRagContext(chatId, question, { debug = false } = {}) {
-    const docs = indexStore.get(chatId)?.chunks;
+    const index = await loadIndex(chatId);
+    const docs = index?.chunks;
     if (!docs || !docs.length || typeof question !== 'string' || !question.trim()) {
       return null;
     }
 
     try {
-      const domain = detectQueryDomain(question);
-      const docsForDomain = filterDocsByDomain(docs, domain);
+      const queryVector = await embedQuery(question);
+      if (!queryVector) return null;
 
-      const questionEmbeddings = await embedTexts([question]);
-      if (!Array.isArray(questionEmbeddings) || !questionEmbeddings[0]) {
-        return null;
+      const cosines = docs.map((doc) => cosineSimilarity(queryVector, doc.embedding));
+      const byCosine = docs.map((_, i) => i).filter((i) => Number.isFinite(cosines[i])).sort((a, b) => cosines[b] - cosines[a]);
+      const vectorList = byCosine.slice(0, VECTOR_CANDIDATES);
+
+      const identifiers = queryIdentifiers(question);
+      const exact = identifierHits(docs.map((d) => d.text), identifiers);
+      const bm25 = lexicalFor(index).search(question, LEXICAL_CANDIDATES).map((h) => h.index);
+      // Exact identifier hits lead the lexical list and are also fused as a list of their own: an exact
+      // NEXT_PUBLIC_API_URL is a separate, strong signal (the book says "appended"; at the end of a 40-long list
+      // they rarely survive the fusion, eval run p2-9b).
+      const lexicalList = [...new Set([...exact, ...bm25])];
+
+      const fused = rrf(exact.length ? [vectorList, lexicalList, exact] : [vectorList, lexicalList], RRF_K);
+      const final = [];
+      for (const { id, score } of fused) {
+        if (final.length >= FINAL_CONTEXT_CHUNKS) break;
+        if (final.some((f) => cosineSimilarity(docs[f.i].embedding, docs[id].embedding) > NEAR_DUPLICATE)) continue;
+        final.push({ i: id, score });
       }
-
-      const queryVector = questionEmbeddings[0];
-
-      // First stage: compute vector similarity and a lightweight keyword score for all candidate chunks.
-      const scoredAll = docsForDomain
-        .map((doc) => {
-          const vectorScore = cosineSimilarity(queryVector, doc.embedding);
-          const keywordScore = computeKeywordScore(question, doc.text, doc.metadata || {});
-          return {
-            doc,
-            score: vectorScore,
-            keywordScore,
-          };
-        })
-        .filter((entry) => Number.isFinite(entry.score));
-
-      if (!scoredAll.length) return null;
-
-      // Sort by pure vector score first; we'll apply hybrid scoring in the second stage.
-      scoredAll.sort((a, b) => b.score - a.score);
-      const topK = scoredAll.slice(0, Math.min(INITIAL_RETRIEVAL_K, scoredAll.length));
-
-      // Second stage: explicit, readable re-ranking step.
-      const reranked = topK
-        .map((entry) => {
-          const kind = entry.doc.metadata?.sourceKind;
-          const meta = entry.doc.metadata || {};
-          const text = entry.doc.text || '';
-
-          // Base hybrid score: combine vector similarity and keyword overlap.
-          const vectorScore = entry.score;
-          const keywordScore = entry.keywordScore ?? 0;
-          let hybridScore = vectorScore * 0.7 + keywordScore * 0.3;
-
-          // Heuristic 1: penalise very short chunks that are unlikely to contain enough context.
-          const lengthChars = text.length;
-          let lengthFactor = 1;
-          if (lengthChars > 0 && lengthChars < 200) {
-            lengthFactor = 0.85;
-          } else if (lengthChars < 400) {
-            lengthFactor = 0.95;
-          }
-
-          // Heuristic 2: penalise low information density (too many symbols, too little alphanumeric text).
-          let infoDensity = 0;
-          let densityFactor = 1;
-          if (lengthChars > 0) {
-            const alphaNumeric = (text.match(/[A-Za-z0-9]/g) || []).length;
-            infoDensity = alphaNumeric / lengthChars;
-            if (infoDensity < 0.15) {
-              densityFactor = 0.85;
-            } else if (infoDensity < 0.3) {
-              densityFactor = 0.95;
-            } else if (infoDensity > 0.65) {
-              // Slight boost for dense, text-heavy chunks.
-              densityFactor = 1.03;
-            }
-          }
-
-          // Heuristic 3: slight recency bias based on when the chunk was indexed.
-          let recencyFactor = 1;
-          let recencyMs = null;
-          if (typeof meta.indexedAt === 'number') {
-            recencyMs = Date.now() - meta.indexedAt;
-            const oneDay = 24 * 60 * 60 * 1000;
-            if (recencyMs < oneDay) {
-              recencyFactor = 1.05;
-            } else if (recencyMs < 7 * oneDay) {
-              recencyFactor = 1.02;
-            } else if (recencyMs > 90 * oneDay) {
-              recencyFactor = 0.97;
-            }
-          }
-
-          // Heuristic 4: existing domain bias (code/doc/ocr vs inferred query domain).
-          let domainFactor = 1;
-          if (domain === 'code' && kind === 'code') domainFactor = 1.1;
-          else if (domain === 'doc' && kind === 'document') domainFactor = 1.1;
-          else if (domain === 'ocr' && kind === 'ocr') domainFactor = 1.1;
-          else if (domain !== 'any') domainFactor = 0.98;
-
-          const finalScore =
-            hybridScore * lengthFactor * densityFactor * recencyFactor * domainFactor;
-
-          return {
-            ...entry,
-            adjustedScore: finalScore,
-            hybridScore,
-            scoring: {
-              vectorScore,
-              keywordScore,
-              hybridBase: hybridScore,
-              lengthChars,
-              lengthFactor,
-              infoDensity,
-              densityFactor,
-              recencyMs,
-              recencyFactor,
-              domainFactor,
-            },
-          };
-        })
-        .sort((a, b) => b.adjustedScore - a.adjustedScore);
-
-      const final = reranked.slice(0, Math.min(FINAL_CONTEXT_CHUNKS, reranked.length));
-
       if (!final.length) return null;
 
-      // Derive an overall confidence score from the adjusted scores of the final chunks.
-      const adjustedScores = final.map((entry) =>
-        typeof entry.adjustedScore === 'number' ? entry.adjustedScore : 0
-      );
-      const maxAdjustedScore = adjustedScores.reduce(
-        (max, value) => (value > max ? value : max),
-        0
-      );
-      const avgAdjustedScore =
-        adjustedScores.reduce((sum, value) => sum + value, 0) / adjustedScores.length;
+      const position = new Map(docs.map((d, i) => [`${d.metadata?.fileId}:${d.metadata?.chunkIndex}`, i]));
+      const chosen = new Set(final.map((f) => f.i));
+      const neighbours = [];
+      for (const { i } of final.slice(0, NEIGHBOUR_EXPANSION)) {
+        const meta = docs[i].metadata || {};
+        const next = position.get(`${meta.fileId}:${meta.chunkIndex + 1}`);
+        if (next !== undefined && !chosen.has(next)) {
+          chosen.add(next);
+          neighbours.push(next);
+        }
+      }
 
-      // Normalise scores into [0, 1] using soft caps that roughly match expected ranges.
-      // This keeps the logic explainable: higher similarity + better heuristics => higher confidence.
-      const normaliserBest = 0.6; // treat ~0.6+ as "very strong" match
-      const normaliserAvg = 0.5; // treat ~0.5 avg as "strong" overall context
-      const bestComponent = Math.max(0, Math.min(1, maxAdjustedScore / normaliserBest));
-      const avgComponent = Math.max(0, Math.min(1, avgAdjustedScore / normaliserAvg));
-      const confidenceScore = 0.7 * bestComponent + 0.3 * avgComponent;
-
-      const parts = final.map((entry, index) => {
-        const { doc } = entry;
+      const sent = [...final.map((f) => f.i), ...neighbours];
+      const parts = sent.map((i, n) => `Source ${n + 1} [${chunkLabel(docs[i].metadata || {}, n)}]:\n${docs[i].text}`);
+      const sources = sent.map((i) => {
+        const doc = docs[i];
         const meta = doc.metadata || {};
-        return `Source ${index + 1} [${chunkLabel(meta, index)}]:\n${doc.text}`;
-      });
-
-      const sources = final.map((entry) => {
-        const meta = entry.doc.metadata || {};
         // (This used to end with a double-encoded "..." character that showed as garbage in the Sources panel.)
-        const preview = entry.doc.text.length > 260
-          ? `${entry.doc.text.slice(0, 260)}…`
-          : entry.doc.text;
-
+        const preview = doc.text.length > 260 ? `${doc.text.slice(0, 260)}…` : doc.text;
         return {
           fileId: meta.fileId || null,
-          chunkId: entry.doc.id,
+          chunkId: doc.id,
           label: chunkLabel(meta, 0),
           file: meta.fileName || 'unknown',
           chunk: typeof meta.chunkIndex === 'number' ? meta.chunkIndex + 1 : null,
@@ -521,20 +446,29 @@ export function createApp(config) {
         };
       });
 
-      // What the eval reads (P2.6): the ranking as it is, with the raw cosine next to the adjusted score.
+      const topCosine = byCosine.length ? cosines[byCosine[0]] : null;
+      const vectorRank = new Map(vectorList.map((i, r) => [i, r + 1]));
+      const lexicalRank = new Map(lexicalList.map((i, r) => [i, r + 1]));
+      const exactSet = new Set(exact);
+      const describe = (i) => ({
+        chunkId: docs[i].id,
+        file: docs[i].metadata?.fileName || 'unknown',
+        cosine: cosines[i],
+        vectorRank: vectorRank.get(i) ?? null,
+        lexicalRank: lexicalRank.get(i) ?? null,
+        exact: exactSet.has(i),
+        textPreview: docs[i].text.slice(0, 200),
+        text: docs[i].text,
+      });
+
+      // What the eval reads (P2.6): the fused ranking (top 10) and the neighbours that were added.
       // The chat route adds `injected` once the token budget has decided how many chunks are really sent.
       const debugInfo = !debug ? undefined : {
-        final: reranked.map((entry, index) => ({
-          chunkId: entry.doc.id,
-          file: entry.doc.metadata?.fileName || 'unknown',
-          rank: index + 1,
-          score: entry.adjustedScore,
-          cosine: entry.score,
-          textPreview: entry.doc.text.slice(0, 200),
-          text: entry.doc.text,
-        })),
-        confidence: confidenceScore,
-        topCosine: reranked[0].score,
+        final: fused.slice(0, DEBUG_RANKS).map(({ id, score }, r) => ({ ...describe(id), rank: r + 1, score })),
+        neighbours: neighbours.map((i) => describe(i)),
+        identifiers,
+        confidence: topCosine,
+        topCosine,
         threshold: RAG_MIN_CONFIDENCE,
         chunksIndexed: docs.length,
       };
@@ -542,12 +476,13 @@ export function createApp(config) {
       return {
         contextText: parts.join('\n\n'),
         parts,
+        partIds: sent.map((i) => docs[i].id),
         sources,
         debug: debugInfo,
-        // Lightweight scalar that callers can use for conservative fallback behaviour.
-        confidence: confidenceScore,
-        // P2.7 gate input (book 8.7.6): the best raw cosine of the question against any chunk.
-        topCosine: reranked[0]?.score ?? null,
+        confidence: topCosine,
+        // P2.7 gate inputs (book 8.7.6): the best raw cosine, and whether an exact identifier was found.
+        topCosine,
+        exactMatch: exact.length > 0,
       };
     } catch (err) {
       // An Ollama failure must reach the user; answering without their documents would be misleading.
@@ -822,6 +757,7 @@ export function createApp(config) {
       threshold: RAG_MIN_CONFIDENCE,
       hasChunks: Boolean(ragResult?.parts?.length),
       hasFiles: indexedFiles.length > 0,
+      exactMatch: ragResult?.exactMatch === true,
     });
     const injects = decision === 'cite' || decision === 'background';
 
@@ -845,7 +781,9 @@ export function createApp(config) {
     // Retrieval details go out only when this request asked for them, in the done event.
     const retrieval = ragResult?.debug ?? { final: [], confidence: null };
     retrieval.gate = { directed, decision, topCosine: ragResult?.topCosine ?? null, threshold: RAG_MIN_CONFIDENCE };
-    if (retrieval.final.length) retrieval.final = retrieval.final.map((c) => ({ ...c, injected: c.rank <= sentChunks }));
+    const sentIds = new Set((ragResult?.partIds ?? []).slice(0, sentChunks));
+    if (retrieval.final.length) retrieval.final = retrieval.final.map((c) => ({ ...c, injected: sentIds.has(c.chunkId) }));
+    if (retrieval.neighbours) retrieval.neighbours = retrieval.neighbours.map((c) => ({ ...c, injected: sentIds.has(c.chunkId) }));
     if (RAG_DEBUG) {
       const top = retrieval.final.slice(0, FINAL_CONTEXT_CHUNKS).map((c) => `${c.file}:${c.score.toFixed(3)}`).join(' ');
       console.log(`[rag ${res.locals.requestId}] confidence=${retrieval.confidence?.toFixed(3) ?? '-'} ${top}`);

@@ -1,0 +1,1679 @@
+{
+  "label": "p2-9b-hybrid",
+  "date": "2026-12-13",
+  "commit": "6a4473e",
+  "chatModel": "qwen3.5:4b",
+  "embedModel": "embeddinggemma",
+  "numCtx": 32768,
+  "ollamaVersion": "0.40.16",
+  "fixtures": [
+    {
+      "name": "auth-flow.pdf",
+      "sha256": "691f4829baac",
+      "chunks": 10
+    },
+    {
+      "name": "booking-service.js",
+      "sha256": "6e7eab1175ed",
+      "chunks": 10
+    },
+    {
+      "name": "payment-error.png",
+      "sha256": "e6feb09bfd66",
+      "chunks": 1
+    },
+    {
+      "name": "report_generator.py",
+      "sha256": "eb59c7cc591c",
+      "chunks": 6
+    },
+    {
+      "name": "server-settings.md",
+      "sha256": "c1b4c6c21837",
+      "chunks": 8
+    },
+    {
+      "name": "server.log",
+      "sha256": "462940bada71",
+      "chunks": 8
+    },
+    {
+      "name": "web-config.md",
+      "sha256": "36c5877c25ce",
+      "chunks": 5
+    }
+  ],
+  "metrics": {
+    "n": 22,
+    "recallAt1": 0.8182,
+    "recallAt5": 0.9545,
+    "mrr": 0.892,
+    "inPrompt": 0.9545,
+    "byKind": {
+      "identifier": {
+        "n": 7,
+        "recallAt1": 0.7143,
+        "recallAt5": 0.8571,
+        "mrr": 0.8036,
+        "inPrompt": 0.8571
+      },
+      "fact": {
+        "n": 6,
+        "recallAt1": 1,
+        "recallAt5": 1,
+        "mrr": 1,
+        "inPrompt": 1
+      },
+      "code": {
+        "n": 6,
+        "recallAt1": 0.6667,
+        "recallAt5": 1,
+        "mrr": 0.8333,
+        "inPrompt": 1
+      },
+      "log": {
+        "n": 2,
+        "recallAt1": 1,
+        "recallAt5": 1,
+        "mrr": 1,
+        "inPrompt": 1
+      },
+      "image": {
+        "n": 1,
+        "recallAt1": 1,
+        "recallAt5": 1,
+        "mrr": 1,
+        "inPrompt": 1
+      }
+    }
+  },
+  "inScope": {
+    "topCosine": {
+      "n": 22,
+      "min": 0.3169,
+      "median": 0.5253,
+      "max": 0.7545,
+      "values": [
+        0.3169,
+        0.3458,
+        0.3728,
+        0.3906,
+        0.399,
+        0.4384,
+        0.4555,
+        0.4767,
+        0.4918,
+        0.5047,
+        0.525,
+        0.5256,
+        0.5314,
+        0.5653,
+        0.569,
+        0.569,
+        0.577,
+        0.5864,
+        0.5979,
+        0.6223,
+        0.6461,
+        0.7545
+      ]
+    },
+    "confidence": {
+      "n": 22,
+      "min": 0.3169,
+      "median": 0.5253,
+      "max": 0.7545,
+      "values": [
+        0.3169,
+        0.3458,
+        0.3728,
+        0.3906,
+        0.399,
+        0.4384,
+        0.4555,
+        0.4767,
+        0.4918,
+        0.5047,
+        0.525,
+        0.5256,
+        0.5314,
+        0.5653,
+        0.569,
+        0.569,
+        0.577,
+        0.5864,
+        0.5979,
+        0.6223,
+        0.6461,
+        0.7545
+      ]
+    }
+  },
+  "outOfScope": {
+    "n": 8,
+    "topCosine": {
+      "n": 8,
+      "min": 0.0654,
+      "median": 0.165,
+      "max": 0.222,
+      "values": [
+        0.0654,
+        0.0947,
+        0.142,
+        0.1575,
+        0.1726,
+        0.177,
+        0.2166,
+        0.222
+      ]
+    },
+    "confidence": {
+      "n": 8,
+      "min": 0.0654,
+      "median": 0.165,
+      "max": 0.222,
+      "values": [
+        0.0654,
+        0.0947,
+        0.142,
+        0.1575,
+        0.1726,
+        0.177,
+        0.2166,
+        0.222
+      ]
+    },
+    "suggestedMinConfidence": 0.222
+  },
+  "cases": [
+    {
+      "id": "q01",
+      "kind": "identifier",
+      "question": "What goes wrong if NEXT_PUBLIC_API_URL has the wrong value?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.525,
+      "topCosine": 0.525,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0000",
+          "score": 0.0328,
+          "cosine": 0.525,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0004",
+          "score": 0.032,
+          "cosine": 0.5214,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0001",
+          "score": 0.032,
+          "cosine": 0.4311,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0002",
+          "score": 0.0313,
+          "cosine": 0.3842,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0303,
+          "cosine": 0.2929,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q02",
+      "kind": "identifier",
+      "question": "What is IMAGE_CACHE_SECONDS used for?",
+      "ranks": [
+        8
+      ],
+      "rank": 8,
+      "inPrompt": 0,
+      "confidence": 0.3169,
+      "topCosine": 0.3169,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0000",
+          "score": 0.0318,
+          "cosine": 0.3033,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0001",
+          "score": 0.0308,
+          "cosine": 0.251,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0303,
+          "cosine": 0.2768,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0006",
+          "score": 0.0303,
+          "cosine": 0.2518,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0007",
+          "score": 0.0303,
+          "cosine": 0.3169,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q03",
+      "kind": "identifier",
+      "question": "What is SESSION_TTL_MINUTES set to?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.5314,
+      "topCosine": 0.5314,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0328,
+          "cosine": 0.5314,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0005",
+          "score": 0.0318,
+          "cosine": 0.355,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0007",
+          "score": 0.0313,
+          "cosine": 0.3077,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0002",
+          "score": 0.031,
+          "cosine": 0.3464,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0006",
+          "score": 0.0298,
+          "cosine": 0.2819,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q04",
+      "kind": "identifier",
+      "question": "I got ERR_MODULE_NOT_FOUND after the deploy. Which module was missing?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.4384,
+      "topCosine": 0.4384,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0002",
+          "score": 0.0328,
+          "cosine": 0.4384,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0002",
+          "score": 0.032,
+          "cosine": 0.3998,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0004",
+          "score": 0.032,
+          "cosine": 0.3827,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0003",
+          "score": 0.0303,
+          "cosine": 0.3306,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0003",
+          "score": 0.0301,
+          "cosine": 0.2805,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q05",
+      "kind": "identifier",
+      "question": "Which PG-504 errors did the payment service write to the server log?",
+      "ranks": [
+        2
+      ],
+      "rank": 2,
+      "inPrompt": 1,
+      "confidence": 0.5653,
+      "topCosine": 0.5653,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "payment-error.png",
+          "chunkId": "e6feb09bfd66-0000",
+          "score": 0.0325,
+          "cosine": 0.5653,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0005",
+          "score": 0.0325,
+          "cosine": 0.5361,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0004",
+          "score": 0.031,
+          "cosine": 0.4747,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0001",
+          "score": 0.0301,
+          "cosine": 0.4474,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0297,
+          "cosine": 0.3069,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q06",
+      "kind": "identifier",
+      "question": "How long does the server wait, according to PAYMENT_GATEWAY_TIMEOUT_MS?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.7545,
+      "topCosine": 0.7545,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0002",
+          "score": 0.0328,
+          "cosine": 0.7545,
+          "injected": true
+        },
+        {
+          "file": "payment-error.png",
+          "chunkId": "e6feb09bfd66-0000",
+          "score": 0.0323,
+          "cosine": 0.5154,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0005",
+          "score": 0.0317,
+          "cosine": 0.4144,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0295,
+          "cosine": 0.3864,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0007",
+          "score": 0.0291,
+          "cosine": 0.3059,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q07",
+      "kind": "fact",
+      "question": "For how long are seats kept aside while a customer is paying?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.5979,
+      "topCosine": 0.5979,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0325,
+          "cosine": 0.5979,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0002",
+          "score": 0.031,
+          "cosine": 0.3605,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0005",
+          "score": 0.0306,
+          "cosine": 0.4543,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0001",
+          "score": 0.0301,
+          "cosine": 0.356,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0000",
+          "score": 0.0299,
+          "cosine": 0.4022,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q08",
+      "kind": "code",
+      "question": "What discount does a large group get, and from how many people?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.5047,
+      "topCosine": 0.5047,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0004",
+          "score": 0.0328,
+          "cosine": 0.5047,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0323,
+          "cosine": 0.4005,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0005",
+          "score": 0.031,
+          "cosine": 0.229,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0000",
+          "score": 0.027,
+          "cosine": 0.1408,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0003",
+          "score": 0.0159,
+          "cosine": 0.2899,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q09",
+      "kind": "fact",
+      "question": "How many backup codes does a user get for account recovery?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.5256,
+      "topCosine": 0.5256,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0008",
+          "score": 0.0328,
+          "cosine": 0.5256,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0009",
+          "score": 0.0323,
+          "cosine": 0.4918,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0000",
+          "score": 0.0315,
+          "cosine": 0.3386,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.0308,
+          "cosine": 0.3335,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0006",
+          "score": 0.0306,
+          "cosine": 0.2462,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q10",
+      "kind": "fact",
+      "question": "What happens when an already rotated refresh token is presented again?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.6461,
+      "topCosine": 0.6461,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0004",
+          "score": 0.0328,
+          "cosine": 0.6461,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0002",
+          "score": 0.0323,
+          "cosine": 0.4779,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0003",
+          "score": 0.0315,
+          "cosine": 0.444,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0006",
+          "score": 0.031,
+          "cosine": 0.4348,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0007",
+          "score": 0.0301,
+          "cosine": 0.3601,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q11",
+      "kind": "fact",
+      "question": "At what time of day are the database backups taken?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.6223,
+      "topCosine": 0.6223,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.0328,
+          "cosine": 0.6223,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0007",
+          "score": 0.0315,
+          "cosine": 0.4519,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0313,
+          "cosine": 0.341,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0006",
+          "score": 0.0308,
+          "cosine": 0.2987,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0006",
+          "score": 0.0306,
+          "cosine": 0.3851,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q12",
+      "kind": "code",
+      "question": "What refund does a customer get for cancelling 12 hours before the tour leaves?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.3906,
+      "topCosine": 0.3906,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0007",
+          "score": 0.0328,
+          "cosine": 0.3906,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.032,
+          "cosine": 0.3139,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0005",
+          "score": 0.0315,
+          "cosine": 0.2783,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.0308,
+          "cosine": 0.2641,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0006",
+          "score": 0.0306,
+          "cosine": 0.2747,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q13",
+      "kind": "fact",
+      "question": "For how many minutes does a password reset link work?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.4767,
+      "topCosine": 0.4767,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0008",
+          "score": 0.0328,
+          "cosine": 0.4767,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0002",
+          "score": 0.0315,
+          "cosine": 0.3716,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0315,
+          "cosine": 0.3403,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0009",
+          "score": 0.0313,
+          "cosine": 0.3281,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0005",
+          "score": 0.0311,
+          "cosine": 0.2831,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q14",
+      "kind": "code",
+      "question": "Which HTTP method and path rotate the tokens?",
+      "ranks": [
+        2
+      ],
+      "rank": 2,
+      "inPrompt": 1,
+      "confidence": 0.5864,
+      "topCosine": 0.5864,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0002",
+          "score": 0.0323,
+          "cosine": 0.4579,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0004",
+          "score": 0.0315,
+          "cosine": 0.5864,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0003",
+          "score": 0.0315,
+          "cosine": 0.4255,
+          "injected": true
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0001",
+          "score": 0.0302,
+          "cosine": 0.2795,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0006",
+          "score": 0.0301,
+          "cosine": 0.4428,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q15",
+      "kind": "code",
+      "question": "How does the retry helper space out its attempts?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.3728,
+      "topCosine": 0.3728,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0009",
+          "score": 0.0328,
+          "cosine": 0.3728,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0009",
+          "score": 0.0313,
+          "cosine": 0.2849,
+          "injected": true
+        },
+        {
+          "file": "payment-error.png",
+          "chunkId": "e6feb09bfd66-0000",
+          "score": 0.031,
+          "cosine": 0.2453,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.0302,
+          "cosine": 0.2352,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0004",
+          "score": 0.0296,
+          "cosine": 0.2402,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q16",
+      "kind": "code",
+      "question": "How does the Python report decide that a departure is overbooked?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.4918,
+      "topCosine": 0.4918,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0003",
+          "score": 0.0328,
+          "cosine": 0.4918,
+          "injected": true
+        },
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0005",
+          "score": 0.0323,
+          "cosine": 0.3796,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0007",
+          "score": 0.0298,
+          "cosine": 0.378,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0002",
+          "score": 0.0292,
+          "cosine": 0.3084,
+          "injected": true
+        },
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0000",
+          "score": 0.0292,
+          "cosine": 0.3488,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q17",
+      "kind": "code",
+      "question": "What does the report do when the CSV lacks a column it needs?",
+      "ranks": [
+        2
+      ],
+      "rank": 2,
+      "inPrompt": 1,
+      "confidence": 0.4555,
+      "topCosine": 0.4555,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0000",
+          "score": 0.0325,
+          "cosine": 0.4555,
+          "injected": true
+        },
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0001",
+          "score": 0.0325,
+          "cosine": 0.4253,
+          "injected": true
+        },
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0004",
+          "score": 0.0317,
+          "cosine": 0.3153,
+          "injected": true
+        },
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0005",
+          "score": 0.0313,
+          "cosine": 0.2588,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0000",
+          "score": 0.0274,
+          "cosine": 0.1377,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q18",
+      "kind": "fact",
+      "question": "How long does an access token stay valid?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.577,
+      "topCosine": 0.577,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0002",
+          "score": 0.0328,
+          "cosine": 0.577,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0004",
+          "score": 0.032,
+          "cosine": 0.4851,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0003",
+          "score": 0.032,
+          "cosine": 0.4569,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0006",
+          "score": 0.0313,
+          "cosine": 0.4044,
+          "injected": true
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0007",
+          "score": 0.0305,
+          "cosine": 0.3979,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q19",
+      "kind": "log",
+      "question": "When did the database refuse connections?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.399,
+      "topCosine": 0.399,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0004",
+          "score": 0.0328,
+          "cosine": 0.399,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0323,
+          "cosine": 0.3558,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0007",
+          "score": 0.0313,
+          "cosine": 0.3461,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0006",
+          "score": 0.0313,
+          "cosine": 0.3028,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0006",
+          "score": 0.0306,
+          "cosine": 0.3142,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q20",
+      "kind": "log",
+      "question": "Which release did we go back to after the crash?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.3458,
+      "topCosine": 0.3458,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0002",
+          "score": 0.0323,
+          "cosine": 0.3205,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0003",
+          "score": 0.032,
+          "cosine": 0.3458,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0006",
+          "score": 0.0296,
+          "cosine": 0.171,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0276,
+          "cosine": 0.1238,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0002",
+          "score": 0.0267,
+          "cosine": 0.1258,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q21",
+      "kind": "image",
+      "question": "What order number is shown in the payment failure screenshot?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.569,
+      "topCosine": 0.569,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "payment-error.png",
+          "chunkId": "e6feb09bfd66-0000",
+          "score": 0.0328,
+          "cosine": 0.569,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0002",
+          "score": 0.032,
+          "cosine": 0.372,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0005",
+          "score": 0.0313,
+          "cosine": 0.3771,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0308,
+          "cosine": 0.2861,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0001",
+          "score": 0.0303,
+          "cosine": 0.3239,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "q22",
+      "kind": "identifier",
+      "question": "Where is BOOKING_HOLD_SECONDS read in the booking service code?",
+      "ranks": [
+        1
+      ],
+      "rank": 1,
+      "inPrompt": 1,
+      "confidence": 0.569,
+      "topCosine": 0.569,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0000",
+          "score": 0.0328,
+          "cosine": 0.569,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.032,
+          "cosine": 0.5461,
+          "injected": true
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0005",
+          "score": 0.0318,
+          "cosine": 0.4842,
+          "injected": true
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0304,
+          "cosine": 0.4872,
+          "injected": true
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0006",
+          "score": 0.0301,
+          "cosine": 0.4089,
+          "injected": true
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "kind": "none",
+      "question": "How do I make a sourdough starter?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.142,
+      "topCosine": 0.142,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0003",
+          "score": 0.0164,
+          "cosine": 0.142,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.0161,
+          "cosine": 0.1361,
+          "injected": false
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0000",
+          "score": 0.0159,
+          "cosine": 0.1347,
+          "injected": false
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0001",
+          "score": 0.0156,
+          "cosine": 0.119,
+          "injected": false
+        },
+        {
+          "file": "report_generator.py",
+          "chunkId": "eb59c7cc591c-0000",
+          "score": 0.0154,
+          "cosine": 0.1139,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n02",
+      "kind": "none",
+      "question": "Who painted the ceiling of the Sistine Chapel?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.0947,
+      "topCosine": 0.0947,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0002",
+          "score": 0.0164,
+          "cosine": 0.0947,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0003",
+          "score": 0.0161,
+          "cosine": 0.0811,
+          "injected": false
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0007",
+          "score": 0.0159,
+          "cosine": 0.0635,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0005",
+          "score": 0.0156,
+          "cosine": 0.063,
+          "injected": false
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0000",
+          "score": 0.0154,
+          "cosine": 0.0555,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n03",
+      "kind": "none",
+      "question": "How do I center a div with CSS flexbox?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.1726,
+      "topCosine": 0.1726,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0000",
+          "score": 0.0164,
+          "cosine": 0.1726,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0003",
+          "score": 0.0161,
+          "cosine": 0.1638,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0002",
+          "score": 0.0159,
+          "cosine": 0.1621,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0001",
+          "score": 0.0156,
+          "cosine": 0.1492,
+          "injected": false
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0000",
+          "score": 0.0154,
+          "cosine": 0.1489,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n04",
+      "kind": "none",
+      "question": "What is the difference between TCP and UDP?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.1575,
+      "topCosine": 0.1575,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0003",
+          "score": 0.0164,
+          "cosine": 0.1575,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0005",
+          "score": 0.0161,
+          "cosine": 0.1555,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0001",
+          "score": 0.0159,
+          "cosine": 0.1495,
+          "injected": false
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0003",
+          "score": 0.0156,
+          "cosine": 0.1407,
+          "injected": false
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0004",
+          "score": 0.0154,
+          "cosine": 0.1311,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n05",
+      "kind": "none",
+      "question": "Explain how a hash map handles collisions.",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.222,
+      "topCosine": 0.222,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0007",
+          "score": 0.0325,
+          "cosine": 0.222,
+          "injected": false
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0000",
+          "score": 0.0305,
+          "cosine": 0.1827,
+          "injected": false
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0001",
+          "score": 0.0305,
+          "cosine": 0.182,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0001",
+          "score": 0.0299,
+          "cosine": 0.1855,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0000",
+          "score": 0.0285,
+          "cosine": 0.1631,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n06",
+      "kind": "none",
+      "question": "What is a good running plan for a first 5k?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.177,
+      "topCosine": 0.177,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.0315,
+          "cosine": 0.177,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0007",
+          "score": 0.03,
+          "cosine": 0.1281,
+          "injected": false
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0002",
+          "score": 0.0297,
+          "cosine": 0.134,
+          "injected": false
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0008",
+          "score": 0.0291,
+          "cosine": 0.1196,
+          "injected": false
+        },
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0000",
+          "score": 0.0279,
+          "cosine": 0.0919,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n07",
+      "kind": "none",
+      "question": "How do I undo my last git commit but keep the changes?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.2166,
+      "topCosine": 0.2166,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server-settings.md",
+          "chunkId": "c1b4c6c21837-0004",
+          "score": 0.032,
+          "cosine": 0.2064,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0002",
+          "score": 0.0311,
+          "cosine": 0.1908,
+          "injected": false
+        },
+        {
+          "file": "booking-service.js",
+          "chunkId": "6e7eab1175ed-0009",
+          "score": 0.0305,
+          "cosine": 0.1812,
+          "injected": false
+        },
+        {
+          "file": "auth-flow.pdf",
+          "chunkId": "691f4829baac-0006",
+          "score": 0.0303,
+          "cosine": 0.2166,
+          "injected": false
+        },
+        {
+          "file": "web-config.md",
+          "chunkId": "36c5877c25ce-0000",
+          "score": 0.029,
+          "cosine": 0.1779,
+          "injected": false
+        }
+      ]
+    },
+    {
+      "id": "n08",
+      "kind": "none",
+      "question": "Which is the largest planet in our solar system?",
+      "ranks": [],
+      "rank": null,
+      "inPrompt": null,
+      "confidence": 0.0654,
+      "topCosine": 0.0654,
+      "threshold": 0.29,
+      "top": [
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0005",
+          "score": 0.032,
+          "cosine": 0.0544,
+          "injected": false
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0001",
+          "score": 0.0311,
+          "cosine": 0.0654,
+          "injected": false
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0007",
+          "score": 0.0311,
+          "cosine": 0.0409,
+          "injected": false
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0006",
+          "score": 0.0311,
+          "cosine": 0.0484,
+          "injected": false
+        },
+        {
+          "file": "server.log",
+          "chunkId": "462940bada71-0004",
+          "score": 0.0301,
+          "cosine": 0.0506,
+          "injected": false
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "ragMinConfidence": 0.29,
+    "outOfScopeAbove": 0,
+    "inScopeBelow": 0
+  }
+}

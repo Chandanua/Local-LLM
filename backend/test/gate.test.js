@@ -61,6 +61,12 @@ describe('decideInjection', () => {
     expect(decideInjection({ ...base, directed: false, confidence: 0.9, hasChunks: false })).toBe('plain');
   });
 
+  it('an exact identifier match counts as confident even with a low cosine (P2.9)', () => {
+    expect(decideInjection({ ...base, directed: true, confidence: 0.1, exactMatch: true })).toBe('cite');
+    expect(decideInjection({ ...base, directed: false, confidence: 0.1, exactMatch: true })).toBe('background');
+    expect(decideInjection({ ...base, directed: true, confidence: 0.1, exactMatch: true, hasChunks: false })).toBe('not-covered');
+  });
+
   it('a directed question in a chat without files is no-files; an undirected one stays plain', () => {
     expect(decideInjection({ ...base, directed: true, confidence: null, hasChunks: false, hasFiles: false })).toBe('no-files');
     expect(decideInjection({ ...base, directed: false, confidence: null, hasChunks: false, hasFiles: false })).toBe('plain');

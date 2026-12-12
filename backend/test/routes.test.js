@@ -166,7 +166,7 @@ describe('routes with a stub Ollama', () => {
     expect(none.at(-1).data.ragDebug).toEqual({
       final: [],
       confidence: null,
-      gate: { directed: false, decision: 'plain', topCosine: null, threshold: 0.29 },
+      gate: { directed: false, decision: 'plain', topCosine: null, threshold: 0.25 },
     });
   });
 
@@ -213,6 +213,28 @@ describe('routes with a stub Ollama', () => {
     expect((await as(request(app).delete(`/api/documents/${fileId}?chatId=${chat.id}`))).status).toBe(204);
     expect((await as(request(app).delete(`/api/documents/${fileId}?chatId=${chat.id}`))).status).toBe(404);
     expect((await as(request(app).get(`/api/documents?chatId=${chat.id}`))).body.files).toEqual([]);
+  });
+
+  it('P2.9: an index written before P2.9 is re-embedded (with prefixes) before it is searched', async () => {
+    const chat = await newChat();
+    await as(request(app).post('/api/upload'))
+      .field('chatId', chat.id)
+      .attach('files', Buffer.from('The museum opens at ten on Sundays.'), 'museum.txt');
+    const file = path.join(dataDir, 'index', `${chat.id}.json`);
+    const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(index.version).toBe(2);
+    // pretend it was built by P2.7 with bare text and another model
+    fs.writeFileSync(file, JSON.stringify({ ...index, version: 1, model: 'old-embed', chunks: index.chunks.map((c) => ({ ...c, embedding: [0, 0, 1] })) }));
+    // a restart (nothing cached) with the real embedder's name, so its prefixes apply
+    const fresh = createApp(loadConfig({ ...env, EMBED_MODEL: 'embeddinggemma' }));
+    const before = stub.requests.length;
+    const events = sseEvents((await send({ chatId: chat.id, message: 'when does the museum open', ragDebug: true }, fresh)).text);
+    await fresh.locals.shutdown();
+    const embeds = stub.requests.slice(before).filter((r) => r.path === '/api/embed').map((r) => r.body.input[0]);
+    expect(embeds[0]).toBe('title: museum.txt | text: The museum opens at ten on Sundays.'); // the rebuild, with the doc prefix
+    expect(embeds[1]).toBe('task: search result | query: when does the museum open');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 2, model: 'embeddinggemma' });
+    expect(events[0].data.sources[0]).toMatchObject({ file: 'museum.txt' });
   });
 
   it('P2.7: a question about files in a chat without files is told there are none', async () => {

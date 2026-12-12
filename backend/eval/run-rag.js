@@ -57,14 +57,23 @@ async function upload(chatId) {
 }
 
 async function ask(chatId, testCase) {
-  const res = await call('/api/chat', { method: 'POST', body: { chatId, message: testCase.question, ragDebug: true }, base, timeoutMs: 600000 });
+  const send = () => call('/api/chat', { method: 'POST', body: { chatId, message: testCase.question, ragDebug: true }, base, timeoutMs: 600000 });
+  let res = await send();
+  // Ollama's model process can be killed for lack of memory (its prompt cache grows, see docs/STATUS.md P2.9);
+  // it restarts on the next request, so one retry keeps a long eval from failing on it.
+  if (!res.json?.ragDebug && res.json?.error?.code === 'UPSTREAM') {
+    console.log(`\n${testCase.id}: model error (${res.json.error.message}), retrying once`);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    res = await send();
+  }
   const debug = res.json?.ragDebug;
   const why = res.json?.error ? JSON.stringify(res.json.error) : res.text.slice(0, 300);
   if (!debug?.final.length) throw new Error(`Case ${testCase.id}: no retrieval details (HTTP ${res.status}) ${why}`);
 
   const ranked = debug.final;
   const top = ranked[0];
-  const inPromptTexts = ranked.filter((c) => c.injected).map((c) => c.text);
+  // P2.9: neighbouring chunks added after the ranked ones count as "in the prompt" too.
+  const inPromptTexts = [...ranked, ...(debug.neighbours ?? [])].filter((c) => c.injected).map((c) => c.text);
   const ranks = testCase.relevant.length ? phraseRanks(ranked.map((c) => c.text), testCase.relevant) : [];
   const inPrompt = testCase.relevant.length
     ? phraseRanks(inPromptTexts, testCase.relevant).filter((r) => r !== null).length / testCase.relevant.length

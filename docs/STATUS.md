@@ -47,7 +47,30 @@
     chat (unproven, small sample; 0 of 6 in fresh chats either way).
   - Checks: npm test 96/96; lint 0 errors (backend warnings 5 -> 2); build OK; check:p1 8/8, 33/33, 19/19; p2-7 12/12 (x2).
   - Worker use: local qwen3.5:4b drafted header test lines (weak: 8 of 16 positives, several invalid; negatives used).
-- Part E (P2.9 hybrid retrieval) not started.
+- Part E (P2.9 hybrid retrieval) DONE - commit see git log "(P2.9)".
+  - EmbeddingGemma task prefixes (src/rag/prefix.js, book 8.7.3) on embedding inputs only; INDEX_FORMAT 2. An index
+    from another format or model is "stale" and is re-embedded from its stored texts before use (route test).
+  - BM25 keyword search (src/rag/lexical.js: stopwords, light stemmer, identifier parts) + exact identifiers
+    (case-sensitive) + vector top 40, fused by RRF k=60 (src/rag/rrf.js); keep top 6 without near-duplicates
+    (cosine > 0.98), add the next chunk of the best 2. Old keyword scorer, domain filter and 4 multipliers deleted.
+  - Exact identifier hits are fused as a third list (the book says "appended"): measured q02 rank 8 -> 2.
+  - Gate: an exact identifier match counts as confident. RAG_MIN_CONFIDENCE 0.29 -> 0.25 (off-topic max 0.222,
+    real questions min 0.317; 0 of 8 off-topic above, 0 of 22 real below).
+  - eval:rag, measured in steps (result files committed):
+    baseline       recall@1 0.636  recall@5 0.909  MRR 0.758  in prompt 0.909
+    p2-8 chunkers           0.773           0.909      0.812             0.864
+    p2-9a prefixes          0.773           0.909      0.833             0.909
+    p2-9b hybrid            0.818           0.955      0.892             0.955
+    p2-9 (+exact list)      0.818           1.000      0.909             1.000   (same numbers in 2 runs)
+    One rank got worse: q05 1 -> 2 (still top 5). q02 and q17 were misses, now rank 2.
+  - Document answers: first token 907 / 1041 / 1080 ms with 2,500-3,000-token prompts (p2-7 check).
+  - FOUND (owner decision D1 below): Ollama's model process was killed for lack of memory twice during evals.
+    Its llama-server keeps a prompt cache in RAM (log: "cache state: 22 prompts, 4376 MiB (limits: 8192 MiB)"),
+    about 200 MB per document question, and never gives it back while the model is loaded; Docker's VM has only
+    7.57 GB, so the kernel kills it first (docker inspect OOMKilled=true, "signal: killed"). Measured: container
+    memory 2.8 -> 6.45 GB during one 30-question eval. The next request restarts it; the user sees one failed
+    answer with Retry. eval:rag now retries once on a model error. Ollama documents no setting for this cache.
+  - Checks: npm test 108/108; lint 0 errors (2 warnings); build OK; check:p1 8/8, 33/33, 19/19; p2-7 12/12.
 - Part F (P2.10 ingestion) not started.
 
 ## Master B progress (P2 part 1)
@@ -146,15 +169,26 @@
   javascript: link stripped, no image request, Copy copies only its block, real model answer with highlighted code and a table);
   earlier browser checks 17/17, 19/19, 3/3, 15/15, 7/7; p2-3-checks 7/7 twice after fixing its Continue comparison.
 
+## Owner decisions for the morning (logged by the claude.ai chat, 2026-12-13)
+- D1 Ollama memory (P2.9 finding). Ollama's prompt cache (limit 8 GB) is bigger than Docker's VM (7.57 GB), so
+  after roughly 25-30 document questions the model process is killed once and the user sees one failed answer.
+  Options, your call: (a) give WSL more memory in %UserProfile%\.wslconfig ([wsl2] memory=10GB), then
+  "wsl --shutdown" - more room, but the laptop has 15.6 GB and often < 3 GB free; (b) a shorter KEEP_ALIVE in
+  backend/.env (for example 10m) - an idle model is unloaded and its cache freed, at the cost of a ~5 s warm-up;
+  (c) accept it for now (Retry works). Suggested: (b) now, (a) if it still happens.
+- D2 Browser check of P1 + P2 (attachments as chips, "Ask my files" in the + menu, Sources with page/line labels),
+  then tags p1-done / p2-done and fast-forward main - only with your OK.
+- D3 multer 1.x -> 2.x (major bump): decide in P2.10 or later; P2.10 itself stays on 1.x.
+
 ## Open / blockers
 - Master B (P2.1-P2.4) is not yet tried by the owner in a real browser session.
 - Frontend bundle grew from 179 kB to 526 kB (57 -> 163 kB gzipped) with Markdown + highlighting; fine locally, could be lazy-loaded.
 - Frontend npm audit: build-tool advisories only (production dependencies: 0). typography 0.5.20 pins postcss-selector-parser 6.0.10.
-- chunkText never ends if overlap >= maxLength (not reachable with the current defaults). 11 lint warnings left (no errors).
+- (Fixed in P2.8: chunkText was removed.) Lint: backend 2 warnings, frontend 6 (no errors).
 - Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
 - NOT verified: real Ctrl+C shutdown (only the SIGINT handler raised inside the process), the 60 s limit on a real slow image (fake
   worker with a short limit), voice input and screenshot capture.
-- Attachment index (RAG) is still in memory per chat: lost on backend restart (by design until P2).
+- (Fixed in P2.7: the attachment index is saved per chat under <DATA_DIR>\index and survives a restart.)
 - multer is still 1.4.5-lts.2 (last 1.x). npm audit reports 0, but multer 2.5.0 is the current release; a major bump needs an owner decision and an upload re-test.
 - UI: the centre heading "Start a new chat" is invisible (.animate-shimmer overrides bg-clip-text, present since the initial commit). Not fixed: outside P1.4.
 - backend/eng.traineddata (23 MB, untracked) is no longer read by the app (OCR uses <DATA_DIR>\tessdata). Left in place; owner may remove it.

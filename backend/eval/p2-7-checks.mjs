@@ -47,6 +47,9 @@ try {
     JSON.stringify(cited.map((a) => [a.ragDebug?.gate?.decision, a.ragDebug?.gate?.topCosine])));
   check('attached PDF: the answer uses facts from the PDF (3 of 3)', cited.every((a) => GROUNDED.test(a.reply)),
     cited.map((a) => short(a.reply).slice(0, 120)).join(' | '));
+  const ttfts = cited.map((a) => a.usage?.ttftMs).filter((v) => typeof v === 'number').sort((x, y) => x - y);
+  const prompts = cited.map((a) => a.usage?.in).filter((v) => typeof v === 'number');
+  console.log(`      info: cited answers, first token ${ttfts.join(' / ')} ms (median ${ttfts[1] ?? '-'}), prompt tokens ${prompts.join(' / ')}`);
   const inline = cited.filter((a) => /\[auth-flow\.pdf/i.test(a.reply)).length;
   console.log(`      info: inline [auth-flow.pdf ...] citation in ${inline} of 3 answers (sources are listed either way)`);
   const stored = JSON.parse(readFileSync(path.join(dataDir, 'chats', `${chat}.json`), 'utf8')).messages;
