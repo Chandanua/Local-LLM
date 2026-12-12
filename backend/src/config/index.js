@@ -45,6 +45,16 @@ function fraction(env, name, fallback, { min = 0, max = 1 } = {}) {
   return n;
 }
 
+// Semicolon-separated absolute paths, e.g. "E:\Projects\Local-LLM;D:\notes". Empty or unset gives [].
+function pathList(env, name) {
+  const v = raw(env, name);
+  if (v === undefined) return [];
+  return v.split(';').map((p) => p.trim()).filter(Boolean).map((p) => {
+    if (!path.isAbsolute(p)) throw bad(name, p, 'every entry must be an absolute path');
+    return path.resolve(p);
+  });
+}
+
 function bool(env, name, fallback) {
   const v = raw(env, name);
   if (v === undefined) return fallback;
@@ -116,6 +126,8 @@ export function loadConfig(env = process.env) {
     // P2.9 (prefixes) off-topic max 0.222, real questions min 0.317 -> 0.25, leaving room on both sides (n = 8).
     // Re-derive after every retrieval change (see backend/eval/results).
     ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.25),
+    // P3.2: folders the agent may read (semicolon-separated absolute paths). Empty = no agent runs.
+    workspaces: pathList(env, 'WORKSPACES'),
   };
   return Object.freeze(cfg);
 }

@@ -1,0 +1,83 @@
+// P3.2 (book 4.2, 8.1.4): the tool registry. A tool declares its zod input schema and which arguments are paths;
+// call() validates the arguments, resolves every path inside the workspace, runs the tool, and turns any failure
+// into an error result the model can read (never a thrown error that ends the run).
+import { z } from 'zod';
+import { resolveInWorkspace, ToolError } from './workspace.js';
+
+export const RESULT_CAP = 8000; // characters of JSON per tool result (book 8.1.4)
+
+// Tools each mode may see (book 8.4.1 modes.exposeTools). Until the policy file (P3.6) only read-only tools exist.
+const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*'], auto: ['*'] };
+
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', execute }) {
+  if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
+  if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
+  if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, execute });
+}
+
+// zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
+function parametersOf(schema) {
+  const json = z.toJSONSchema(schema, { target: 'draft-7' });
+  delete json.$schema;
+  const clean = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.maximum === Number.MAX_SAFE_INTEGER) delete node.maximum;
+    if (node.minimum === Number.MIN_SAFE_INTEGER) delete node.minimum;
+    Object.values(node).forEach(clean);
+  };
+  clean(json);
+  return json;
+}
+
+// JSON-stringified result, at most RESULT_CAP characters, with "truncated": true inside when it was cut.
+export function formatResult(result) {
+  const text = JSON.stringify(result);
+  if (text.length <= RESULT_CAP) return text;
+  const head = text.slice(0, RESULT_CAP - 60);
+  return JSON.stringify({ truncated: true, partial: head });
+}
+
+export const errorResult = (code, message, extra = {}) => ({ error: { code, message, ...extra } });
+
+export function createRegistry(tools = []) {
+  const byName = new Map(tools.map((t) => [t.name, t]));
+
+  const exposed = (mode) => {
+    const names = MODE_TOOLS[mode] ?? MODE_TOOLS.plan;
+    return [...byName.values()].filter((t) => names.includes('*') || names.includes(t.name));
+  };
+
+  return {
+    get: (name) => byName.get(name),
+    names: () => [...byName.keys()],
+    isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
+    // Ollama tool definitions for a mode: { type: 'function', function: { name, description, parameters } }.
+    schemas: (mode = 'plan') => exposed(mode).map((t) => ({
+      type: 'function',
+      function: { name: t.name, description: t.description, parameters: parametersOf(t.inputSchema) },
+    })),
+    exposedIn: (mode, name) => exposed(mode).some((t) => t.name === name),
+
+    // Validates and runs one call. Returns { ok, result, args } where result is a plain object.
+    async call(name, rawArgs, ctx) {
+      const tool = byName.get(name);
+      if (!tool) return { ok: false, result: errorResult('UNKNOWN_TOOL', `No tool named "${name}"`, { tools: [...byName.keys()] }) };
+      const parsed = tool.inputSchema.safeParse(rawArgs ?? {});
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(args)'}: ${i.message}`);
+        return { ok: false, result: errorResult('INVALID_ARGS', 'The arguments do not match the tool schema', { issues }) };
+      }
+      const args = { ...parsed.data };
+      try {
+        for (const key of tool.pathArgs) {
+          if (args[key] !== undefined || key === 'path') args[`${key}Abs`] = resolveInWorkspace(ctx.workspace, args[key] ?? '.');
+        }
+        return { ok: true, args, result: await tool.execute(args, ctx) };
+      } catch (err) {
+        if (err instanceof ToolError) return { ok: false, args, result: errorResult(err.code, err.message) };
+        return { ok: false, args, result: errorResult('TOOL_FAILED', err?.message ?? String(err)) };
+      }
+    },
+  };
+}
