@@ -19,13 +19,15 @@ Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM deli
 ### 🎭 Developer Modes
 Pick one of **five personality modes** in the chat box; each chat remembers its mode until the page is reloaded.
 
-| Mode | Personality | Best For |
-|------|-------------|----------|
-| **Dev Buddy** | Casual, fun, productive | General coding chat |
-| **Mentor** | Patient, encouraging, clear | Learning new concepts |
-| **Code Reviewer** | Blunt, strict, professional | Reviewing code quality |
-| **Debugger** | Methodical, step-by-step | Hunting down bugs |
-| **Optimizer** | Opinionated, minimal, smart | Performance & clean code |
+| Mode | What it does | Temperature |
+|------|--------------|-------------|
+| **Dev Buddy** | Working answer first, then one tip | 0.6 |
+| **Mentor** | Plain explanation, code, a common mistake, one check question | 0.5 |
+| **Code Reviewer** | Issues by severity with the fix as code; no padding | 0.2 |
+| **Debugger** | Likely causes with evidence, the fastest check, then the fix | 0.2 |
+| **Optimizer** | Unnecessary work and slow paths, with gain and cost | 0.3 |
+
+The prompt texts are files in `backend/src/llm/prompts/`. Each answer records a `prompt_version` (a hash of those files).
 
 ### 📎 RAG (Retrieval-Augmented Generation)
 Upload documents and ask questions grounded in their content:
@@ -62,7 +64,7 @@ Local-LLM/
 ├── backend/                 # Node.js + Express API server
 │   ├── server.js            # Starts the app: config, listen, startup checks
 │   ├── app.js               # Express app — routes, RAG pipeline, chat
-│   ├── src/                 # config, chat (store, titles, prompts), rag, llm, lib, ocr, health
+│   ├── src/                 # config, chat (context, summary, titles), llm (incl. prompts), rag, lib, ocr, health
 │   ├── test/                # Unit and route tests (npm test, no Ollama needed)
 │   ├── rag-eval.js          # Old RAG evaluation harness (out of date, see below)
 │   ├── eval/                # Measurement and security-check scripts
@@ -254,6 +256,8 @@ All endpoints are under `/api` and need the header `Authorization: Bearer <API_T
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/health` | Status of Ollama, both models, the data folder (always HTTP 200; check `ok`) |
+| `GET` | `/api/profile` | Your profile |
+| `PATCH` | `/api/profile` | Change `name`, `assistantName`, `tone`, `timezone`, `style` or `role`; applies to the next message |
 | `GET` | `/api/chats` | List all saved chat sessions |
 | `GET` | `/api/chats/:id` | Get a specific chat with full message history |
 | `POST` | `/api/chats` | Create a new chat session (the server issues the id) |
@@ -286,6 +290,8 @@ Errors are always `{ "error": { "code", "message", "requestId" } }`.
 | `token` | `{ t }` — the next piece of the answer |
 | `done` | `{ messageId, usage: { in, out, finishReason, ttftMs, tokPerSec } }` |
 | `error` | `{ code, message, requestId }` |
+
+`mode` is one of `dev_buddy` (default), `mentor`, `code_reviewer`, `debugger`, `optimizer`; anything else is refused with HTTP 400.
 
 Closing the request stops the model; what was written is saved and marked as stopped. A request that is refused
 before the answer starts (bad input, unknown chat) gets a normal JSON error with its HTTP status.
@@ -351,18 +357,21 @@ D:\LLM storage\
 
 ### Profile Memory
 
-The backend keeps a profile file at `<DATA_DIR>\memory\profile.json`. It is created with defaults on first start; you can edit it by hand. The model does not learn or update it by itself:
+The backend keeps a profile file at `<DATA_DIR>\memory\profile.json`. It is created with defaults on first start. Change it
+with `PATCH /api/profile` or by hand; the next message uses it. The model does not learn or update it by itself.
 
 ```json
 {
-  "name": "Chandan",
-  "tone": "smart, calm, slightly playful dev buddy",
-  "style": "clean, minimal, practical answers with light humor",
-  "role": "senior developer helping his younger brother"
+  "name": "the user",
+  "assistantName": "Jarvis",
+  "tone": "smart, calm, practical, a little playful when it fits",
+  "style": "clean, minimal, practical answers",
+  "role": "",
+  "timezone": "your system time zone"
 }
 ```
 
-This profile is injected into every system prompt. The built-in mode prompts are currently written for the owner and address the user as "Chandan"; making that configurable is future work.
+`name`, `assistantName`, `tone` and `timezone` are part of the system prompt. `style` and `role` are stored for later.
 
 ---
 

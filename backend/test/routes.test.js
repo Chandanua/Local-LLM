@@ -106,8 +106,30 @@ describe('routes with a stub Ollama', () => {
     const request1 = stub.requests.findLast((r) => r.path === '/api/chat').body;
     expect(request1.options).toMatchObject({ temperature: 0.2, num_ctx: 32768, num_predict: 2048 });
     expect(read(chat.id).messages[1].meta.seed).toBe(request1.options.seed);
+    expect(request1.messages[0].content).toContain('Mode: code reviewer.');
     await send({ chatId: chat.id, message: 'and now chat', mode: 'dev_buddy' });
     expect(stub.requests.findLast((r) => r.path === '/api/chat').body.options.temperature).toBe(0.6);
+  });
+
+  it('uses dev_buddy when no mode is given', async () => {
+    const chat = await newChat();
+    const events = sseEvents((await send({ chatId: chat.id, message: 'no mode here' })).text);
+    expect(events[0].data.mode).toBe('dev_buddy');
+    const sent = stub.requests.findLast((r) => r.path === '/api/chat').body;
+    expect(sent.options.temperature).toBe(0.6);
+    expect(sent.messages[0].content).toContain('Mode: everyday coding partner.');
+  });
+
+  it('a chat with a document names no person in what it sends to the model', async () => {
+    const chat = await newChat();
+    const up = await as(request(app).post('/api/upload'))
+      .field('chatId', chat.id)
+      .attach('files', Buffer.from('The harbour office opens at nine in the morning.'), 'hours.txt');
+    expect(up.body.files[0].status).toBe('indexed');
+    await send({ chatId: chat.id, message: 'when does the harbour office open' });
+    const sent = stub.requests.findLast((r) => r.path === '/api/chat').body.messages.map((m) => m.content).join('\n');
+    expect(sent).toContain('harbour office opens at nine');
+    expect(sent).not.toMatch(/chandan/i);
   });
 
   it('flags an answer cut off at the length limit', async () => {
@@ -147,6 +169,33 @@ describe('routes with a stub Ollama', () => {
     expect(read(chat.id).summary).toMatchObject({ summary: 'stub summary', uptoMessageId: read(chat.id).messages[1].id });
   });
 
+  it('refuses an unknown mode and stores nothing', async () => {
+    const chat = await newChat();
+    for (const mode of ['nonsense', 'constructor', 7, null]) {
+      const res = await send({ chatId: chat.id, message: 'hi', mode });
+      expect(res.status, String(mode)).toBe(400);
+      expect(res.body.error.code).toBe('BAD_REQUEST');
+    }
+    expect(read(chat.id).messages).toEqual([]);
+  });
+
+  it('a changed profile is in the next prompt, and the answer records the prompt version', async () => {
+    expect((await as(request(app).patch('/api/profile')).send({ nickname: 'x' })).status).toBe(400);
+    // not sent as JSON: nothing would change, so it must not look like success
+    const form = await as(request(app).patch('/api/profile')).type('form').send('name=Priya');
+    expect(form.status).toBe(400);
+    const saved = await as(request(app).patch('/api/profile')).send({ name: 'Priya' });
+    expect(saved.body.name).toBe('Priya');
+    expect((await as(request(app).get('/api/profile'))).body).toMatchObject({ name: 'Priya', assistantName: 'Jarvis' });
+    const chat = await newChat();
+    await send({ chatId: chat.id, message: 'who am i' });
+    const system = stub.requests.findLast((r) => r.path === '/api/chat').body.messages[0];
+    expect(system.role).toBe('system');
+    expect(system.content).toContain("on Priya's Windows laptop");
+    expect(system.content).toContain('You are model test-model.');
+    expect(read(chat.id).messages[1].meta.prompt_version).toMatch(/^[0-9a-f]{12}$/);
+  });
+
   it('closing the connection stops the model and saves the partial answer', async () => {
     const server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
@@ -171,6 +220,7 @@ describe('routes with a stub Ollama', () => {
     const reply = read(chat.id).messages[1];
     expect(reply.content.startsWith('tick ')).toBe(true);
     expect(reply.meta.flags).toEqual({ stopped: true });
+    expect(reply.meta.prompt_version).toMatch(/^[0-9a-f]{12}$/);
     await vi.waitFor(() => expect(stub.requests.findLast((r) => r.path === '/api/chat').aborted).toBe(true), { timeout: 3000 });
     server.close();
   });

@@ -4,7 +4,6 @@ import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { makeChatTitle } from '../src/chat/title.js';
-import { resolveMode } from '../src/chat/prompts.js';
 import { safeResolve, writeFileAtomic } from '../src/lib/fsSafe.js';
 import { isUuid } from '../src/lib/ids.js';
 
@@ -22,13 +21,6 @@ describe('makeChatTitle', () => {
 
   it('skips the attachment list the app adds', () => {
     expect(makeChatTitle('Attachments:\n1. (file) a.md\n\nwhat is this')).toBe('What is this');
-  });
-});
-
-describe('resolveMode', () => {
-  it('falls back to dev_buddy, also for inherited property names', () => {
-    expect(resolveMode('debugger')).toBe('debugger');
-    for (const odd of ['nonsense', 'constructor', '__proto__', undefined, 7]) expect(resolveMode(odd)).toBe('dev_buddy');
   });
 });
 

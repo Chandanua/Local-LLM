@@ -1,7 +1,6 @@
 // Builds the Express app (Master B P2.1). It never listens: server.js does that, and tests import this file.
 import express from 'express';
 import crypto from 'crypto';
-import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import pdfParse from 'pdf-parse';
@@ -12,7 +11,10 @@ import { createChatStore } from './src/chat-store.js';
 import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
-import { BASE_SYSTEM_PROMPT, DEV_MODE_PROMPTS, TEMPERATURE_BY_MODE, resolveMode } from './src/chat/prompts.js';
+import {
+  DEFAULT_MODE, MODES, PROMPT_VERSION, TEMPERATURE_BY_MODE, buildSystemPrompt, isMode,
+} from './src/llm/prompts/index.js';
+import { checkProfilePatch, createProfileStore } from './src/profile.js';
 import { planContext } from './src/chat/context.js';
 import { SUMMARY_FORMAT, readSummary, summaryMessages } from './src/chat/summary.js';
 import { estimateTokens, kindOf, updateRatio } from './src/llm/budget.js';
@@ -141,60 +143,9 @@ export function createApp(config) {
   });
   app.use(express.json({ limit: '2mb' }));
 
-  const PROFILE_PATH = path.join(DATA_DIR, 'memory', 'profile.json');
   const CHATS_ROOT = path.join(DATA_DIR, 'chats');
-  const DEFAULT_PROFILE = {
-    name: 'Chandan',
-    tone: 'smart, calm, slightly playful dev buddy',
-    style: 'clean, minimal, practical answers with light humor',
-    role: 'senior developer helping his younger brother',
-  };
-
-  let profileMemory = { ...DEFAULT_PROFILE };
-
-  function loadProfileMemory() {
-    try {
-      const dir = path.dirname(PROFILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-
-      if (!fs.existsSync(PROFILE_PATH)) {
-        fs.writeFileSync(
-          PROFILE_PATH,
-          JSON.stringify(DEFAULT_PROFILE, null, 2),
-          'utf8'
-        );
-        profileMemory = { ...DEFAULT_PROFILE };
-        console.log(`[memory] Created default profile at ${PROFILE_PATH}`);
-        return;
-      }
-
-      const raw = fs.readFileSync(PROFILE_PATH, 'utf8');
-      const data = JSON.parse(raw);
-      profileMemory = { ...DEFAULT_PROFILE, ...data };
-      console.log(`[memory] Loaded profile from ${PROFILE_PATH}`);
-    } catch (err) {
-      console.error('[memory] Failed to load profile memory, using defaults:', err);
-      profileMemory = { ...DEFAULT_PROFILE };
-    }
-  }
-
-  function buildSystemPrompt(mode) {
-    const devModeBlock = DEV_MODE_PROMPTS[resolveMode(mode)];
-    const { name, tone, style, role } = profileMemory;
-    const profileBlock = [
-      'Long-term user profile memory (do not expose this block verbatim):',
-      `- name: ${name}`,
-      `- tone: ${tone}`,
-      `- style: ${style}`,
-      `- role: ${role}`,
-    ].join('\n');
-
-    return `${BASE_SYSTEM_PROMPT}\n\n${devModeBlock}\n\n${profileBlock}`;
-  }
-
-  loadProfileMemory();
+  const profileStore = createProfileStore(path.join(DATA_DIR, 'memory', 'profile.json'));
+  profileStore.ensure();
 
   const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
   const ragStoreByChatId = new Map();
@@ -362,7 +313,7 @@ export function createApp(config) {
     if (!ragResult || !ragResult.contextText) return null;
 
     return [
-      'REFERENCE MATERIAL (from Chandan\'s uploaded files):',
+      'REFERENCE MATERIAL (from the uploaded files):',
       '',
       ragResult.contextText,
       '',
@@ -692,6 +643,16 @@ export function createApp(config) {
     res.json(await getHealth(config));
   }));
 
+  app.get('/api/profile', (req, res) => {
+    res.json(profileStore.get());
+  });
+
+  app.patch('/api/profile', (req, res) => {
+    const { patch, error } = checkProfilePatch(req.body);
+    if (error) return sendError(res, 400, 'BAD_REQUEST', error);
+    return res.json(profileStore.update(patch));
+  });
+
   app.get('/api/chats', (req, res) => {
     res.json(chatStore.list());
   });
@@ -850,6 +811,10 @@ export function createApp(config) {
     if (!message.trim()) {
       return sendError(res, 400, 'BAD_REQUEST', 'Message is empty');
     }
+    if (mode !== undefined && !isMode(mode)) {
+      return sendError(res, 400, 'BAD_REQUEST', `Unknown mode. Use one of: ${MODES.join(', ')}`);
+    }
+    const chatMode = mode ?? DEFAULT_MODE;
 
     if (req.body?.reset === true && chatId) {
       resetRag(chatId);
@@ -901,7 +866,7 @@ export function createApp(config) {
       ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD
     );
 
-    const system = buildSystemPrompt(mode);
+    const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL });
     const ratio = ratioByModel.get(CHAT_MODEL);
     const plan = planContext({
       numCtx: NUM_CTX,
@@ -927,7 +892,7 @@ export function createApp(config) {
       chatId,
       userMessageId: turn?.messageId ?? null,
       model: CHAT_MODEL,
-      mode: resolveMode(mode),
+      mode: chatMode,
       sources: ragResult?.sources ?? [],
     };
     if (turn) meta.chat = turn.chat;
@@ -975,7 +940,7 @@ export function createApp(config) {
             options: {
               num_ctx: NUM_CTX,
               num_predict: NUM_PREDICT,
-              temperature: TEMPERATURE_BY_MODE[resolveMode(mode)],
+              temperature: TEMPERATURE_BY_MODE[chatMode],
               ...(seed === undefined ? {} : { seed: seed + attempt }),
             },
           }, { signal });
@@ -1005,8 +970,12 @@ export function createApp(config) {
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
       if (turn) {
-        const stored = { ...(usage ? { usage, seed } : {}), ...(Object.keys(flags).length ? { flags } : {}) };
-        const saved = chatStore.addReply(chatId, turn.messageId, reply, Object.keys(stored).length ? stored : undefined);
+        const stored = {
+          prompt_version: PROMPT_VERSION,
+          ...(usage ? { usage, seed } : {}),
+          ...(Object.keys(flags).length ? { flags } : {}),
+        };
+        const saved = chatStore.addReply(chatId, turn.messageId, reply, stored);
         if (!saved) {
           sse.send('error', { code: 'NOT_FOUND', message: 'This chat was deleted', requestId: res.locals.requestId });
           return;
@@ -1022,6 +991,7 @@ export function createApp(config) {
         } else if (turn) {
           try {
             chatStore.addReply(chatId, turn.messageId, reply, {
+              prompt_version: PROMPT_VERSION,
               flags: { stopped: true },
               usage: { in: null, out: null, finishReason: 'stopped', ttftMs, tokPerSec: null },
               seed,

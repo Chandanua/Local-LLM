@@ -20,11 +20,12 @@ const call = (pathname, options = {}) => request(pathname, { ...options, base: b
 const review = await call('/api/chat', { method: 'POST', body: { message: 'review: let x = 1', mode: 'code_reviewer' } });
 check('mode code_reviewer is used', review.status === 200 && review.json?.mode === 'code_reviewer', `status=${review.status} mode=${review.json?.mode}`);
 
+// Changed by P2.5: an unknown persona is refused instead of being replaced by dev_buddy.
 const odd = await call('/api/chat', { method: 'POST', body: { message: 'say ok', mode: 'nonsense' } });
-check('unknown mode falls back to dev_buddy', odd.status === 200 && odd.json?.mode === 'dev_buddy', `status=${odd.status} mode=${odd.json?.mode}`);
+check('unknown mode -> 400 BAD_REQUEST', odd.status === 400 && odd.json?.error?.code === 'BAD_REQUEST', `status=${odd.status} code=${odd.json?.error?.code}`);
 
 const proto = await call('/api/chat', { method: 'POST', body: { message: 'say ok', mode: 'constructor' } });
-check('mode "constructor" falls back to dev_buddy', proto.status === 200 && proto.json?.mode === 'dev_buddy', `status=${proto.status} mode=${proto.json?.mode}`);
+check('mode "constructor" -> 400 BAD_REQUEST', proto.status === 400 && proto.json?.error?.code === 'BAD_REQUEST', `status=${proto.status} code=${proto.json?.error?.code}`);
 
 // 3: one error shape
 const missing = await call(`/api/chats/${randomUUID()}`);
