@@ -10,6 +10,7 @@ export default function ChatWindow({
   mode = 'dev_buddy',
   onModeChange,
   onRetry,
+  onEnsureChat,
 }) {
   const scrollRef = useRef(null);
   const lastMessageContent = chat?.messages?.[chat.messages.length - 1]?.content;
@@ -114,8 +115,9 @@ export default function ChatWindow({
 
       <footer className="border-t border-[#1f2933] glass-effect-strong backdrop-blur px-4 py-3 md:px-6 shadow-elevated">
         <ChatInput
-          key={chat?.id ?? 'no-chat'}
-          chatId={chat?.id}
+          // stays the same when a new chat gets its server id, so attached files are not lost
+          key={chat?.localKey ?? chat?.id ?? 'no-chat'}
+          onEnsureChat={onEnsureChat}
           onSend={onSendMessage}
           disabled={!chat || isBusy}
           autoFocus={true}

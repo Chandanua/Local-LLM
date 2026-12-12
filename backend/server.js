@@ -8,7 +8,8 @@ import Tesseract from 'tesseract.js';
 
 import { config, redactedSummary } from './src/config/index.js';
 import { getHealth, runStartupChecks } from './src/health.js';
-import { mapOllamaError, mapOllamaHttpError } from './src/ollama-errors.js';
+import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from './src/ollama-errors.js';
+import { createChatStore } from './src/chat-store.js';
 
 // All settings come from the validated config module (P1.3); server.js reads no environment variables itself.
 const {
@@ -38,10 +39,6 @@ function isUuid(id) {
 
 function sendError(res, status, code, message) {
   return res.status(status).json({ error: { code, message, requestId: res.locals?.requestId } });
-}
-
-function httpError(status, code, message) {
-  return Object.assign(new Error(message), { status, code });
 }
 
 // Wrap async route handlers so a rejected promise reaches the error middleware instead of crashing Node.
@@ -217,16 +214,6 @@ const DEFAULT_PROFILE = {
 
 let profileMemory = { ...DEFAULT_PROFILE };
 
-function ensureChatsRoot() {
-  try {
-    if (!fs.existsSync(CHATS_ROOT)) {
-      fs.mkdirSync(CHATS_ROOT, { recursive: true });
-    }
-  } catch (err) {
-    console.error('[chat-store] Failed to initialise chats directory', err);
-  }
-}
-
 function loadProfileMemory() {
   try {
     const dir = path.dirname(PROFILE_PATH);
@@ -275,10 +262,9 @@ function buildSystemPrompt(mode) {
 }
 
 loadProfileMemory();
-ensureChatsRoot();
 
 const MAX_HISTORY_MESSAGES = 20;
-const historyByChatId = new Map();
+const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
 const ragStoreByChatId = new Map();
 
 // Central RAG configuration. These values are tuned for stability rather than
@@ -311,272 +297,6 @@ const INITIAL_RETRIEVAL_K = 10;
 const FINAL_CONTEXT_CHUNKS = 4;
 const GLOBAL_RAG_DEBUG = RAG_DEBUG;
 const RAG_CONFIDENCE_THRESHOLD = 0.35;
-
-// Audit H2: only UUID ids, and the resolved path must stay inside CHATS_ROOT.
-function getChatFilePath(chatId) {
-  if (!isUuid(chatId)) {
-    throw httpError(400, 'BAD_REQUEST', 'Invalid chat id');
-  }
-  const root = path.resolve(CHATS_ROOT);
-  const filePath = path.resolve(root, `${chatId}.json`);
-  if (!filePath.startsWith(root + path.sep)) {
-    throw httpError(400, 'BAD_REQUEST', 'Invalid chat id');
-  }
-  return filePath;
-}
-
-function generateChatTitle(firstUserMessage) {
-  if (typeof firstUserMessage !== 'string') return 'New chat';
-  const trimmed = firstUserMessage.trim();
-  if (!trimmed) return 'New chat';
-  const singleLine = trimmed.replace(/\s+/g, ' ');
-
-  const sentence = singleLine.split(/[.!?]/)[0] || singleLine;
-  const words = sentence
-    .split(' ')
-    .map((w) => w.trim())
-    .filter(Boolean);
-
-  if (!words.length) return 'New chat';
-
-  const limitedWords = words.slice(0, 6);
-  let base = limitedWords.join(' ');
-
-  if (base.length > 80) {
-    base = `${base.slice(0, 77)}Ã¢â‚¬Â¦`;
-  }
-
-  if (!base) return 'New chat';
-
-  return base[0].toUpperCase() + base.slice(1);
-}
-
-function loadChatById(chatId) {
-  try {
-    const filePath = getChatFilePath(chatId);
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object') {
-      return null;
-    }
-
-    const id = typeof data.id === 'string' && data.id ? data.id : chatId;
-    const title = typeof data.title === 'string' && data.title.trim() ? data.title : 'New chat';
-    const messages = Array.isArray(data.messages) ? data.messages : [];
-    const createdAt = data.createdAt || new Date().toISOString();
-    const updatedAt = data.updatedAt || createdAt;
-
-    return {
-      id,
-      title,
-      messages,
-      createdAt,
-      updatedAt,
-    };
-  } catch (err) {
-    console.error('[chat-store] Failed to load chat file', chatId, err);
-    return null;
-  }
-}
-
-function saveChat(chat) {
-  if (!chat || typeof chat.id !== 'string' || !chat.id) {
-    return null;
-  }
-
-  try {
-    ensureChatsRoot();
-    const nowIso = new Date().toISOString();
-    const id = chat.id;
-    const existing = loadChatById(id);
-
-    const createdAt = existing?.createdAt || chat.createdAt || nowIso;
-    const updatedAt = nowIso;
-    const title =
-      typeof chat.title === 'string' && chat.title.trim()
-        ? chat.title
-        : existing?.title || 'New chat';
-    const messages = Array.isArray(chat.messages) ? chat.messages : existing?.messages || [];
-
-    const payload = {
-      id,
-      title,
-      messages,
-      createdAt,
-      updatedAt,
-    };
-
-    const filePath = getChatFilePath(id);
-    fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
-    return payload;
-  } catch (err) {
-    console.error('[chat-store] Failed to save chat file', chat.id, err);
-    return null;
-  }
-}
-
-function listChatSummaries() {
-  try {
-    ensureChatsRoot();
-    let files;
-    try {
-      files = fs.readdirSync(CHATS_ROOT, { withFileTypes: true });
-    } catch (err) {
-      console.error('[chat-store] Failed to read chats directory', err);
-      return [];
-    }
-
-    const summaries = [];
-
-    for (const entry of files) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-      const filePath = path.join(CHATS_ROOT, entry.name);
-      try {
-        const raw = fs.readFileSync(filePath, 'utf8');
-        const data = JSON.parse(raw);
-        if (!data || typeof data.id !== 'string') continue;
-
-        const updatedRaw = data.updatedAt || data.createdAt || null;
-        const updatedSortKey =
-          typeof updatedRaw === 'number'
-            ? updatedRaw
-            : updatedRaw
-            ? Date.parse(updatedRaw) || 0
-            : 0;
-
-        summaries.push({
-          id: data.id,
-          title:
-            typeof data.title === 'string' && data.title.trim() ? data.title : 'New chat',
-          updatedAt: updatedRaw,
-          _sortKey: updatedSortKey,
-        });
-      } catch (err) {
-        console.error('[chat-store] Failed to read chat summary from', filePath, err);
-      }
-    }
-
-    summaries.sort((a, b) => (b._sortKey || 0) - (a._sortKey || 0));
-    return summaries.map(({ _sortKey, ...rest }) => rest);
-  } catch (err) {
-    console.error('[chat-store] Unexpected error while listing chats', err);
-    return [];
-  }
-}
-
-function appendMessagesToPersistentChat(chatId, { userContent, assistantContent }) {
-  if (!chatId) return;
-
-  try {
-    const existing = loadChatById(chatId) || {
-      id: chatId,
-      title: 'New chat',
-      messages: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const messages = Array.isArray(existing.messages) ? existing.messages.slice() : [];
-    const timeLabel = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    const makeMessageId = () =>
-      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-
-    if (typeof userContent === 'string') {
-      messages.push({
-        id: makeMessageId(),
-        role: 'user',
-        content: userContent,
-        createdAt: timeLabel,
-      });
-    }
-
-    if (typeof assistantContent === 'string') {
-      messages.push({
-        id: makeMessageId(),
-        role: 'assistant',
-        content: assistantContent,
-        createdAt: timeLabel,
-      });
-    }
-
-    let title = existing.title;
-    if ((!title || title === 'New chat') && typeof userContent === 'string' && userContent.trim()) {
-      title = generateChatTitle(userContent);
-    }
-
-    saveChat({
-      id: existing.id,
-      title,
-      messages,
-      createdAt: existing.createdAt,
-    });
-  } catch (err) {
-    console.error('[chat-store] Failed to append messages for chat', chatId, err);
-  }
-}
-
-function buildHistoryFromPersistentChat(chat) {
-  if (!chat || !Array.isArray(chat.messages)) {
-    return [];
-  }
-
-  const mapped = chat.messages
-    .filter(
-      (m) =>
-        m &&
-        (m.role === 'user' || m.role === 'assistant') &&
-        typeof m.content === 'string'
-    )
-    .map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
-
-  return mapped.slice(-MAX_HISTORY_MESSAGES);
-}
-
-function attachChatMetadataToResponse(payload, chatId) {
-  if (!payload || typeof payload !== 'object' || !chatId) {
-    return;
-  }
-
-  payload.chatId = chatId;
-
-  const latestChat = loadChatById(chatId);
-  if (latestChat) {
-    payload.chat = {
-      id: latestChat.id,
-      title: latestChat.title,
-      updatedAt: latestChat.updatedAt,
-    };
-  }
-}
-
-// Audit H3: the cookie session (and its crash-prone parser) is gone. In-memory history and the
-// RAG store are keyed by chat id, so files attached to one chat no longer leak into another (M7).
-function getHistory(chatId) {
-  if (!chatId) return [];
-  const history = historyByChatId.get(chatId);
-  return Array.isArray(history) ? history : [];
-}
-
-function setHistory(chatId, messages) {
-  if (!chatId) return;
-  const trimmed = messages.slice(-MAX_HISTORY_MESSAGES);
-  historyByChatId.set(chatId, trimmed);
-}
-
-function resetHistory(chatId) {
-  historyByChatId.delete(chatId);
-}
 
 function resetRag(chatId) {
   ragStoreByChatId.delete(chatId);
@@ -632,40 +352,56 @@ function inferSourceKind(file) {
   return 'other';
 }
 
-// Best-effort text extraction: prefer structured parsers (PDF) and OCR for images,
-// then fall back to treating the file as UTF-8 text. This keeps the pipeline
-// local and robust to mixed content without introducing heavy dependencies.
+// Types we cannot read yet. Reading them as text would index garbage.
+const UNSUPPORTED_EXT = /\.(docx?|pptx?|xlsx?|od[tsp]|zip|rar|7z|gz|tar|exe|dll|msi|bin|iso|mp3|wav|mp4|mov|avi|mkv)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i;
+
+function looksBinary(buffer) {
+  const sample = buffer.subarray(0, 8000);
+  let control = 0;
+  for (const byte of sample) {
+    if (byte === 0) return true;
+    if (byte < 9 || (byte > 13 && byte < 32)) control += 1;
+  }
+  return control > sample.length * 0.05;
+}
+
+// Returns { text } or { status: 'failed' | 'unsupported', warning }. PDFs use pdf-parse, images use OCR,
+// everything else is read as text. A file that cannot be read is reported, never guessed at.
 async function extractTextFromFile(file) {
   const mime = file.mimetype || '';
+  const name = file.originalname || '';
 
-  if (mime === 'application/pdf') {
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
     try {
       const data = await pdfParse(file.buffer);
-      if (data && typeof data.text === 'string') {
-        return data.text;
-      }
+      return { text: typeof data?.text === 'string' ? data.text : '' };
     } catch (err) {
-      console.error('[rag] Failed to parse PDF', file.originalname, err);
+      console.error('[rag] Failed to parse PDF', name, err?.message ?? err);
+      return { status: 'failed', warning: 'This PDF could not be read' };
     }
   }
 
-  if (mime.startsWith('image/')) {
+  if (mime.startsWith('image/') || IMAGE_EXT.test(name)) {
     try {
       const result = await Tesseract.recognize(file.buffer, OCR_LANG);
-      if (result?.data?.text) {
-        return result.data.text;
-      }
+      return { text: result?.data?.text ?? '' };
     } catch (err) {
-      console.error('[rag] OCR failed for image', file.originalname, err);
+      console.error('[rag] OCR failed for image', name, err?.message ?? err);
+      return { status: 'failed', warning: 'Text recognition failed for this image' };
     }
   }
 
-  try {
-    return file.buffer.toString('utf8');
-  } catch (err) {
-    console.error('[rag] Failed to read file as text', file.originalname, err);
-    return '';
+  if (UNSUPPORTED_EXT.test(name)) {
+    return { status: 'unsupported', warning: 'This file type cannot be read yet' };
   }
+  if (file.buffer[0] === 0xff && file.buffer[1] === 0xfe) {
+    return { text: file.buffer.subarray(2).toString('utf16le') }; // Windows "Unicode" text files
+  }
+  if (looksBinary(file.buffer)) {
+    return { status: 'unsupported', warning: 'This looks like a binary file, not text' };
+  }
+  return { text: file.buffer.toString('utf8') };
 }
 
 // Normalise raw extracted text into something embeddings can handle well:
@@ -977,43 +713,39 @@ function chunkOcr(cleanedText, fileName) {
   return texts.map((text) => ({ text }));
 }
 
-// Thin wrapper around Ollama's embedding endpoint. We keep it isolated so
-// failures are logged in one place and the rest of the RAG code can assume
-// a simple "array of vectors in, array of vectors out" contract.
+// Thin wrapper around Ollama's embedding endpoint. Texts in, one vector per text out. A failure throws
+// with a clear code (OLLAMA_DOWN, MODEL_MISSING, TIMEOUT, UPSTREAM) so the caller can tell the user.
 async function embedTexts(texts) {
   const input = texts.filter((t) => typeof t === 'string' && t.trim().length > 0);
   if (!input.length) return [];
 
-  const res = await fetch(`${OLLAMA_HOST}/api/embed`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: EMBEDDING_MODEL,
-      input,
-      keep_alive: KEEP_ALIVE,
-      options: { num_gpu: 0 },
-    }),
-    signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
-  });
+  let res;
+  try {
+    res = await fetch(`${OLLAMA_HOST}/api/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: EMBEDDING_MODEL,
+        input,
+        keep_alive: KEEP_ALIVE,
+        options: { num_gpu: 0 },
+      }),
+      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw ollamaFailure(mapOllamaError(err), err);
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    console.error(
-      `[rag] Embedding request failed: HTTP ${res.status}${text ? ` - ${text}` : ''}`
-    );
-    return [];
+    console.error(`[rag] Embedding request failed: HTTP ${res.status} ${text.slice(0, 300)}`);
+    throw ollamaFailure(mapOllamaHttpError(res.status, text, EMBEDDING_MODEL));
   }
 
-  const data = await res.json().catch((err) => {
-    console.error('[rag] Failed to parse embedding response JSON', err);
-    return null;
-  });
-
-  if (!data || !Array.isArray(data.embeddings)) {
-    console.error('[rag] Embedding response missing embeddings array');
-    return [];
+  const data = await res.json().catch(() => null);
+  if (!Array.isArray(data?.embeddings) || data.embeddings.length !== input.length) {
+    throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama returned no embeddings' });
   }
-
   return data.embeddings;
 }
 
@@ -1036,27 +768,43 @@ function cosineSimilarity(a, b) {
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
-// Index uploaded files for a single session:
+// Index uploaded files for one chat:
 //   1) infer sourceKind (code / document / ocr / other)
-//   2) extract + clean text
-//   3) chunk according to sourceKind
+//   2) extract text, 3) chunk it according to sourceKind
 //   4) embed all chunks and attach metadata
-// We store everything in-memory per session to keep the system local and
-// easy to reset during development.
+// Returns one report per file: { name, status: 'indexed' | 'empty' | 'unsupported' | 'failed', chunks, chars, warnings }.
+// The index is kept in memory per chat.
 async function indexFilesForSession(chatId, files) {
   const texts = [];
   const metadatas = [];
+  const reports = [];
 
   const indexedAt = Date.now();
 
   for (const file of files) {
+    const report = { name: file.originalname, status: 'indexed', chunks: 0, chars: 0, warnings: [] };
+    reports.push(report);
+
     const sourceKind = inferSourceKind(file);
-    const rawText = await extractTextFromFile(file);
-    const chunkObjects = chunkBySourceKind(rawText, {
+    const extracted = await extractTextFromFile(file);
+    if (extracted.status) {
+      report.status = extracted.status;
+      report.warnings.push(extracted.warning);
+      continue;
+    }
+
+    const chunkObjects = chunkBySourceKind(extracted.text, {
       sourceKind,
       fileName: file.originalname,
     });
+    if (!chunkObjects.length) {
+      report.status = 'empty';
+      report.warnings.push('No text was found in this file');
+      continue;
+    }
 
+    report.chunks = chunkObjects.length;
+    report.chars = extracted.text.trim().length;
     for (let i = 0; i < chunkObjects.length; i += 1) {
       const chunk = chunkObjects[i];
       texts.push(chunk.text);
@@ -1071,22 +819,9 @@ async function indexFilesForSession(chatId, files) {
     }
   }
 
-  if (!texts.length) {
-    return [];
-  }
+  if (!texts.length) return reports;
 
   const embeddings = await embedTexts(texts);
-
-  if (!Array.isArray(embeddings) || embeddings.length !== texts.length) {
-    console.error(
-      '[rag] Embedding count mismatch: got',
-      embeddings ? embeddings.length : 'null',
-      'expected',
-      texts.length
-    );
-    return [];
-  }
-
   const now = Date.now();
   const docs = embeddings.map((embedding, index) => ({
     id: `${now}-${index}`,
@@ -1096,11 +831,9 @@ async function indexFilesForSession(chatId, files) {
   }));
 
   const existing = ragStoreByChatId.get(chatId) || [];
-  const combined = existing.concat(docs);
-  const trimmed = combined.slice(-MAX_RAG_DOCUMENTS);
-  ragStoreByChatId.set(chatId, trimmed);
+  ragStoreByChatId.set(chatId, existing.concat(docs).slice(-MAX_RAG_DOCUMENTS));
 
-  return docs;
+  return reports;
 }
 
 // Very small intent detector that steers retrieval towards the right
@@ -1525,6 +1258,8 @@ async function buildRagContext(chatId, question, { debug = false } = {}) {
       confidence: confidenceScore,
     };
   } catch (err) {
+    // An Ollama failure must reach the user; answering without their documents would be misleading.
+    if (err?.status && err?.code) throw err;
     console.error('[rag] Failed to build RAG context', err);
     return null;
   }
@@ -1536,28 +1271,7 @@ app.get('/api/health', asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/chats', (req, res) => {
-  try {
-    const summaries = listChatSummaries();
-    const chats = summaries.map((summary) => {
-      const full = loadChatById(summary.id);
-      if (full && Array.isArray(full.messages)) {
-        return full;
-      }
-
-      return {
-        id: summary.id,
-        title: summary.title,
-        messages: [],
-        createdAt: full?.createdAt ?? null,
-        updatedAt: summary.updatedAt ?? full?.updatedAt ?? null,
-      };
-    });
-
-    return res.json(chats);
-  } catch (err) {
-    console.error('[chat-store] Failed to list chats', err);
-    return sendError(res, 500, 'INTERNAL', 'Failed to list chats');
-  }
+  res.json(chatStore.list());
 });
 
 app.get('/api/chats/:id', (req, res) => {
@@ -1566,7 +1280,7 @@ app.get('/api/chats/:id', (req, res) => {
     return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
   }
 
-  const chat = loadChatById(id);
+  const chat = chatStore.load(id);
   if (!chat) {
     return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
   }
@@ -1575,22 +1289,7 @@ app.get('/api/chats/:id', (req, res) => {
 });
 
 app.post('/api/chats', (req, res) => {
-  const id = crypto.randomUUID();
-  const nowIso = new Date().toISOString();
-  const chat = {
-    id,
-    title: 'New chat',
-    messages: [],
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-
-  const saved = saveChat(chat);
-  if (!saved) {
-    return sendError(res, 500, 'INTERNAL', 'Failed to create chat');
-  }
-
-  return res.status(201).json(saved);
+  res.status(201).json(chatStore.create());
 });
 
 app.patch('/api/chats/:id', (req, res) => {
@@ -1609,14 +1308,9 @@ app.patch('/api/chats/:id', (req, res) => {
     return sendError(res, 400, 'BAD_REQUEST', 'Title must not be empty');
   }
 
-  const existing = loadChatById(id);
-  if (!existing) {
-    return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
-  }
-
-  const saved = saveChat({ ...existing, title });
+  const saved = chatStore.rename(id, title);
   if (!saved) {
-    return sendError(res, 500, 'INTERNAL', 'Failed to update chat title');
+    return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
   }
 
   return res.json(saved);
@@ -1628,17 +1322,9 @@ app.delete('/api/chats/:id', (req, res) => {
     return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
   }
 
-  try {
-    const filePath = getChatFilePath(id);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-
-    return res.status(204).send();
-  } catch (err) {
-    console.error('[chat-store] Failed to delete chat file', id, err);
-    return sendError(res, 500, 'INTERNAL', 'Failed to delete chat');
-  }
+  chatStore.remove(id);
+  resetRag(id);
+  return res.status(204).send();
 });
 
 app.post('/api/chat/reset', (req, res) => {
@@ -1647,7 +1333,6 @@ app.post('/api/chat/reset', (req, res) => {
     return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
   }
   if (chatId) {
-    resetHistory(chatId);
     resetRag(chatId);
   }
   return res.json({ ok: true });
@@ -1663,18 +1348,16 @@ app.post('/api/upload', upload.array('files'), asyncRoute(async (req, res) => {
   if (!files.length) {
     return sendError(res, 400, 'BAD_REQUEST', 'No files uploaded');
   }
-
-  try {
-    const docs = await indexFilesForSession(chatId, files);
-    return res.json({
-      ok: true,
-      count: docs.length,
-      documents: docs.map((doc) => ({ id: doc.id, metadata: doc.metadata })),
-    });
-  } catch (err) {
-    console.error('[rag] Failed to index uploaded files', err);
-    return sendError(res, 500, 'INTERNAL', 'Failed to index uploaded files');
+  if (!chatStore.load(chatId)) {
+    return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
   }
+
+  const reports = await indexFilesForSession(chatId, files);
+  if (chatStore.isDeleted(chatId)) {
+    resetRag(chatId);
+    return sendError(res, 404, 'NOT_FOUND', 'This chat was deleted');
+  }
+  return res.json({ files: reports });
 }));
 
 app.post('/api/chat', asyncRoute(async (req, res) => {
@@ -1691,24 +1374,26 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
   if (typeof message !== 'string') {
     return sendError(res, 400, 'BAD_REQUEST', 'Invalid body. Expected { "message": string }');
   }
+  if (!message.trim()) {
+    return sendError(res, 400, 'BAD_REQUEST', 'Message is empty');
+  }
 
   if (req.body?.reset === true && chatId) {
-    resetHistory(chatId);
     resetRag(chatId);
   }
 
-  try {
-    let history = getHistory(chatId);
-
-    if (chatId) {
-      const persistentChat = loadChatById(chatId);
-      if (persistentChat) {
-        const fromDisk = buildHistoryFromPersistentChat(persistentChat);
-        history = fromDisk;
-      } else {
-        history = [];
-      }
+  // The user's message is on disk before the model is called (audit H5). A deleted or unknown
+  // chat is never recreated (audit M16).
+  let turn = null;
+  if (chatId) {
+    turn = chatStore.addUserMessage(chatId, message);
+    if (!turn) {
+      return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
     }
+  }
+
+  try {
+    const history = turn?.history ?? [];
     const effectiveDebug = GLOBAL_RAG_DEBUG || Boolean(ragDebug);
 
     const ragResult = await buildRagContext(chatId, message, { debug: effectiveDebug });
@@ -1716,111 +1401,59 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
     // If we have RAG context but the overall confidence is below our threshold,
     // short-circuit to a conservative fallback instead of asking the model to
     // synthesise an answer from weak evidence.
-    if (ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD) {
-      const fallbackReply =
-        "I don't have enough reliable information in the provided documents to answer this confidently.";
+    const weakEvidence = Boolean(
+      ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD
+    );
 
-      if (chatId) {
-        appendMessagesToPersistentChat(chatId, {
-          userContent: message,
-          assistantContent: fallbackReply,
-        });
+    let reply;
+    if (weakEvidence) {
+      reply = "I don't have enough reliable information in the provided documents to answer this confidently.";
+    } else {
+      const messagesForOllama = [
+        { role: 'system', content: buildSystemPrompt(mode) },
+        ...history,
+      ];
 
-        const updatedChat = loadChatById(chatId);
-        const fromDisk = buildHistoryFromPersistentChat(updatedChat);
-        if (fromDisk.length) {
-          setHistory(chatId, fromDisk);
-        } else {
-          setHistory(chatId, [
-            ...history,
-            { role: 'user', content: message },
-            { role: 'assistant', content: fallbackReply },
-          ]);
-        }
-      } else {
-        setHistory(chatId, [
-          ...history,
-          { role: 'user', content: message },
-          { role: 'assistant', content: fallbackReply },
-        ]);
+      const contextSystemMessage = buildContextSystemMessage(ragResult);
+      if (contextSystemMessage) {
+        messagesForOllama.push({ role: 'system', content: contextSystemMessage });
       }
 
-      const responsePayload = {
-        reply: fallbackReply,
-        answer: fallbackReply,
-        mode: resolveMode(mode),
-        sources: ragResult.sources ?? [],
-        ragDebug: ragResult.debug,
-      };
+      messagesForOllama.push({ role: 'user', content: message });
 
-      attachChatMetadataToResponse(responsePayload, chatId);
-
-      return res.json(responsePayload);
-    }
-
-    const messagesForOllama = [
-      { role: 'system', content: buildSystemPrompt(mode) },
-      ...history,
-    ];
-
-    const contextSystemMessage = buildContextSystemMessage(ragResult);
-    if (contextSystemMessage) {
-      messagesForOllama.push({ role: 'system', content: contextSystemMessage });
-    }
-
-    messagesForOllama.push({ role: 'user', content: message });
-
-    const ollamaRes = await fetch(`${OLLAMA_HOST}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: CHAT_MODEL,
-        stream: false,
-        messages: messagesForOllama,
-        think: false,
-        keep_alive: KEEP_ALIVE,
-        options: { num_ctx: NUM_CTX, num_predict: NUM_PREDICT, temperature: 0.3 },
-      }),
-      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
-    });
-
-    if (!ollamaRes.ok) {
-      const text = await ollamaRes.text().catch(() => '');
-      console.error(`[chat ${res.locals.requestId}] Ollama HTTP ${ollamaRes.status}: ${text.slice(0, 300)}`);
-      const m = mapOllamaHttpError(ollamaRes.status, text, CHAT_MODEL);
-      return sendError(res, m.status, m.code, m.message);
-    }
-
-    const data = await ollamaRes.json();
-    const reply = data?.message?.content;
-
-    if (typeof reply !== 'string') {
-      return sendError(res, 502, 'UPSTREAM', 'Ollama response missing message.content');
-    }
-
-    if (chatId) {
-      appendMessagesToPersistentChat(chatId, {
-        userContent: message,
-        assistantContent: reply,
+      const ollamaRes = await fetch(`${OLLAMA_HOST}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: CHAT_MODEL,
+          stream: false,
+          messages: messagesForOllama,
+          think: false,
+          keep_alive: KEEP_ALIVE,
+          options: { num_ctx: NUM_CTX, num_predict: NUM_PREDICT, temperature: 0.3 },
+        }),
+        signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
       });
 
-      const updatedChat = loadChatById(chatId);
-      const fromDisk = buildHistoryFromPersistentChat(updatedChat);
-      if (fromDisk.length) {
-        setHistory(chatId, fromDisk);
-      } else {
-        setHistory(chatId, [
-          ...history,
-          { role: 'user', content: message },
-          { role: 'assistant', content: reply },
-        ]);
+      if (!ollamaRes.ok) {
+        const text = await ollamaRes.text().catch(() => '');
+        console.error(`[chat ${res.locals.requestId}] Ollama HTTP ${ollamaRes.status}: ${text.slice(0, 300)}`);
+        throw ollamaFailure(mapOllamaHttpError(ollamaRes.status, text, CHAT_MODEL));
       }
-    } else {
-      setHistory(chatId, [
-        ...history,
-        { role: 'user', content: message },
-        { role: 'assistant', content: reply },
-      ]);
+
+      const data = await ollamaRes.json();
+      reply = data?.message?.content;
+      if (typeof reply !== 'string') {
+        throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama response missing message.content' });
+      }
+    }
+
+    let chat = null;
+    if (chatId) {
+      chat = chatStore.addReply(chatId, turn.messageId, reply);
+      if (!chat) {
+        return sendError(res, 404, 'NOT_FOUND', 'This chat was deleted');
+      }
     }
 
     const responsePayload = {
@@ -1832,19 +1465,26 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
       sources: ragResult?.sources ?? [],
     };
 
-    if (ragResult?.debug && effectiveDebug) {
+    if (ragResult?.debug && (effectiveDebug || weakEvidence)) {
       responsePayload.ragDebug = ragResult.debug;
     }
-
-    attachChatMetadataToResponse(responsePayload, chatId);
+    if (chat) {
+      responsePayload.chatId = chatId;
+      responsePayload.chat = { id: chatId, title: chat.title, updatedAt: chat.updatedAt };
+    }
 
     return res.json(responsePayload);
   } catch (err) {
-    // Errors we threw on purpose (httpError) keep their own status and code.
-    if (Number.isInteger(err?.status) && typeof err?.code === 'string') throw err;
+    const failure = Number.isInteger(err?.status) && typeof err?.code === 'string' ? err : mapOllamaError(err);
     console.error(`[chat ${res.locals.requestId}] failed:`, err, 'cause:', err?.cause);
-    const m = mapOllamaError(err);
-    return sendError(res, m.status, m.code, m.message);
+    if (turn) {
+      try {
+        chatStore.markFailed(chatId, turn.messageId, failure.code);
+      } catch (saveError) {
+        console.error(`[chat ${res.locals.requestId}] could not mark the message as failed`, saveError);
+      }
+    }
+    return sendError(res, failure.status, failure.code, failure.message);
   }
 }));
 
@@ -1861,7 +1501,8 @@ app.use((err, req, res, next) => {
   else if (err?.type === 'entity.parse.failed') { status = 400; code = 'BAD_REQUEST'; }
   else if (err instanceof multer.MulterError) { status = 400; code = err.code; }
   if (status >= 500) console.error(`[error ${res.locals?.requestId}]`, req.method, req.path, err);
-  const message = status >= 500 ? 'Internal server error' : String(err?.message || 'Bad request');
+  // 5xx messages are hidden unless we marked them as safe to show (expose).
+  const message = status >= 500 && !err?.expose ? 'Internal server error' : String(err?.message || 'Bad request');
   return sendError(res, status, String(code), message);
 });
 

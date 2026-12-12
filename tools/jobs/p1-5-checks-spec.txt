@@ -1,0 +1,28 @@
+Please write a Node version 22 script (ES module syntax, only built-in modules) that checks a small local web API of a chat app.
+
+Setup:
+- There is already a helper module in the same folder named lib.mjs. It offers: call(path, options) which returns an object with status, json and text (options: method, body as a plain object or FormData, timeoutMs); check(name, ok, detail) which prints PASS or FAIL; done() which prints the total and exits; sleep(milliseconds). Import those four from "./lib.mjs". The helper already adds the authorization header and the server address.
+- The server restart and the Docker commands are not available from the helper, so use the built-in child process module to run "docker stop ollama-local" and "docker start ollama-local". Always start it again in a finally block, then poll GET /api/health until ollama.reachable is true.
+- The folder where the server stores chats is given in the environment variable TEST_DATA_DIR. Chat files are in its subfolder named chats, one JSON file per chat named by its id.
+
+Endpoints:
+- POST /api/chats creates a chat and returns 201 with an object holding id.
+- GET /api/chats/ID returns the chat with a messages list; each message has role, content, createdAt, and sometimes meta.
+- DELETE /api/chats/ID returns 204.
+- POST /api/chat takes a body with message and chatId and returns a reply.
+- POST /api/upload takes FormData with a chatId field first and then one or more file fields named "files". It returns an object with a files list; each entry has name, status and chunks.
+- Errors look like an object with error.code and error.message.
+
+Checks to write, in this order:
+1. Creating a chat then sending a message that is only spaces gives status 400.
+2. Sending a message to a random id that was never created gives status 404.
+3. Create a chat, stop Ollama, send the message "keep me": status is not 200. Start Ollama again, then GET the chat: it has a user message with content "keep me" and meta.failed equal to true.
+4. Sending "keep me" again in that chat succeeds, and afterwards the chat holds exactly one user message "keep me" and one assistant message, with no meta.failed.
+5. Every createdAt in that chat parses as a date and contains the letter T.
+6. Upload an empty text file named empty.txt to a new chat: status 200 and that file has status "empty".
+7. Create a chat, start a slow message ("Write a 300 word story about a lighthouse.") without awaiting it, wait 1500 milliseconds, DELETE the chat, then await the message. Afterwards GET the chat gives 404 and the chat file does not exist.
+8. Create a chat, overwrite its file with the text "not json", then GET it: status 500 and error.code "PERSISTENCE". The chats folder contains a file whose name includes ".corrupt-" and starts with that id. The damaged file still holds "not json".
+9. Create a chat and send "Explain node.js streams in detail": the chat title is exactly that sentence.
+10. No file in the chats folder ends with ".tmp".
+
+Finish by calling done(). Reply with the code only.

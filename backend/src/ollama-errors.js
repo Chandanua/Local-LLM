@@ -29,3 +29,8 @@ export function mapOllamaHttpError(status, bodyText, model) {
   }
   return { status: 502, code: 'UPSTREAM', message: `Ollama returned HTTP ${status}` };
 }
+
+// A mapped failure as a thrown Error. expose: the message is safe to show to the user even for 5xx.
+export function ollamaFailure({ status, code, message }, cause) {
+  return Object.assign(new Error(message, { cause }), { status, code, expose: true });
+}

@@ -9,7 +9,7 @@ Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM deli
 ## ✨ Key Features
 
 ### 💬 Conversational Chat
-- **Persistent chat history** — Conversations are saved to disk as JSON files and survive server restarts.
+- **Persistent chat history** — Conversations are saved to disk as JSON files and survive server restarts. Your message is saved before the model is called; if no answer comes, it stays in the chat with a Retry button.
 - **Multi-chat support** — Create, rename, switch between, and delete chat sessions via a sidebar.
 - **Typing animation** — The reply is generated in full first, then shown with a typing animation. Real token streaming is not built yet.
 - **Context-aware** — Maintains a rolling history window (last 20 messages) so the model remembers what you discussed.
@@ -36,7 +36,8 @@ Upload documents and ask questions grounded in their content:
 - **Smart chunking** — Content is split differently based on file type (code is grouped by function/class, documents by paragraph, OCR by cleaned lines).
 - **Hybrid retrieval** — Combines vector similarity (via Ollama embeddings) with keyword scoring for more accurate results.
 - **Confidence threshold** — If retrieval quality is too low, the system says "I don't have enough reliable information" instead of answering from weak matches.
-- **Multi-file upload** — Attach up to 10 files (10 MB each) in a single upload.
+- **Multi-file upload** — Attach up to 10 files (10 MB each) in a single upload. Each file shows whether it could be read; nothing is sent if one could not.
+- **Attachments are kept in memory only** — after a backend restart, attach the files again.
 
 ### 🎤 Voice Input
 - **Speech-to-text** — Click the microphone to dictate your messages using the browser's built-in Web Speech API.
@@ -108,7 +109,7 @@ Local-LLM/
 1. **Frontend** sends user messages to the backend via `/api/chat` (the Vite dev proxy adds the secret token).
 2. **Backend** retrieves conversation history, builds a system prompt based on the selected mode, optionally injects RAG context from uploaded files, and forwards everything to Ollama.
 3. **Ollama** runs the Qwen3.5 4B model locally and returns the response.
-4. **Backend** persists the exchange to disk and sends the reply back to the frontend.
+4. **Backend** saves your message before calling the model, then saves the answer and sends it back to the frontend.
 5. **Frontend** renders the response with a typing animation.
 
 ---
@@ -248,12 +249,14 @@ All endpoints are under `/api` and need the header `Authorization: Bearer <API_T
 | `GET` | `/api/health` | Status of Ollama, both models, the data folder (always HTTP 200; check `ok`) |
 | `GET` | `/api/chats` | List all saved chat sessions |
 | `GET` | `/api/chats/:id` | Get a specific chat with full message history |
-| `POST` | `/api/chats` | Create a new chat session |
+| `POST` | `/api/chats` | Create a new chat session (the server issues the id) |
 | `PATCH` | `/api/chats/:id` | Rename a chat session (body: `{ "title": "..." }`) |
 | `DELETE` | `/api/chats/:id` | Delete a chat session |
-| `POST` | `/api/chat` | Send a message and receive an AI response |
+| `POST` | `/api/chat` | Send a message and receive an AI response (`chatId` must be an existing chat) |
 | `POST` | `/api/chat/reset` | Reset the current session (history + RAG) |
-| `POST` | `/api/upload` | Upload files for RAG indexing |
+| `POST` | `/api/upload` | Upload files for RAG indexing; returns `{ files: [{ name, status, chunks, chars, warnings }] }` |
+
+Errors are always `{ "error": { "code", "message", "requestId" } }`.
 
 ### Chat Request Body
 
@@ -343,7 +346,7 @@ All data is stored locally on your machine, in `DATA_DIR` (default `D:\LLM stora
 
 ```
 D:\LLM storage\
-├── chats/                   # One JSON file per chat session
+├── chats/                   # One JSON file per chat session (+ .tombstones.json for deleted ids)
 │   ├── <uuid>.json
 │   └── ...
 └── memory/

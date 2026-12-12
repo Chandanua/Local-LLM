@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatTimestamp } from '../lib/time.js';
 
 export default function Sidebar({
   chats,
@@ -89,7 +90,7 @@ export default function Sidebar({
                 chat.messages && chat.messages.length > 0
                   ? chat.messages[chat.messages.length - 1]
                   : null;
-              const timeLabel = lastMessage?.createdAt ?? '';
+              const timeLabel = formatTimestamp(lastMessage?.createdAt);
 
               return (
                 <div key={chat.id} className="group rounded-md">

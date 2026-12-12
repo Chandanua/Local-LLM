@@ -1,0 +1,11 @@
+Please write a small JavaScript ES module with one named export called formatTimestamp. It receives a stored message time and returns the text to show under the message in a chat app.
+
+Rules:
+1. If the value is empty or not text, return an empty string.
+2. Only values that look like an ISO 8601 date and time (four digit year, dash, two digit month, dash, two digit day, then the letter T, then hours and minutes) are converted. Every other string, for example "06:51 pm", is returned exactly as it is.
+3. An ISO value from today (same year, month and day in the local time zone of the browser) shows only the time, two digit hour and two digit minute, using the browser locale.
+4. An ISO value from any other day shows the date and the time, for example day, short month name and year followed by the two digit hour and minute, using the browser locale.
+5. If an ISO-looking value cannot be parsed into a real date, return it unchanged.
+6. Accept an optional second argument with the current date, so tests can fix "today". Default to now.
+
+Reply with the code only.

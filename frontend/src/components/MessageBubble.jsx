@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { describeErrorCode } from '../lib/apiError.js';
+import { formatTimestamp } from '../lib/time.js';
 
 export default function MessageBubble({
   message,
@@ -11,7 +12,7 @@ export default function MessageBubble({
   // failed: set by this browser session; meta.failed: saved by the backend (survives a reload).
   const failed = isUser && Boolean(message.failed || message.meta?.failed);
   const errorText = failed ? message.error?.message || describeErrorCode(message.meta?.errorCode) : '';
-  const timestamp = message.createdAt;
+  const timestamp = formatTimestamp(message.createdAt);
   const sources = Array.isArray(message.sources) ? message.sources : null;
   const hasSources = !isUser && sources && sources.length > 0;
 

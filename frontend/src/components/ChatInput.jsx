@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { readApiError } from '../lib/apiError.js';
+
+// Words shown on an attachment chip after the upload.
+const FILE_STATUS = {
+  indexed: 'ready',
+  empty: 'no text',
+  unsupported: 'not supported',
+  failed: 'failed',
+};
 
 export default function ChatInput({
   onSend,
   disabled,
   autoFocus = false,
-  chatId,
+  onEnsureChat,
   mode = 'dev_buddy',
   onModeChange,
 }) {
@@ -14,6 +23,8 @@ export default function ChatInput({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -40,48 +51,72 @@ export default function ChatInput({
     }
   }, [disabled]);
 
+  // Uploads the files that are not indexed yet. Returns the chat id when every file is ready, else null.
+  const uploadAttachments = async () => {
+    const pending = attachments.filter((att) => att.status !== 'indexed');
+    const mark = (resultFor) =>
+      setAttachments((prev) => prev.map((att) => ({ ...att, ...resultFor(att) })));
+
+    setIsUploading(true);
+    try {
+      const chatId = await onEnsureChat();
+      if (!pending.length) return chatId;
+
+      const formData = new FormData();
+      // Uploads belong to a chat; text fields go before files for multer.
+      formData.append('chatId', chatId);
+      pending.forEach((att) => formData.append('files', att.file, att.name));
+
+      const res = await fetch('/api/upload', { method: 'POST', body: formData });
+      if (!res.ok) throw new Error((await readApiError(res)).message);
+      const { files = [] } = await res.json();
+
+      // Results come back in the order the files were sent.
+      const results = new Map(
+        pending.map((att, i) => [
+          att.id,
+          { status: files[i]?.status ?? 'failed', warning: files[i]?.warnings?.[0] ?? '' },
+        ])
+      );
+      mark((att) => results.get(att.id));
+
+      const bad = pending.filter((att) => results.get(att.id).status !== 'indexed');
+      if (!bad.length) return chatId;
+      const why = bad.map((att) => `${att.name}: ${results.get(att.id).warning || FILE_STATUS[results.get(att.id).status]}`);
+      setUploadError(`Not sent. ${why.join('; ')}. Remove the file and send again.`);
+      return null;
+    } catch (err) {
+      const reason = err?.message || 'upload failed';
+      mark((att) => (att.status === 'indexed' ? null : { status: 'failed', warning: reason }));
+      setUploadError(`Not sent. Upload failed: ${reason}`);
+      return null;
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const handleSend = async () => {
     const trimmed = value.trim();
     if (!trimmed || disabled || isLocked) return;
     setIsLocked(true);
+    setUploadError('');
 
-    if (attachments.length > 0) {
-      try {
-        const formData = new FormData();
-        // P1.1: uploads belong to a chat now (no cookie session); text fields go before files for multer.
-        if (chatId) formData.append('chatId', chatId);
-        attachments.forEach((att) => {
-          if (att.file) {
-            formData.append('files', att.file, att.name);
-          }
-        });
-
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!res.ok && typeof console !== 'undefined') {
-          console.error('Attachment upload failed with status', res.status);
-        }
-      } catch (err) {
-        if (typeof console !== 'undefined') {
-          console.error('Attachment upload error', err);
-        }
-      }
-    }
-
+    let chatId;
     let finalText = trimmed;
     if (attachments.length > 0) {
+      chatId = await uploadAttachments();
+      if (!chatId) {
+        setIsLocked(false);
+        return; // the text and the files stay, so nothing is lost
+      }
       const summaryLines = attachments.map((att, index) => {
         const kind = att.kind === 'screenshot' ? 'screenshot' : 'file';
         return `${index + 1}. (${kind}) ${att.name}`;
       });
-      const header = 'Attachments:';
-      finalText = `${header}\n${summaryLines.join('\n')}\n\n${trimmed}`;
+      finalText = `Attachments:\n${summaryLines.join('\n')}\n\n${trimmed}`;
     }
 
-    onSend(finalText);
+    onSend(finalText, chatId);
     setValue('');
     setAttachments([]);
     if (textareaRef.current) {
@@ -303,20 +338,39 @@ export default function ChatInput({
       <div className="w-full max-w-2xl flex flex-col gap-1">
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 text-[11px] text-[#e5e7eb] animate-fadeIn">
-            {attachments.map((att) => (
-              <button
-                key={att.id}
-                type="button"
-                onClick={() => handleRemoveAttachment(att.id)}
-                className="flex items-center gap-1.5 rounded-3xl border border-[#374151] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-3 py-1 hover:border-[#22d3ee] hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
-              >
-                <span className="text-[9px] font-bold uppercase text-[#22d3ee]">
-                  {att.kind === 'screenshot' ? 'SC' : 'FILE'}
-                </span>
-                <span className="max-w-[140px] truncate">{att.name}</span>
-                <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
-              </button>
-            ))}
+            {attachments.map((att) => {
+              const isBad = att.status && att.status !== 'indexed';
+              return (
+                <button
+                  key={att.id}
+                  type="button"
+                  onClick={() => {
+                    handleRemoveAttachment(att.id);
+                    setUploadError('');
+                  }}
+                  title={att.warning || 'Remove'}
+                  className={`flex items-center gap-1.5 rounded-3xl border bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-3 py-1 hover:border-[#22d3ee] hover:shadow-cyan transition-all duration-300 transform hover:scale-105 ${
+                    isBad ? 'border-[#dc2626]' : 'border-[#374151]'
+                  }`}
+                >
+                  <span className="text-[9px] font-bold uppercase text-[#22d3ee]">
+                    {att.kind === 'screenshot' ? 'SC' : 'FILE'}
+                  </span>
+                  <span className="max-w-[140px] truncate">{att.name}</span>
+                  {(att.status || isUploading) && (
+                    <span className={`text-[9px] font-bold uppercase ${isBad ? 'text-[#f87171]' : 'text-[#9ca3af]'}`}>
+                      {att.status ? FILE_STATUS[att.status] : 'reading…'}
+                    </span>
+                  )}
+                  <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {uploadError && (
+          <div role="alert" className="rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-[11px] text-[#fecaca]">
+            {uploadError}
           </div>
         )}
 

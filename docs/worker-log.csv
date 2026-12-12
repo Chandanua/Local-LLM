@@ -18,3 +18,7 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-12T10:39:02.355Z,free-auto,openai/gpt-oss-20b,true,2302,761,696,749,
 2026-12-12T10:40:59.960Z,local,qwen3.5:4b,true,35233,1948,4194,1347,
 2026-12-12T10:43:51.454Z,local,qwen3.5:4b,true,6122,578,406,88,
+2026-12-12T10:44:56.054Z,free-auto,openai/gpt-oss-20b,true,2477,1415,1150,1720,
+2026-12-12T10:44:58.278Z,free-auto,openai/gpt-oss-20b,true,2078,1069,828,1395,
+2026-12-12T10:45:05.894Z,free-auto,openai/gpt-oss-safeguard-20b,true,7498,3039,5441,2625,
+2026-12-12T10:52:16.406Z,local,qwen3.5:4b,true,8532,675,577,108,

@@ -1,0 +1,20 @@
+Please write a small JavaScript ES module with one named export called makeChatTitle. It receives the first message of a chat (text) and returns a short title for it.
+
+Rules, applied in this order:
+1. If the input is not text, or is empty after trimming, return "New chat".
+2. If the message starts with a block made of a line "Attachments:" followed by numbered lines and then an empty line, drop that whole block and use what comes after it.
+3. Remove one leading list marker if present: a dash, a star, a bullet, a hash heading mark, or a number followed by a dot or a closing bracket, each followed by a space.
+4. Turn every run of whitespace (including new lines) into one space and trim.
+5. Do not split on sentence punctuation. Keep dots inside names such as node.js or version numbers.
+6. Keep only the first six words.
+7. The result must be at most 60 characters long in total. If it is longer, cut it to 59 characters, trim the end, and add the single ellipsis character.
+8. Make the first letter upper case. If nothing is left, return "New chat".
+
+Examples of input and expected title:
+"Explain node.js streams in detail" gives "Explain node.js streams in detail"
+"1. fix the login bug. it crashes on start" gives "Fix the login bug. it crashes"
+"- how do I center a div?" gives "How do I center a div?"
+"   " gives "New chat"
+"What is 2.5 times 4" gives "What is 2.5 times 4"
+
+Reply with the code only.
