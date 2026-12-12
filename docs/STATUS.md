@@ -7,6 +7,15 @@
 - Master B done - next: Master C (P2.5 prompts, P2.6-P2.10 retrieval)
 - P1 browser check by the owner is still pending; tag p1-done after it (main untouched until then).
 
+## Master C progress (finish P2)
+- Part 0 (book chapters 8 and 9 committed) DONE - commit 23ebaf3.
+- Part A (P2.5 prompts) not started.
+- Part B (P2.6 retrieval eval) not started.
+- Part C (P2.7 gate, persisted index, attachments) not started.
+- Part D (P2.8 chunkers) not started.
+- Part E (P2.9 hybrid retrieval) not started.
+- Part F (P2.10 ingestion) not started.
+
 ## Master B progress (P2 part 1)
 - Part 0 (p1-4 check starts its own backend, npm check scripts) DONE - commit 4684ea2.
 - Part A (P2.1 testable) DONE - commits 817c612, d96d87a. CI run on d96d87a: success.
