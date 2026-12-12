@@ -21,3 +21,8 @@ npm-debug.log*
 Thumbs.db
 .DS_Store
 backend/eval/results/*.tmp
+
+# P3.1: the SQLite database lives in DATA_DIR, never in the repository
+*.db
+*.db-wal
+*.db-shm

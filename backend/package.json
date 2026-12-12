@@ -15,11 +15,13 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "check:p2": "node eval/p2-2-checks.mjs && node eval/p2-3-checks.mjs && node eval/p2-5-checks.mjs && node eval/p2-7-checks.mjs",
+    "check:p2": "node eval/p2-2-checks.mjs && node eval/p2-3-checks.mjs && node eval/p2-5-checks.mjs && node eval/p2-7-checks.mjs && node eval/p2-10-checks.mjs",
     "eval:rag": "node eval/run-rag.js",
+    "db:backup": "node --env-file-if-exists=.env scripts/db-backup.mjs",
     "eval:diff": "node eval/diff.js"
   },
   "dependencies": {
+    "better-sqlite3": "13.2.0",
     "express": "^4.18.3",
     "mammoth": "1.13.1",
     "multer": "^1.4.5-lts.1",

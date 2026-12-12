@@ -28,7 +28,7 @@ app.listen(port, host, () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
     app.locals.shutdown()
-      .catch((err) => console.error('[ocr] shutdown failed:', err))
+      .catch((err) => console.error('[shutdown] failed:', err))
       .finally(() => process.exit(0));
   });
 }

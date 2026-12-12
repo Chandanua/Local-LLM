@@ -27,6 +27,7 @@ import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
 import { createIndexStore, INDEX_FORMAT, isFileId } from './src/rag/index-store.js';
 import { prefixFor } from './src/rag/prefix.js';
 import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/extract.js';
+import { openDb } from './src/db/index.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -183,6 +184,8 @@ export function createApp(config) {
   const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
   // P2.7: each chat's document index is persisted under <DATA_DIR>/index (survives restarts).
   const indexStore = createIndexStore(path.join(DATA_DIR, 'index'), { model: EMBEDDING_MODEL });
+  // P3.1: SQLite for agent runs, steps, audit and approvals (chats move in with P4).
+  const db = openDb(DATA_DIR);
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
 
   function resetRag(chatId) {
@@ -996,6 +999,10 @@ export function createApp(config) {
     return sendError(res, status, String(code), message);
   });
 
-  app.locals.shutdown = () => ocr.shutdown();
+  app.locals.db = db;
+  app.locals.shutdown = async () => {
+    await ocr.shutdown();
+    db.close();
+  };
   return app;
 }

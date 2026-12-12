@@ -32,6 +32,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.locals.shutdown();
+  await small.locals.shutdown(); // each app holds a SQLite handle (P3.1); open handles lock the temp folder on Windows
   await stub.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
   vi.restoreAllMocks();
