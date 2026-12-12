@@ -30,7 +30,7 @@ Upload documents and ask questions grounded in their content:
 
 - **Supported file types:**
   - 📄 **PDFs** — Extracted via `pdf-parse`
-  - 🖼️ **Images** — OCR via `Tesseract.js` (screenshots, scanned docs)
+  - 🖼️ **Images** — offline OCR via `Tesseract.js` (screenshots, scanned pages saved as images)
   - 💻 **Code files** — `.js`, `.ts`, `.py`, `.java`, `.go`, `.rs`, `.rb`, `.php`, `.html`, `.css`, `.json`, `.sql`, `.sh`, and more
   - 📝 **Documents** — `.txt` and `.md` (Word and PowerPoint files are not parsed yet)
 - **Smart chunking** — Content is split differently based on file type (code is grouped by function/class, documents by paragraph, OCR by cleaned lines).
@@ -157,6 +157,8 @@ ollama pull embeddinggemma
 If Ollama runs in Docker, run the same commands inside the container, for example `docker exec ollama-local ollama pull qwen3.5:4b`.
 
 4. **Storage directory** — Chats and the profile are stored in `D:\LLM storage` by default. Change it with `DATA_DIR` in `backend/.env`. The backend creates the folders it needs.
+
+5. **OCR language data** (only for reading images) — download [`eng.traineddata`](https://github.com/tesseract-ocr/tessdata_fast) and put it in `<DATA_DIR>\tessdata\`. The app reads it from there and never downloads it itself.
 
 ---
 
@@ -332,7 +334,8 @@ Set these in `backend/.env` (template: `backend/.env.example`).
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API |
 | `HOST` | `127.0.0.1` | Listen address. Only `127.0.0.1`, `::1` or `localhost` are accepted |
 | `OLLAMA_TIMEOUT_MS` | `120000` | Give up on an Ollama request after this many ms |
-| `OCR_LANG` | `eng` | OCR language for images |
+| `OCR_LANG` | `eng` | OCR language for images (for example `eng+deu`) |
+| `TESSDATA_DIR` | `<DATA_DIR>\tessdata` | Folder with `<lang>.traineddata` files; OCR reads them locally and never downloads |
 | `MAX_UPLOAD_MB` | `10` | Largest single upload in MB |
 | `RAG_DEBUG` | `0` | Set to `1` (or `true`) to enable global RAG debug logging |
 

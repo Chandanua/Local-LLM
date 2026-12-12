@@ -18,7 +18,7 @@ If Meta Llama 3 is ever configured, its licence requires the notice "Built with 
 
 | Item | Licence | Notes |
 |------|---------|-------|
-| Tesseract `eng.traineddata` (English) | Apache-2.0 | Downloaded by tesseract.js at runtime; not committed to git (`*.traineddata` is ignored). |
+| Tesseract `eng.traineddata` (English) | Apache-2.0 | Installed by the user into the data folder; read locally, not downloaded by the app; not committed to git (`*.traineddata` is ignored). |
 
 ## npm dependencies
 

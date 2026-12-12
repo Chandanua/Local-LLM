@@ -1,0 +1,13 @@
+Please write a small JavaScript ES module with one named export called createJobQueue.
+
+createJobQueue takes an options object with two properties: timeoutMs (a positive number) and onTimeout (an optional callback).
+It returns an object with one method called run. run takes a job, which is a function returning a promise, and returns a promise.
+
+Rules:
+1. Jobs run one at a time, in the order run was called. The next job starts only after the previous one has finished, failed or timed out.
+2. The result or the error of a job is passed to the promise returned by run for that job.
+3. A failing job (including one that throws synchronously) must not stop later jobs.
+4. The timeout is counted from the moment a job starts, not from when it was queued. When a job takes longer than timeoutMs, its promise is rejected with an Error whose name property is "TimeoutError", then onTimeout is called once, and the queue goes on with the next job even if the slow job never settles.
+5. Clear the timer when a job finishes in time.
+
+Reply with the code only.

@@ -1,3 +1,5 @@
+import path from 'path';
+
 // One place that reads and validates every setting (audit M29, M30, L26; H1 for HOST).
 // Invalid values throw an Error that names the variable. The token value is never put in a message.
 
@@ -75,12 +77,14 @@ export function loadConfig(env = process.env) {
     throw bad('OCR_LANG', ocrLang, 'only letters, digits, + and _ are allowed (for example eng or eng+deu)');
   }
 
+  const dataDir = str(env, 'DATA_DIR', 'D:\\LLM storage');
+
   const cfg = {
     host: host.toLowerCase(),
     port: int(env, 'PORT', 3001, { max: 65535 }),
     apiToken,
     allowedOrigins: Object.freeze(allowedOrigins),
-    dataDir: str(env, 'DATA_DIR', 'D:\\LLM storage'),
+    dataDir,
     ollamaHost: httpUrl(env, 'OLLAMA_HOST', 'http://127.0.0.1:11434'),
     chatModel: str(env, 'CHAT_MODEL', 'qwen3.5:4b'),
     embedModel: str(env, 'EMBED_MODEL', 'embeddinggemma'),
@@ -89,6 +93,8 @@ export function loadConfig(env = process.env) {
     keepAlive: str(env, 'KEEP_ALIVE', '30m'),
     ollamaTimeoutMs: int(env, 'OLLAMA_TIMEOUT_MS', 120000),
     ocrLang,
+    // Folder with <lang>.traineddata files (uncompressed). OCR reads from here and never downloads.
+    tessdataDir: path.resolve(str(env, 'TESSDATA_DIR', path.join(dataDir, 'tessdata'))),
     maxUploadMb: int(env, 'MAX_UPLOAD_MB', 10),
     ragDebug: bool(env, 'RAG_DEBUG', false),
   };

@@ -1,0 +1,4 @@
+Write a PowerShell 5.1 script that renders one sentence to a PNG image with System.Drawing.
+Parameters: -Text (string, mandatory) and -Path (output file, mandatory). White background 1400x200 pixels, black text,
+font Arial 40 points, anti-aliased text rendering, text drawn at x=30 y=70. Save as PNG and dispose all objects.
+Output only the script.

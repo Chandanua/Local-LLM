@@ -4,12 +4,12 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import pdfParse from 'pdf-parse';
-import Tesseract from 'tesseract.js';
 
 import { config, redactedSummary } from './src/config/index.js';
 import { getHealth, runStartupChecks } from './src/health.js';
 import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from './src/ollama-errors.js';
 import { createChatStore } from './src/chat-store.js';
+import { createOcr, missingLanguageData, OCR_TIMEOUT_MS } from './src/ocr.js';
 
 // All settings come from the validated config module (P1.3); server.js reads no environment variables itself.
 const {
@@ -25,6 +25,7 @@ const {
   keepAlive: KEEP_ALIVE,
   ollamaTimeoutMs: OLLAMA_TIMEOUT_MS,
   ocrLang: OCR_LANG,
+  tessdataDir: TESSDATA_DIR,
   maxUploadMb: MAX_UPLOAD_MB,
   ragDebug: RAG_DEBUG,
 } = config;
@@ -266,6 +267,7 @@ loadProfileMemory();
 const MAX_HISTORY_MESSAGES = 20;
 const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
 const ragStoreByChatId = new Map();
+const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
 
 // Central RAG configuration. These values are tuned for stability rather than
 // aggressiveness. If you change them, do it deliberately and re-run rag-eval.
@@ -383,12 +385,15 @@ async function extractTextFromFile(file) {
   }
 
   if (mime.startsWith('image/') || IMAGE_EXT.test(name)) {
+    // An image is never read as text: if OCR fails, the file is reported as failed (audit L1).
     try {
-      const result = await Tesseract.recognize(file.buffer, OCR_LANG);
-      return { text: result?.data?.text ?? '' };
+      return { text: await ocr.recognize(file.buffer) };
     } catch (err) {
       console.error('[rag] OCR failed for image', name, err?.message ?? err);
-      return { status: 'failed', warning: 'Text recognition failed for this image' };
+      const warning = err?.name === 'TimeoutError'
+        ? `Text recognition took longer than ${OCR_TIMEOUT_MS / 1000} seconds`
+        : 'Text recognition failed for this image';
+      return { status: 'failed', warning };
     }
   }
 
@@ -1515,4 +1520,17 @@ app.listen(PORT, HOST, () => {
   console.log(`Backend listening on http://${HOST}:${PORT} (loopback only, token required)`);
   console.log('[config]', JSON.stringify(redactedSummary(config)));
   runStartupChecks(config).catch((err) => console.error('[startup] checks failed:', err));
+  const missing = missingLanguageData(TESSDATA_DIR, OCR_LANG);
+  if (missing.length) {
+    console.warn(`[startup] WARNING: OCR language data missing in ${TESSDATA_DIR}. Fix: put ${missing.map((l) => `${l}.traineddata`).join(', ')} there (see README). Images cannot be read until then.`);
+  }
 });
+
+// Stop the OCR worker thread before leaving.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    ocr.shutdown()
+      .catch((err) => console.error('[ocr] shutdown failed:', err))
+      .finally(() => process.exit(0));
+  });
+}
