@@ -13,7 +13,11 @@
   - Found by review and fixed: GET /API/... skipped the token check (since P1.1) - commit 70b7fef.
   - Changed on purpose: unknown mode is 400; optimizer temperature 0.3; p2-3 Continue check asserts app behaviour only
     (the model skips mid-word when resuming a number list; with the new prompt it writes a script for "1 to 5000").
-- Part B (P2.6 retrieval eval) not started.
+- Part B (P2.6 retrieval eval) DONE - commit 2c5ca37. Baseline: recall@1 0.636, recall@5 0.909, MRR 0.758.
+  - Today's 0.35 gate refuses 1 real question and lets 3 of 8 off-topic ones through. For P2.7 use top cosine, RAG_MIN_CONFIDENCE 0.28.
+  - Still open from review: no tests yet for the ragDebug ranking order, injected=false, or RAG_DEBUG=1.
+  - Ollama's model process was once killed for lack of memory during an eval run (about 1 GB RAM free); the rerun passed.
+- Master C paused after Part B (usage limit). Next: Part C.
 - Part C (P2.7 gate, persisted index, attachments) not started.
 - Part D (P2.8 chunkers) not started.
 - Part E (P2.9 hybrid retrieval) not started.
