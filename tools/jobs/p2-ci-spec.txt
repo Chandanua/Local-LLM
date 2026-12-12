@@ -1,0 +1,9 @@
+Write a GitHub Actions workflow file named ci.yml.
+
+It runs on every push and every pull request. One job on the latest Ubuntu runner with Node version 22. The repository has two
+folders, backend and frontend, each with its own package file and lock file. Steps: check out the code; set up Node with npm
+caching for both lock files; clean install in backend and in frontend; run the lint script in both folders; run the test script
+in backend; run the build script in frontend. No other services are needed. Give the workflow read-only repository permissions
+and cancel an older run of the same branch when a new one starts.
+
+Reply with the file content only.

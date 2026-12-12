@@ -1,0 +1,18 @@
+Write a small JavaScript ES module with these named exports. No dependencies, pure functions.
+
+1. estimateTokens(text, kind, ratio): estimates the token count of a string. kind is "prose", "code" or "json"; the default is
+   "prose". Without a ratio, prose counts 4 characters per token and code and JSON count 3 characters per token. ratio is an
+   optional number of tokens per character measured for the current model on prose; when it is given (and positive), prose uses
+   length times ratio times 1.1, and code and JSON use length times ratio times 1.1 times 4 divided by 3. Round up. A value
+   that is not a string or is empty counts 0.
+2. updateRatio(previous, promptTokens, promptChars): returns the new running average of tokens per character, computed as
+   0.9 times previous plus 0.1 times the measured value promptTokens divided by promptChars. When previous is missing, use the
+   measured value. When the inputs are not positive numbers, or the measured value is below 0.1 or above 1, return previous
+   unchanged.
+3. trimHistory(history, budget, estimate): history is an array of messages with properties role and content, oldest first.
+   estimate is a function that takes a message and returns its token count. A turn is a user message together with every
+   following message up to the next user message; messages before the first user message form their own turn. Drop whole turns
+   from the oldest end until the total of the remaining messages is at most budget. Return an object with two arrays: kept and
+   evicted, both in the original order. When budget is zero or negative everything is evicted. Do not modify the input.
+
+Reply with the code only.

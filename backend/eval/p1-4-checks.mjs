@@ -1,15 +1,20 @@
-// P1.4 checks against a TEST backend (default port 3002, throwaway DATA_DIR). It stops and restarts the
-// ollama-local container, so never point it at the owner's running app. Usage: node backend/eval/p1-4-checks.mjs
+// P1.4 checks. Starts and stops its own TEST backend (port 3002, throwaway DATA_DIR). It also stops and
+// restarts the ollama-local container. Usage: node backend/eval/p1-4-checks.mjs
 // First draft by the local worker (qwen3.5:4b); rewritten by Claude (crashing import, const reassigned,
 // double-encoded body, wrong App.jsx path, Docker restart not in finally).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { call, check, done, sleep } from './lib.mjs';
+import { call as request, check, done, sleep, startBackend } from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = mkdtempSync(path.join(os.tmpdir(), 'llm-test-p14-'));
+const backend = await startBackend({ env: { DATA_DIR: dataDir } });
+process.on('exit', () => { try { process.kill(backend.pid); } catch { /* already gone */ } });
+const call = (pathname, options = {}) => request(pathname, { ...options, base: backend.base });
 
 // 1-2: the persona actually used is reported back
 const review = await call('/api/chat', { method: 'POST', body: { message: 'review: let x = 1', mode: 'code_reviewer' } });
@@ -51,4 +56,5 @@ for (let i = 0; i < 60 && !restored; i += 1) {
 }
 check('Ollama restored', restored);
 
+await backend.stop();
 done();

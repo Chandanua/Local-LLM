@@ -1,0 +1,18 @@
+Write a React 18 component in one file (JSX, function components, hooks) that shows an assistant chat message written in Markdown.
+The default export is called MessageMarkdown and takes one prop, content (a string).
+
+Libraries to use: the react-markdown package (its default export renders Markdown; it accepts remarkPlugins, rehypePlugins and a
+components object), the remark-gfm plugin, and the rehype-highlight plugin. Do not enable raw HTML in any way.
+
+Requirements:
+1. Wrap the output in a div with Tailwind typography classes for a dark background: prose, prose-invert, prose-sm, and no maximum
+   width.
+2. Links open in a new tab with rel set to noopener noreferrer.
+3. Override the pre element: render a rounded bordered box with a small header bar that shows the language name (taken from the
+   CSS name language-something on the inner code element, or the word text when there is none) on the left and a Copy button on
+   the right. Below it the pre element scrolls horizontally, never wraps, and has min width zero.
+4. The Copy button copies only the text of that one block (read it from a ref to the pre element), shows the word Copied for two
+   seconds, and clears its timer when the component goes away. A failing clipboard must not throw.
+5. Tables must be able to scroll horizontally inside their own container.
+
+Reply with the code only.

@@ -25,3 +25,10 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-12T10:53:10.765Z,free-auto,openai/gpt-oss-20b,true,1997,1053,1420,894,
 2026-12-12T10:53:19.919Z,local,qwen3.5:4b,true,8981,349,846,258,
 2026-12-12T10:59:19.964Z,local,qwen3.5:4b,true,6546,510,285,69,
+2026-12-12T15:21:18.051Z,free-auto,openai/gpt-oss-20b,true,5010,1057,1066,2586,
+2026-12-12T15:21:20.024Z,free-auto,openai/gpt-oss-20b,true,1683,1226,1079,1048,
+2026-12-12T15:21:23.477Z,free-auto,openai/gpt-oss-20b,true,3171,1677,2278,2355,
+2026-12-12T15:21:23.757Z,free-auto,auto/coding:free,false,2,1362,0,,blocked: looks like code (cloud workers get plain text only)
+2026-12-12T15:21:27.927Z,free-auto,openai/gpt-oss-20b,true,3984,1236,541,3000,
+2026-12-12T15:21:30.578Z,free-auto,openai/gpt-oss-safeguard-20b,true,2341,660,1111,1544,
+2026-12-12T15:21:39.540Z,free-auto,openai/gpt-oss-120b,true,3392,1359,2621,1143,

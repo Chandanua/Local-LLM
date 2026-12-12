@@ -1,0 +1,15 @@
+Write two ESLint flat configuration files (ESLint version 9) for one repository with two separate packages.
+
+File one, for a Node 22 backend written as ES modules: use the recommended rules from the @eslint/js package; language version
+latest; source type module; declare the usual Node globals by hand as read-only (do not use the globals package). Ignore the
+node_modules folder. Test files live in a folder named test and import what they need from vitest, so they need no extra globals.
+
+File two, for a React 18 frontend built with Vite (JSX files): recommended rules from @eslint/js, the recommended and jsx-runtime
+rule sets from eslint-plugin-react (its flat configurations), the two classic rules from eslint-plugin-react-hooks (rules of
+hooks as error, exhaustive dependencies as warning), JSX parsing enabled, the browser globals the code needs declared by hand as
+read-only, React version detected automatically, the rule about prop types turned off. Ignore node_modules and dist. Vite and
+Tailwind configuration files run in Node, so give them Node globals; files ending in .cjs use commonjs.
+
+In both, unused variables are warnings, not errors.
+
+Reply with the two files only, each preceded by a short line with its name.

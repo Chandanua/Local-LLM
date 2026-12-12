@@ -1,0 +1,18 @@
+Write a browser JavaScript ES module with one named export, an async function called streamChat. No dependencies.
+
+It takes one object with these properties: url (string), body (any JSON value), signal (an AbortSignal, optional),
+createParser (a function: it takes an onEvent callback and returns an object with a push method that accepts text),
+onEvent (a callback with arguments name and data).
+
+Behaviour:
+1. Send a POST request with fetch, JSON content type, the body serialised as JSON, and the signal.
+2. If the response is not ok, or its content type does not contain "text/event-stream", return an object with ok false and the
+   response itself, without reading the body.
+3. Otherwise read the response body with a stream reader, decode it as UTF-8 text (characters may be split between chunks),
+   and push every piece into the parser.
+4. When the stream ends, return an object with ok true and aborted false. If reading stops because the signal was aborted, return
+   an object with ok true and aborted true instead of throwing. Other errors are thrown to the caller.
+5. If fetch itself is aborted before a response arrives, return ok true and aborted true.
+6. Always release the reader.
+
+Reply with the code only.

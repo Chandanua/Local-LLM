@@ -1,0 +1,14 @@
+Write a small JavaScript ES module with one named export called createSseParser. No dependencies.
+
+It takes a callback named onEvent. It returns an object with a method called push, which receives a piece of text from a
+server-sent-events stream. Pieces can be cut anywhere: in the middle of a line, or between the two newlines that end a frame.
+
+Rules:
+1. A frame ends with an empty line. Lines may end with a newline or with carriage return plus newline.
+2. Inside a frame, a line starting with "event:" gives the event name, lines starting with "data:" give data (one optional space
+   after the colon is removed; several data lines are joined with a newline). Lines starting with ":" are comments and are ignored.
+3. When a frame is complete and has data, parse the data as JSON and call onEvent with two arguments: the event name (or
+   "message" when none was given) and the parsed value. A frame without data does nothing. Data that is not valid JSON is skipped.
+4. Keep unfinished text in a buffer until the rest arrives.
+
+Reply with the code only.
