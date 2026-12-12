@@ -4,14 +4,15 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- P1 code done - waiting for owner browser check, then tag p1-done
+- Master B done - next: Master C (P2.5 prompts, P2.6-P2.10 retrieval)
+- P1 browser check by the owner is still pending; tag p1-done after it (main untouched until then).
 
 ## Master B progress (P2 part 1)
 - Part 0 (p1-4 check starts its own backend, npm check scripts) DONE - commit 4684ea2.
 - Part A (P2.1 testable) DONE - commits 817c612, d96d87a. CI run on d96d87a: success.
 - Part B (P2.2 streaming + Stop) DONE - commit 0131338.
 - Part C (P2.3 token budget + metadata) DONE - commit 55a90bb.
-- Part D (P2.4 Markdown) not started.
+- Part D (P2.4 Markdown) DONE - commit 68e16f5. CI run on 68e16f5: success.
 
 ## Master A progress (P1.4 - P1.6)
 - Part A (P1.4) DONE - commit 6983622.
@@ -95,8 +96,18 @@
   cut-off chip + Continue; truncation warning; one retry then EMPTY_REPLY. MAX_HISTORY is now only a 1000-message safety bound.
   Proof: p2-3-checks 7/7 (3,000 words + 10 turns in num_ctx 8192: codename still answered via summary, no truncation flag; cut off at 76,
   Continue starts at 77); first token / speed for 3 messages 620/352/450 ms, 51/50/49 tok/s; browser 7/7; 42 unit tests; earlier checks green.
+- 2026-12-12 P2.4 Markdown answers (audit M27) - 68e16f5: MessageMarkdown.jsx (react-markdown 10.1.0, remark-gfm 4.0.1,
+  rehype-highlight 7.0.2, highlight.js 11.11.2 to match it, @tailwindcss/typography 0.5.20); per-block Copy with language label; links in a
+  new tab (noopener noreferrer); no raw HTML; added beyond the card: Markdown images are never fetched (a poisoned document could use
+  one to send chat text out). Streaming stays plain text until done. Proof: browser 19/19 (script tag shows as text, no alert,
+  javascript: link stripped, no image request, Copy copies only its block, real model answer with highlighted code and a table);
+  earlier browser checks 17/17, 19/19, 3/3, 15/15, 7/7; p2-3-checks 7/7 twice after fixing its Continue comparison.
 
 ## Open / blockers
+- Master B (P2.1-P2.4) is not yet tried by the owner in a real browser session.
+- Frontend bundle grew from 179 kB to 526 kB (57 -> 163 kB gzipped) with Markdown + highlighting; fine locally, could be lazy-loaded.
+- Frontend npm audit: build-tool advisories only (production dependencies: 0). typography 0.5.20 pins postcss-selector-parser 6.0.10.
+- chunkText never ends if overlap >= maxLength (not reachable with the current defaults). 11 lint warnings left (no errors).
 - Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
 - NOT verified: real Ctrl+C shutdown (only the SIGINT handler raised inside the process), the 60 s limit on a real slow image (fake
   worker with a short limit), voice input and screenshot capture.
@@ -139,3 +150,14 @@
 | 2026-12-12 | P1.6 one-at-a-time queue with timeout (spec only) | free-auto (gpt-oss-20b) | fixed: started the next job before onTimeout, which would kill the worker that job had just taken; rewritten shorter (2 s) |
 | 2026-12-12 | P1.6 test-PNG PowerShell script | local (qwen3.5:4b) | rejected: GetGraphics/SaveAllAsPng do not exist, saved after dispose, no Add-Type (9 s) |
 | 2026-12-12 | P1.6 commit message | local (qwen3.5:4b) | used with small edits (7 s) |
+| 2026-12-12 | P2.2 SSE frame parser (spec only) | free-auto | used, one-space fix |
+| 2026-12-12 | P2.2 stream reader with abort (spec only) | free-auto | used |
+| 2026-12-12 | P2.3 token estimate + history trimmer (spec only) | free-auto | fixed: code/JSON was counted twice without a measured ratio |
+| 2026-12-12 | P2.4 Markdown component (spec only) | free-auto | 1st prompt blocked by the gate (a line began with "class"); retry used with fixes: hooks inside a render function, innerText |
+| 2026-12-12 | P2.1 ESLint flat config (spec only) | free-auto | rejected: not a valid flat config, rewritten by Claude |
+| 2026-12-12 | P2.1 CI workflow (spec only) | free-auto | used, permissions trimmed |
+| 2026-12-12 | P2.1 chunk tests | local | rejected: wrong expectations, one case loops forever; rewritten |
+| 2026-12-12 | P2.2 commit message | local | used, condensed |
+| 2026-12-12 | P2.3 budget tests | local | rejected: argued with itself in comments and was cut off; written by Claude |
+| 2026-12-12 | P2.3 commit message | local | draft missed the empty-answer retry; rewritten by Claude |
+| 2026-12-12 | P2.4 commit message | local | used, lightly edited |
