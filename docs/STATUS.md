@@ -9,7 +9,7 @@
 ## Master B progress (P2 part 1)
 - Part 0 (p1-4 check starts its own backend, npm check scripts) DONE - commit 4684ea2.
 - Part A (P2.1 testable) DONE - commits 817c612, d96d87a. CI run on d96d87a: success.
-- Part B (P2.2 streaming + Stop) not started.
+- Part B (P2.2 streaming + Stop) DONE - commit 0131338.
 - Part C (P2.3 token budget + metadata) not started.
 - Part D (P2.4 Markdown) not started.
 
@@ -84,6 +84,11 @@
   scoring, prompts, ids, safe files and Ollama calls in backend/src/; vitest + supertest (22 tests, stub Ollama); ESLint 9 flat config +
   Prettier in both packages (errors only; 12 warnings left); .github/workflows/ci.yml; engines node >= 22.
   Proof: security 12/12, health 11/11, p1-4 8/8, p1-5 33/33, p1-6 19/19, build ok, CI success.
+- 2026-12-12 P2.2 streaming + Stop (audit M26, M36, L29, L22, M2) - 0131338: /api/chat is server-sent events (meta/token/done/error, ping 15 s);
+  Stop or closed connection aborts the model (listens on res 'close': req 'close' fires after the body is read), partial saved with
+  flags.stopped, nothing written -> message marked failed STOPPED; no JSON fallback (check scripts updated: model failures are error events).
+  Proof: p2-2-checks 9/9 ("Say hello" first token median 115 ms, 95-267, 3 runs; 44.7 tok/s; GPU 89% -> 2% 2 s after Stop); browser stream run
+  15/15; 25 unit tests; all earlier checks green.
 
 ## Open / blockers
 - Owner: browser check of P1 (checklist in the Master A report), then tag p1-done (main untouched until then).
