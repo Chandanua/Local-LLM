@@ -1,0 +1,11 @@
+Please write a small JavaScript helper for a browser app, as an ES module with a single named export called readApiError.
+
+It is given the Response object of a fetch call that did not succeed (the status is not in the 200 range), and it returns a promise for an object with two text properties: code and message.
+
+The server can send the error body in several shapes, so read the body once as text and then decide:
+1. A JSON object with an "error" property that is itself an object holding "code" and "message" texts. Use both.
+2. A JSON object where "error" is just a text. Use that text as the message, and use the word HTTP followed by an underscore and the status number as the code.
+3. Plain text that is not JSON (but not an HTML page). Use the trimmed text, cut to at most 300 characters, as the message, with the same HTTP status code as above.
+4. An empty body, an HTML page, or anything unexpected. The message is "Request failed" followed by the status number in brackets, with the same HTTP status code as above.
+
+It must never throw, even if reading the body fails. Keep it short. Reply with the code only.

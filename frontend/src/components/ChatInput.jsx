@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 
-export default function ChatInput({ onSend, disabled, autoFocus = false, chatId }) {
+export default function ChatInput({
+  onSend,
+  disabled,
+  autoFocus = false,
+  chatId,
+  mode = 'dev_buddy',
+  onModeChange,
+}) {
   const [value, setValue] = useState('');
   const [isLocked, setIsLocked] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('dev_buddy');
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -322,7 +328,7 @@ export default function ChatInput({ onSend, disabled, autoFocus = false, chatId 
               onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
               className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[#0f1419] border border-[#374151] text-[#9ca3af] text-xs hover:border-[#22d3ee] hover:text-[#22d3ee] transition-all duration-300"
             >
-              <span className="max-w-[120px] truncate">{selectedModel.replace('_', ' ')}</span>
+              <span className="max-w-[120px] truncate">{mode.replace('_', ' ')}</span>
               <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
               </svg>
@@ -341,10 +347,10 @@ export default function ChatInput({ onSend, disabled, autoFocus = false, chatId 
                     key={model.value}
                     type="button"
                     onClick={() => {
-                      setSelectedModel(model.value);
+                      onModeChange?.(model.value);
                       setIsModelMenuOpen(false);
                     }}
-                    className={`w-full text-left px-4 py-2 hover:bg-[#1a1f27] transition-colors ${selectedModel === model.value ? 'bg-[#0f1419] text-[#22d3ee]' : ''
+                    className={`w-full text-left px-4 py-2 hover:bg-[#1a1f27] transition-colors ${mode === model.value ? 'bg-[#0f1419] text-[#22d3ee]' : ''
                       }`}
                   >
                     {model.label}

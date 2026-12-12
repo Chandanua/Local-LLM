@@ -1,0 +1,11 @@
+Please write a small React function component styled with Tailwind utility classes, default export, named StatusBanner.
+
+Inputs: a text prop called message and a text prop called severity, which is either "error" or "warning".
+
+Behaviour:
+- When the message is empty or missing, render nothing.
+- Otherwise render one slim full-width bar, meant to sit at the top of a dark themed chat app, showing the message.
+- "error" severity uses red tones, "warning" severity uses amber tones. Dark background, light readable text, a bottom border, small text, a little padding, a small coloured dot before the message.
+- The bar must announce itself to screen readers as an alert for errors and as a status for warnings.
+
+No other dependencies. Reply with the code only.

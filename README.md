@@ -15,7 +15,7 @@ Built with a React + Vite frontend and a Node.js/Express backend, Local-LLM deli
 - **Context-aware** — Maintains a rolling history window (last 20 messages) so the model remembers what you discussed.
 
 ### 🎭 Developer Modes
-The backend has **five personality modes**. The mode picker in the UI has a known bug (audit H7, fix planned in P1.4).
+Pick one of **five personality modes** in the chat box; each chat remembers its mode until the page is reloaded.
 
 | Mode | Personality | Best For |
 |------|-------------|----------|
@@ -272,6 +272,7 @@ All endpoints are under `/api` and need the header `Authorization: Bearer <API_T
 {
   "reply": "Hey Chandan! There are a few ways...",
   "answer": "Hey Chandan! There are a few ways...",
+  "mode": "dev_buddy",
   "sources": [
     {
       "file": "styles.css",

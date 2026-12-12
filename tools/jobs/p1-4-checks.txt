@@ -1,0 +1,21 @@
+Write a Node.js 22 ES module script named p1-4-checks.mjs (no dependencies; built-in fetch and node: modules only).
+It checks a local HTTP API. BASE = process.env.API_BASE, default 'http://127.0.0.1:3002', trailing slashes removed.
+Token: process.env.API_TOKEN, else the line matching /^API_TOKEN=(.+)$/m in the file ../.env relative to the script
+(use fileURLToPath(import.meta.url)). Missing: print "API_TOKEN not found" and exit 1. Never print the token.
+Helper call(path, { method, headers, body, timeoutMs }) returns { status, json } and never throws (status 0 on network error).
+Helper check(name, ok, detail) prints "PASS  name" or "FAIL  name (detail)" and counts.
+All POSTs send headers Authorization Bearer token and Content-Type application/json.
+
+Checks in this order:
+1. POST /api/chat body {"message":"review: let x = 1","mode":"code_reviewer"} (timeout 150000) -> status 200 and json.mode === "code_reviewer".
+2. POST /api/chat body {"message":"say ok","mode":"nonsense"} -> status 200 and json.mode === "dev_buddy".
+3. GET /api/chats/<random uuid from node:crypto randomUUID> with the token -> status 404, json.error.code is a non-empty string,
+   json.error.requestId is a non-empty string.
+4. Read the file ../../frontend/src/App.jsx relative to the script. Count how many times the text method: 'DELETE' appears.
+   PASS only if exactly 1.
+5. Ollama down: run "docker stop ollama-local" with execFileSync('docker', ['stop', 'ollama-local']). Then, inside try:
+   a. POST /api/chat body {"message":"hi"} -> status 503 and json.error.code === "OLLAMA_DOWN".
+   b. GET /api/health -> status 200 and json.ollama.reachable === false.
+   In finally: execFileSync('docker', ['start', 'ollama-local']), then poll GET /api/health every 2 seconds (at most 60 times)
+   until json.ollama.reachable === true, and check that as "Ollama restored".
+At the end print "N/M passed" and process.exit(1) if any failed, else 0. Output only the code.

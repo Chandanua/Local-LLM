@@ -48,8 +48,8 @@ export default function Sidebar({
         </button>
         {isOpen && (
           <div className="flex-1 animate-fadeIn">
-            <h1 className="text-sm font-bold tracking-tight bg-gradient-to-r from-[#22d3ee] to-[#0e7490] bg-clip-text text-transparent animate-shimmer">
-              My ChatGPT UI
+            <h1 className="text-sm font-bold tracking-tight bg-gradient-to-r from-[#22d3ee] to-[#0e7490] bg-clip-text text-transparent">
+              Local-LLM
             </h1>
           </div>
         )}

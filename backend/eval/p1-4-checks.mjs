@@ -1,0 +1,54 @@
+// P1.4 checks against a TEST backend (default port 3002, throwaway DATA_DIR). It stops and restarts the
+// ollama-local container, so never point it at the owner's running app. Usage: node backend/eval/p1-4-checks.mjs
+// First draft by the local worker (qwen3.5:4b); rewritten by Claude (crashing import, const reassigned,
+// double-encoded body, wrong App.jsx path, Docker restart not in finally).
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { call, check, done, sleep } from './lib.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+// 1-2: the persona actually used is reported back
+const review = await call('/api/chat', { method: 'POST', body: { message: 'review: let x = 1', mode: 'code_reviewer' } });
+check('mode code_reviewer is used', review.status === 200 && review.json?.mode === 'code_reviewer', `status=${review.status} mode=${review.json?.mode}`);
+
+const odd = await call('/api/chat', { method: 'POST', body: { message: 'say ok', mode: 'nonsense' } });
+check('unknown mode falls back to dev_buddy', odd.status === 200 && odd.json?.mode === 'dev_buddy', `status=${odd.status} mode=${odd.json?.mode}`);
+
+const proto = await call('/api/chat', { method: 'POST', body: { message: 'say ok', mode: 'constructor' } });
+check('mode "constructor" falls back to dev_buddy', proto.status === 200 && proto.json?.mode === 'dev_buddy', `status=${proto.status} mode=${proto.json?.mode}`);
+
+// 3: one error shape
+const missing = await call(`/api/chats/${randomUUID()}`);
+check('unknown chat -> 404 with error.code and error.requestId',
+  missing.status === 404 && Boolean(missing.json?.error?.code) && Boolean(missing.json?.error?.requestId),
+  `status=${missing.status} body=${missing.text.slice(0, 80)}`);
+
+// 4: only the user's own Delete remains in the app
+const app = readFileSync(path.join(here, '..', '..', 'frontend', 'src', 'App.jsx'), 'utf8');
+const deletes = (app.match(/method:\s*'DELETE'/g) || []).length;
+check("App.jsx has exactly one DELETE request (the user's)", deletes === 1, `count=${deletes}`);
+
+// 5: Ollama stopped
+try {
+  execFileSync('docker', ['stop', 'ollama-local'], { stdio: 'pipe' });
+  const down = await call('/api/chat', { method: 'POST', body: { message: 'hi' } });
+  check('Ollama stopped: chat -> 503 OLLAMA_DOWN', down.status === 503 && down.json?.error?.code === 'OLLAMA_DOWN', `status=${down.status} code=${down.json?.error?.code}`);
+  const health = await call('/api/health');
+  check('Ollama stopped: health reports reachable false', health.status === 200 && health.json?.ollama?.reachable === false, `status=${health.status}`);
+} finally {
+  execFileSync('docker', ['start', 'ollama-local'], { stdio: 'pipe' });
+}
+
+let restored = false;
+for (let i = 0; i < 60 && !restored; i += 1) {
+  const health = await call('/api/health');
+  restored = health.json?.ollama?.reachable === true;
+  if (!restored) await sleep(2000);
+}
+check('Ollama restored', restored);
+
+done();

@@ -1,11 +1,16 @@
 import { useState } from 'react';
+import { describeErrorCode } from '../lib/apiError.js';
 
 export default function MessageBubble({
   message,
   isFirstInGroup = true,
   showTimestamp = true,
+  onRetry,
 }) {
   const isUser = message.role === 'user';
+  // failed: set by this browser session; meta.failed: saved by the backend (survives a reload).
+  const failed = isUser && Boolean(message.failed || message.meta?.failed);
+  const errorText = failed ? message.error?.message || describeErrorCode(message.meta?.errorCode) : '';
   const timestamp = message.createdAt;
   const sources = Array.isArray(message.sources) ? message.sources : null;
   const hasSources = !isUser && sources && sources.length > 0;
@@ -66,6 +71,22 @@ export default function MessageBubble({
           )}
         </div>
       </div>
+      {failed && (
+        <div role="alert" className="flex w-full justify-end pr-12 animate-fadeIn">
+          <div className="flex max-w-[65%] items-center gap-3 rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-xs text-[#fecaca]">
+            <span>Not answered: {errorText}</span>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={() => onRetry(message)}
+                className="rounded-full border border-[#f87171] px-2.5 py-0.5 font-medium text-[#fecaca] transition-all duration-300 hover:bg-[#7f1d1d]"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {hasSources && (
         <div className="w-full pl-11 animate-fadeIn">
           <div className="mt-2 max-w-[65%] rounded-xl border border-[#374151] bg-gradient-to-br from-[#0a0e14]/90 to-[#0f1419]/90 px-3 py-2.5 text-xs text-[#9ca3af] shadow-md backdrop-blur">

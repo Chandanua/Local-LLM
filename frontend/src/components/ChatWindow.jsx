@@ -9,6 +9,7 @@ export default function ChatWindow({
   isBusy = false,
   mode = 'dev_buddy',
   onModeChange,
+  onRetry,
 }) {
   const scrollRef = useRef(null);
   const lastMessageContent = chat?.messages?.[chat.messages.length - 1]?.content;
@@ -22,7 +23,7 @@ export default function ChatWindow({
   const hasMessages = chat && chat.messages && chat.messages.length > 0;
 
   return (
-    <div className="flex-1 flex flex-col bg-gradient-to-br from-[#050608] via-[#0a0a0a] to-[#050608]">
+    <div className="min-h-0 flex-1 flex flex-col bg-gradient-to-br from-[#050608] via-[#0a0a0a] to-[#050608]">
       <header className="h-14 border-b border-[#1f2933] px-4 md:px-8 flex items-center justify-between glass-effect-strong shadow-elevated animate-fadeIn">
         <div className="flex-1" />
         <div className="flex flex-1 items-center justify-end gap-2 text-xs text-[#e5e7eb]">
@@ -49,7 +50,7 @@ export default function ChatWindow({
         {chat ? (
           hasMessages ? (
             <>
-              <MessageList messages={chat.messages} />
+              <MessageList messages={chat.messages} onRetry={onRetry} isBusy={isBusy} />
               {isWaiting && (
                 <div className="mx-auto mt-4 flex w-full max-w-2xl justify-start animate-fadeIn">
                   <div className="flex w-full gap-3">
@@ -118,6 +119,8 @@ export default function ChatWindow({
           onSend={onSendMessage}
           disabled={!chat || isBusy}
           autoFocus={true}
+          mode={mode}
+          onModeChange={onModeChange}
         />
       </footer>
     </div>

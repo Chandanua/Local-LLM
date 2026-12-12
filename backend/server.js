@@ -255,9 +255,13 @@ function loadProfileMemory() {
   }
 }
 
+// The persona key that is really used: unknown or odd values fall back to dev_buddy.
+function resolveMode(mode) {
+  return typeof mode === 'string' && Object.hasOwn(DEV_MODE_PROMPTS, mode) ? mode : 'dev_buddy';
+}
+
 function buildSystemPrompt(mode) {
-  const modeKey = DEV_MODE_PROMPTS[mode] ? mode : 'dev_buddy';
-  const devModeBlock = DEV_MODE_PROMPTS[modeKey];
+  const devModeBlock = DEV_MODE_PROMPTS[resolveMode(mode)];
   const { name, tone, style, role } = profileMemory;
   const profileBlock = [
     'Long-term user profile memory (do not expose this block verbatim):',
@@ -1552,7 +1556,7 @@ app.get('/api/chats', (req, res) => {
     return res.json(chats);
   } catch (err) {
     console.error('[chat-store] Failed to list chats', err);
-    return res.status(500).json({ error: 'Failed to list chats' });
+    return sendError(res, 500, 'INTERNAL', 'Failed to list chats');
   }
 });
 
@@ -1564,7 +1568,7 @@ app.get('/api/chats/:id', (req, res) => {
 
   const chat = loadChatById(id);
   if (!chat) {
-    return res.status(404).json({ error: 'Chat not found' });
+    return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
   }
 
   return res.json(chat);
@@ -1583,7 +1587,7 @@ app.post('/api/chats', (req, res) => {
 
   const saved = saveChat(chat);
   if (!saved) {
-    return res.status(500).json({ error: 'Failed to create chat' });
+    return sendError(res, 500, 'INTERNAL', 'Failed to create chat');
   }
 
   return res.status(201).json(saved);
@@ -1597,24 +1601,22 @@ app.patch('/api/chats/:id', (req, res) => {
 
   const rawTitle = req.body && typeof req.body.title === 'string' ? req.body.title : null;
   if (!rawTitle) {
-    return res
-      .status(400)
-      .json({ error: 'Invalid body. Expected { "title": string }' });
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid body. Expected { "title": string }');
   }
 
   const title = rawTitle.trim();
   if (!title) {
-    return res.status(400).json({ error: 'Title must not be empty' });
+    return sendError(res, 400, 'BAD_REQUEST', 'Title must not be empty');
   }
 
   const existing = loadChatById(id);
   if (!existing) {
-    return res.status(404).json({ error: 'Chat not found' });
+    return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
   }
 
   const saved = saveChat({ ...existing, title });
   if (!saved) {
-    return res.status(500).json({ error: 'Failed to update chat title' });
+    return sendError(res, 500, 'INTERNAL', 'Failed to update chat title');
   }
 
   return res.json(saved);
@@ -1635,7 +1637,7 @@ app.delete('/api/chats/:id', (req, res) => {
     return res.status(204).send();
   } catch (err) {
     console.error('[chat-store] Failed to delete chat file', id, err);
-    return res.status(500).json({ error: 'Failed to delete chat' });
+    return sendError(res, 500, 'INTERNAL', 'Failed to delete chat');
   }
 });
 
@@ -1659,7 +1661,7 @@ app.post('/api/upload', upload.array('files'), asyncRoute(async (req, res) => {
   const files = Array.isArray(req.files) ? req.files : [];
 
   if (!files.length) {
-    return res.status(400).json({ error: 'No files uploaded' });
+    return sendError(res, 400, 'BAD_REQUEST', 'No files uploaded');
   }
 
   try {
@@ -1671,7 +1673,7 @@ app.post('/api/upload', upload.array('files'), asyncRoute(async (req, res) => {
     });
   } catch (err) {
     console.error('[rag] Failed to index uploaded files', err);
-    return res.status(500).json({ error: 'Failed to index uploaded files' });
+    return sendError(res, 500, 'INTERNAL', 'Failed to index uploaded files');
   }
 }));
 
@@ -1687,7 +1689,7 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
   }
 
   if (typeof message !== 'string') {
-    return res.status(400).json({ error: 'Invalid body. Expected { "message": string }' });
+    return sendError(res, 400, 'BAD_REQUEST', 'Invalid body. Expected { "message": string }');
   }
 
   if (req.body?.reset === true && chatId) {
@@ -1746,6 +1748,7 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
       const responsePayload = {
         reply: fallbackReply,
         answer: fallbackReply,
+        mode: resolveMode(mode),
         sources: ragResult.sources ?? [],
         ragDebug: ragResult.debug,
       };
@@ -1825,6 +1828,7 @@ app.post('/api/chat', asyncRoute(async (req, res) => {
       reply,
       // more explicit name for future frontend work
       answer: reply,
+      mode: resolveMode(mode),
       sources: ragResult?.sources ?? [],
     };
 

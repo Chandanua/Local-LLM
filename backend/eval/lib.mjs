@@ -1,0 +1,60 @@
+// Small helpers shared by the P1 check scripts. They talk to a TEST backend (port 3002 by default).
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const BASE = (process.env.API_BASE || 'http://127.0.0.1:3002').replace(/\/+$/, '');
+
+function loadToken() {
+  if (process.env.API_TOKEN) return process.env.API_TOKEN.trim();
+  try {
+    const envFile = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.env');
+    const m = readFileSync(envFile, 'utf8').match(/^API_TOKEN=(.+)$/m);
+    return m ? m[1].trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+const token = loadToken();
+if (!token) {
+  console.error('API_TOKEN not found');
+  process.exit(1);
+}
+
+// body: plain object (sent as JSON) or FormData. Never throws; status 0 means no HTTP answer.
+export async function call(pathname, { method = 'GET', body, timeoutMs = 150000 } = {}) {
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  const headers = { Authorization: `Bearer ${token}` };
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+  try {
+    const res = await fetch(BASE + pathname, {
+      method,
+      headers,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, json, text };
+  } catch (e) {
+    return { status: 0, json: null, text: String(e?.message || e) };
+  }
+}
+
+let passed = 0;
+let total = 0;
+
+export function check(name, ok, detail = '') {
+  total += 1;
+  if (ok) passed += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : ` (${detail})`}`);
+}
+
+export function done() {
+  console.log(`${passed}/${total} passed`);
+  process.exit(passed === total ? 0 : 1);
+}
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

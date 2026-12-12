@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
+import HealthBanner from './components/HealthBanner.jsx';
+import { readApiError } from './lib/apiError.js';
 
 function App() {
   const [chats, setChats] = useState([]);
@@ -9,7 +11,8 @@ function App() {
   const [waitingChatId, setWaitingChatId] = useState(null);
   const [typingOutChatId, setTypingOutChatId] = useState(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [mode, setMode] = useState('dev_buddy');
+  // Persona is remembered per chat (audit H7); unknown chats use dev_buddy.
+  const [modeByChat, setModeByChat] = useState({});
   const typingTimerRef = useRef(null);
 
   const generateClientChatId = () => {
@@ -31,33 +34,13 @@ function App() {
     let cancelled = false;
 
     const loadChatsAndStartNew = async () => {
-      let loadedChats = [];
       try {
         const res = await fetch('/api/chats');
         if (res.ok) {
           const data = await res.json();
+          // Loading never deletes anything (audit M6): only the user's Delete button does.
           if (!cancelled && Array.isArray(data)) {
-            const emptyChats = data.filter(
-              (chat) => Array.isArray(chat.messages) && chat.messages.length === 0
-            );
-            const nonEmptyChats = data.filter(
-              (chat) => !Array.isArray(chat.messages) || chat.messages.length > 0
-            );
-
-            loadedChats = nonEmptyChats;
-            setChats(nonEmptyChats);
-
-            await Promise.all(
-              emptyChats.map(async (chat) => {
-                if (!chat?.id) return;
-                try {
-                  await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
-                    method: 'DELETE',
-                  });
-                } catch (err) {
-                }
-              })
-            );
+            setChats(data);
           }
         }
       } catch (err) {
@@ -278,84 +261,60 @@ function App() {
     }, TICK_MS);
   };
 
-  const handleSendMessage = async (content) => {
-    const effectiveChatId = draftChat?.id ?? activeChatId;
-    if (!effectiveChatId || !content.trim()) return;
+  // Adds, changes or removes messages of one chat.
+  const updateMessages = (chatId, change) => {
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === chatId
+          ? { ...chat, messages: change(Array.isArray(chat.messages) ? chat.messages : []) }
+          : chat
+      )
+    );
+  };
 
-    const chatId = effectiveChatId;
-    const trimmed = content.trim();
+  // Shows the user's message at once, sends it, and on failure marks that message (never a fake reply).
+  const sendToChat = async (chatId, text) => {
+    const messageId = `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const createdAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    if (draftChat && draftChat.id === chatId) {
-      const createdAt = new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-
-      setDraftChat(null);
-      setActiveChatId(chatId);
-
-      setChats((prev) => {
-        const baseChat = {
-          id: chatId,
-          title: draftChat.title || 'New chat',
-          messages: Array.isArray(draftChat.messages) ? draftChat.messages : [],
-        };
-
-        const updatedChat = {
-          ...baseChat,
-          messages: [
-            ...baseChat.messages,
-            {
-              id: Date.now().toString(),
-              role: 'user',
-              content: trimmed,
-              createdAt,
-            },
-          ],
-        };
-
-        const others = prev.filter((c) => c.id !== chatId);
-        return [updatedChat, ...others];
-      });
-    } else {
-      setChats((prev) =>
-        prev.map((chat) =>
-          chat.id === chatId
-            ? {
-                ...chat,
-                messages: [
-                  ...(Array.isArray(chat.messages) ? chat.messages : []),
-                  {
-                    id: Date.now().toString(),
-                    role: 'user',
-                    content: trimmed,
-                    createdAt: new Date().toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
-                  },
-                ],
-              }
-            : chat
-        )
-      );
-    }
-
+    updateMessages(chatId, (messages) => [
+      ...messages,
+      { id: messageId, role: 'user', content: text, createdAt },
+    ]);
     setWaitingChatId(chatId);
+
+    const markFailed = (error) => {
+      updateMessages(chatId, (messages) => {
+        // The chat may have been reloaded from the server meanwhile, so fall back to the last matching message.
+        let index = messages.findIndex((m) => m.id === messageId);
+        if (index === -1) {
+          for (let i = messages.length - 1; i >= 0; i -= 1) {
+            if (messages[i].role === 'user' && messages[i].content === text) { index = i; break; }
+          }
+        }
+        if (index === -1) return messages;
+        return messages.map((m, i) => (i === index ? { ...m, failed: true, error } : m));
+      });
+    };
 
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: trimmed, mode, chatId }),
+        body: JSON.stringify({ message: text, mode: modeByChat[chatId] ?? 'dev_buddy', chatId }),
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        markFailed(await readApiError(res));
+        return;
       }
 
       const data = await res.json();
-      const reply = typeof data?.reply === 'string' ? data.reply : 'No reply';
+      const reply = typeof data?.reply === 'string' ? data.reply : null;
+      if (reply === null) {
+        markFailed({ code: 'UPSTREAM', message: 'The backend sent no reply' });
+        return;
+      }
       const sources = Array.isArray(data?.sources) ? data.sources : undefined;
       const meta = data && typeof data.chat === 'object' ? data.chat : null;
 
@@ -375,16 +334,35 @@ function App() {
 
       typeOutAssistantReply(chatId, reply, { sources });
     } catch (err) {
-      typeOutAssistantReply(
-        chatId,
-        `Backend error: ${err?.message ?? 'Unknown error'}`
-      );
+      markFailed({ code: 'NETWORK', message: 'Could not reach the backend' });
     } finally {
       setWaitingChatId((current) => (current === chatId ? null : current));
     }
   };
 
-  const persistedActiveChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
+  const handleRetry = (message) => {
+    const chatId = draftChat?.id ?? activeChatId;
+    if (!chatId || !message) return;
+    updateMessages(chatId, (messages) => messages.filter((m) => m.id !== message.id));
+    sendToChat(chatId, message.content);
+  };
+
+  const handleSendMessage = async (content) => {
+    const chatId = draftChat?.id ?? activeChatId;
+    if (!chatId || !content.trim()) return;
+
+    if (draftChat && draftChat.id === chatId) {
+      const baseChat = { id: chatId, title: draftChat.title || 'New chat', messages: [] };
+      setDraftChat(null);
+      setActiveChatId(chatId);
+      setChats((prev) => [baseChat, ...prev.filter((c) => c.id !== chatId)]);
+    }
+
+    await sendToChat(chatId, content.trim());
+  };
+
+  // No fallback to another chat (audit L19): with nothing selected the empty state is shown.
+  const persistedActiveChat = chats.find((c) => c.id === activeChatId) ?? null;
   const activeChat = draftChat ?? persistedActiveChat;
 
   return (
@@ -399,16 +377,23 @@ function App() {
         isOpen={isSidebarOpen}
         onToggle={() => setIsSidebarOpen((prev) => !prev)}
       />
-      <ChatWindow
-        chat={activeChat}
-        onSendMessage={handleSendMessage}
-        isWaiting={waitingChatId === activeChat?.id}
-        isBusy={
-          waitingChatId === activeChat?.id || typingOutChatId === activeChat?.id
-        }
-        mode={mode}
-        onModeChange={setMode}
-      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <HealthBanner />
+        <ChatWindow
+          chat={activeChat}
+          onSendMessage={handleSendMessage}
+          onRetry={handleRetry}
+          isWaiting={waitingChatId === activeChat?.id}
+          isBusy={
+            waitingChatId === activeChat?.id || typingOutChatId === activeChat?.id
+          }
+          mode={modeByChat[activeChat?.id] ?? 'dev_buddy'}
+          onModeChange={(value) => {
+            const chatId = activeChat?.id;
+            if (chatId) setModeByChat((prev) => ({ ...prev, [chatId]: value }));
+          }}
+        />
+      </div>
     </div>
   );
 }
