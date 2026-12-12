@@ -46,7 +46,10 @@ export async function startStubOllama() {
       requests.push(entry);
       const send = (value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
       if (req.url === '/api/chat') return chat(json, entry, res, send);
-      if (req.url === '/api/embed') return send({ embeddings: json.input.map(() => [1, 0, 0]) });
+      // Every text gets the same vector, except text with "OFFTOPIC", which points the other way (cosine 0).
+      if (req.url === '/api/embed') {
+        return send({ embeddings: json.input.map((t) => (String(t).includes('OFFTOPIC') ? [0, 1, 0] : [1, 0, 0])) });
+      }
       if (req.url === '/api/tags') return send({ models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] });
       if (req.url === '/api/show') return send({ capabilities: ['completion'] });
       if (req.url === '/api/ps') return send({ models: [] });

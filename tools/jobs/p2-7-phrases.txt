@@ -1,0 +1,9 @@
+A chat assistant lets the user attach files (PDFs, notes, code files, screenshots). For each user message we must decide whether the user is asking ABOUT their attached or uploaded files.
+
+Give me two short lists, in plain text, one phrase per line, lowercase:
+
+LIST A - 25 phrases that clearly mean the user refers to their own uploaded files or documents. Examples of the idea: "this file", "the pdf", "attached", "in the document", "my notes", "the screenshot".
+
+LIST B - 15 phrases that contain words like "document", "file" or "attach" but are about programming or general topics, NOT about the user's uploaded files. Examples of the idea: "document object model", "file system", "attach an event listener".
+
+Rules: only the two lists with the headings LIST A and LIST B, no explanations, no numbering.

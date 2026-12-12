@@ -4,7 +4,7 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- Master B done - next: Master C (P2.5 prompts, P2.6-P2.10 retrieval)
+- Master C in progress (claude.ai chat took over from the CLI on 2026-12-13): Part C done, next Part D (P2.8 chunkers).
 - P1 browser check by the owner is still pending; tag p1-done after it (main untouched until then).
 
 ## Master C progress (finish P2)
@@ -17,8 +17,19 @@
   - Today's 0.35 gate refuses 1 real question and lets 3 of 8 off-topic ones through. For P2.7 use top cosine, RAG_MIN_CONFIDENCE 0.28.
   - Still open from review: no tests yet for the ragDebug ranking order, injected=false, or RAG_DEBUG=1.
   - Ollama's model process was once killed for lack of memory during an eval run (about 1 GB RAM free); the rerun passed.
-- Master C paused after Part B (usage limit). Next: Part C.
-- Part C (P2.7 gate, persisted index, attachments) not started.
+- Master C paused after Part B (usage limit); resumed by the claude.ai chat.
+- Part C (P2.7 gate, persisted index, attachments) DONE - commit see git log "(P2.7)".
+  - Gate: directed (files attached, "Ask my files" toggle, document phrases, or a file name) x top cosine >= 0.28
+    -> cite / not-covered / background / plain, plus no-files when the chat has none. The canned refusal is gone (H4).
+  - Index per chat on disk (<DATA_DIR>/index/<chatId>.json), survives a restart. GET/DELETE /api/documents.
+  - Attachments travel as fileIds and are stored on the user message (no more "Attachments:" pasted into the text).
+  - Checks: npm test 86/86; lint 0 errors (5/6 warnings, unchanged); build OK; check:p1 8/8, 33/33, 19/19;
+    p2-2 9/9, p2-3 7/7, p2-5 11/11, new p2-7 12/12 (3 runs for every model-quality check); security 12/12; health 11/11.
+  - eval:rag unchanged (as expected, retrieval itself did not change): recall@1 0.636, recall@5 0.909, MRR 0.758.
+  - Found and fixed in testing: the not-covered answer said "I don't have access to your files" (1 of 1);
+    after rewording the instruction, 0 of 3.
+  - Note: check:security and check:health default to port 3001; for a test backend run them with API_BASE=http://127.0.0.1:3002.
+  - Worker use: free-auto drafted the phrase lists (partly used); local qwen3.5:4b drafted gate tests (3 bugs fixed by hand).
 - Part D (P2.8 chunkers) not started.
 - Part E (P2.9 hybrid retrieval) not started.
 - Part F (P2.10 ingestion) not started.

@@ -27,6 +27,8 @@ export default function ChatInput({
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  // P2.7: when on, every question is treated as a question about this chat's files.
+  const [askFiles, setAskFiles] = useState(false);
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -53,16 +55,21 @@ export default function ChatInput({
     }
   }, [disabled]);
 
-  // Uploads the files that are not indexed yet. Returns the chat id when every file is ready, else null.
+  // Uploads the files that are not indexed yet.
+  // Returns { chatId, files: [{ fileId, name }] } when every file is ready, else null.
   const uploadAttachments = async () => {
     const pending = attachments.filter((att) => att.status !== 'indexed');
     const mark = (resultFor) =>
       setAttachments((prev) => prev.map((att) => ({ ...att, ...resultFor(att) })));
+    const ready = (results) =>
+      attachments
+        .map((att) => ({ fileId: results?.get(att.id)?.fileId ?? att.fileId, name: att.name }))
+        .filter((f) => f.fileId);
 
     setIsUploading(true);
     try {
       const chatId = await onEnsureChat();
-      if (!pending.length) return chatId;
+      if (!pending.length) return { chatId, files: ready(null) };
 
       const formData = new FormData();
       // Uploads belong to a chat; text fields go before files for multer.
@@ -77,13 +84,17 @@ export default function ChatInput({
       const results = new Map(
         pending.map((att, i) => [
           att.id,
-          { status: files[i]?.status ?? 'failed', warning: files[i]?.warnings?.[0] ?? '' },
+          {
+            status: files[i]?.status ?? 'failed',
+            warning: files[i]?.warnings?.[0] ?? '',
+            fileId: files[i]?.fileId,
+          },
         ])
       );
       mark((att) => results.get(att.id));
 
       const bad = pending.filter((att) => results.get(att.id).status !== 'indexed');
-      if (!bad.length) return chatId;
+      if (!bad.length) return { chatId, files: ready(results) };
       const why = bad.map((att) => `${att.name}: ${results.get(att.id).warning || FILE_STATUS[results.get(att.id).status]}`);
       setUploadError(`Not sent. ${why.join('; ')}. Remove the file and send again.`);
       return null;
@@ -104,21 +115,19 @@ export default function ChatInput({
     setUploadError('');
 
     let chatId;
-    let finalText = trimmed;
+    let sentFiles = [];
     if (attachments.length > 0) {
-      chatId = await uploadAttachments();
-      if (!chatId) {
+      const uploaded = await uploadAttachments();
+      if (!uploaded) {
         setIsLocked(false);
         return; // the text and the files stay, so nothing is lost
       }
-      const summaryLines = attachments.map((att, index) => {
-        const kind = att.kind === 'screenshot' ? 'screenshot' : 'file';
-        return `${index + 1}. (${kind}) ${att.name}`;
-      });
-      finalText = `Attachments:\n${summaryLines.join('\n')}\n\n${trimmed}`;
+      chatId = uploaded.chatId;
+      sentFiles = uploaded.files;
     }
 
-    onSend(finalText, chatId);
+    // P2.7: files travel as data next to the message, never pasted into its text.
+    onSend(trimmed, chatId, { attachments: sentFiles, askFiles });
     setValue('');
     setAttachments([]);
     if (textareaRef.current) {
@@ -370,6 +379,20 @@ export default function ChatInput({
             })}
           </div>
         )}
+        {askFiles && (
+          <div className="flex text-[11px]">
+            <button
+              type="button"
+              onClick={() => setAskFiles(false)}
+              title="Turn off: questions go to the model normally"
+              className="flex items-center gap-1.5 rounded-3xl border border-[#22d3ee] bg-[#0a0e14] px-3 py-1 text-[#22d3ee] hover:shadow-cyan transition-all duration-300"
+            >
+              <span className="font-bold uppercase text-[9px]">On</span>
+              <span>Asking your files</span>
+              <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
+            </button>
+          </div>
+        )}
         {uploadError && (
           <div role="alert" className="rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-[11px] text-[#fecaca]">
             {uploadError}
@@ -448,6 +471,19 @@ export default function ChatInput({
                 >
                   <span className="text-[16px]">📸</span>
                   <span className="font-medium">Take screenshot</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={askFiles}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gradient-to-r hover:from-[#22d3ee]/10 hover:to-transparent transition-all duration-300"
+                  onClick={() => {
+                    setAskFiles((prev) => !prev);
+                    setIsMenuOpen(false);
+                  }}
+                >
+                  <span className="text-[16px]">{askFiles ? '☑' : '☐'}</span>
+                  <span className="font-medium">Ask my files</span>
                 </button>
               </div>
             )}

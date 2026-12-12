@@ -1,0 +1,94 @@
+// P2.7 document-directed gate (book 8.7.6). First draft by the local worker (qwen3.5:4b), fixed and checked by hand.
+import { describe, expect, it } from 'vitest';
+import { contextMessage, decideInjection, isDirected } from '../src/rag/gate.js';
+
+describe('isDirected', () => {
+  it('plain coding questions are not about the files', () => {
+    expect(isDirected('write a Python function that reverses a string')).toBe(false);
+    expect(isDirected('how do I upload a file to S3 with node?')).toBe(false);
+    expect(isDirected('why is my listener attached to the wrong button?')).toBe(false);
+  });
+
+  it('questions about the user files are', () => {
+    expect(isDirected('what does the attached document say about token refresh?')).toBe(true);
+    expect(isDirected('summarise my notes')).toBe(true);
+    expect(isDirected('according to the pdf, when is the deadline?')).toBe(true);
+    expect(isDirected('see attached, what do you think?')).toBe(true);
+    expect(isDirected('I just uploaded the logs, any errors?')).toBe(true);
+  });
+
+  it('programming phrases with document, file or attach are not', () => {
+    expect(isDirected('how do I use document.querySelector')).toBe(false);
+    expect(isDirected('attach an event listener to a button')).toBe(false);
+    expect(isDirected('get the file path in node')).toBe(false);
+    expect(isDirected('explain the document object model')).toBe(false);
+    expect(isDirected('read the file system with fs')).toBe(false);
+  });
+
+  it('attachments this turn or the Ask my files toggle make any text directed', () => {
+    expect(isDirected('hello world', { attachmentsThisTurn: 1 })).toBe(true);
+    expect(isDirected('hello world', { askFiles: true })).toBe(true);
+    expect(isDirected('hello world', { askFiles: 'yes' })).toBe(false);
+  });
+
+  it('naming an indexed file counts, with or without its extension, but not inside another word', () => {
+    const fileNames = ['notes.md', 'Q3 Report.pdf'];
+    expect(isDirected('what is in notes?', { fileNames })).toBe(true);
+    expect(isDirected('open notes.md please', { fileNames })).toBe(true);
+    expect(isDirected('what does q3 report say', { fileNames })).toBe(true);
+    expect(isDirected('add footnotes to my essay', { fileNames })).toBe(false);
+    expect(isDirected('add footnotes', { fileNames: ['a.md'] })).toBe(false); // stems under 4 letters are ignored
+  });
+});
+
+describe('decideInjection', () => {
+  const base = { threshold: 0.28, hasChunks: true };
+
+  it('covers the 2 x 2 table', () => {
+    expect(decideInjection({ ...base, directed: true, confidence: 0.6 })).toBe('cite');
+    expect(decideInjection({ ...base, directed: true, confidence: 0.1 })).toBe('not-covered');
+    expect(decideInjection({ ...base, directed: false, confidence: 0.6 })).toBe('background');
+    expect(decideInjection({ ...base, directed: false, confidence: 0.1 })).toBe('plain');
+  });
+
+  it('the threshold itself counts as confident', () => {
+    expect(decideInjection({ ...base, directed: true, confidence: 0.28 })).toBe('cite');
+  });
+
+  it('no score or no chunks is never confident', () => {
+    expect(decideInjection({ ...base, directed: true, confidence: null })).toBe('not-covered');
+    expect(decideInjection({ ...base, directed: true, confidence: 0.9, hasChunks: false })).toBe('not-covered');
+    expect(decideInjection({ ...base, directed: false, confidence: 0.9, hasChunks: false })).toBe('plain');
+  });
+
+  it('a directed question in a chat without files is no-files; an undirected one stays plain', () => {
+    expect(decideInjection({ ...base, directed: true, confidence: null, hasChunks: false, hasFiles: false })).toBe('no-files');
+    expect(decideInjection({ ...base, directed: false, confidence: null, hasChunks: false, hasFiles: false })).toBe('plain');
+  });
+});
+
+describe('contextMessage', () => {
+  it('adds nothing for plain', () => {
+    expect(contextMessage('plain', 'some text')).toBeNull();
+  });
+
+  it('carries the material for cite and background, and asks for citations only when citing', () => {
+    const cite = contextMessage('cite', 'CONTEXT-123');
+    expect(cite).toContain('CONTEXT-123');
+    expect(cite).toMatch(/Cite the label/);
+    const background = contextMessage('background', 'CONTEXT-123');
+    expect(background).toContain('CONTEXT-123');
+    expect(background).not.toMatch(/Cite the label/);
+  });
+
+  it('cite or background with no material adds nothing', () => {
+    expect(contextMessage('cite', '')).toBeNull();
+    expect(contextMessage('background', '')).toBeNull();
+  });
+
+  it('not-covered and no-files tell the model what happened, without any material', () => {
+    expect(contextMessage('not-covered', 'ignored')).toMatch(/none of them cover it/);
+    expect(contextMessage('not-covered', 'ignored')).not.toContain('ignored');
+    expect(contextMessage('no-files', 'ignored')).toMatch(/no files are attached/);
+  });
+});

@@ -16,12 +16,13 @@ let stub;
 let dataDir;
 let app;
 let small; // the same data, with a context window that only fits a short history
+let env;
 
 beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   stub = await startStubOllama();
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-routes-'));
-  const env = {
+  env = {
     API_TOKEN: TOKEN, PORT: '3999', DATA_DIR: dataDir, OLLAMA_HOST: stub.url,
     CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed',
   };
@@ -162,7 +163,76 @@ describe('routes with a stub Ollama', () => {
     // a chat without documents still answers the question the eval asks
     const empty = await newChat();
     const none = sseEvents((await send({ chatId: empty.id, message: 'which pier', ragDebug: true })).text);
-    expect(none.at(-1).data.ragDebug).toEqual({ final: [], confidence: null });
+    expect(none.at(-1).data.ragDebug).toEqual({
+      final: [],
+      confidence: null,
+      gate: { directed: false, decision: 'plain', topCosine: null, threshold: 0.28 },
+    });
+  });
+
+  it('P2.7: files go as data, the gate decides what the model gets, and the index survives a restart', async () => {
+    const chat = await newChat();
+    const up = await as(request(app).post('/api/upload'))
+      .field('chatId', chat.id)
+      .attach('files', Buffer.from('The ferry leaves from pier four at noon.'), 'ferry.txt');
+    const { fileId } = up.body.files[0];
+    expect(fileId).toMatch(/^[0-9a-f]{12}$/);
+    const listed = await as(request(app).get(`/api/documents?chatId=${chat.id}`));
+    expect(listed.body.files).toMatchObject([{ fileId, name: 'ferry.txt' }]);
+    const lastPrompt = () => stub.requests.findLast((r) => r.path === '/api/chat').body.messages.map((m) => m.content).join('\n');
+
+    // a coding question that does not match the file: nothing from the file, no sources
+    let events = sseEvents((await send({ chatId: chat.id, message: 'OFFTOPIC write a python function that reverses a string' })).text);
+    expect(events[0].data.sources).toEqual([]);
+    expect(lastPrompt()).not.toContain('pier four');
+    expect(read(chat.id).messages.at(-1).meta.rag).toMatchObject({ decision: 'plain' });
+
+    // the file attached this turn: cited, and stored on the message as data, not pasted into its text
+    events = sseEvents((await send({ chatId: chat.id, message: 'which pier does it leave from', attachments: [fileId] })).text);
+    expect(events[0].data.sources[0]).toMatchObject({ fileId, file: 'ferry.txt' });
+    expect(lastPrompt()).toContain('pier four');
+    expect(lastPrompt()).toMatch(/Cite the label/);
+    const saved = read(chat.id).messages;
+    expect(saved.at(-2)).toMatchObject({ content: 'which pier does it leave from', meta: { attachments: [{ fileId, name: 'ferry.txt' }] } });
+    expect(saved.at(-1).meta).toMatchObject({ rag: { decision: 'cite' }, sources: [{ fileId }] });
+
+    // asked about the files, but nothing matches: no canned refusal, the model is called and told so (audit H4)
+    events = sseEvents((await send({ chatId: chat.id, message: 'OFFTOPIC what do they say about tickets', askFiles: true })).text);
+    expect(events.at(-1).event).toBe('done');
+    expect(lastPrompt()).toMatch(/none of them cover it/);
+    expect(lastPrompt()).not.toContain('pier four');
+    expect(read(chat.id).messages.at(-1).content).toBe('stub reply');
+
+    // a restarted backend still has the file and cites it
+    const restarted = createApp(loadConfig(env));
+    events = sseEvents((await send({ chatId: chat.id, message: 'what does ferry.txt say' }, restarted)).text);
+    expect(events[0].data.sources[0]).toMatchObject({ fileId });
+    await restarted.locals.shutdown();
+
+    // forgetting the file
+    expect((await as(request(app).delete(`/api/documents/${fileId}?chatId=${chat.id}`))).status).toBe(204);
+    expect((await as(request(app).delete(`/api/documents/${fileId}?chatId=${chat.id}`))).status).toBe(404);
+    expect((await as(request(app).get(`/api/documents?chatId=${chat.id}`))).body.files).toEqual([]);
+  });
+
+  it('P2.7: a question about files in a chat without files is told there are none', async () => {
+    const chat = await newChat();
+    await send({ chatId: chat.id, message: 'summarise my notes' });
+    expect(stub.requests.findLast((r) => r.path === '/api/chat').body.messages.map((m) => m.content).join('\n'))
+      .toMatch(/no files are attached/);
+    expect(read(chat.id).messages.at(-1).meta.rag).toMatchObject({ decision: 'no-files' });
+  });
+
+  it('P2.7: bad attachments, askFiles or document requests are 400', async () => {
+    const chat = await newChat();
+    for (const body of [{ attachments: 'x' }, { attachments: ['nothex'] }, { attachments: Array(11).fill('aaaaaaaaaaaa') }, { askFiles: 'yes' }]) {
+      const res = await send({ chatId: chat.id, message: 'hi', ...body });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await as(request(app).get('/api/documents'))).status).toBe(400);
+    expect((await as(request(app).delete(`/api/documents/..%2F..?chatId=${chat.id}`))).status).toBe(400);
+    expect((await as(request(app).get('/api/documents?chatId=3f2b8c1e-9a4d-4e7b-8c2a-1d5f6a7b8c9d'))).status).toBe(404);
+    expect(read(chat.id).messages).toHaveLength(0);
   });
 
   it('flags an answer cut off at the length limit', async () => {

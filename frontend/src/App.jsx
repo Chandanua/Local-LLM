@@ -215,17 +215,26 @@ function App() {
   };
 
   // Shows the user's message at once, streams the answer, and on failure marks that message (never a fake reply).
-  const sendMessage = async (chat, text, knownChatId) => {
+  // extras (P2.7): { attachments: [{ fileId, name }], askFiles } — files go as data, never inside the text.
+  const sendMessage = async (chat, text, knownChatId, extras = {}) => {
     const key = keyOf(chat);
     const creating = knownChatId ? Promise.resolve(knownChatId) : ensureServerChat(chat);
     const messageId = randomKey();
     const controller = new AbortController();
     controllersRef.current.set(key, controller);
     stream.start(key);
+    const attachments = Array.isArray(extras.attachments) ? extras.attachments.filter((a) => a?.fileId) : [];
+    const askFiles = extras.askFiles === true;
 
     updateMessages(key, (messages) => [
       ...messages,
-      { id: messageId, role: 'user', content: text, createdAt: new Date().toISOString() },
+      {
+        id: messageId,
+        role: 'user',
+        content: text,
+        createdAt: new Date().toISOString(),
+        ...(attachments.length ? { meta: { attachments } } : {}),
+      },
     ]);
     setBusy(key, true);
 
@@ -260,7 +269,13 @@ function App() {
       const chatId = await creating;
       const result = await streamChat({
         url: '/api/chat',
-        body: { message: text, mode: modeByChat[key] ?? 'dev_buddy', chatId },
+        body: {
+          message: text,
+          mode: modeByChat[key] ?? 'dev_buddy',
+          chatId,
+          ...(attachments.length ? { attachments: attachments.map((a) => a.fileId) } : {}),
+          ...(askFiles ? { askFiles: true } : {}),
+        },
         signal: controller.signal,
         onEvent: (name, data) => {
           if (name === 'token') {
@@ -320,9 +335,9 @@ function App() {
   const activeChat = draftChat ?? persistedActiveChat;
   const activeKey = keyOf(activeChat);
 
-  const handleSendMessage = async (content, knownChatId) => {
+  const handleSendMessage = async (content, knownChatId, extras) => {
     if (!activeChat || !content.trim()) return;
-    await sendMessage(activeChat, content.trim(), knownChatId);
+    await sendMessage(activeChat, content.trim(), knownChatId, extras);
   };
 
   const handleStop = () => controllersRef.current.get(activeKey)?.abort();
@@ -330,7 +345,8 @@ function App() {
   const handleRetry = (message) => {
     if (!activeChat || !message) return;
     updateMessages(activeKey, (messages) => messages.filter((m) => m.id !== message.id));
-    sendMessage(activeChat, message.content);
+    // A retry sends the same files again (they are saved on the message), so the same gate applies.
+    sendMessage(activeChat, message.content, undefined, { attachments: message.meta?.attachments });
   };
 
   return (

@@ -21,6 +21,8 @@ import { estimateTokens, kindOf, updateRatio } from './src/llm/budget.js';
 import { isUuid } from './src/lib/ids.js';
 import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
 import { computeKeywordScore, cosineSimilarity, detectQueryDomain, filterDocsByDomain } from './src/rag/score.js';
+import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
+import { createIndexStore, isFileId } from './src/rag/index-store.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -41,10 +43,9 @@ const MAX_HISTORY_MESSAGES = 1000;
 //   more context but also increase prompt length and risk of dilution.
 //   Safe range: 2Ã¢â‚¬â€œ6.
 //
-// RAG_CONFIDENCE_THRESHOLD:
-//   Below this scalar we treat retrieval as too weak and fall back to an
-//   explicit "I don't know from these docs" style answer.
-//   Safe range: 0.25Ã¢â‚¬â€œ0.5.
+// RAG_MIN_CONFIDENCE (config, P2.7):
+//   Below this top cosine, a document-directed question is told "your files do not cover this".
+//   Set from the P2.6 baseline; re-run eval:rag before changing it. Default 0.28.
 //
 // EMBEDDING_MODEL:
 //   Name of the Ollama embedding model. Changing this will change behaviour
@@ -52,7 +53,7 @@ const MAX_HISTORY_MESSAGES = 1000;
 const MAX_RAG_DOCUMENTS = 1000;
 const INITIAL_RETRIEVAL_K = 10;
 const FINAL_CONTEXT_CHUNKS = 4;
-const RAG_CONFIDENCE_THRESHOLD = 0.35;
+// The old fixed 0.35 gate (audit H4) is gone: the P2.7 gate uses RAG_MIN_CONFIDENCE from config.
 
 // Types we cannot read yet. Reading them as text would index garbage.
 const UNSUPPORTED_EXT = /\.(docx?|pptx?|xlsx?|od[tsp]|zip|rar|7z|gz|tar|exe|dll|msi|bin|iso|mp3|wav|mp4|mov|avi|mkv)$/i;
@@ -81,6 +82,7 @@ export function createApp(config) {
     tessdataDir: TESSDATA_DIR,
     maxUploadMb: MAX_UPLOAD_MB,
     ragDebug: RAG_DEBUG,
+    ragMinConfidence: RAG_MIN_CONFIDENCE,
   } = config;
   const API_TOKEN_BUF = Buffer.from(API_TOKEN);
   const ALLOWED_ORIGINS = new Set(config.allowedOrigins);
@@ -151,11 +153,12 @@ export function createApp(config) {
   profileStore.ensure();
 
   const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
-  const ragStoreByChatId = new Map();
+  // P2.7: each chat's document index is persisted under <DATA_DIR>/index (survives restarts).
+  const indexStore = createIndexStore(path.join(DATA_DIR, 'index'), { model: EMBEDDING_MODEL, maxChunks: MAX_RAG_DOCUMENTS });
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
 
   function resetRag(chatId) {
-    ragStoreByChatId.delete(chatId);
+    indexStore.remove(chatId);
   }
 
   function looksBinary(buffer) {
@@ -251,8 +254,12 @@ export function createApp(config) {
 
     const indexedAt = Date.now();
 
+    const fileEntries = [];
     for (const file of files) {
-      const report = { name: file.originalname, status: 'indexed', chunks: 0, chars: 0, warnings: [] };
+      // A stable id per file content (first 12 hex of SHA-256): chunk ids and DELETE /api/documents use it.
+      const sha256 = crypto.createHash('sha256').update(file.buffer ?? Buffer.alloc(0)).digest('hex');
+      const fileId = sha256.slice(0, 12);
+      const report = { name: file.originalname, fileId, status: 'indexed', chunks: 0, chars: 0, warnings: [] };
       reports.push(report);
 
       const sourceKind = inferSourceKind(file);
@@ -275,10 +282,14 @@ export function createApp(config) {
 
       report.chunks = chunkObjects.length;
       report.chars = extracted.text.trim().length;
+      fileEntries.push({
+        fileId, name: file.originalname, kind: sourceKind, sha256, chunks: report.chunks, chars: report.chars, indexedAt,
+      });
       for (let i = 0; i < chunkObjects.length; i += 1) {
         const chunk = chunkObjects[i];
         texts.push(chunk.text);
         metadatas.push({
+          fileId,
           fileName: file.originalname,
           mimeType: file.mimetype,
           chunkIndex: i,
@@ -292,37 +303,24 @@ export function createApp(config) {
     if (!texts.length) return reports;
 
     const embeddings = await embedTexts(texts);
-    const now = Date.now();
     const docs = embeddings.map((embedding, index) => ({
-      id: `${now}-${index}`,
+      // Stable chunk id: <fileId>-<chunk number> (book 8.7.5).
+      id: `${metadatas[index].fileId}-${String(metadatas[index].chunkIndex).padStart(4, '0')}`,
       text: texts[index],
       embedding,
       metadata: metadatas[index],
     }));
 
-    const existing = ragStoreByChatId.get(chatId) || [];
-    ragStoreByChatId.set(chatId, existing.concat(docs).slice(-MAX_RAG_DOCUMENTS));
+    // Uploading the same file again replaces its old chunks instead of duplicating them.
+    const existing = indexStore.get(chatId);
+    if (existing) {
+      for (const entry of fileEntries) {
+        if (existing.files.some((f) => f.fileId === entry.fileId)) indexStore.removeFile(chatId, entry.fileId);
+      }
+    }
+    indexStore.add(chatId, fileEntries, docs);
 
     return reports;
-  }
-
-  // Converts the selected RAG snippets into a single system message that the
-  // model sees as "REFERENCE MATERIAL". The instructions are strict on purpose
-  // to discourage the model from mixing in outside knowledge when answering
-  // document-specific questions.
-  function buildContextSystemMessage(ragResult) {
-    if (!ragResult || !ragResult.contextText) return null;
-
-    return [
-      'REFERENCE MATERIAL (from the uploaded files):',
-      '',
-      ragResult.contextText,
-      '',
-      'INSTRUCTIONS FOR ASSISTANT:',
-      '- Use ONLY the reference material above when answering questions about those documents.',
-      '- If the answer is not clearly supported by the reference material, say that the information is not available in the provided documents.',
-      '- Do NOT invent facts that are not grounded in the reference material.',
-    ].join('\n');
   }
 
   // Core RAG pipeline for a single question. Steps:
@@ -333,7 +331,7 @@ export function createApp(config) {
   //   5) pick final chunks and derive a scalar confidence
   // All scoring knobs are kept explicit to make debugging and tuning easier.
   async function buildRagContext(chatId, question, { debug = false } = {}) {
-    const docs = ragStoreByChatId.get(chatId);
+    const docs = indexStore.get(chatId)?.chunks;
     if (!docs || !docs.length || typeof question !== 'string' || !question.trim()) {
       return null;
     }
@@ -490,6 +488,8 @@ export function createApp(config) {
           : entry.doc.text;
 
         return {
+          fileId: meta.fileId || null,
+          chunkId: entry.doc.id,
           file: meta.fileName || 'unknown',
           chunk: typeof meta.chunkIndex === 'number' ? meta.chunkIndex + 1 : null,
           kind: meta.sourceKind || null,
@@ -511,7 +511,7 @@ export function createApp(config) {
         })),
         confidence: confidenceScore,
         topCosine: reranked[0].score,
-        threshold: RAG_CONFIDENCE_THRESHOLD,
+        threshold: RAG_MIN_CONFIDENCE,
         chunksIndexed: docs.length,
       };
 
@@ -522,6 +522,8 @@ export function createApp(config) {
         debug: debugInfo,
         // Lightweight scalar that callers can use for conservative fallback behaviour.
         confidence: confidenceScore,
+        // P2.7 gate input (book 8.7.6): the best raw cosine of the question against any chunk.
+        topCosine: reranked[0]?.score ?? null,
       };
     } catch (err) {
       // An Ollama failure must reach the user; answering without their documents would be misleading.
@@ -636,6 +638,25 @@ export function createApp(config) {
     return res.json({ files: reports });
   }));
 
+  // P2.7: the files indexed in one chat.
+  app.get('/api/documents', (req, res) => {
+    const chatId = req.query?.chatId;
+    if (!isUuid(chatId)) return sendError(res, 400, 'BAD_REQUEST', 'Needs ?chatId=<chat id>');
+    if (!chatStore.load(chatId)) return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
+    return res.json({ files: indexStore.listFiles(chatId) });
+  });
+
+  // P2.7: forget one file of a chat (its chunks go with it).
+  app.delete('/api/documents/:fileId', (req, res) => {
+    const { fileId } = req.params;
+    const chatId = req.query?.chatId;
+    if (!isFileId(fileId) || !isUuid(chatId)) {
+      return sendError(res, 400, 'BAD_REQUEST', 'Needs a file id and ?chatId=<chat id>');
+    }
+    if (!indexStore.removeFile(chatId, fileId)) return sendError(res, 404, 'NOT_FOUND', 'File not found in this chat');
+    return res.status(204).send();
+  });
+
   // Tokens per character, learned per model from what Ollama reports.
   const ratioByModel = new Map();
   const seedFor = (id) => parseInt(crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 7), 16);
@@ -688,7 +709,7 @@ export function createApp(config) {
   // the stream starts (bad input, unknown chat, embedding failure) is a normal JSON error with its status.
   app.post('/api/chat', asyncRoute(async (req, res) => {
     const startedAt = Date.now();
-    const { message, mode, ragDebug, chatId: rawChatId } = req.body ?? {};
+    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -708,16 +729,29 @@ export function createApp(config) {
       return sendError(res, 400, 'BAD_REQUEST', `Unknown mode. Use one of: ${MODES.join(', ')}`);
     }
     const chatMode = mode ?? DEFAULT_MODE;
+    // P2.7: files attached in this turn travel as data (fileIds), never pasted into the message text.
+    if (rawAttachments !== undefined && (!Array.isArray(rawAttachments) || rawAttachments.length > 10 || !rawAttachments.every(isFileId))) {
+      return sendError(res, 400, 'BAD_REQUEST', 'attachments must be a list of up to 10 file ids');
+    }
+    if (askFiles !== undefined && typeof askFiles !== 'boolean') {
+      return sendError(res, 400, 'BAD_REQUEST', 'askFiles must be true or false');
+    }
 
     if (req.body?.reset === true && chatId) {
       resetRag(chatId);
     }
 
+    const indexedFiles = chatId ? indexStore.listFiles(chatId) : [];
+    const attached = (rawAttachments ?? [])
+      .map((fileId) => indexedFiles.find((f) => f.fileId === fileId))
+      .filter(Boolean)
+      .map(({ fileId, name }) => ({ fileId, name }));
+
     // The user's message is on disk before the model is called (audit H5). A deleted or unknown
     // chat is never recreated (audit M16).
     let turn = null;
     if (chatId) {
-      turn = chatStore.addUserMessage(chatId, message);
+      turn = chatStore.addUserMessage(chatId, message, attached.length ? { attachments: attached } : undefined);
       if (!turn) {
         return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
       }
@@ -752,12 +786,20 @@ export function createApp(config) {
       return sendError(res, failure.status, failure.code, failure.message);
     }
 
-    // If we have RAG context but the overall confidence is below our threshold,
-    // short-circuit to a conservative fallback instead of asking the model to
-    // synthesise an answer from weak evidence.
-    const weakEvidence = Boolean(
-      ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD
-    );
+    // P2.7 gate (book 8.7.6, audit H4): the model is always called; only what it is given changes.
+    const directed = isDirected(message, {
+      attachmentsThisTurn: attached.length,
+      askFiles: askFiles === true,
+      fileNames: indexedFiles.map((f) => f.name),
+    });
+    const decision = decideInjection({
+      directed,
+      confidence: ragResult?.topCosine ?? null,
+      threshold: RAG_MIN_CONFIDENCE,
+      hasChunks: Boolean(ragResult?.parts?.length),
+      hasFiles: indexedFiles.length > 0,
+    });
+    const injects = decision === 'cite' || decision === 'background';
 
     const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL });
     const ratio = ratioByModel.get(CHAT_MODEL);
@@ -769,20 +811,16 @@ export function createApp(config) {
       user: message,
       history: turn?.history,
       summary: turn?.summary,
-      ragParts: ragResult?.parts,
+      ragParts: injects ? ragResult?.parts : undefined,
     });
-    // Only the chunks that fit are sent, so only their sources are listed.
-    if (ragResult?.parts) {
-      ragResult = {
-        ...ragResult,
-        contextText: ragResult.parts.slice(0, plan.chunks).join('\n\n'),
-        sources: ragResult.sources.slice(0, plan.chunks),
-      };
-    }
+    // Only the chunks that fit are sent, so only their sources are listed. Nothing injected -> no sources.
+    const sentChunks = injects ? plan.chunks : 0;
+    const contextText = injects && ragResult?.parts ? ragResult.parts.slice(0, sentChunks).join('\n\n') : '';
+    const sources = injects && ragResult?.sources ? ragResult.sources.slice(0, sentChunks) : [];
 
     // Retrieval details go out only when this request asked for them, in the done event.
-    const sentChunks = weakEvidence ? 0 : plan.chunks;
     const retrieval = ragResult?.debug ?? { final: [], confidence: null };
+    retrieval.gate = { directed, decision, topCosine: ragResult?.topCosine ?? null, threshold: RAG_MIN_CONFIDENCE };
     if (retrieval.final.length) retrieval.final = retrieval.final.map((c) => ({ ...c, injected: c.rank <= sentChunks }));
     if (RAG_DEBUG) {
       const top = retrieval.final.slice(0, FINAL_CONTEXT_CHUNKS).map((c) => `${c.file}:${c.score.toFixed(3)}`).join(' ');
@@ -795,7 +833,7 @@ export function createApp(config) {
       userMessageId: turn?.messageId ?? null,
       model: CHAT_MODEL,
       mode: chatMode,
-      sources: ragResult?.sources ?? [],
+      sources,
     };
     if (turn) meta.chat = turn.chat;
     sse.send('meta', meta);
@@ -813,9 +851,7 @@ export function createApp(config) {
 
     try {
       let final = null;
-      if (weakEvidence) {
-        addToken("I don't have enough reliable information in the provided documents to answer this confidently.");
-      } else {
+      {
         const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]);
         const summary = plan.evicted.length ? await summarise(chatId, plan, signal) : plan.previous;
 
@@ -824,7 +860,7 @@ export function createApp(config) {
           messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}` });
         }
         messagesForOllama.push(...plan.kept.map(({ role, content }) => ({ role, content })));
-        const contextSystemMessage = buildContextSystemMessage(ragResult);
+        const contextSystemMessage = contextMessage(decision, contextText);
         if (contextSystemMessage) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage });
         }
@@ -873,6 +909,10 @@ export function createApp(config) {
       if (turn) {
         const stored = {
           prompt_version: PROMPT_VERSION,
+          mode: chatMode,
+          // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
+          ...(sources.length ? { sources } : {}),
+          rag: { decision, topCosine: ragResult?.topCosine ?? null },
           ...(usage ? { usage, seed } : {}),
           ...(Object.keys(flags).length ? { flags } : {}),
         };
@@ -893,6 +933,8 @@ export function createApp(config) {
           try {
             chatStore.addReply(chatId, turn.messageId, reply, {
               prompt_version: PROMPT_VERSION,
+              mode: chatMode,
+              ...(sources.length ? { sources } : {}),
               flags: { stopped: true },
               usage: { in: null, out: null, finishReason: 'stopped', ttftMs, tokPerSec: null },
               seed,

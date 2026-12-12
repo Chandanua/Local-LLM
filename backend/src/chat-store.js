@@ -182,7 +182,8 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
 
   // Step 1 of a turn: the user's message is on disk before the model is called.
   // Returns null when the chat does not exist.
-  function addUserMessage(id, content) {
+  // meta (optional): e.g. { attachments: [{ fileId, name }] } for files sent with this turn (P2.7).
+  function addUserMessage(id, content, meta) {
     const chat = load(id);
     if (!chat) return null;
     const messages = chat.messages.slice();
@@ -196,6 +197,7 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
     } else {
       message = newMessage('user', content);
     }
+    if (meta) message.meta = { ...message.meta, ...meta };
     const history = historyOf(messages);
     messages.push(message);
 

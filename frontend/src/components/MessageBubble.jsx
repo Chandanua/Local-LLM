@@ -17,8 +17,11 @@ export default function MessageBubble({
   const failed = isUser && Boolean(message.failed || message.meta?.failed);
   const errorText = failed ? message.error?.message || describeErrorCode(message.meta?.errorCode) : '';
   const timestamp = formatTimestamp(message.createdAt);
-  const sources = Array.isArray(message.sources) ? message.sources : null;
+  // Live replies carry sources on the message; replies loaded from disk carry them in meta (P2.7).
+  const rawSources = message.sources ?? message.meta?.sources;
+  const sources = Array.isArray(rawSources) ? rawSources : null;
   const hasSources = !isUser && sources && sources.length > 0;
+  const attachments = isUser && Array.isArray(message.meta?.attachments) ? message.meta.attachments : [];
 
   const flags = (!isUser && message.meta?.flags) || {};
 
@@ -61,6 +64,20 @@ export default function MessageBubble({
           {isUser ? message.content : <MessageMarkdown content={message.content} />}
         </div>
       </div>
+      {attachments.length > 0 && (
+        <div className="flex max-w-[65%] flex-wrap justify-end gap-1.5 pr-12">
+          {attachments.map((att) => (
+            <span
+              key={att.fileId}
+              title={att.name}
+              className={`${CHIP} flex items-center gap-1 normal-case border-[#374151] text-[#9ca3af]`}
+            >
+              <span className="font-bold uppercase text-[#22d3ee]">File</span>
+              <span className="max-w-[140px] truncate">{att.name}</span>
+            </span>
+          ))}
+        </div>
+      )}
       {!isUser && message.content && (
         <div className="flex pl-12">
           <button

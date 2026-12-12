@@ -35,6 +35,16 @@ function int(env, name, fallback, { min = 1, max = Number.MAX_SAFE_INTEGER } = {
   return n;
 }
 
+// A decimal number between min and max (inclusive), e.g. 0.28.
+function fraction(env, name, fallback, { min = 0, max = 1 } = {}) {
+  const v = raw(env, name);
+  if (v === undefined) return fallback;
+  if (!/^\d+(\.\d+)?$/.test(v)) throw bad(name, v, 'expected a decimal number like 0.28');
+  const n = Number(v);
+  if (n < min || n > max) throw bad(name, v, `expected a number from ${min} to ${max}`);
+  return n;
+}
+
 function bool(env, name, fallback) {
   const v = raw(env, name);
   if (v === undefined) return fallback;
@@ -97,6 +107,9 @@ export function loadConfig(env = process.env) {
     tessdataDir: path.resolve(str(env, 'TESSDATA_DIR', path.join(dataDir, 'tessdata'))),
     maxUploadMb: int(env, 'MAX_UPLOAD_MB', 10),
     ragDebug: bool(env, 'RAG_DEBUG', false),
+    // P2.7: top raw cosine needed before document chunks are injected. 0.28 comes from the P2.6 baseline:
+    // fewer than 10% of out-of-scope questions score above it (see backend/eval/results).
+    ragMinConfidence: fraction(env, 'RAG_MIN_CONFIDENCE', 0.28),
   };
   return Object.freeze(cfg);
 }
