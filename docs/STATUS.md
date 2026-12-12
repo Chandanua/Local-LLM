@@ -4,11 +4,11 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
-- Master A: P1.4 done; P1.5 (do not lose data) next.
+- Master A: P1.4 and P1.5 done; P1.6 (offline OCR) next.
 
 ## Master A progress (P1.4 - P1.6)
 - Part A (P1.4) DONE - commit 6983622.
-- Part B (P1.5) not started.
+- Part B (P1.5) DONE - commit 093b4f2.
 - Part C (P1.6) not started.
 
 ## Plan (book chapter 5)
@@ -59,8 +59,15 @@
   DEV_MODE_PROMPTS); failed send = error row + Retry under the user message, no fake assistant message; mount-time DELETE sweep and
   "?? chats[0]" removed; health banner (30 s poll); 11 old-style errors now use sendError; sidebar "Local-LLM" (was invisible: removed animate-shimmer).
   Proof (test backend, port 3002, temp data): security 12/12, health 11/11, p1-4-checks 8/8, npm run build ok, headless Edge UI run 17/17.
+- 2026-12-12 P1.5 do not lose data (audit H5, M15, M16, M23, L28, L9, L4, L7, L10) - 093b4f2:
+  chat storage moved to backend/src/chat-store.js (user message saved before the model call; meta.failed + errorCode; atomic .tmp + rename;
+  damaged file -> one .corrupt- copy + 500 PERSISTENCE, never overwritten; file name = identity; .tombstones.json; unknown/deleted id -> 404).
+  Embedding failures throw mapped errors; upload returns a status per file; attachment chips block the send; new chat = local draft until
+  first send/upload, server issues the id; titles without sentence splitting; ISO 8601 times. README updated.
+  Proof (test backends, temp data): p1-5-checks 33/33, security 12/12, health 11/11, p1-4 8/8, build ok, headless Edge UI run 19/19.
 
 ## Open / blockers
+- Attachment index (RAG) is still in memory per chat: lost on backend restart (by design until P2).
 - multer is still 1.4.5-lts.2 (last 1.x). npm audit reports 0, but multer 2.5.0 is the current release; a major bump needs an owner decision and an upload re-test.
 - UI: the centre heading "Start a new chat" is invisible (.animate-shimmer overrides bg-clip-text, present since the initial commit). Not fixed: outside P1.4.
 - Tesseract still loads eng from backend/ (cwd); OCR_LANG is wired in, offline data folder switch is P1.6.
@@ -92,3 +99,7 @@
 | 2026-12-12 | P1.4 status banner component (spec only) | free-auto (gpt-oss-20b) | used, restyled to the app colours, React import dropped (2 s) |
 | 2026-12-12 | P1.4 check script draft | local (qwen3.5:4b) | rejected, rewritten: import of non-existent node:fetch, const reassigned, double-encoded body, wrong App.jsx path, docker restart not in finally (35 s) |
 | 2026-12-12 | P1.4 commit message | local (qwen3.5:4b) | fixed: returned one long bullet instead of lines (6 s) |
+| 2026-12-12 | P1.5 chat title function (spec only) | free-auto (gpt-oss-20b) | used with fixes: only one '#' heading mark handled, could cut an emoji in half (2 s) |
+| 2026-12-12 | P1.5 timestamp formatter (spec only) | free-auto (gpt-oss-20b) | used, shortened (2 s) |
+| 2026-12-12 | P1.5 check script draft (spec only) | free-auto (gpt-oss-safeguard-20b) | rebuilt: promise used as a file path, fs stream in FormData, endless poll loop, no restart or embed-model case; list of checks kept (7 s) |
+| 2026-12-12 | P1.5 commit message | local (qwen3.5:4b) | used, condensed (9 s) |
