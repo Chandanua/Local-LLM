@@ -9,7 +9,10 @@
 
 ## Master C progress (finish P2)
 - Part 0 (book chapters 8 and 9 committed) DONE - commit 23ebaf3.
-- Part A (P2.5 prompts) not started.
+- Part A (P2.5 prompts) DONE - commit 9b4dc88. CI success on 70b7fef.
+  - Found by review and fixed: GET /API/... skipped the token check (since P1.1) - commit 70b7fef.
+  - Changed on purpose: unknown mode is 400; optimizer temperature 0.3; p2-3 Continue check asserts app behaviour only
+    (the model skips mid-word when resuming a number list; with the new prompt it writes a script for "1 to 5000").
 - Part B (P2.6 retrieval eval) not started.
 - Part C (P2.7 gate, persisted index, attachments) not started.
 - Part D (P2.8 chunkers) not started.
