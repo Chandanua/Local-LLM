@@ -1,0 +1,56 @@
+import { useEffect, useLayoutEffect, useState } from 'react';
+
+// The answer while it is being written. Tokens arrive in the stream store; this re-renders at most once per
+// animation frame. The finished message is added to the chat by App.
+export default function StreamingBubble({ stream, streamKey, onGrow }) {
+  const [text, setText] = useState(() => stream.text(streamKey));
+
+  useEffect(() => {
+    let frame = 0;
+    const paint = () => {
+      frame = 0;
+      setText(stream.text(streamKey));
+    };
+    const unsubscribe = stream.subscribe((key) => {
+      if (key === streamKey && !frame) frame = requestAnimationFrame(paint);
+    });
+    paint();
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+    };
+  }, [stream, streamKey]);
+
+  // Runs after the new text is on screen, so the parent can keep the end in view.
+  useLayoutEffect(() => {
+    if (text) onGrow?.();
+  }, [text, onGrow]);
+
+  return (
+    <div className="mx-auto mt-4 flex w-full max-w-2xl justify-start" data-testid="streaming">
+      <div className="flex w-full gap-3">
+        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-[#22d3ee]/50 bg-gradient-to-br from-[#22d3ee]/30 to-[#a78bfa]/30 text-[11px] font-bold text-[#f9fafb] shadow-cyan">
+          AI
+        </div>
+        {text ? (
+          <div data-testid="streaming-text" className="w-fit min-w-0 max-w-[65%] whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
+            {text}
+          </div>
+        ) : (
+          <div className="w-fit rounded-2xl border border-[#1f2933] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[13px] text-[#9ca3af] shadow-cyan">
+            <span className="mr-2">AI is thinking</span>
+            <span className="inline-flex items-center gap-1 align-middle">
+              {[0, 120, 240].map((delay) => (
+                <span
+                  key={delay}
+                  className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#22d3ee]"
+                  style={{ animationDelay: `${delay}ms` }}
+                />
+              ))}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

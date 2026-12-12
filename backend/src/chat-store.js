@@ -200,8 +200,8 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
     messages.push(message);
 
     const title = chat.title === NEW_TITLE ? makeChatTitle(content) : chat.title;
-    save({ ...chat, title, messages });
-    return { messageId: message.id, history };
+    const saved = save({ ...chat, title, messages });
+    return { messageId: message.id, history, chat: { id, title, updatedAt: saved?.updatedAt } };
   }
 
   // Step 2a: the model call failed; keep the message and remember why.
@@ -214,15 +214,19 @@ export function createChatStore(chatsRoot, { maxHistory = 20 } = {}) {
     save(chat);
   }
 
-  // Step 2b: the answer arrived. Returns null when the chat was deleted meanwhile.
-  function addReply(id, messageId, content) {
+  // Step 2b: the answer arrived (or was stopped part-way). meta: usage, flags and so on.
+  // Returns the saved chat with replyId, or null when the chat was deleted meanwhile.
+  function addReply(id, messageId, content, meta) {
     const chat = load(id);
     if (!chat) return null;
     const index = chat.messages.findIndex((m) => m.id === messageId);
     if (index !== -1) clearFailure(chat.messages[index]);
     const at = index === -1 ? chat.messages.length : index + 1;
-    chat.messages.splice(at, 0, newMessage('assistant', content));
-    return save(chat);
+    const reply = newMessage('assistant', content);
+    if (meta) reply.meta = meta;
+    chat.messages.splice(at, 0, reply);
+    const saved = save(chat);
+    return saved && { ...saved, replyId: reply.id };
   }
 
   return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply };

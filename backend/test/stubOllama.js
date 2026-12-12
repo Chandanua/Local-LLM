@@ -1,6 +1,30 @@
 // A tiny stand-in for Ollama on a random port, so route tests need no model.
 import http from 'node:http';
 
+const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_count: 2, eval_duration: 1e8 };
+
+// The last user message picks the behaviour: "SLOW" never finishes, "BROKEN" errors, anything else answers.
+function chat(json, entry, res, send) {
+  const last = json.messages.at(-1)?.content ?? '';
+  if (!json.stream) return send({ message: { role: 'assistant', content: 'stub reply' }, ...FINAL });
+
+  res.setHeader('Content-Type', 'application/x-ndjson');
+  const line = (value) => res.write(`${JSON.stringify(value)}\n`);
+  if (last.includes('BROKEN')) {
+    line({ error: 'model exploded' });
+    return res.end();
+  }
+  if (last.includes('SLOW')) {
+    const timer = setInterval(() => line({ message: { content: 'tick ' }, done: false }), 20);
+    res.on('close', () => { clearInterval(timer); entry.aborted = true; });
+    return undefined;
+  }
+  line({ message: { content: 'stub ' }, done: false });
+  line({ message: { content: 'reply' }, done: false });
+  line({ message: { content: '' }, ...FINAL });
+  return res.end();
+}
+
 export async function startStubOllama() {
   const requests = [];
   const server = http.createServer((req, res) => {
@@ -8,9 +32,10 @@ export async function startStubOllama() {
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       const json = body ? JSON.parse(body) : null;
-      requests.push({ path: req.url, body: json });
+      const entry = { path: req.url, body: json, aborted: false };
+      requests.push(entry);
       const send = (value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
-      if (req.url === '/api/chat') return send({ message: { role: 'assistant', content: 'stub reply' }, done: true, done_reason: 'stop' });
+      if (req.url === '/api/chat') return chat(json, entry, res, send);
       if (req.url === '/api/embed') return send({ embeddings: json.input.map(() => [1, 0, 0]) });
       if (req.url === '/api/tags') return send({ models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] });
       if (req.url === '/api/show') return send({ capabilities: ['completion'] });
@@ -24,6 +49,6 @@ export async function startStubOllama() {
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     requests,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
   };
 }

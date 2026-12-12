@@ -3,6 +3,8 @@ import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
 import { readApiError } from './lib/apiError.js';
+import { streamChat } from './lib/streamChat.js';
+import { createStreamStore } from './lib/streamStore.js';
 
 // A chat keeps one stable key in this browser session, even when a new chat gets its server id.
 const keyOf = (chat) => chat?.localKey ?? chat?.id;
@@ -19,12 +21,13 @@ function App() {
   const [chats, setChats] = useState([]);
   const [activeChatId, setActiveChatId] = useState(null);
   const [draftChat, setDraftChat] = useState(null);
-  const [waitingKey, setWaitingKey] = useState(null);
-  const [typingKey, setTypingKey] = useState(null);
+  // Chats whose answer is being written; each has its own AbortController for the Stop button.
+  const [busyKeys, setBusyKeys] = useState([]);
+  const [stream] = useState(createStreamStore);
+  const controllersRef = useRef(new Map());
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // Persona is remembered per chat (audit H7); unknown chats use dev_buddy.
   const [modeByChat, setModeByChat] = useState({});
-  const typingTimerRef = useRef(null);
   // draft key -> promise of the server id, so one draft is created only once
   const creatingRef = useRef(new Map());
 
@@ -66,17 +69,7 @@ function App() {
     };
   }, []);
 
-  const stopTypingOut = () => {
-    if (typingTimerRef.current) {
-      clearInterval(typingTimerRef.current);
-      typingTimerRef.current = null;
-    }
-    setTypingKey(null);
-  };
-
   const handleNewChat = async () => {
-    setWaitingKey(null);
-    stopTypingOut();
     await resetServerMemory();
     setActiveChatId(null);
     setDraftChat(newDraft());
@@ -137,8 +130,7 @@ function App() {
       if (activeChatId === chat.id) {
         setActiveChatId(remaining[0]?.id ?? null);
       }
-      setWaitingKey((current) => (current === keyOf(chat) ? null : current));
-      setTypingKey((current) => (current === keyOf(chat) ? null : current));
+      controllersRef.current.get(keyOf(chat))?.abort();
     } catch (err) {
       console.error('Failed to delete chat', err);
     }
@@ -147,8 +139,6 @@ function App() {
   const handleSelectChat = async (id) => {
     setDraftChat(null);
     setActiveChatId(id);
-    setWaitingKey(null);
-    stopTypingOut();
 
     if (chats.find((c) => c.id === id)?.isDraft) return;
 
@@ -217,42 +207,27 @@ function App() {
     return creating;
   };
 
-  const typeOutAssistantReply = (key, replyText, extra = {}) => {
-    stopTypingOut();
-
-    const messageId = `reply-${Date.now().toString(36)}`;
-    const createdAt = new Date().toISOString();
-    updateMessages(key, (messages) => [
-      ...messages,
-      { id: messageId, role: 'assistant', content: '', createdAt, ...extra },
-    ]);
-    setTypingKey(key);
-
-    const CHARS_PER_TICK = 2;
-    const TICK_MS = 18;
-    let i = 0;
-
-    typingTimerRef.current = setInterval(() => {
-      i = Math.min(replyText.length, i + CHARS_PER_TICK);
-      const partial = replyText.slice(0, i);
-      updateMessages(key, (messages) =>
-        messages.map((m) => (m.id === messageId ? { ...m, content: partial } : m))
-      );
-      if (i >= replyText.length) stopTypingOut();
-    }, TICK_MS);
+  const setBusy = (key, busy) => {
+    setBusyKeys((keys) => {
+      const others = keys.filter((k) => k !== key);
+      return busy ? [...others, key] : others;
+    });
   };
 
-  // Shows the user's message at once, sends it, and on failure marks that message (never a fake reply).
+  // Shows the user's message at once, streams the answer, and on failure marks that message (never a fake reply).
   const sendMessage = async (chat, text, knownChatId) => {
     const key = keyOf(chat);
     const creating = knownChatId ? Promise.resolve(knownChatId) : ensureServerChat(chat);
     const messageId = randomKey();
+    const controller = new AbortController();
+    controllersRef.current.set(key, controller);
+    stream.start(key);
 
     updateMessages(key, (messages) => [
       ...messages,
       { id: messageId, role: 'user', content: text, createdAt: new Date().toISOString() },
     ]);
-    setWaitingKey(key);
+    setBusy(key, true);
 
     const markFailed = (error) => {
       updateMessages(key, (messages) => {
@@ -268,42 +243,74 @@ function App() {
       });
     };
 
+    // The finished (or stopped) answer goes into the chat once.
+    const addReply = ({ id = randomKey(), content, meta, sources }) => {
+      const reply = { id, role: 'assistant', content, createdAt: new Date().toISOString(), meta, sources };
+      updateMessages(key, (messages) =>
+        messages.some((m) => m.id === id)
+          ? messages.map((m) => (m.id === id ? { ...reply, createdAt: m.createdAt } : m))
+          : [...messages, reply]
+      );
+    };
+
+    let meta = null;
+    let done = null;
+    let failure = null;
     try {
       const chatId = await creating;
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, mode: modeByChat[key] ?? 'dev_buddy', chatId }),
+      const result = await streamChat({
+        url: '/api/chat',
+        body: { message: text, mode: modeByChat[key] ?? 'dev_buddy', chatId },
+        signal: controller.signal,
+        onEvent: (name, data) => {
+          if (name === 'token') {
+            stream.append(key, data.t);
+          } else if (name === 'meta') {
+            meta = data;
+            if (data.chat?.id) {
+              setChats((prev) =>
+                prev.map((c) =>
+                  c.id === data.chat.id
+                    ? { ...c, title: data.chat.title || c.title, updatedAt: data.chat.updatedAt ?? c.updatedAt }
+                    : c
+                )
+              );
+            }
+          } else if (name === 'done') {
+            done = data;
+          } else if (name === 'error') {
+            failure = data;
+          }
+        },
       });
 
-      if (!res.ok) {
-        markFailed(await readApiError(res));
+      if (!result.ok) {
+        markFailed(await readApiError(result.response));
+        return;
+      }
+      if (failure) {
+        markFailed(failure);
         return;
       }
 
-      const data = await res.json();
-      if (typeof data?.reply !== 'string') {
-        markFailed({ code: 'UPSTREAM', message: 'The backend sent no reply' });
-        return;
+      const content = stream.text(key);
+      const sources = meta?.sources?.length ? meta.sources : undefined;
+      if (result.aborted) {
+        if (content) addReply({ content, sources, meta: { flags: { stopped: true } } });
+        else markFailed({ code: 'STOPPED', message: 'Stopped before an answer' });
+      } else if (done) {
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: done.usage ? { usage: done.usage } : undefined });
+      } else {
+        markFailed({ code: 'UPSTREAM', message: 'The answer broke off before it was finished' });
       }
-      const meta = typeof data.chat === 'object' ? data.chat : null;
-      if (meta?.id) {
-        setChats((prev) =>
-          prev.map((c) =>
-            c.id === meta.id
-              ? { ...c, title: meta.title || c.title, updatedAt: meta.updatedAt ?? c.updatedAt }
-              : c
-          )
-        );
-      }
-
-      typeOutAssistantReply(key, data.reply, {
-        sources: Array.isArray(data.sources) ? data.sources : undefined,
-      });
     } catch (err) {
       markFailed(err?.code ? { code: err.code, message: err.message } : { code: 'NETWORK', message: 'Could not reach the backend' });
     } finally {
-      setWaitingKey((current) => (current === key ? null : current));
+      if (controllersRef.current.get(key) === controller) {
+        controllersRef.current.delete(key);
+        setBusy(key, false);
+        stream.clear(key);
+      }
     }
   };
 
@@ -316,6 +323,8 @@ function App() {
     if (!activeChat || !content.trim()) return;
     await sendMessage(activeChat, content.trim(), knownChatId);
   };
+
+  const handleStop = () => controllersRef.current.get(activeKey)?.abort();
 
   const handleRetry = (message) => {
     if (!activeChat || !message) return;
@@ -342,8 +351,9 @@ function App() {
           onSendMessage={handleSendMessage}
           onEnsureChat={() => ensureServerChat(activeChat)}
           onRetry={handleRetry}
-          isWaiting={Boolean(activeKey) && waitingKey === activeKey}
-          isBusy={Boolean(activeKey) && (waitingKey === activeKey || typingKey === activeKey)}
+          isBusy={Boolean(activeKey) && busyKeys.includes(activeKey)}
+          stream={stream}
+          onStop={handleStop}
           mode={modeByChat[activeKey] ?? 'dev_buddy'}
           onModeChange={(value) => {
             if (activeKey) setModeByChat((prev) => ({ ...prev, [activeKey]: value }));

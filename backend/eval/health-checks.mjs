@@ -58,7 +58,7 @@ const warm = await call('/api/chat', {
   body: JSON.stringify({ message: 'Say OK.' }),
   timeoutMs: 130000,
 });
-check('warm-up chat request -> 200', warm.status === 200, `got ${warm.status} ${warm.json?.error?.code ?? ''}`);
+check('warm-up chat request -> answered', warm.status === 200 && warm.text.includes('event: done'), `got ${warm.status} ${warm.text.slice(0, 120)}`);
 
 // 4-10: one health call, then look at its fields
 const h = await call('/api/health', { headers: auth });

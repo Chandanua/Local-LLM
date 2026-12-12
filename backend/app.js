@@ -11,6 +11,7 @@ import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from './src/ollama-
 import { createChatStore } from './src/chat-store.js';
 import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
 import { createOllama } from './src/llm/ollama.js';
+import { openSse } from './src/lib/sse.js';
 import { BASE_SYSTEM_PROMPT, DEV_MODE_PROMPTS, resolveMode } from './src/chat/prompts.js';
 import { isUuid } from './src/lib/ids.js';
 import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
@@ -776,7 +777,24 @@ export function createApp(config) {
     return res.json({ files: reports });
   }));
 
+  // Numbers from the last chunk of a streamed answer.
+  const usageOf = (final, ttftMs) => ({
+    in: final.prompt_eval_count ?? null,
+    out: final.eval_count ?? null,
+    finishReason: final.done_reason ?? 'stop',
+    ttftMs,
+    tokPerSec: final.eval_count && final.eval_duration
+      ? Math.round((final.eval_count / (final.eval_duration / 1e9)) * 10) / 10
+      : null,
+  });
+
+  const asFailure = (err) =>
+    Number.isInteger(err?.status) && typeof err?.code === 'string' ? err : mapOllamaError(err);
+
+  // Answers with server-sent events: meta, token..., then done or error (P2.2). Anything that fails before
+  // the stream starts (bad input, unknown chat, embedding failure) is a normal JSON error with its status.
   app.post('/api/chat', asyncRoute(async (req, res) => {
+    const startedAt = Date.now();
     const { message, mode, ragDebug, chatId: rawChatId } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
@@ -808,26 +826,70 @@ export function createApp(config) {
       }
     }
 
+    // Stop button or closed tab: stop the model. This listens on res, not req: req 'close' fires as soon as
+    // the request body has been read, which says nothing about the client.
+    const stopped = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) stopped.abort();
+    });
+
+    const logFailure = (err) =>
+      console.error(`[chat ${res.locals.requestId}] failed:`, err, 'cause:', err?.cause);
+    const markFailed = (code) => {
+      if (!turn) return;
+      try {
+        chatStore.markFailed(chatId, turn.messageId, code);
+      } catch (saveError) {
+        console.error(`[chat ${res.locals.requestId}] could not mark the message as failed`, saveError);
+      }
+    };
+
+    const effectiveDebug = GLOBAL_RAG_DEBUG || Boolean(ragDebug);
+    let ragResult;
     try {
-      const history = turn?.history ?? [];
-      const effectiveDebug = GLOBAL_RAG_DEBUG || Boolean(ragDebug);
+      ragResult = await buildRagContext(chatId, message, { debug: effectiveDebug });
+    } catch (err) {
+      const failure = asFailure(err);
+      logFailure(err);
+      markFailed(failure.code);
+      return sendError(res, failure.status, failure.code, failure.message);
+    }
 
-      const ragResult = await buildRagContext(chatId, message, { debug: effectiveDebug });
+    // If we have RAG context but the overall confidence is below our threshold,
+    // short-circuit to a conservative fallback instead of asking the model to
+    // synthesise an answer from weak evidence.
+    const weakEvidence = Boolean(
+      ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD
+    );
 
-      // If we have RAG context but the overall confidence is below our threshold,
-      // short-circuit to a conservative fallback instead of asking the model to
-      // synthesise an answer from weak evidence.
-      const weakEvidence = Boolean(
-        ragResult && typeof ragResult.confidence === 'number' && ragResult.confidence < RAG_CONFIDENCE_THRESHOLD
-      );
+    const sse = openSse(res);
+    const meta = {
+      chatId,
+      userMessageId: turn?.messageId ?? null,
+      model: CHAT_MODEL,
+      mode: resolveMode(mode),
+      sources: ragResult?.sources ?? [],
+    };
+    if (turn) meta.chat = turn.chat;
+    if (ragResult?.debug && (effectiveDebug || weakEvidence)) meta.ragDebug = ragResult.debug;
+    sse.send('meta', meta);
 
-      let reply;
+    let reply = '';
+    let ttftMs = null;
+    const addToken = (text) => {
+      ttftMs ??= Date.now() - startedAt;
+      reply += text;
+      sse.send('token', { t: text });
+    };
+
+    try {
+      let final = null;
       if (weakEvidence) {
-        reply = "I don't have enough reliable information in the provided documents to answer this confidently.";
+        addToken("I don't have enough reliable information in the provided documents to answer this confidently.");
       } else {
         const messagesForOllama = [
           { role: 'system', content: buildSystemPrompt(mode) },
-          ...history,
+          ...(turn?.history ?? []),
         ];
 
         const contextSystemMessage = buildContextSystemMessage(ragResult);
@@ -837,65 +899,59 @@ export function createApp(config) {
 
         messagesForOllama.push({ role: 'user', content: message });
 
-        const ollamaRes = await ollama.chat({
+        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]);
+        const stream = ollama.chatStream({
           model: CHAT_MODEL,
-          stream: false,
           messages: messagesForOllama,
           think: false,
           keep_alive: KEEP_ALIVE,
           options: { num_ctx: NUM_CTX, num_predict: NUM_PREDICT, temperature: 0.3 },
-        }, { signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS) });
+        }, { signal });
 
-        if (!ollamaRes.ok) {
-          const text = await ollamaRes.text().catch(() => '');
-          console.error(`[chat ${res.locals.requestId}] Ollama HTTP ${ollamaRes.status}: ${text.slice(0, 300)}`);
-          throw ollamaFailure(mapOllamaHttpError(ollamaRes.status, text, CHAT_MODEL));
+        for await (const part of stream) {
+          if (part.message?.content) addToken(part.message.content);
+          if (part.done) final = part;
         }
-
-        const data = await ollamaRes.json();
-        reply = data?.message?.content;
-        if (typeof reply !== 'string') {
-          throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama response missing message.content' });
+        stopped.signal.throwIfAborted();
+        if (!final) {
+          throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama ended the answer early' });
         }
       }
 
-      let chat = null;
-      if (chatId) {
-        chat = chatStore.addReply(chatId, turn.messageId, reply);
-        if (!chat) {
-          return sendError(res, 404, 'NOT_FOUND', 'This chat was deleted');
-        }
-      }
-
-      const responsePayload = {
-        // keep existing field so the current frontend continues to work unchanged
-        reply,
-        // more explicit name for future frontend work
-        answer: reply,
-        mode: resolveMode(mode),
-        sources: ragResult?.sources ?? [],
-      };
-
-      if (ragResult?.debug && (effectiveDebug || weakEvidence)) {
-        responsePayload.ragDebug = ragResult.debug;
-      }
-      if (chat) {
-        responsePayload.chatId = chatId;
-        responsePayload.chat = { id: chatId, title: chat.title, updatedAt: chat.updatedAt };
-      }
-
-      return res.json(responsePayload);
-    } catch (err) {
-      const failure = Number.isInteger(err?.status) && typeof err?.code === 'string' ? err : mapOllamaError(err);
-      console.error(`[chat ${res.locals.requestId}] failed:`, err, 'cause:', err?.cause);
+      const usage = final ? usageOf(final, ttftMs) : null;
+      let messageId = null;
       if (turn) {
-        try {
-          chatStore.markFailed(chatId, turn.messageId, failure.code);
-        } catch (saveError) {
-          console.error(`[chat ${res.locals.requestId}] could not mark the message as failed`, saveError);
+        const saved = chatStore.addReply(chatId, turn.messageId, reply, usage ? { usage } : undefined);
+        if (!saved) {
+          sse.send('error', { code: 'NOT_FOUND', message: 'This chat was deleted', requestId: res.locals.requestId });
+          return;
         }
+        messageId = saved.replyId;
       }
-      return sendError(res, failure.status, failure.code, failure.message);
+      sse.send('done', { messageId, usage });
+    } catch (err) {
+      if (stopped.signal.aborted) {
+        // Keep what was already written. With nothing written, the message can simply be retried.
+        if (!reply) {
+          markFailed('STOPPED');
+        } else if (turn) {
+          try {
+            chatStore.addReply(chatId, turn.messageId, reply, {
+              flags: { stopped: true },
+              usage: { in: null, out: null, finishReason: 'stopped', ttftMs, tokPerSec: null },
+            });
+          } catch (saveError) {
+            console.error(`[chat ${res.locals.requestId}] could not save the stopped answer`, saveError);
+          }
+        }
+        return;
+      }
+      const failure = asFailure(err);
+      logFailure(err);
+      markFailed(failure.code);
+      sse.send('error', { code: failure.code, message: failure.message, requestId: res.locals.requestId });
+    } finally {
+      sse.close();
     }
   }));
 

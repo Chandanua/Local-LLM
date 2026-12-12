@@ -3,6 +3,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sseEvents, sseResult } from './sse.mjs';
 
 export const BASE = (process.env.API_BASE || 'http://127.0.0.1:3002').replace(/\/+$/, '');
 
@@ -23,10 +24,12 @@ if (!token) {
   process.exit(1);
 }
 
+export const authHeaders = { Authorization: `Bearer ${token}` };
+
 // body: plain object (sent as JSON) or FormData. Never throws; status 0 means no HTTP answer.
 export async function call(pathname, { method = 'GET', body, timeoutMs = 150000, base = BASE } = {}) {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
-  const headers = { Authorization: `Bearer ${token}` };
+  const headers = { ...authHeaders };
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   try {
     const res = await fetch(base + pathname, {
@@ -36,6 +39,10 @@ export async function call(pathname, { method = 'GET', body, timeoutMs = 150000,
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
+    if (res.headers.get('content-type')?.includes('text/event-stream')) {
+      const events = sseEvents(text);
+      return { status: res.status, json: sseResult(events), text, events };
+    }
     let json = null;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
     return { status: res.status, json, text };

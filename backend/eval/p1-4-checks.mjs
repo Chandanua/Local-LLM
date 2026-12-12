@@ -41,7 +41,7 @@ check("App.jsx has exactly one DELETE request (the user's)", deletes === 1, `cou
 try {
   execFileSync('docker', ['stop', 'ollama-local'], { stdio: 'pipe' });
   const down = await call('/api/chat', { method: 'POST', body: { message: 'hi' } });
-  check('Ollama stopped: chat -> 503 OLLAMA_DOWN', down.status === 503 && down.json?.error?.code === 'OLLAMA_DOWN', `status=${down.status} code=${down.json?.error?.code}`);
+  check('Ollama stopped: chat -> error event OLLAMA_DOWN', down.status === 200 && down.json?.error?.code === 'OLLAMA_DOWN', `status=${down.status} code=${down.json?.error?.code}`);
   const health = await call('/api/health');
   check('Ollama stopped: health reports reachable false', health.status === 200 && health.json?.ollama?.reachable === false, `status=${health.status}`);
 } finally {

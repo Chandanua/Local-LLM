@@ -274,31 +274,19 @@ Errors are always `{ "error": { "code", "message", "requestId" } }`.
 }
 ```
 
-### Chat Response Body
+### Chat Response (server-sent events)
 
-```json
-{
-  "reply": "Hey Chandan! There are a few ways...",
-  "answer": "Hey Chandan! There are a few ways...",
-  "mode": "dev_buddy",
-  "sources": [
-    {
-      "file": "styles.css",
-      "chunk": 2,
-      "kind": "code",
-      "preview": "..."
-    }
-  ],
-  "chatId": "uuid-of-chat",
-  "chat": {
-    "id": "uuid-of-chat",
-    "title": "How do I center a",
-    "updatedAt": "2026-04-03T06:00:00.000Z"
-  }
-}
-```
+`POST /api/chat` answers with `text/event-stream`:
 
----
+| Event | Data |
+|-------|------|
+| `meta` | `{ chatId, userMessageId, model, mode, sources }` |
+| `token` | `{ t }` — the next piece of the answer |
+| `done` | `{ messageId, usage: { in, out, finishReason, ttftMs, tokPerSec } }` |
+| `error` | `{ code, message, requestId }` |
+
+Closing the request stops the model; what was written is saved and marked as stopped. A request that is refused
+before the answer starts (bad input, unknown chat) gets a normal JSON error with its HTTP status.
 
 ## 🧪 RAG Evaluation
 

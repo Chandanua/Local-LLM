@@ -16,6 +16,8 @@ export default function MessageBubble({
   const sources = Array.isArray(message.sources) ? message.sources : null;
   const hasSources = !isUser && sources && sources.length > 0;
 
+  const stopped = !isUser && Boolean(message.meta?.flags?.stopped);
+
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -86,6 +88,13 @@ export default function MessageBubble({
               </button>
             )}
           </div>
+        </div>
+      )}
+      {stopped && (
+        <div className="pl-11">
+          <span className="rounded-full border border-[#374151] px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#9ca3af]">
+            Stopped
+          </span>
         </div>
       )}
       {hasSources && (

@@ -39,6 +39,7 @@ const CODE_TEXT = {
   TIMEOUT: 'Ollama took too long to answer',
   UPSTREAM: 'Could not get an answer from Ollama',
   PERSISTENCE: 'The chat could not be saved',
+  STOPPED: 'Stopped before an answer',
 };
 
 export function describeErrorCode(code) {

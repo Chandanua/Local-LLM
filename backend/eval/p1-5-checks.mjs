@@ -66,7 +66,8 @@ try {
   try {
     docker('stop');
     const failed = await send(b, 'keep me');
-    check('Ollama stopped: send -> 503', failed.status === 503, `status=${failed.status}`);
+    // P2.2: the answer is a stream, so a model call that fails is an error event, not an HTTP status.
+    check('Ollama stopped: send -> error event OLLAMA_DOWN', failed.status === 200 && failed.json?.error?.code === 'OLLAMA_DOWN', `status=${failed.status} ${failed.text.slice(0, 160)}`);
     const down = await upload(b, [NOTE]);
     check('Ollama stopped: upload -> 503 OLLAMA_DOWN', down.status === 503 && down.json?.error?.code === 'OLLAMA_DOWN', `status=${down.status} ${down.text.slice(0, 120)}`);
   } finally {
@@ -108,7 +109,7 @@ try {
   await sleep(2000);
   const del = await api(`/api/chats/${d}`, { method: 'DELETE' });
   const late = await slow;
-  check('delete during a reply -> 204, late reply -> 404', del.status === 204 && late.status === 404, `delete=${del.status} chat=${late.status}`);
+  check('delete during a reply -> 204, late reply -> NOT_FOUND event', del.status === 204 && late.json?.error?.code === 'NOT_FOUND', `delete=${del.status} chat=${late.status} ${late.json?.error?.code}`);
   check('deleted chat stays deleted (GET 404, no file)', (await api(`/api/chats/${d}`)).status === 404 && !existsSync(fileOf(d)));
   await backend.stop();
   backend = await startBackend({ env });

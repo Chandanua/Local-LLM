@@ -12,6 +12,8 @@ const FILE_STATUS = {
 export default function ChatInput({
   onSend,
   disabled,
+  isGenerating = false,
+  onStop,
   autoFocus = false,
   onEnsureChat,
   mode = 'dev_buddy',
@@ -461,13 +463,24 @@ export default function ChatInput({
             ref={textareaRef}
             className="flex-1 resize-none bg-transparent px-1 py-1 text-sm text-[#f3f4f6] placeholder:text-[#6b7280] focus:outline-none overflow-y-auto"
             rows={1}
-            placeholder={disabled ? 'Select a chat to start messaging' : 'Ask anything'}
+            placeholder={isGenerating ? 'Writing the answer…' : disabled ? 'Select a chat to start messaging' : 'Ask anything'}
             value={value}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             disabled={disabled}
           />
+          {isGenerating ? (
+            <button
+              type="button"
+              onClick={onStop}
+              aria-label="Stop generating"
+              title="Stop generating"
+              className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-[#f87171] bg-[#1f0a0a] transition-all duration-300 hover:scale-110 hover:bg-[#7f1d1d] active:scale-90"
+            >
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#fecaca]" />
+            </button>
+          ) : (
           <button
             type="button"
             onClick={handleMicClick}
@@ -479,6 +492,7 @@ export default function ChatInput({
           >
             🎤
           </button>
+          )}
         </div>
       </div>
     </div>
