@@ -109,6 +109,17 @@
     (backend/, frontend/), because the repo root has no package.json.
   - OWNER ACTION for P3.8: run tools\agent-sandbox\setup.ps1 (about 10-15 min, about 3 GB on E:, downloads),
     then add WORKSPACES=\\wsl.localhost\LocalLLM-Agent\home\agent\ws\Local-LLM to backend\.env.
+- Master F (P4) STARTED while P3.8 waits for the owner:
+  - P4.1 part 1 DONE - 6ba26d2: chats and messages in SQLite (migration 004: chats, messages, chat_tombstones,
+    imports) behind the same ten store functions. Old JSON chats are imported when the backend starts (and by
+    npm run db:import): time-only dates ("06:51 pm") become that time on the file's day, unknown fields are kept,
+    each file is MOVED to <DATA_DIR>\chats\imported (never deleted), damaged files stay and are reported, deleted
+    chats stay deleted, a second run imports nothing. Rehearsal on a copy of the real chats (D: only read):
+    3/3 chats, 8/8 messages, 0 files left behind. Tests 231/231. The old JSON store (src/chat-store.js) is no
+    longer used; it is removed after the owner's real import has run (book: "deleted after the import succeeds").
+    Not done yet: GET /api/chats still returns whole chats (the sidebar shows each chat's last message).
+  - Next: P4.1 part 2 = document index into SQLite (documents, chunks, FTS5, sqlite-vec 0.1.9 MIT/Apache,
+    prebuilt), with eval:rag not regressing.
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
