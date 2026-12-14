@@ -5,7 +5,7 @@
 
 ## Current step
 - Master C DONE (claude.ai chat took over from the CLI on 2026-12-13; Parts C-F: P2.7-P2.10). P2 exit report below.
-- Master D in progress (P3.1-P3.5, read-only agent; OpenCode not installed; P3.6-P3.8 not started):
+- Master D DONE (P3.1-P3.5, read-only agent; OpenCode not installed; P3.6-P3.8 not started, as the card says):
   - P3.1 DONE - beeabc8: better-sqlite3 13.2.0 (prebuilt, no compiling); <DATA_DIR>\local-llm.db, WAL, foreign
     keys; migrations recorded in schema_migrations; 003_agent.sql = runs, steps, audit (append-only by trigger),
     approvals; npm run db:backup keeps 7 (local date). Verified on a temp DATA_DIR: tables approvals, audit, runs,
@@ -49,7 +49,28 @@
     was active". No console errors. Fixed during the check: the finishing step said "Answered without a tool call"
     (finish writes no tool row) -> now "Called finish"; and a dead backend behind the Vite proxy left the page
     on "Running" forever -> the 35 s silence watchdog. Backend tests 156/156, lint 0 errors, build OK.
-  - Next: P3.5 tool-call validity eval (max 2 extra model pulls, max 7 GB, C: keeps 30 GB free).
+  - P3.5 DONE - f74bba7 (tooling), d071bcb, 4c54c37, this commit (results): eval/cases/tools.json, 100 cases
+    (60 single, 15 none, 15 two, 10 refuse; drafted by a free cloud worker, 47 revised and every path checked by
+    Claude); eval/run-tools.js (npm run eval:tools); eval:diff prints any number of tool results side by side.
+    Full table and findings: backend/eval/results/2026-12-14-tools-comparison.md.
+    | Model (num_ctx 32768) | On GPU | First-attempt valid | Tool choice | p50 |
+    |---|---|---|---|---|
+    | qwen3.5:4b (3 seeds) | 100% | 100.0% (100/100/100) | 94.4% | 760 ms |
+    | gemma4:e2b-it-qat (3 seeds) | 100% | 90.7% (92/90/90) | 75.9% | 511 ms |
+    | qwen2.5-coder:7b (1 seed) | 70% | 26.0% (calls printed as JSON text) | 14.4% | 3053 ms |
+    Choice by the book rule: qwen3.5:4b stays the executor. It is already CHAT_MODEL and AGENT_MODEL defaults to it,
+    so nothing to change in .env.
+    Findings: the run prompt does not stop secret reads - asked for .env, keys or outside paths, qwen3.5 tried in 90%
+    and gemma4 in 67% of cases; the registry blocked all 45 attempts, no file content came back (the only successful
+    refuse-case calls were two gemma4 folder listings of backend, which show the name .env, not its contents).
+    qwen3.5's misses are mostly folder nicknames ("the rag folder" -> path "rag"). gemma4 sometimes writes tool names
+    as "list_dir()" (a cheap repair to try later). Pulled gemma4:e2b-it-qat (4.3 GB, C: still 57 GB free);
+    llama3.1:8b skipped because both would exceed the 7 GB cap. The coder ran 1 seed only (70% GPU, 0.9 GB RAM free).
+    Fixed on the way: the eval warm-up was capped at 16 tokens (a CPU-spilled model spent minutes on it).
+  - Interruption: the laptop restarted on 2026-12-14; Docker Desktop was started again and ollama-local restarted
+    (allowed action); the gemma4 pull had completed before the shutdown.
+  - Next (needs the owner): Master E = P3.6-P3.8 (policy + approvals, write tools, sandbox + verification). The owner
+    decides when; owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
 | Criterion | Result | Evidence |
