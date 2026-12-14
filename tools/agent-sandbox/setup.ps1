@@ -90,8 +90,11 @@ if ($names -contains $Name) {
 }
 
 Step '2/5 User agent, Node 22, git and the locks (as root inside the sandbox)'
-Copy-Item (Join-Path $PSScriptRoot 'setup-root.sh') "$unc\tmp\setup-root.sh" -Force
-Run 'root' 'bash /tmp/setup-root.sh'
+# Start it first and copy to /var/tmp: the Ubuntu image boots with systemd, which empties /tmp at every start, so a
+# file copied into /tmp while it starts can vanish (it did on 2026-12-14).
+Run 'root' 'true'
+Copy-Item (Join-Path $PSScriptRoot 'setup-root.sh') "$unc\var\tmp\setup-root.sh" -Force
+Run 'root' 'bash /var/tmp/setup-root.sh'
 
 Step '3/5 Restart and check the locks'
 & wsl.exe --terminate $Name | Out-Null
