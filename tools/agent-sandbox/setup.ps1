@@ -104,13 +104,18 @@ Step '3/5 Restart and check the locks'
 $who = Ask '' 'whoami'
 # What is mounted, not whether a folder exists: the first start leaves empty /mnt/c, /mnt/d, /mnt/e folders behind.
 $drives = Ask 'agent' 'if grep -qE '' /mnt/[a-z] '' /proc/mounts; then echo visible; else echo none; fi'
-$interop = Ask 'agent' 'if ls /proc/sys/fs/binfmt_misc 2>/dev/null | grep -qi wslinterop; then echo on; else echo off; fi'
 $wsMount = Ask 'agent' 'findmnt -n -o FSTYPE /home/agent/ws || echo none'
+if ($wsMount -eq 'none') { throw "$Workspace is not mounted at /home/agent/ws inside the sandbox. Send Claude this output." }
+# Windows programs: really try one. (The list of program types is shared by all your WSL distros, so it shows
+# Windows programs whenever your own Ubuntu runs; what counts is whether one actually starts from the sandbox.)
+Copy-Item "$env:SystemRoot\System32\whoami.exe" "$Workspace\.probe-whoami.exe" -Force
+$ran = Ask 'agent' 'chmod +x ~/ws/.probe-whoami.exe; timeout 30 ~/ws/.probe-whoami.exe 2>/dev/null || true'
+Remove-Item "$Workspace\.probe-whoami.exe" -Force -ErrorAction SilentlyContinue
+$interop = if ($ran -match '\\') { 'on' } else { 'off' }
 Write-Host "default user: $who | Windows drives: $drives | Windows programs: $interop | ${Workspace}: $wsMount"
 if ($who -ne 'agent') { throw "The default user is '$who', not 'agent'." }
 if ($drives -ne 'none') { throw 'The Windows drives are still visible inside the sandbox.' }
-if ($interop -ne 'off') { Write-Warning 'Windows interop still looks enabled. Run: wsl --shutdown, then this script again.' }
-if ($wsMount -eq 'none') { throw "$Workspace is not mounted at /home/agent/ws inside the sandbox. Send Claude this output." }
+if ($interop -ne 'off') { throw 'A Windows program started from inside the sandbox. Run: wsl --shutdown, then this script again.' }
 # Both ways: a file Linux writes shows up in Windows, and a file Windows writes belongs to agent inside Linux.
 $null = Ask 'agent' 'echo from-linux > ~/ws/.probe-from-linux'
 $fromLinux = if (Test-Path "$Workspace\.probe-from-linux") { (Get-Content "$Workspace\.probe-from-linux" -Raw).Trim() } else { 'missing' }
@@ -131,10 +136,13 @@ if ($state -eq 'exists') {
   if ($LASTEXITCODE -ne 0) { throw 'git bundle create failed.' }
   Run 'agent' "git clone -q -b $Branch ~/ws/.transfer/base.bundle ~/ws/Local-LLM && git -C ~/ws/Local-LLM update-ref refs/remotes/source/$Branch HEAD"
 }
+# --ignore-scripts: better-sqlite3 ships ready-made binaries for every system, but npm ci (from the lockfile) would
+# try to compile it, and nothing is compiled here. The other install scripts are Mac-only or only re-check binaries.
 Write-Host 'npm ci for backend and frontend (a few minutes: the packages are written into E:)...'
-Run 'agent' 'cd ~/ws/Local-LLM/backend && npm ci --no-audit --no-fund --loglevel=error'
-Run 'agent' 'cd ~/ws/Local-LLM/frontend && npm ci --no-audit --no-fund --loglevel=error'
+Run 'agent' 'cd ~/ws/Local-LLM/backend && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error'
+Run 'agent' 'cd ~/ws/Local-LLM/frontend && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error'
 Run 'agent' 'set -o pipefail; cd ~/ws/Local-LLM/backend && npm test --silent 2>&1 | tail -n 6'
+Run 'agent' 'cd ~/ws/Local-LLM/frontend && npm run lint --silent > /dev/null && echo frontend lint: ok'
 
 Step '5/5 Done'
 Write-Host 'Add this line to E:\Projects\Local-LLM\backend\.env (or add it to your WORKSPACES line with a ;), then restart the backend:'

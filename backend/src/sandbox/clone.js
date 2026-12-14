@@ -72,7 +72,8 @@ export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gi
         const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
         const hasModules = (await sandbox.exec(`[ -d ${dir}/node_modules ]`, { timeoutSec: 15 })).status === 'ok';
         if (before.get(file) === blob && hasModules) continue;
-        await sh('npm ci --no-audit --no-fund --loglevel=error', {
+        // --ignore-scripts: better-sqlite3 ships ready-made binaries; from the lockfile npm ci would try to compile it.
+        await sh('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', {
           cwd: dir === '.' ? sandbox.root : `${sandbox.root}/${dir}`, timeoutSec: 900, what: `npm ci in ${dir}`,
         });
         npmCi.push(dir);
