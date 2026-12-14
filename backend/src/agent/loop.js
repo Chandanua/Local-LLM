@@ -14,6 +14,9 @@ export const DEFAULT_BUDGET = Object.freeze({
   maxSteps: 25, maxCallsPerStep: 4, maxTokens: 300000, maxMinutes: 20, maxFormatFailures: 3, numCtx: 32768, fixRounds: 3,
 });
 const FINISH_WHILE_FAILING = 'The last verification failed. Fix it, or call finish with status "partial" or "blocked" and say what is still broken.';
+// A test or lint command (P3.8). Once the app's own checks passed and nothing changed since, such a command is not
+// run again: small models re-run tests over and over, often from the wrong folder (live demo, 2026-12-14).
+const CHECK_COMMAND = /\b(npm\s+(run\s+)?(test|lint)|npx\s+(vitest|eslint|tsc)|vitest|eslint|pytest|node\s+--check)\b/;
 
 const NUDGE = 'You did not call a tool. Continue with a tool call, or call finish with your answer and the evidence.';
 const usage = (reply) => (reply?.prompt_eval_count ?? 0) + (reply?.eval_count ?? 0);
@@ -187,6 +190,19 @@ export async function runAgent(run, deps) {
             continue;
           }
           return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence });
+        }
+        if (call.name === 'run_shell' && lastCheck?.passed === true && !touched.size && CHECK_COMMAND.test(String(call.args?.command ?? ''))) {
+          const names = (lastCheck.checks ?? []).map((c) => `${c.command}${c.cwd && c.cwd !== '.' ? ` (in ${c.cwd})` : ''}`).join(', ');
+          const result = {
+            exitCode: 0, status: 'ok', notRunAgain: true,
+            stdout: `The app already ran the checks after your last change and they passed: ${names}. Nothing changed since, so this was not run again.`,
+            hint: 'Call finish now, with the write that made the change as evidence.',
+            summary: 'not run again: the checks already passed and nothing changed',
+          };
+          resultIds.add(toolCallId);
+          trace.tool(step, toolCallId, call, { ok: true, args: call.args, result }, 'answered by the last check');
+          messages.push({ role: 'tool', tool_name: call.name, content: formatResult({ tool_result_id: toolCallId, ...result }) });
+          continue;
         }
         // P3.6: the policy decides before anything runs; an "ask" waits here for your answer (book 8.4.3).
         const gate = deps.gate ? await deps.gate({ step, toolCallId, call }) : { allowed: true, decision: 'allow' };

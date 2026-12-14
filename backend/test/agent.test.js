@@ -257,6 +257,23 @@ describe('verification and the fix loop (P3.8, book 8.3.3-8.3.4)', () => {
     expect(await runAgent(run({ mode: 'act' }), { llm, registry: reg, trace })).toBe('finished');
     expect(finalOf(trace)[2].verified).toEqual({ passed: null, reason: 'no sandbox, so no checks could run' });
   });
+
+  it('after the checks passed, a test command with nothing changed is answered from the last check, not run', async () => {
+    let ran = 0;
+    const shell = defineTool({
+      name: 'run_shell', description: 'shell (test tool)', inputSchema: z.object({ command: z.string() }), readOnly: false,
+      execute: () => { ran += 1; return { exitCode: 0 }; },
+    });
+    const llm = fakeLlm([
+      calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('run_shell', { command: 'cd backend && npm test --silent' })),
+      calls(toolCall('run_shell', { command: 'ls' })), calls(toolCall('finish', finishArgs())),
+    ]);
+    const verify = async () => ({ passed: true, checks: [{ command: 'npm test --silent', cwd: 'backend', status: 'ok' }], note: 'Verification passed.' });
+    const status = await runAgent(run({ mode: 'act' }), { llm, registry: createRegistry([...READ_ONLY_TOOLS, touch, shell]), trace: traced(), verify });
+    expect(status).toBe('finished');
+    expect(ran).toBe(1); // only "ls" ran
+    expect(llm.seen[3].messages.at(-1).content).toContain('not run again');
+  });
 });
 
 describe('agent clone runs (P3.8)', () => {
