@@ -3,7 +3,7 @@
 import { readApiError } from './apiError.js';
 import { createSseParser } from './sse.js';
 
-const ACTIVE = new Set(['queued', 'planning', 'running']);
+const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
 export const isActive = (status) => ACTIVE.has(status);
 
 const MAX_TRIES = 8;
@@ -81,7 +81,8 @@ export async function followRun(runId, { onEvent, onConnection, signal, stallMs 
 }
 
 // Timeline state. steps keep the order the model worked in; tools are looked up by tool call id ("t3.1").
-export const emptyRun = () => ({ status: null, plan: null, steps: [], tools: {}, final: null, errors: [], ended: false, lastSeq: 0 });
+// approvals: approvalId -> { tool, args, preview, expiresAt, status: 'pending' | 'resolved', decision, note } (P3.6).
+export const emptyRun = () => ({ status: null, plan: null, steps: [], tools: {}, approvals: {}, final: null, errors: [], ended: false, lastSeq: 0 });
 
 const withStep = (steps, stepN, change) => {
   const index = steps.findIndex((s) => s.stepN === stepN);
@@ -104,6 +105,14 @@ export function reduceRunEvent(state, name, data) {
     case 'tool_result': return {
       ...next,
       tools: { ...next.tools, [data.toolCallId]: { ...next.tools[data.toolCallId], ...data, done: true } },
+    };
+    case 'approval_request': return {
+      ...next,
+      approvals: { ...next.approvals, [data.approvalId]: { ...next.approvals[data.approvalId], ...data, status: next.approvals[data.approvalId]?.status ?? 'pending' } },
+    };
+    case 'approval_resolved': return {
+      ...next,
+      approvals: { ...next.approvals, [data.approvalId]: { ...next.approvals[data.approvalId], decision: data.decision, note: data.note, resolvedBy: data.resolvedBy, status: 'resolved' } },
     };
     case 'final': return { ...next, final: data };
     case 'error': return { ...next, errors: [...next.errors, data] };
@@ -135,6 +144,7 @@ const STATUS = {
   queued: ['Waiting', 'active'],
   planning: ['Planning', 'active'],
   running: ['Running', 'active'],
+  waiting: ['Waiting for you', 'warn'],
   finished: ['Finished', 'good'],
   blocked: ['Blocked', 'warn'],
   no_tool_call: ['Stopped: no tool call', 'warn'],

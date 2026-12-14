@@ -7,6 +7,8 @@ import {
   emptyRun, followRun, formatDuration, formatTokens, isActive, prettyResult, reduceRunEvent,
 } from '../lib/runs.js';
 import StatusChip from './StatusChip.jsx';
+import ApprovalCard, { ApprovalOutcome } from './ApprovalCard.jsx';
+import AuditView from './AuditView.jsx';
 
 const elapsed = (meta, now) => {
   if (!meta?.started_at) return null;
@@ -14,13 +16,14 @@ const elapsed = (meta, now) => {
   return end - Date.parse(meta.started_at);
 };
 
-function ToolCall({ tool, open, flash, onToggle }) {
+function ToolCall({ tool, open, flash, onToggle, approval }) {
   const failed = tool.done && !tool.ok;
   return (
     <div
       id={`tool-${tool.toolCallId}`}
       className={`rounded-lg border bg-[#0a0e14] transition-shadow ${flash ? 'border-[#22d3ee] shadow-cyan' : 'border-[#1f2933]'}`}
     >
+      {approval ? <div className="border-b border-[#1f2933] px-3 py-1"><ApprovalOutcome approval={approval} /></div> : null}
       <button type="button" onClick={onToggle} className="flex w-full items-start gap-2 px-3 py-2 text-left" aria-expanded={open}>
         <span className={`mt-0.5 text-xs ${failed ? 'text-[#f87171]' : tool.done ? 'text-[#4ade80]' : 'text-[#67e8f9]'}`} aria-hidden="true">
           {failed ? '✕' : tool.done ? '✓' : '…'}
@@ -47,7 +50,7 @@ function ToolCall({ tool, open, flash, onToggle }) {
 }
 
 // finishedHere: this step called finish (finish writes no tool row; its arguments are the Result below).
-function Step({ step, tools, open, flash, onToggle, finishedHere }) {
+function Step({ step, tools, open, flash, onToggle, finishedHere, approvalFor }) {
   return (
     <li className="relative pl-6">
       <span className="absolute left-0 top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#374151] bg-[#0f1419] text-[9px] text-[#9ca3af]">
@@ -64,7 +67,7 @@ function Step({ step, tools, open, flash, onToggle, finishedHere }) {
       {step.toolIds.length ? (
         <div className="mt-2 space-y-2">
           {step.toolIds.map((id) => (
-            <ToolCall key={id} tool={tools[id]} open={Boolean(open[id])} flash={flash === id} onToggle={() => onToggle(id)} />
+            <ToolCall key={id} tool={tools[id]} open={Boolean(open[id])} flash={flash === id} onToggle={() => onToggle(id)} approval={approvalFor(id)} />
           ))}
         </div>
       ) : null}
@@ -85,6 +88,7 @@ export default function RunTimeline({ runId, onChanged }) {
   const [flash, setFlash] = useState(null);
   const [now, setNow] = useState(() => Date.now());
   const [cancelError, setCancelError] = useState(null);
+  const [showAudit, setShowAudit] = useState(false);
   const flashTimer = useRef(null);
 
   useEffect(() => {
@@ -143,6 +147,9 @@ export default function RunTimeline({ runId, onChanged }) {
   const final = state.final;
   const finished = status === 'finished';
   const tokens = meta ? meta.tokens_in + meta.tokens_out : null;
+  const approvals = Object.values(state.approvals);
+  const pendingApprovals = approvals.filter((a) => a.status === 'pending' && isActive(status));
+  const approvalFor = (toolCallId) => approvals.find((a) => a.toolCallId === toolCallId && a.status === 'resolved');
 
   return (
     <section className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
@@ -159,19 +166,41 @@ export default function RunTimeline({ runId, onChanged }) {
             <span className="text-xs text-[#fcd34d]">Connection lost, reconnecting (try {connection.attempt})...</span>
           ) : null}
           {connection.state === 'failed' ? <span className="text-xs text-[#f87171]">{connection.error?.message}</span> : null}
-          {active ? (
+          <span className="ml-auto flex gap-2">
             <button
               type="button"
-              onClick={cancel}
-              className="ml-auto rounded-lg border border-[#7f1d1d] px-3 py-1 text-xs font-medium text-[#fca5a5] hover:bg-[#450a0a]"
+              onClick={() => setShowAudit((v) => !v)}
+              aria-pressed={showAudit}
+              className="rounded-lg border border-[#374151] px-3 py-1 text-xs font-medium text-[#d1d5db] hover:bg-[#0b1120]"
             >
-              Cancel run
+              What did it do
             </button>
-          ) : null}
+            {active ? (
+              <button
+                type="button"
+                onClick={cancel}
+                className="rounded-lg border border-[#7f1d1d] px-3 py-1 text-xs font-medium text-[#fca5a5] hover:bg-[#450a0a]"
+              >
+                Cancel run
+              </button>
+            ) : null}
+          </span>
         </div>
         <h2 className="text-base font-semibold text-[#f3f4f6]">{meta?.goal ?? 'Loading...'}</h2>
         {cancelError ? <p className="text-xs text-[#f87171]">{cancelError}</p> : null}
+        {showAudit ? (
+          <div className="rounded-xl border border-[#1f2933] bg-[#0a0e14] p-3">
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">What did it do (audit log)</h3>
+            <AuditView runId={runId} refreshKey={`${status}-${Object.keys(state.tools).length}-${approvals.length}`} />
+          </div>
+        ) : null}
       </header>
+
+      {pendingApprovals.length ? (
+        <div className="sticky top-0 z-10 mb-6 space-y-3 bg-black/90 py-2 backdrop-blur">
+          {pendingApprovals.map((a) => <ApprovalCard key={a.approvalId} runId={runId} approval={a} now={now} />)}
+        </div>
+      ) : null}
 
       {state.plan ? (
         <div className="mb-6">
@@ -208,6 +237,7 @@ export default function RunTimeline({ runId, onChanged }) {
                 flash={flash}
                 onToggle={toggle}
                 finishedHere={Boolean(final?.finishStatus) && step.stepN === final.stepN - 1}
+                approvalFor={approvalFor}
               />
             ))}
           </ol>

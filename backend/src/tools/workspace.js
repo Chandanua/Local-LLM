@@ -38,14 +38,22 @@ const inside = (root, p) => {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
 
-// Returns the absolute real path, or throws ToolError OUTSIDE_WORKSPACE / DENIED_PATH / SECRET_FILE.
-export function resolveInWorkspace(workspace, p) {
+// P3.6: containment only. { abs, rel } with rel in forward slashes ('.' for the root), or throws OUTSIDE_WORKSPACE.
+// The policy runs this before any rule (book 8.4.2 step 1); resolveInWorkspace adds the secret and folder checks.
+export function locateInWorkspace(workspace, p) {
   if (typeof p !== 'string' || !p.trim()) p = '.';
   const root = realOf(workspace);
   const target = realThroughAncestor(path.resolve(root, p));
   if (!inside(root, target)) {
     throw new ToolError('OUTSIDE_WORKSPACE', `"${p}" is outside the workspace`);
   }
+  return { abs: target, rel: path.relative(root, target).split(path.sep).join('/') || '.' };
+}
+
+// Returns the absolute real path, or throws ToolError OUTSIDE_WORKSPACE / DENIED_PATH / SECRET_FILE.
+export function resolveInWorkspace(workspace, p) {
+  const { abs: target } = locateInWorkspace(workspace, p);
+  const root = realOf(workspace);
   const parts = path.relative(root, target).split(path.sep).filter(Boolean);
   if (parts.some(isSkippedDir)) throw new ToolError('DENIED_PATH', 'node_modules and .git are not readable');
   if (parts.length && isSecretName(parts.at(-1))) {

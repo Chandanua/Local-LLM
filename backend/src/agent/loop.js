@@ -38,9 +38,10 @@ async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, ste
   return [messages[0], { role: 'user', content: `Progress so far: ${reply.message?.content ?? ''}` }, ...messages.slice(-8)];
 }
 
-// run: { id, goal, workspace, mode, seed }. deps: { llm, registry, trace, budget, signal, profile, now }.
-// trace: status(s), plan(plan, reply), model(step, reply, extra), tool(step, toolCallId, call, outcome),
-// final(status, details). Returns the final status.
+// run: { id, goal, workspace, mode, seed }. deps: { llm, registry, trace, budget, signal, profile, now, gate }.
+// trace: status(s), plan(plan, reply), model(step, reply, extra), tool(step, toolCallId, call, outcome, decision),
+// final(status, details). gate({ step, toolCallId, call }) -> { allowed, decision, result?, executed?(outcome, ms) }
+// (P3.6; without it every call runs). Returns the final status.
 export async function runAgent(run, deps) {
   const { llm, registry, trace, signal } = deps;
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
@@ -140,9 +141,19 @@ export async function runAgent(run, deps) {
           const unknownEvidence = call.args.evidence.map((e) => e.tool_result_id).filter((id) => !resultIds.has(id));
           return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence });
         }
-        const outcome = await registry.call(call.name, call.args, { workspace: run.workspace });
+        // P3.6: the policy decides before anything runs; an "ask" waits here for your answer (book 8.4.3).
+        const gate = deps.gate ? await deps.gate({ step, toolCallId, call }) : { allowed: true, decision: 'allow' };
+        if (signal?.aborted) return end('cancelled');
+        let outcome;
+        if (gate.allowed) {
+          const started = Date.now();
+          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal });
+          gate.executed?.(outcome, Date.now() - started);
+        } else {
+          outcome = { ok: false, args: call.args, result: gate.result };
+        }
         resultIds.add(toolCallId);
-        trace.tool(step, toolCallId, call, outcome);
+        trace.tool(step, toolCallId, call, outcome, gate.decision);
         messages.push({ role: 'tool', tool_name: call.name, content: formatResult({ tool_result_id: toolCallId, ...outcome.result }) });
       }
       if (parsed.calls.length > calls.length) {

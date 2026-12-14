@@ -18,7 +18,7 @@ describe('openDb', () => {
   it('applies the migrations to an empty database, in WAL mode with foreign keys on', () => {
     const store = openDb(tempDir());
     try {
-      expect(store.migrationsApplied).toEqual(['003_agent.sql']);
+      expect(store.migrationsApplied).toEqual(['003_agent.sql', '003a_audit_exec.sql']);
       expect(store.tables()).toEqual(expect.arrayContaining(['approvals', 'audit', 'runs', 'schema_migrations', 'steps']));
       expect(store.db.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(store.db.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -33,7 +33,7 @@ describe('openDb', () => {
     const again = openDb(dir);
     try {
       expect(again.migrationsApplied).toEqual([]);
-      expect(again.all('SELECT name FROM schema_migrations')).toEqual([{ name: '003_agent.sql' }]);
+      expect(again.all('SELECT name FROM schema_migrations ORDER BY name')).toEqual([{ name: '003_agent.sql' }, { name: '003a_audit_exec.sql' }]);
     } finally {
       again.close();
     }
@@ -48,6 +48,11 @@ describe('openDb', () => {
       expect(() => store.run("UPDATE audit SET decision = 'deny'")).toThrow(/append-only/);
       expect(() => store.run('DELETE FROM audit')).toThrow(/append-only/);
       expect(store.get('SELECT decision FROM audit').decision).toBe('allow');
+      // P3.6: the execution fields of a row are filled in once, after the tool ran; then the row is frozen.
+      expect(() => store.run('UPDATE audit SET exit_code = 0, bytes_out = 12, duration_ms = 5')).not.toThrow();
+      expect(() => store.run('UPDATE audit SET duration_ms = 6')).toThrow(/append-only/);
+      expect(() => store.run("UPDATE audit SET exit_code = 1, note = 'x'")).toThrow(/append-only/);
+      expect(store.get('SELECT exit_code, bytes_out, duration_ms FROM audit')).toEqual({ exit_code: 0, bytes_out: 12, duration_ms: 5 });
     } finally {
       store.close();
     }

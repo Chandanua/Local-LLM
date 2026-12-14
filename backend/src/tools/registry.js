@@ -9,11 +9,12 @@ export const RESULT_CAP = 8000; // characters of JSON per tool result (book 8.1.
 // Tools each mode may see (book 8.4.1 modes.exposeTools). Until the policy file (P3.6) only read-only tools exist.
 const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*'], auto: ['*'] };
 
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', execute }) {
+// preview(args, ctx) is optional (P3.6): the text an approval card shows, e.g. a unified diff for a write.
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', execute, preview }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, execute });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, execute, preview });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -40,24 +41,43 @@ export function formatResult(result) {
 
 export const errorResult = (code, message, extra = {}) => ({ error: { code, message, ...extra } });
 
-export function createRegistry(tools = []) {
+// P3.6: exposeFor(mode) -> list of names or patterns ("*", "browser_*"); the app passes the live policy's modes.
+const matchesName = (pattern, name) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name);
+
+export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mode] ?? MODE_TOOLS.plan } = {}) {
   const byName = new Map(tools.map((t) => [t.name, t]));
 
   const exposed = (mode) => {
-    const names = MODE_TOOLS[mode] ?? MODE_TOOLS.plan;
-    return [...byName.values()].filter((t) => names.includes('*') || names.includes(t.name));
+    const names = exposeFor(mode) ?? [];
+    return [...byName.values()].filter((t) => names.some((p) => matchesName(p, t.name)));
   };
 
   return {
     get: (name) => byName.get(name),
     names: () => [...byName.keys()],
     isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
+    pathArgsOf: (name) => byName.get(name)?.pathArgs ?? [],
     // Ollama tool definitions for a mode: { type: 'function', function: { name, description, parameters } }.
     schemas: (mode = 'plan') => exposed(mode).map((t) => ({
       type: 'function',
       function: { name: t.name, description: t.description, parameters: parametersOf(t.inputSchema) },
     })),
     exposedIn: (mode, name) => exposed(mode).some((t) => t.name === name),
+
+    // P3.6: what an approval card shows. The tool's own preview (a diff for writes, the command and folder for
+    // shell), or else the tool name and its arguments. Paths are resolved exactly as call() resolves them.
+    async preview(name, rawArgs, ctx) {
+      const tool = byName.get(name);
+      const fallback = `${name} ${JSON.stringify(rawArgs ?? {}, null, 2)}`;
+      if (!tool?.preview) return fallback;
+      const parsed = tool.inputSchema.safeParse(rawArgs ?? {});
+      if (!parsed.success) return fallback;
+      const args = { ...parsed.data };
+      for (const key of tool.pathArgs) {
+        if (args[key] !== undefined || key === 'path') args[`${key}Abs`] = resolveInWorkspace(ctx.workspace, args[key] ?? '.');
+      }
+      return tool.preview(args, ctx);
+    },
 
     // Validates and runs one call. Returns { ok, result, args } where result is a plain object.
     async call(name, rawArgs, ctx) {

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "rules": [
+    { "id": "deny-secrets", "tools": ["*"], "pathGlobs": ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*"], "decision": "deny", "reason": "secrets never reach the model" },
+    { "id": "deny-secrets-shell", "tools": ["run_shell"], "commandRegex": "(^|[\\s/'\"=<>])(\\.env(\\.[\\w.-]+)?|[\\w.-]+\\.(pem|key)|id_rsa[\\w.-]*)(?=$|[\\s'\";|&<>])", "decision": "deny", "reason": "secrets never reach the model" },
+    { "id": "deny-git-destructive", "tools": ["run_shell"], "commandRegex": "git\\s+(push\\b[^;&|\\n]*\\s(--force(-with-lease)?|-f)\\b|reset\\s+--hard|clean\\s+-[a-zA-Z]*f|branch\\s+-D)", "decision": "deny", "reason": "destructive git commands are for you, not the agent" },
+    { "id": "deny-rm-wide", "tools": ["run_shell"], "commandRegex": "\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*\\s+(/|~|\\.\\.|/mnt/[a-z]/?)(\\s|$)", "decision": "deny", "reason": "removing a whole drive or home folder" },
+    { "id": "deny-network-install", "tools": ["run_shell"], "commandRegex": "\\b(curl|wget|pip\\s+install|npm\\s+install\\s+-g)\\b", "decision": "deny", "reason": "no downloads or global installs from the agent" },
+    { "id": "allow-read", "tools": ["read_file", "list_dir", "grep", "memory_search", "search_workspace"], "pathGlobs": ["**"], "decision": "allow" },
+    { "id": "allow-finish", "tools": ["finish"], "decision": "allow" },
+    { "id": "allow-verify", "tools": ["run_shell"], "commandRegex": "^(npm (test|run (lint|build|test:[\\w-]+))( --silent)?|npx (vitest|tsc|eslint)\\b[^;&|`$<>()\\n]*|node --check [^;&|`$<>()\\n]*)$", "decision": "allow" },
+    { "id": "ask-writes", "tools": ["write_file", "apply_patch"], "pathGlobs": ["**"], "decision": "ask" },
+    { "id": "ask-browser", "tools": ["browser_*"], "decision": "ask" }
+  ],
+  "defaults": { "unmatched": "ask", "approvalTimeoutSec": 300 },
+  "modes": {
+    "plan": { "exposeTools": ["read_file", "list_dir", "grep", "memory_search", "search_workspace", "finish"] },
+    "act": { "exposeTools": ["*"] },
+    "auto": { "exposeTools": ["*"], "askBecomesAllowFor": ["write_file", "apply_patch"], "maxMinutes": 30 }
+  }
+}

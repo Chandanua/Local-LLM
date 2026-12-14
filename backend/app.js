@@ -33,6 +33,8 @@ import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
+import { createPolicyStore } from './src/permissions/policy.js';
+import { USER_DECISIONS } from './src/permissions/approvals.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -192,11 +194,14 @@ export function createApp(config) {
   // P3.1: SQLite for agent runs, steps, audit and approvals (chats move in with P4).
   const db = openDb(DATA_DIR);
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
-  // P3.3: agent runs. Only read-only tools exist until the policy file (P3.6).
+  // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
+  // come from the same file.
   const AGENT_MODEL = config.agentModel;
+  const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   const runs = createRunService({
     store: db,
-    registry: createRegistry(READ_ONLY_TOOLS),
+    registry: createRegistry(READ_ONLY_TOOLS, { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
+    policy,
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     llmFor: () => createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS }),
@@ -1005,7 +1010,7 @@ export function createApp(config) {
     const goal = typeof body.goal === 'string' ? body.goal.trim() : '';
     if (!goal || goal.length > 4000) return sendError(res, 400, 'BAD_REQUEST', 'goal must be text of 1 to 4000 characters');
     const mode = body.mode ?? 'plan';
-    if (!['plan', 'act'].includes(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be plan or act');
+    if (!['plan', 'act', 'auto'].includes(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be plan, act or auto');
     if (body.chatId != null && !isUuid(body.chatId)) return sendError(res, 400, 'BAD_REQUEST', 'chatId must be a chat id');
     if (!config.workspaces.length) {
       return sendError(res, 409, 'NO_WORKSPACE', 'No workspace is set up. Add WORKSPACES to backend/.env and restart.');
@@ -1021,7 +1026,33 @@ export function createApp(config) {
 
   // P3.4: what the Runs view offers: the folders from WORKSPACES, the modes and the agent model.
   app.get('/api/workspaces', (req, res) => {
-    res.json({ workspaces: config.workspaces, modes: ['plan', 'act'], agentModel: AGENT_MODEL });
+    const pol = policy.get();
+    res.json({
+      workspaces: config.workspaces,
+      modes: ['plan', 'act', 'auto'],
+      agentModel: AGENT_MODEL,
+      policy: { version: pol.version, approvalTimeoutSec: pol.defaults.approvalTimeoutSec, autoMaxMinutes: pol.modes.auto.maxMinutes, error: policy.lastError() },
+    });
+  });
+
+  // P3.6 (book 8.4.3): your answer to an approval card: allow, allow_run (this tool and path or command for the rest
+  // of the run) or deny, with an optional note the model sees.
+  app.post('/api/runs/:id/approve', (req, res) => {
+    const { approvalId, decision, note } = req.body ?? {};
+    if (!isUuid(req.params.id) || !isUuid(approvalId)) return sendError(res, 404, 'NOT_FOUND', 'No such approval');
+    if (!USER_DECISIONS.includes(decision)) return sendError(res, 400, 'BAD_REQUEST', `decision must be one of ${USER_DECISIONS.join(', ')}`);
+    if (note != null && (typeof note !== 'string' || note.length > 1000)) return sendError(res, 400, 'BAD_REQUEST', 'note must be text of at most 1000 characters');
+    const result = runs.answer(req.params.id, approvalId, decision, note?.trim() || null);
+    if (!result.ok && result.status === 'unknown') return sendError(res, 404, 'NOT_FOUND', 'No such approval');
+    if (!result.ok) return sendError(res, 409, 'NOT_PENDING', `This approval is already ${result.status}`);
+    return res.json({ approvalId, decision });
+  });
+
+  // P3.6 (book 8.4.4): "What did it do": every decision of a run, in order.
+  app.get('/api/runs/:id/audit', (req, res) => {
+    const rows = isUuid(req.params.id) ? runs.audit(req.params.id) : null;
+    if (!rows) return sendError(res, 404, 'NOT_FOUND', 'No such run');
+    return res.json({ audit: rows.map((r) => ({ ...r, args: JSON.parse(r.args_json), args_json: undefined })) });
   });
 
   app.get('/api/runs', (req, res) => {
@@ -1088,6 +1119,7 @@ export function createApp(config) {
   app.locals.shutdown = async () => {
     await ocr.shutdown();
     await runs.shutdown(); // every run writes its final row before the db closes
+    policy.close();
     db.close();
   };
   return app;

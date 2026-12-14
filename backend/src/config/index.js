@@ -1,4 +1,8 @@
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+// backend/policy.json (P3.6), next to package.json.
+const DEFAULT_POLICY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'policy.json');
 
 // One place that reads and validates every setting (audit M29, M30, L26; H1 for HOST).
 // Invalid values throw an Error that names the variable. The token value is never put in a message.
@@ -133,6 +137,8 @@ export function loadConfig(env = process.env) {
     agentMaxSteps: int(env, 'AGENT_MAX_STEPS', 25, { max: 200 }),
     agentMaxMinutes: int(env, 'AGENT_MAX_MINUTES', 20, { max: 240 }),
     agentMaxTokens: int(env, 'AGENT_MAX_TOKENS', 300000, { min: 1000 }),
+    // P3.6: the permission policy (book 8.4.1). Re-read on change; a bad edit keeps the previous policy.
+    policyFile: path.resolve(str(env, 'POLICY_FILE', DEFAULT_POLICY_FILE)),
   };
   return Object.freeze(cfg);
 }

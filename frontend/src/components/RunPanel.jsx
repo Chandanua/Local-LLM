@@ -64,8 +64,11 @@ export default function RunPanel({ info, runs, selectedRunId, onStart, onSelect,
             </select>
           </label>
         </div>
-        <p className="text-[11px] text-[#6b7280]">
-          Read-only for now: the agent can list, read and search files, never change them.
+        <p className={`text-[11px] ${mode === 'auto' ? 'text-[#fcd34d]' : 'text-[#6b7280]'}`}>
+          {mode === 'plan' ? 'Plan: it can only look (list, read and search files).' : null}
+          {mode === 'act' ? 'Act: it can also change files and run commands, and asks you before each one.' : null}
+          {mode === 'auto' ? `Auto: file changes go through without asking for ${info?.policy?.autoMaxMinutes ?? 30} minutes; commands still ask.` : null}
+          {' Secrets (.env, keys) and anything outside the workspace are always blocked.'}
           {info?.agentModel ? ` Model: ${info.agentModel}.` : ''}
         </p>
         {error ? <p className="text-xs text-[#f87171]">{error}</p> : null}

@@ -1,21 +1,28 @@
-// P3.3 (book 4.3.5, 8.12.1): runs live in SQLite. Every model call and tool call is a row in steps, every tool
-// call also an audit row, and every row is also an SSE event (with runId and stepN). A late subscriber first gets
-// the past events rebuilt from the steps table, then the live ones. Runs execute one at a time (one GPU).
+// P3.3 (book 4.3.5, 8.12.1): runs live in SQLite. Every model call and tool call is a row in steps, and every row is
+// also an SSE event (with runId, stepN and seq). A late subscriber first gets the past events rebuilt from the steps
+// table, then the live ones. Runs execute one at a time (one GPU).
+// P3.6 (book 8.4): before a tool runs, the policy decides; the audit row is written first; an "ask" becomes an
+// approval card (approval_request / approval_resolved events) and the run waits for your answer.
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent } from './loop.js';
+import { decide, scopeRule } from '../permissions/policy.js';
+import { createApprovals } from '../permissions/approvals.js';
+import { createAudit } from '../permissions/audit.js';
 
 const now = () => new Date().toISOString();
-const ACTIVE = new Set(['queued', 'planning', 'running']);
+export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
 const clip = (text, max = 32 * 1024) => (text.length <= max ? text : JSON.stringify({ truncated: true, partial: text.slice(0, max - 60) }));
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
+const HINT = 'Choose another approach, or call finish with status "blocked" and say what is needed.';
 
 // One line a person can read in the timeline (the full result stays in the trace).
 export function summarizeResult(tool, result) {
-  if (result?.error) return `${result.error.code}: ${result.error.message}`;
+  if (result?.error) return typeof result.error === 'string' ? `${result.error}${result.rule ? ` (${result.rule})` : ''}` : `${result.error.code}: ${result.error.message}`;
   if (tool === 'list_dir') return `${result.entries?.length ?? 0} of ${result.total ?? 0} entries in ${result.path}`;
   if (tool === 'read_file') return `${result.path} lines ${result.startLine}-${result.endLine} of ${result.totalLines}`;
   if (tool === 'grep') return `${result.results?.length ?? 0} matches in ${result.filesScanned ?? 0} files`;
+  if (result?.summary) return String(result.summary);
   return 'done';
 }
 
@@ -34,24 +41,33 @@ function eventsOf(runId, row) {
       ['tool_call', { ...base, toolCallId: data.toolCallId, tool: row.tool, args: parse(row.args_json), decision: row.decision }],
       ['tool_result', { ...base, toolCallId: data.toolCallId, ok: data.ok, summary: data.summary, truncated: Boolean(data.result?.truncated), result: data.result }],
     ];
+    case 'approval': {
+      const { phase, ...rest } = data;
+      return [[phase === 'resolved' ? 'approval_resolved' : 'approval_request', { ...base, ...rest }]];
+    }
     case 'final': return [['final', { ...base, ...data }]];
     case 'error': return [['error', { ...base, code: data.code, message: row.error }]];
     default: return [];
   }
 }
 
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile }) {
+// policy: { get() } (the live policy store). registry needs pathArgsOf and preview (P3.6).
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy }) {
   const emitters = new Map();
   const controllers = new Map();
+  const runRules = new Map(); // runId -> "Allow for this run" scopes
+  const audit = createAudit(store);
   let queue = Promise.resolve();
 
   // A run that was queued or running when the server stopped can never finish: close it with a named reason.
-  for (const { id } of store.all(`SELECT id FROM runs WHERE status IN ('queued', 'planning', 'running')`)) {
+  for (const { id } of store.all(`SELECT id FROM runs WHERE status IN ('queued', 'planning', 'running', 'waiting')`)) {
     const { n } = store.get('SELECT COALESCE(MAX(n), 0) AS n FROM steps WHERE run_id = ?', id);
     store.run(`INSERT INTO steps (run_id, n, kind, result_json, error, created_at) VALUES (?, ?, 'error', ?, ?, ?)`,
       id, n + 1, JSON.stringify({ code: 'SERVER_STOPPED' }), 'the server stopped while this run was active', now());
     store.run(`UPDATE runs SET status = 'cancelled', ended_at = ? WHERE id = ?`, now(), id);
   }
+  store.run(`UPDATE approvals SET status = 'expired', decision = 'deny', note = 'the server stopped', resolved_at = ?
+    WHERE status = 'pending'`, now());
 
   const emitterOf = (id) => {
     if (!emitters.has(id)) emitters.set(id, new EventEmitter().setMaxListeners(50));
@@ -75,10 +91,72 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     for (const [event, data] of eventsOf(runId, row)) emit(runId, event, data);
   };
 
-  const setStatus = (id, status, extra = '') => {
-    store.run(`UPDATE runs SET status = ?${extra} WHERE id = ?`, status, id);
+  const setStatus = (id, status) => {
+    store.run('UPDATE runs SET status = ? WHERE id = ?', status, id);
     emit(id, 'status', { runId: id, status });
   };
+
+  const approvals = createApprovals({
+    store,
+    onRequest: (a) => {
+      insertStep(a.runId, a.stepN, { kind: 'approval', tool: a.tool, result: { phase: 'request', ...a } });
+      setStatus(a.runId, 'waiting');
+    },
+    onResolve: (o) => {
+      insertStep(o.runId, o.stepN, { kind: 'approval', decision: o.decision, result: { phase: 'resolved', ...o } });
+      if (!controllers.get(o.runId)?.signal.aborted) setStatus(o.runId, 'running');
+    },
+  });
+
+  // The decision for one tool call (book 8.4.2-8.4.4). The audit row is always written before the tool runs.
+  function gateFor(run, signal) {
+    return async ({ step, toolCallId, call }) => {
+      const pol = policy.get();
+      const rules = runRules.get(run.id) ?? [];
+      let d;
+      try {
+        d = decide(pol, call, run, { pathArgsOf: registry.pathArgsOf, runRules: rules });
+      } catch (err) {
+        d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
+      }
+      const auditArgs = { ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) };
+      const base = { runId: run.id, stepN: step, toolCallId, tool: call.name, args: auditArgs, mode: run.mode, ruleId: d.ruleId };
+      const allowed = (auditId, decision) => ({
+        allowed: true,
+        decision,
+        executed: (outcome, durationMs) => audit.executed(auditId, {
+          durationMs, bytesOut: JSON.stringify(outcome.result ?? {}).length, exitCode: outcome.result?.exitCode ?? null,
+        }),
+      });
+
+      if (d.decision === 'allow') {
+        const converted = d.resolvedBy !== 'policy';
+        const id = audit.record({ ...base, decision: converted ? 'ask' : 'allow', resolution: converted ? 'allow' : null, resolvedBy: d.resolvedBy, note: converted ? d.reason : null });
+        return allowed(id, d.resolvedBy === 'auto_mode' ? 'allowed (auto mode)' : d.resolvedBy === 'user' ? 'allowed (this run)' : 'allow');
+      }
+      if (d.decision === 'deny') {
+        audit.record({ ...base, decision: 'deny', resolvedBy: 'policy', note: d.reason });
+        return { allowed: false, decision: 'deny', result: { error: 'denied by policy', rule: d.ruleId, reason: d.reason ?? undefined, hint: HINT } };
+      }
+
+      const preview = await registry.preview(call.name, call.args, { workspace: run.workspace }).catch((err) => `preview failed: ${err.message}`);
+      const answer = await approvals.request({
+        runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId,
+        timeoutSec: pol.defaults.approvalTimeoutSec,
+      }, { signal });
+      const id = audit.record({ ...base, decision: 'ask', resolution: answer.decision, resolvedBy: answer.resolvedBy, note: answer.note });
+      if (answer.decision === 'allow' || answer.decision === 'allow_run') {
+        if (answer.decision === 'allow_run') runRules.set(run.id, [...rules, scopeRule(call, d.located)]);
+        return allowed(id, answer.decision === 'allow_run' ? 'approved for this run' : 'approved');
+      }
+      const timedOut = answer.decision === 'timeout';
+      return {
+        allowed: false,
+        decision: timedOut ? 'timeout' : 'rejected',
+        result: { error: timedOut ? 'approval timed out' : 'denied by the user', note: answer.note ?? undefined, hint: HINT },
+      };
+    };
+  }
 
   function traceFor(run) {
     let lastStep = 0;
@@ -95,12 +173,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         });
         store.run('UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE id = ?', reply?.prompt_eval_count ?? 0, reply?.eval_count ?? 0, run.id);
       },
-      tool: (step, toolCallId, call, outcome) => {
+      tool: (step, toolCallId, call, outcome, decision = 'allow') => {
         const summary = summarizeResult(call.name, outcome.result);
-        insertStep(run.id, step, { kind: 'tool', tool: call.name, args: call.args, decision: 'allow', result: { toolCallId, ok: outcome.ok && !outcome.result?.error, summary, result: outcome.result } });
-        // Read-only tools are allowed by default until the policy file (P3.6); the audit row records that.
-        store.run(`INSERT INTO audit (ts, run_id, step_n, tool_call_id, tool, args_json, mode, rule_id, decision, resolved_by, note)
-          VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'allow', 'policy', ?)`, now(), run.id, step, toolCallId, call.name, JSON.stringify(outcome.args ?? call.args), run.mode, summary);
+        insertStep(run.id, step, { kind: 'tool', tool: call.name, args: call.args, decision, result: { toolCallId, ok: outcome.ok && !outcome.result?.error, summary, result: outcome.result } });
       },
       final: (status, details) => {
         const final = {
@@ -120,6 +195,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         emit(run.id, 'status', { runId: run.id, status });
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
+        runRules.delete(run.id);
       },
     };
   }
@@ -130,14 +206,17 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
-        VALUES (?, ?, ?, ?, 'local', ?, ?, 0, 'queued', ?)`, id, chatId, goal, mode, model, promptVersion, now());
+        VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'queued', ?)`, id, chatId, goal, mode, model, promptVersion, policy.get().version, now());
       const controller = new AbortController();
       controllers.set(id, controller);
       const run = { id, goal, workspace, mode, seed };
       queue = queue.then(async () => {
         if (controller.signal.aborted) return traceFor(run).final('cancelled', {});
+        run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         try {
-          await runAgent(run, { llm: llmFor(), registry, trace: traceFor(run), budget, signal: controller.signal, profile: profile?.() });
+          await runAgent(run, {
+            llm: llmFor(), registry, trace: traceFor(run), budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal),
+          });
         } catch (err) {
           traceFor(run).final('provider_error', { error: err?.message ?? String(err) });
         } finally {
@@ -158,6 +237,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         ? store.all('SELECT * FROM runs WHERE status = ? ORDER BY started_at DESC LIMIT ?', status, limit)
         : store.all('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?', limit);
     },
+
+    // The "What did it do" view: every decision, in order (book 8.4.4).
+    audit: (id) => (store.get('SELECT id FROM runs WHERE id = ?', id) ? audit.forRun(id) : null),
+
+    // Your answer to an approval card. { ok } or { ok: false, status: 'unknown' | 'resolved' | 'expired' }.
+    answer: (runId, approvalId, decision, note) => approvals.answer(runId, approvalId, decision, note),
 
     // Past events first (rebuilt from the steps table, only rows after `after` when given), then live ones.
     // onEvent(name, data); returns unsubscribe. onEnd() is called once the run has ended (at once if it already had).
