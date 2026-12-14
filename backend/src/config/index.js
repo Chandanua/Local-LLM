@@ -144,6 +144,9 @@ export function loadConfig(env = process.env) {
     // commands and checks there as WSL_USER; its branches come from and go back to AGENT_SOURCE_REPO.
     wslDistro: str(env, 'WSL_DISTRO', 'LocalLLM-Agent'),
     wslUser: str(env, 'WSL_USER', 'agent'),
+    // The one Windows folder the sandbox sees, and where it appears inside Linux (tools/agent-sandbox/setup.ps1).
+    agentWsWindows: str(env, 'AGENT_WS_WINDOWS', 'E:\\AgentWS'),
+    agentWsLinux: str(env, 'AGENT_WS_LINUX', '/home/agent/ws'),
     agentSourceRepo: path.resolve(str(env, 'AGENT_SOURCE_REPO', DEFAULT_REPO)),
     // The book says main; here main only holds real-world-tested code and is far behind, so the agent starts from
     // the branch where the work happens. Agent branches never touch main.

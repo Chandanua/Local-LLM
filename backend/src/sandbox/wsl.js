@@ -124,17 +124,52 @@ export function runInWsl(command, opts = {}, { spawnImpl = spawn } = {}) {
   });
 }
 
-// One sandbox per agent workspace: a \\wsl.localhost path inside the configured distro. Anything else has none
-// (run_shell then explains why, and verification cannot run).
-export function createSandbox(workspace, { distro, user, home, run = runInWsl } = {}) {
-  const unc = parseWslUnc(workspace);
-  if (!unc || !distro || !user || unc.distro.toLowerCase() !== distro.toLowerCase()) return null;
+// The part of `p` below `base` (Windows paths, any letter case), or null when p is not inside base.
+function windowsRel(p, base) {
+  if (!/^[A-Za-z]:/.test(String(p ?? '')) || !/^[A-Za-z]:/.test(String(base ?? ''))) return null;
+  const rel = path.win32.relative(path.win32.resolve(base), path.win32.resolve(p));
+  return rel === '' || (!rel.startsWith('..') && !path.win32.isAbsolute(rel)) ? rel : null;
+}
+function linuxRel(p, base) {
+  const rel = path.posix.relative(base, p);
+  return rel === '' || (!rel.startsWith('..') && !path.posix.isAbsolute(rel)) ? rel : null;
+}
+
+// One sandbox per agent workspace. mounts: [{ windows: 'E:\\AgentWS', linux: '/home/agent/ws' }] are the Windows
+// folders the distro sees (setup.ps1 mounts exactly one); a workspace inside one runs its commands at the matching
+// Linux path, and files move through <mount>/.transfer. A \\wsl.localhost workspace of the distro also works.
+// Anything else has no sandbox (run_shell then explains why, and verification cannot run).
+export function createSandbox(workspace, { distro, user, home, mounts = [], run = runInWsl } = {}) {
+  if (!distro || !user) return null;
   const homeDir = home ?? `/home/${user}`;
-  const root = unc.linux;
+  const toLinux = (p) => {
+    for (const m of mounts) {
+      const rel = windowsRel(p, m.windows);
+      if (rel !== null) return path.posix.join(m.linux, ...rel.split(/[\\/]+/).filter(Boolean));
+    }
+    return toLinuxPath(p, distro);
+  };
+  const toWindows = (linuxPath) => {
+    for (const m of mounts) {
+      const rel = linuxRel(linuxPath, m.linux);
+      if (rel !== null) return path.win32.join(m.windows, ...rel.split('/').filter(Boolean));
+    }
+    return toWslUnc(linuxPath, distro);
+  };
+  let root;
+  let transfer;
+  const unc = parseWslUnc(workspace);
+  if (unc) {
+    if (unc.distro.toLowerCase() !== distro.toLowerCase()) return null;
+    root = unc.linux;
+  } else {
+    const mount = mounts.find((m) => windowsRel(workspace, m.windows) !== null);
+    if (!mount) return null;
+    root = toLinux(workspace);
+    transfer = path.posix.join(mount.linux, '.transfer');
+  }
   return {
-    distro, user, home: homeDir, root,
-    toLinux: (p) => toLinuxPath(p, distro),
-    toWindows: (linuxPath) => toWslUnc(linuxPath, distro),
+    distro, user, home: homeDir, root, transfer, toLinux, toWindows,
     exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts }),
   };
 }

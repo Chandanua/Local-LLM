@@ -215,7 +215,9 @@ export function createApp(config) {
     // P3.8: so does run_shell; it runs only in the agent sandbox.
     registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
     policy,
-    sandboxFor: (workspace) => createSandbox(workspace, { distro: config.wslDistro, user: config.wslUser }),
+    sandboxFor: (workspace) => createSandbox(workspace, {
+      distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
+    }),
     cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,

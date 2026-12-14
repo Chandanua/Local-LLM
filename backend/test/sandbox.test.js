@@ -114,6 +114,31 @@ describe('WSL command construction (book 8.5.2)', () => {
   });
 });
 
+describe('the one mounted folder (E:\\AgentWS -> /home/agent/ws)', () => {
+  const mounts = [{ windows: 'E:\\AgentWS', linux: '/home/agent/ws' }];
+  it('a workspace inside it maps both ways (any letter case); nothing outside it gets a sandbox', async () => {
+    expect(createSandbox('E:\\Projects\\Local-LLM', { distro: DISTRO, user: 'agent', mounts })).toBeNull();
+    expect(createSandbox('E:\\AgentWSX\\repo', { distro: DISTRO, user: 'agent', mounts })).toBeNull();
+    const seen = [];
+    const sb = createSandbox('e:\\agentws\\Local-LLM', { distro: DISTRO, user: 'agent', mounts, run: async (cmd, opts) => { seen.push(opts.cwd); return {}; } });
+    expect(sb).toMatchObject({ root: '/home/agent/ws/Local-LLM', transfer: '/home/agent/ws/.transfer' });
+    expect(sb.toLinux('E:\\AgentWS\\Local-LLM\\backend\\src')).toBe('/home/agent/ws/Local-LLM/backend/src');
+    expect(sb.toWindows('/home/agent/ws/.transfer/incoming/base.bundle')).toBe('E:\\AgentWS\\.transfer\\incoming\\base.bundle');
+    await sb.exec('ls');
+    expect(seen).toEqual(['/home/agent/ws/Local-LLM']);
+  });
+
+  it('bundles go through E:\\AgentWS\\.transfer, which both sides can reach', async () => {
+    const real = createSandbox('E:\\AgentWS\\Local-LLM', { distro: DISTRO, user: 'agent', mounts, run: async () => ({}) });
+    const sb = fakeSandbox(() => ({}), { transfer: real.transfer, toWindows: real.toWindows, root: real.root });
+    const calls = [];
+    const git = async (args) => { calls.push(args); return { code: 0, stdout: args.includes('rev-parse') ? 'base1\n' : '', stderr: '' }; };
+    await createClone({ sandbox: sb, sourceRepo: 'E:\\Projects\\Local-LLM', git }).prepare('r9');
+    expect(calls.find((a) => a.includes('bundle'))[4]).toBe('E:\\AgentWS\\.transfer\\incoming\\base.bundle');
+    expect(sb.log.map((l) => l.command)).toContain('git fetch -q /home/agent/ws/.transfer/incoming/base.bundle +main:refs/remotes/source/main');
+  });
+});
+
 describe('run_shell (book 8.5.2)', () => {
   let ws;
   beforeAll(() => {

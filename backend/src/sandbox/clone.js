@@ -26,8 +26,9 @@ const tail = (text, n) => String(text ?? '').trim().split('\n').slice(-n).join('
 export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gitOnWindows }) {
   if (!BRANCH_NAME.test(baseBranch)) throw new CloneError(`bad base branch name: ${baseBranch}`);
   const sourceRef = `refs/remotes/source/${baseBranch}`;
-  const inbox = `${sandbox.home}/incoming`;
-  const outbox = `${sandbox.home}/outgoing`;
+  // Bundles go through a folder both sides can reach: <mount>/.transfer (E:\AgentWS\.transfer), else the home.
+  const inbox = `${sandbox.transfer ?? sandbox.home}/incoming`;
+  const outbox = `${sandbox.transfer ?? sandbox.home}/outgoing`;
   const sh = async (command, { what = command, ...opts } = {}) => {
     const r = await sandbox.exec(command, { timeoutSec: 120, ...opts });
     if (r.status !== 'ok') throw new CloneError(`${what} failed in the sandbox (${r.status}): ${tail(r.stderr || r.stdout, 4) || 'no output'}`);
