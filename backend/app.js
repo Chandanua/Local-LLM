@@ -7,7 +7,8 @@ import pdfParse from 'pdf-parse';
 
 import { getHealth } from './src/health.js';
 import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from './src/ollama-errors.js';
-import { createChatStore } from './src/chat-store.js';
+import { createSqlChatStore } from './src/chat/sql-store.js';
+import { importJsonChats } from './src/db/import-json-chats.js';
 import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
@@ -192,11 +193,17 @@ export function createApp(config) {
   const profileStore = createProfileStore(path.join(DATA_DIR, 'memory', 'profile.json'));
   profileStore.ensure();
 
-  const chatStore = createChatStore(CHATS_ROOT, { maxHistory: MAX_HISTORY_MESSAGES });
+  // P3.1: SQLite for agent runs, steps, audit and approvals. P4.1: chats and messages live here too.
+  const db = openDb(DATA_DIR);
+  // P4.1: old JSON chats are imported once and moved to chats\imported (kept). Safe at every start.
+  const imported = importJsonChats(db, CHATS_ROOT);
+  if (imported.imported || imported.tombstones || imported.failed.length) {
+    console.log(`[chats] imported ${imported.imported} JSON chats (${imported.messages} messages) into SQLite; `
+      + `files moved to ${path.join(CHATS_ROOT, 'imported')}${imported.failed.length ? `; NOT imported: ${imported.failed.map((f) => `${f.file} (${f.reason})`).join(', ')}` : ''}`);
+  }
+  const chatStore = createSqlChatStore(db, { maxHistory: MAX_HISTORY_MESSAGES });
   // P2.7: each chat's document index is persisted under <DATA_DIR>/index (survives restarts).
   const indexStore = createIndexStore(path.join(DATA_DIR, 'index'), { model: EMBEDDING_MODEL });
-  // P3.1: SQLite for agent runs, steps, audit and approvals (chats move in with P4).
-  const db = openDb(DATA_DIR);
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
@@ -1131,6 +1138,7 @@ export function createApp(config) {
   });
 
   app.locals.db = db;
+  app.locals.chatStore = chatStore;
   app.locals.runs = runs;
   app.locals.shutdown = async () => {
     await ocr.shutdown();

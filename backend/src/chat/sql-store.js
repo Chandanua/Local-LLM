@@ -1,0 +1,186 @@
+// P4.1 (book 4.4): chats and messages in SQLite, behind the same functions as the old JSON chat store
+// (src/chat-store.js), so the routes do not change. Every function is synchronous (better-sqlite3) and each change
+// is one transaction, so one read-change-write cannot be interrupted by another request. A deleted chat stays
+// deleted (tombstone).
+import crypto from 'crypto';
+import { makeChatTitle } from './title.js';
+import { isUuid } from '../lib/ids.js';
+
+export const NEW_TITLE = 'New chat';
+const MESSAGE_FIELDS = new Set(['id', 'role', 'content', 'meta', 'createdAt']);
+const CHAT_FIELDS = new Set(['id', 'title', 'messages', 'summary', 'createdAt', 'updatedAt']);
+const json = (v) => (v === undefined || v === null ? null : JSON.stringify(v));
+const parse = (text) => (text ? JSON.parse(text) : undefined);
+const now = () => new Date().toISOString();
+
+// The parts of an object that have no column of their own, or null.
+export function extrasOf(obj, known) {
+  const rest = Object.fromEntries(Object.entries(obj ?? {}).filter(([k]) => !known.has(k)));
+  return Object.keys(rest).length ? rest : null;
+}
+export const chatExtras = (chat) => extrasOf(chat, CHAT_FIELDS);
+export const messageExtras = (message) => extrasOf(message, MESSAGE_FIELDS);
+
+function badId() {
+  return Object.assign(new Error('Invalid chat id'), { status: 400, code: 'BAD_REQUEST', expose: true });
+}
+
+export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
+  const checkId = (id) => { if (!isUuid(String(id))) throw badId(); };
+
+  const toMessage = (row) => ({
+    ...parse(row.extra),
+    id: row.id,
+    role: row.role,
+    content: row.content,
+    createdAt: row.created_at,
+    ...(row.meta ? { meta: JSON.parse(row.meta) } : {}),
+  });
+  const messagesOf = (id) => store.all('SELECT * FROM messages WHERE chat_id = ? ORDER BY pos', id).map(toMessage);
+  const toChat = (row, messages) => ({
+    ...parse(row.extra),
+    id: row.id,
+    title: row.title,
+    messages,
+    ...(row.summary ? { summary: JSON.parse(row.summary) } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+  const isDeleted = (id) => Boolean(store.get('SELECT 1 FROM chat_tombstones WHERE id = ?', String(id)));
+
+  // null when there is no such chat (or it was deleted).
+  function load(id) {
+    checkId(id);
+    const row = store.get('SELECT * FROM chats WHERE id = ?', id);
+    return row ? toChat(row, messagesOf(id)) : null;
+  }
+
+  const touch = (id) => {
+    const at = now();
+    store.run('UPDATE chats SET updated_at = ? WHERE id = ?', at, id);
+    return at;
+  };
+
+  // Newest first, each with its messages (the sidebar shows the last one).
+  function list() {
+    return store.all('SELECT * FROM chats ORDER BY updated_at DESC').map((row) => toChat(row, messagesOf(row.id)));
+  }
+
+  function create() {
+    const id = crypto.randomUUID();
+    const at = now();
+    store.run('INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)', id, NEW_TITLE, at, at);
+    return load(id);
+  }
+
+  function rename(id, title) {
+    checkId(id);
+    return store.tx(() => {
+      if (!store.run('UPDATE chats SET title = ?, updated_at = ? WHERE id = ?', title, now(), id).changes) return null;
+      return load(id);
+    });
+  }
+
+  function remove(id) {
+    checkId(id);
+    store.tx(() => {
+      store.run('INSERT OR IGNORE INTO chat_tombstones (id, deleted_at) VALUES (?, ?)', id, now());
+      store.run('DELETE FROM chats WHERE id = ?', id); // messages go with it (ON DELETE CASCADE)
+    });
+  }
+
+  // What the model sees: earlier answered turns only.
+  function historyOf(messages) {
+    return messages
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content && !m.meta?.failed)
+      .map((m) => ({ id: m.id, role: m.role, content: m.content }))
+      .slice(-maxHistory);
+  }
+
+  const withoutFailure = (meta) => {
+    if (!meta) return null;
+    const { failed, errorCode, ...rest } = meta; // eslint-disable-line no-unused-vars
+    return Object.keys(rest).length ? rest : null;
+  };
+  const setMeta = (chatId, messageId, meta) => store.run('UPDATE messages SET meta = ? WHERE chat_id = ? AND id = ?', json(meta), chatId, messageId);
+  const insertMessage = (chatId, pos, message) => store.run(
+    'INSERT INTO messages (chat_id, id, pos, role, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    chatId, message.id, pos, message.role, message.content, json(message.meta), message.createdAt,
+  );
+  const newMessage = (role, content, meta) => ({ id: crypto.randomUUID(), role, content, createdAt: now(), ...(meta ? { meta } : {}) });
+
+  // Step 1 of a turn: the user's message is stored before the model is called. null when the chat does not exist.
+  // meta (optional): e.g. { attachments: [{ fileId, name }] } for files sent with this turn (P2.7).
+  function addUserMessage(id, content, meta) {
+    checkId(id);
+    return store.tx(() => {
+      const chat = load(id);
+      if (!chat) return null;
+      const messages = chat.messages;
+      const last = messages.at(-1);
+      let messageId;
+      let history;
+      if (last?.role === 'user' && last.meta?.failed && last.content === content) {
+        // A retry of the last failed message reuses it instead of adding a second copy.
+        messageId = last.id;
+        history = historyOf(messages.slice(0, -1));
+        const cleared = withoutFailure(last.meta);
+        setMeta(id, messageId, meta ? { ...cleared, ...meta } : cleared);
+      } else {
+        const message = newMessage('user', content, meta);
+        messageId = message.id;
+        history = historyOf(messages);
+        insertMessage(id, messages.length, message);
+      }
+      const title = chat.title === NEW_TITLE ? makeChatTitle(content) : chat.title;
+      if (title !== chat.title) store.run('UPDATE chats SET title = ? WHERE id = ?', title, id);
+      const updatedAt = touch(id);
+      return { messageId, history, summary: chat.summary ?? null, chat: { id, title, updatedAt } };
+    });
+  }
+
+  // Step 2a: the model call failed; keep the message and remember why.
+  function markFailed(id, messageId, errorCode) {
+    checkId(id);
+    store.tx(() => {
+      const row = store.get('SELECT meta FROM messages WHERE chat_id = ? AND id = ?', id, messageId);
+      if (!row) return;
+      setMeta(id, messageId, { ...parse(row.meta), failed: true, errorCode });
+      touch(id);
+    });
+  }
+
+  // Step 2b: the answer arrived (or was stopped part-way); it goes right after its question.
+  // Returns the saved chat with replyId, or null when the chat was deleted meanwhile.
+  function addReply(id, messageId, content, meta) {
+    checkId(id);
+    return store.tx(() => {
+      if (!store.get('SELECT 1 FROM chats WHERE id = ?', id)) return null;
+      const question = store.get('SELECT pos, meta FROM messages WHERE chat_id = ? AND id = ?', id, messageId);
+      let pos;
+      if (question) {
+        setMeta(id, messageId, withoutFailure(parse(question.meta)));
+        pos = question.pos + 1;
+        store.run('UPDATE messages SET pos = pos + 1 WHERE chat_id = ? AND pos >= ?', id, pos);
+      } else {
+        pos = store.get('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?', id).n;
+      }
+      const reply = newMessage('assistant', content, meta);
+      insertMessage(id, pos, reply);
+      touch(id);
+      return { ...load(id), replyId: reply.id };
+    });
+  }
+
+  // Stands in for the messages up to uptoMessageId once they no longer fit into the prompt (P2.3).
+  function setSummary(id, summary) {
+    checkId(id);
+    return store.tx(() => {
+      if (!store.run('UPDATE chats SET summary = ?, updated_at = ? WHERE id = ?', json(summary), now(), id).changes) return null;
+      return load(id);
+    });
+  }
+
+  return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply, setSummary };
+}

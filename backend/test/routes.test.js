@@ -41,7 +41,7 @@ afterAll(async () => {
 const as = (req) => req.set('Host', HOST).set('Authorization', `Bearer ${TOKEN}`);
 const newChat = async () => (await as(request(app).post('/api/chats'))).body;
 const send = (body, target = app) => as(request(target).post('/api/chat')).send(body);
-const read = (id) => JSON.parse(fs.readFileSync(path.join(dataDir, 'chats', `${id}.json`), 'utf8'));
+const read = (id) => app.locals.chatStore.load(id); // P4.1: chats live in SQLite
 
 describe('security gate', () => {
   it('401 without the token', async () => {

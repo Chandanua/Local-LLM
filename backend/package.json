@@ -19,6 +19,7 @@
     "eval:rag": "node eval/run-rag.js",
     "eval:tools": "node eval/run-tools.js",
     "db:backup": "node --env-file-if-exists=.env scripts/db-backup.mjs",
+    "db:import": "node --env-file-if-exists=.env scripts/db-import.mjs",
     "eval:diff": "node eval/diff.js"
   },
   "dependencies": {
