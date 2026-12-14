@@ -273,6 +273,17 @@ describe('verification and the fix loop (P3.8, book 8.3.3-8.3.4)', () => {
     expect(status).toBe('finished');
     expect(ran).toBe(1); // only "ls" ran
     expect(llm.seen[3].messages.at(-1).content).toContain('not run again');
+
+    // A failed check with nothing changed since: the same failure comes back at once, with what to do.
+    ran = 0;
+    const llm2 = fakeLlm([
+      calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('run_shell', { command: 'npm test -- a.test.js | head -50' })),
+      calls(toolCall('finish', finishArgs([], 'partial'))),
+    ]);
+    const failing = async () => ({ passed: false, checks: [{ command: 'npm test --silent', cwd: 'backend', status: 'failed', output: 'FAIL a.test.js' }], note: 'Verification FAILED.' });
+    await runAgent(run({ mode: 'act' }), { llm: llm2, registry: createRegistry([...READ_ONLY_TOOLS, touch, shell]), trace: traced(), verify: failing });
+    expect(ran).toBe(0);
+    expect(llm2.seen[3].messages.at(-1).content).toMatch(/FAILED[\s\S]*FAIL a\.test\.js[\s\S]*Change the code or the test/);
   });
 });
 

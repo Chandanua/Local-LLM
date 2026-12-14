@@ -191,13 +191,22 @@ export async function runAgent(run, deps) {
           }
           return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence });
         }
-        if (call.name === 'run_shell' && lastCheck?.passed === true && !touched.size && CHECK_COMMAND.test(String(call.args?.command ?? ''))) {
+        // P3.8: the app's own checks already ran after the last change and nothing changed since, so a test or lint
+        // command would only repeat them (passed or failed); the model gets that result instead, with what to do next.
+        if (call.name === 'run_shell' && typeof lastCheck?.passed === 'boolean' && !touched.size && CHECK_COMMAND.test(String(call.args?.command ?? ''))) {
           const names = (lastCheck.checks ?? []).map((c) => `${c.command}${c.cwd && c.cwd !== '.' ? ` (in ${c.cwd})` : ''}`).join(', ');
-          const result = {
+          const failure = lastCheck.checks?.find((c) => c.output)?.output;
+          const result = lastCheck.passed ? {
             exitCode: 0, status: 'ok', notRunAgain: true,
             stdout: `The app already ran the checks after your last change and they passed: ${names}. Nothing changed since, so this was not run again.`,
             hint: 'Call finish now, with the write that made the change as evidence.',
             summary: 'not run again: the checks already passed and nothing changed',
+          } : {
+            exitCode: 1, status: 'failed', notRunAgain: true,
+            stdout: `The app already ran the checks after your last change and they FAILED: ${names}. Nothing changed since, so running them `
+              + `again gives the same result.${failure ? `\nFirst lines of the failure:\n${failure}` : ''}`,
+            hint: 'Change the code or the test so the failure goes away; the checks run again after your change.',
+            summary: 'not run again: the checks already failed and nothing changed',
           };
           resultIds.add(toolCallId);
           trace.tool(step, toolCallId, call, { ok: true, args: call.args, result }, 'answered by the last check');
