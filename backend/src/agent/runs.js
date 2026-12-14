@@ -9,6 +9,7 @@ import { runAgent } from './loop.js';
 import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/policy.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
+import { verifyChanges } from './reflect.js';
 
 const now = () => new Date().toISOString();
 export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
@@ -47,6 +48,8 @@ function eventsOf(runId, row) {
       const { phase, ...rest } = data;
       return [[phase === 'resolved' ? 'approval_resolved' : 'approval_request', { ...base, ...rest }]];
     }
+    case 'reflect': return [['reflect', { ...base, ...data }]]; // P3.8: checks after a change
+    case 'sandbox': return [['sandbox', { ...base, ...data }]]; // P3.8: prepare / deliver (phase)
     case 'final': return [['final', { ...base, ...data }]];
     case 'error': return [['error', { ...base, code: data.code, message: row.error }]];
     default: return [];
@@ -54,7 +57,8 @@ function eventsOf(runId, row) {
 }
 
 // policy: { get() } (the live policy store). registry needs pathArgsOf and preview (P3.6).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy }) {
+// sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
@@ -194,16 +198,25 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const summary = summarizeResult(call.name, outcome.result);
         insertStep(run.id, step, { kind: 'tool', tool: call.name, args: call.args, decision, result: { toolCallId, ok: outcome.ok && !outcome.result?.error, summary, result: outcome.result } });
       },
-      final: (status, details) => {
+      reflect: (step, check) => insertStep(run.id, step, { kind: 'reflect', result: { passed: check.passed, checks: check.checks, note: check.note } }),
+      final: async (status, details) => {
+        // P3.8: in the agent's clone, whatever changed is committed on agent/<runId> (any end status: work is kept).
+        let handoff = null;
+        if (run.clone) handoff = await run.clone.handOff(run.id, run.goal).catch((err) => ({ branch: null, files: [], error: err.message }));
         const final = {
           status,
           summary: details.summary ?? '',
-          // P3.7: the files the harness saw written, not only what the model says it changed.
-          changedFiles: details.writtenFiles ?? [],
+          workspace: run.workspace,
+          branch: handoff?.branch ?? null,
+          commit: handoff?.commit,
+          handoffError: handoff?.error,
+          verified: details.verified ?? null,
+          // P3.7: the files the harness saw written, not only what the model says it changed (P3.8: plus the commit).
+          changedFiles: [...new Set([...(details.writtenFiles ?? []), ...(handoff?.files ?? [])])],
           claimedChangedFiles: details.changed_files ?? [],
           evidence: details.evidence ?? [],
           unknownEvidence: details.unknownEvidence ?? [],
-          verification: details.verification ?? (status === 'finished' ? 'read-only run, nothing to verify' : 'not_run'),
+          verification: details.verification ?? (status === 'finished' && !details.writtenFiles?.length && !handoff?.files?.length ? 'read-only run, nothing to verify' : 'not_run'),
           nextSteps: details.next_steps ?? [],
           finishStatus: details.status,
           error: details.error,
@@ -233,12 +246,29 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       queue = queue.then(async () => {
         if (controller.signal.aborted) return traceFor(run).final('cancelled', {});
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
+        const trace = traceFor(run);
         try {
+          // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
+          const sandbox = sandboxFor?.(workspace) ?? null;
+          const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
+          if (clone) {
+            setStatus(id, 'planning');
+            try {
+              insertStep(id, 0, { kind: 'sandbox', result: { phase: 'prepare', ...(await clone.prepare(id)) } });
+            } catch (err) {
+              insertStep(id, 0, { kind: 'sandbox', result: { phase: 'prepare', error: err.message } });
+              return await trace.final('sandbox_error', { error: `the sandbox could not get ready: ${err.message}` });
+            }
+            run.clone = clone;
+          }
+          const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace, sandbox, signal })
+            .catch((err) => ({ passed: null, checks: [], note: `Verification could not run: ${err.message}` })) : undefined;
           await runAgent(run, {
-            llm: llmFor(), registry, trace: traceFor(run), budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal),
+            llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal),
+            sandbox, verify,
           });
         } catch (err) {
-          traceFor(run).final('provider_error', { error: err?.message ?? String(err) });
+          await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
           controllers.delete(id);
         }
@@ -260,6 +290,27 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
 
     // The "What did it do" view: every decision, in order (book 8.4.4).
     audit: (id) => (store.get('SELECT id FROM runs WHERE id = ?', id) ? audit.forRun(id) : null),
+
+    // P3.8, your click: the run's branch goes into your repository (never merged). null = no such run;
+    // { ok: false, code, message } or { ok: true, branch, commit, stat }.
+    async deliver(id) {
+      if (!store.get('SELECT id FROM runs WHERE id = ?', id)) return null;
+      const row = store.get(`SELECT n, result_json FROM steps WHERE run_id = ? AND kind = 'final' ORDER BY id DESC LIMIT 1`, id);
+      if (!row) return { ok: false, code: 'NOT_ENDED', message: 'The run has not ended yet.' };
+      const final = parse(row.result_json) ?? {};
+      if (!final.branch) return { ok: false, code: 'NO_BRANCH', message: 'This run committed no changes, so there is nothing to deliver.' };
+      const sandbox = sandboxFor?.(final.workspace) ?? null;
+      const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
+      if (!clone) return { ok: false, code: 'NO_SANDBOX', message: 'The agent sandbox for this run is not configured any more.' };
+      try {
+        const out = await clone.deliver(id);
+        insertStep(id, row.n + 1, { kind: 'sandbox', result: { phase: 'deliver', ...out } });
+        emitters.delete(id);
+        return { ok: true, ...out };
+      } catch (err) {
+        return { ok: false, code: 'DELIVER_FAILED', message: err.message };
+      }
+    },
 
     // Your answer to an approval card. { ok } or { ok: false, status: 'unknown' | 'resolved' | 'expired' }.
     answer: (runId, approvalId, decision, note) => approvals.answer(runId, approvalId, decision, note),

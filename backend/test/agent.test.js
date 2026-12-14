@@ -177,6 +177,151 @@ describe('agent loop (book 8.2)', () => {
   });
 });
 
+// P3.8: a write-like test tool that reports the files it changed, the way run_shell and the write tools do.
+const touch = defineTool({
+  name: 'touch',
+  description: 'Change a file (test tool).',
+  inputSchema: z.object({ path: z.string(), v: z.number().optional() }),
+  readOnly: false,
+  execute: ({ path: p }) => ({ changedFiles: [p], summary: `touched ${p}` }),
+});
+const finalOf = (trace) => trace.events.find(([k]) => k === 'final');
+
+describe('verification and the fix loop (P3.8, book 8.3.3-8.3.4)', () => {
+  const reg = createRegistry([...READ_ONLY_TOOLS, touch]);
+  const traced = () => {
+    const t = fakeTrace();
+    t.reflect = (step, check) => t.events.push(['reflect', step, check.passed]);
+    return t;
+  };
+  const go = async (script, results) => {
+    const llm = fakeLlm(script);
+    const trace = traced();
+    const seen = [];
+    const verify = async ({ changed }) => {
+      seen.push(changed);
+      const passed = results.shift();
+      return { passed, checks: [], note: passed ? 'Verification passed: npm test.' : 'Verification FAILED: npm test -> exit 1.' };
+    };
+    const status = await runAgent(run({ mode: 'act' }), { llm, registry: reg, trace, verify });
+    return { status, trace, llm, seen };
+  };
+
+  it('a failed check goes back to the model; a fix that passes lets the run finish, with the record in the final', async () => {
+    const { status, trace, llm, seen } = await go([
+      calls(toolCall('touch', { path: 'a.js', v: 1 })), calls(toolCall('touch', { path: 'a.js', v: 2 })), calls(toolCall('finish', finishArgs())),
+    ], [false, true]);
+    expect(status).toBe('finished');
+    expect(seen).toEqual([['a.js'], ['a.js']]);
+    expect(trace.events.filter(([k]) => k === 'reflect').map((e) => e[2])).toEqual([false, true]);
+    expect(llm.seen[2].messages.at(-1).content).toBe('Verification FAILED: npm test -> exit 1.');
+    expect(finalOf(trace)[2]).toMatchObject({ writtenFiles: ['a.js'], verified: { passed: true, failedRounds: 0 } });
+  });
+
+  it('the same change failing twice in a row ends the fix loop early', async () => {
+    const same = () => calls(toolCall('touch', { path: 'a.js', v: 1 }));
+    const { status, trace } = await go([same(), same(), calls(toolCall('finish', finishArgs()))], [false, false]);
+    expect(status).toBe('verify_failed');
+    expect(finalOf(trace)[2].error).toBe('the same change failed the checks twice in a row');
+  });
+
+  it('after 3 fix rounds that still fail, the run stops as verify_failed', async () => {
+    const script = [1, 2, 3, 4, 5].map((v) => calls(toolCall('touch', { path: 'a.js', v })));
+    const { status, trace, seen } = await go(script, [false, false, false, false, false]);
+    expect(status).toBe('verify_failed');
+    expect(seen).toHaveLength(4);
+    expect(finalOf(trace)[2]).toMatchObject({ error: 'the checks still fail after 3 fix rounds', verified: { passed: false, failedRounds: 4 } });
+  });
+
+  it('finish "done" while the checks fail is refused once, then ends as verify_failed', async () => {
+    const { status, trace, llm } = await go([
+      calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('finish', finishArgs())), calls(toolCall('finish', finishArgs())),
+    ], [false]);
+    expect(status).toBe('verify_failed');
+    expect(llm.seen[3].messages.at(-1).content).toContain('the checks are failing');
+    expect(finalOf(trace)[2].error).toBe('finished as done while the checks were failing');
+  });
+
+  it('a change and a finish in one step are checked before the run ends; "partial" may finish while failing', async () => {
+    const both = await go([calls(toolCall('touch', { path: 'a.js' }), toolCall('finish', finishArgs()))], [true]);
+    expect(both.status).toBe('finished');
+    expect(both.seen).toEqual([['a.js']]);
+    const partial = await go([calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('finish', finishArgs([], 'partial')))], [false]);
+    expect(partial.status).toBe('finished');
+    expect(finalOf(partial.trace)[2].verified.passed).toBe(false);
+  });
+
+  it('without a sandbox nothing is checked, and the final says why', async () => {
+    const llm = fakeLlm([calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('finish', finishArgs()))]);
+    const trace = traced();
+    expect(await runAgent(run({ mode: 'act' }), { llm, registry: reg, trace })).toBe('finished');
+    expect(finalOf(trace)[2].verified).toEqual({ passed: null, reason: 'no sandbox, so no checks could run' });
+  });
+});
+
+describe('agent clone runs (P3.8)', () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
+  const allowTouch = parsePolicy({ ...raw, rules: [{ id: 'allow-touch', tools: ['touch'], decision: 'allow' }, ...raw.rules] });
+  const reg = createRegistry([...READ_ONLY_TOOLS, touch], { exposeFor: (mode) => allowTouch.modes[mode].exposeTools });
+  const fakeClone = ({ failPrepare = false } = {}) => {
+    const log = [];
+    return {
+      log,
+      prepare: async (id) => {
+        log.push(['prepare', id]);
+        if (failPrepare) throw new Error('There is no distribution with the supplied name.');
+        return { branch: `agent/${id}`, baseSha: 'b1', fetched: true, stashed: 0, npmCi: [] };
+      },
+      handOff: async (id, goal) => { log.push(['handOff', id, goal]); return { branch: `agent/${id}`, commit: 'c0ffee', files: ['a.js'] }; },
+      deliver: async (id) => { log.push(['deliver', id]); return { branch: `agent/${id}`, commit: 'c0ffee', stat: 'a.js | 1 +' }; },
+    };
+  };
+  const service = (name, script, clone) => {
+    const store = openDb(path.join(base, name));
+    const llm = fakeLlm(script);
+    const sandbox = { root: '/home/agent/ws/repo', exec: async () => ({ exitCode: 0, status: 'ok', stdout: '', stderr: '', durationMs: 1 }) };
+    const runs = createRunService({
+      store, registry: reg, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => allowTouch },
+      sandboxFor: () => sandbox, cloneFor: () => clone,
+    });
+    return { store, runs, llm };
+  };
+  const replay = (runs, runId) => {
+    const events = [];
+    runs.subscribe(runId, (n, d) => events.push([n, d]));
+    return events;
+  };
+
+  it('the clone gets its branch first; the changes are committed at the end; Deliver hands the branch over', async () => {
+    const clone = fakeClone();
+    const { store, runs } = service('clone1', [calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('finish', finishArgs()))], clone);
+    const { runId } = runs.start({ goal: 'touch a.js', workspace, mode: 'act' });
+    await runs.idle();
+    const events = replay(runs, runId);
+    expect(clone.log).toEqual([['prepare', runId], ['handOff', runId, 'touch a.js']]);
+    expect(events.find(([n]) => n === 'sandbox')[1]).toMatchObject({ phase: 'prepare', branch: `agent/${runId}` });
+    expect(events.find(([n]) => n === 'reflect')[1]).toMatchObject({ passed: true, checks: [{ command: "node --check 'a.js'", status: 'ok' }] });
+    expect(events.find(([n]) => n === 'final')[1]).toMatchObject({
+      status: 'finished', branch: `agent/${runId}`, commit: 'c0ffee', changedFiles: ['a.js'], verified: { passed: true },
+    });
+    expect(await runs.deliver(runId)).toEqual({ ok: true, branch: `agent/${runId}`, commit: 'c0ffee', stat: 'a.js | 1 +' });
+    expect(replay(runs, runId).filter(([n]) => n === 'sandbox').map(([, d]) => d.phase)).toEqual(['prepare', 'deliver']);
+    store.close();
+  });
+
+  it('a sandbox that cannot get ready ends the run as sandbox_error before any model call', async () => {
+    const { store, runs, llm } = service('clone2', [], fakeClone({ failPrepare: true }));
+    const { runId } = runs.start({ goal: 'x', workspace, mode: 'act' });
+    await runs.idle();
+    expect(runs.get(runId).status).toBe('sandbox_error');
+    expect(llm.seen).toHaveLength(0);
+    expect(replay(runs, runId).find(([n]) => n === 'sandbox')[1].error).toMatch(/no distribution/);
+    expect(await runs.deliver(runId)).toMatchObject({ ok: false, code: 'NO_BRANCH' });
+    expect(await runs.deliver('00000000-0000-4000-8000-000000000000')).toBeNull();
+    store.close();
+  });
+});
+
 describe('run service (book 8.12.1)', () => {
   const service = (dir, llm) => {
     const store = openDb(dir);
@@ -605,6 +750,9 @@ describe('runs API (book 4.3.5)', () => {
     expect((await answer({ approvalId: id, decision: 'allow', note: 'x'.repeat(1001) })).status).toBe(400);
     expect((await as(request(app).get(`/api/runs/${id}/audit`))).status).toBe(404);
     expect((await request(app).post(`/api/runs/${id}/approve`).set('Host', HOST).send({ approvalId: id, decision: 'allow' })).status).toBe(401);
+    expect((await as(request(app).post(`/api/runs/${id}/deliver`))).status).toBe(404); // P3.8
+    expect((await as(request(app).post('/api/runs/nope/deliver'))).status).toBe(404);
+    expect((await request(app).post(`/api/runs/${id}/deliver`).set('Host', HOST)).status).toBe(401);
   });
 
   it('an Ollama 500 is tried once more, then the run ends in provider_error', async () => {

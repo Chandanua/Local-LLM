@@ -31,6 +31,9 @@ import { openDb } from './src/db/index.js';
 import { createRegistry } from './src/tools/registry.js';
 import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
+import { runShell } from './src/tools/shell.js';
+import { createSandbox } from './src/sandbox/wsl.js';
+import { createClone } from './src/sandbox/clone.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
@@ -202,8 +205,11 @@ export function createApp(config) {
   const runs = createRunService({
     store: db,
     // P3.7: write_file and apply_patch exist in act and auto mode only (the policy's plan list leaves them out).
-    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
+    // P3.8: so does run_shell; it runs only in the agent sandbox.
+    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
     policy,
+    sandboxFor: (workspace) => createSandbox(workspace, { distro: config.wslDistro, user: config.wslUser }),
+    cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     llmFor: () => createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS }),
@@ -1048,6 +1054,14 @@ export function createApp(config) {
     if (!result.ok && result.status === 'unknown') return sendError(res, 404, 'NOT_FOUND', 'No such approval');
     if (!result.ok) return sendError(res, 409, 'NOT_PENDING', `This approval is already ${result.status}`);
     return res.json({ approvalId, decision });
+  });
+
+  // P3.8: your click puts the run's branch agent/<runId> into your repository. Never merged.
+  app.post('/api/runs/:id/deliver', async (req, res) => {
+    const result = isUuid(req.params.id) ? await runs.deliver(req.params.id) : null;
+    if (!result) return sendError(res, 404, 'NOT_FOUND', 'No such run');
+    if (!result.ok) return sendError(res, result.code === 'DELIVER_FAILED' ? 502 : 409, result.code, result.message);
+    return res.json({ branch: result.branch, commit: result.commit, stat: result.stat });
   });
 
   // P3.6 (book 8.4.4): "What did it do": every decision of a run, in order.

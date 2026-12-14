@@ -3,6 +3,7 @@ import { fileURLToPath } from 'url';
 
 // backend/policy.json (P3.6), next to package.json.
 const DEFAULT_POLICY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'policy.json');
+const DEFAULT_REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..'); // this repository
 
 // One place that reads and validates every setting (audit M29, M30, L26; H1 for HOST).
 // Invalid values throw an Error that names the variable. The token value is never put in a message.
@@ -139,6 +140,14 @@ export function loadConfig(env = process.env) {
     agentMaxTokens: int(env, 'AGENT_MAX_TOKENS', 300000, { min: 1000 }),
     // P3.6: the permission policy (book 8.4.1). Re-read on change; a bad edit keeps the previous policy.
     policyFile: path.resolve(str(env, 'POLICY_FILE', DEFAULT_POLICY_FILE)),
+    // P3.8: the agent sandbox (tools/agent-sandbox/). A workspace at \\wsl.localhost\<WSL_DISTRO>\... runs its shell
+    // commands and checks there as WSL_USER; its branches come from and go back to AGENT_SOURCE_REPO.
+    wslDistro: str(env, 'WSL_DISTRO', 'LocalLLM-Agent'),
+    wslUser: str(env, 'WSL_USER', 'agent'),
+    agentSourceRepo: path.resolve(str(env, 'AGENT_SOURCE_REPO', DEFAULT_REPO)),
+    // The book says main; here main only holds real-world-tested code and is far behind, so the agent starts from
+    // the branch where the work happens. Agent branches never touch main.
+    agentBaseBranch: str(env, 'AGENT_BASE_BRANCH', 'testing-building'),
   };
   return Object.freeze(cfg);
 }

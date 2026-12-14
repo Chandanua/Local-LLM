@@ -2,6 +2,8 @@
 // executes the calls, and feeds the results back until the model calls finish. Every cap ends the run with a
 // named status, never with a thrown error that loses state:
 // finished | blocked | no_tool_call | step_cap | token_cap | time_cap | format_failure | provider_error | cancelled
+// | verify_failed (P3.8: the checks kept failing; book 8.3.4)
+import { createHash } from 'node:crypto';
 import { estimateTokens } from '../llm/budget.js';
 import { formatResult } from '../tools/registry.js';
 import { makePlan } from './plan.js';
@@ -9,8 +11,9 @@ import { agentPrompt } from './prompts.js';
 import { parseToolCalls, reaskPrompt, ToolFormatError } from './toolcalls.js';
 
 export const DEFAULT_BUDGET = Object.freeze({
-  maxSteps: 25, maxCallsPerStep: 4, maxTokens: 300000, maxMinutes: 20, maxFormatFailures: 3, numCtx: 32768,
+  maxSteps: 25, maxCallsPerStep: 4, maxTokens: 300000, maxMinutes: 20, maxFormatFailures: 3, numCtx: 32768, fixRounds: 3,
 });
+const FINISH_WHILE_FAILING = 'The last verification failed. Fix it, or call finish with status "partial" or "blocked" and say what is still broken.';
 
 const NUDGE = 'You did not call a tool. Continue with a tool call, or call finish with your answer and the evidence.';
 const usage = (reply) => (reply?.prompt_eval_count ?? 0) + (reply?.eval_count ?? 0);
@@ -38,19 +41,29 @@ async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, ste
   return [messages[0], { role: 'user', content: `Progress so far: ${reply.message?.content ?? ''}` }, ...messages.slice(-8)];
 }
 
-// run: { id, goal, workspace, mode, seed }. deps: { llm, registry, trace, budget, signal, profile, now, gate }.
+// run: { id, goal, workspace, mode, seed }. deps: { llm, registry, trace, budget, signal, profile, now, gate, sandbox, verify }.
 // trace: status(s), plan(plan, reply), model(step, reply, extra), tool(step, toolCallId, call, outcome, decision),
-// final(status, details). gate({ step, toolCallId, call }) -> { allowed, decision, result?, executed?(outcome, ms) }
-// (P3.6; without it every call runs). Returns the final status.
+// reflect(step, check), final(status, details) (may be async). gate({ step, toolCallId, call }) -> { allowed, decision,
+// result?, executed?(outcome, ms) } (P3.6; without it every call runs). verify({ step, changed, signal }) -> { passed,
+// checks, note } (P3.8; without it nothing is checked). Returns the final status.
 export async function runAgent(run, deps) {
   const { llm, registry, trace, signal } = deps;
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
   const deadline = Date.now() + budget.maxMinutes * 60000;
   let tokens = 0;
-  const written = new Set(); // P3.7: paths the write tools really changed
+  const written = new Set(); // P3.7: paths the write tools (and P3.8: shell commands) really changed
+  let lastCheck = null; // P3.8: the last verification
+  let failedRounds = 0;
+  let lastFailedChange = null;
+  let finishRefused = false;
 
-  const end = (status, details = {}) => {
-    trace.final(status, { tokens, writtenFiles: [...written], ...details });
+  const verified = () => {
+    if (lastCheck) return { passed: lastCheck.passed, failedRounds, checks: lastCheck.checks };
+    if (!written.size) return null;
+    return { passed: null, reason: deps.verify ? 'no checks ran' : 'no sandbox, so no checks could run' };
+  };
+  const end = async (status, details = {}) => {
+    await trace.final(status, { tokens, writtenFiles: [...written], verified: verified(), ...details });
     return status;
   };
 
@@ -134,12 +147,45 @@ export async function runAgent(run, deps) {
         return end('no_tool_call', { summary: parsed.reply.message?.content ?? '' });
       }
 
+      // P3.8 (book 8.3.3-8.3.4): the files this step changed are checked once, after its calls (or before a finish).
+      const touched = new Set();
+      const changes = [];
+      // -> a reason to stop the run, or null.
+      const verifyStep = async () => {
+        const check = await deps.verify({ step, changed: [...touched], signal });
+        const change = createHash('sha1').update(changes.join('\n')).digest('hex');
+        touched.clear();
+        changes.length = 0;
+        lastCheck = check;
+        trace.reflect?.(step, check);
+        messages.push({ role: 'user', content: check.note });
+        if (check.passed === true) { failedRounds = 0; lastFailedChange = null; }
+        if (check.passed !== false) return null;
+        failedRounds += 1;
+        if (change === lastFailedChange) return 'the same change failed the checks twice in a row';
+        lastFailedChange = change;
+        return failedRounds > budget.fixRounds ? `the checks still fail after ${budget.fixRounds} fix rounds` : null;
+      };
+
       const calls = parsed.calls.slice(0, budget.maxCallsPerStep);
       for (let i = 0; i < calls.length; i += 1) {
         const call = calls[i];
         const toolCallId = `t${step}.${i + 1}`;
         if (call.name === 'finish') {
+          if (deps.verify && touched.size) {
+            const stop = await verifyStep();
+            if (stop) return end('verify_failed', { error: stop });
+          }
           const unknownEvidence = call.args.evidence.map((e) => e.tool_result_id).filter((id) => !resultIds.has(id));
+          if (call.args.status === 'done' && lastCheck?.passed === false) {
+            if (finishRefused) return end('verify_failed', { ...call.args, unknownEvidence, error: 'finished as done while the checks were failing' });
+            finishRefused = true;
+            resultIds.add(toolCallId);
+            const result = { error: 'the checks are failing', hint: FINISH_WHILE_FAILING };
+            trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
+            messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
+            continue;
+          }
           return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence });
         }
         // P3.6: the policy decides before anything runs; an "ask" waits here for your answer (book 8.4.3).
@@ -148,9 +194,14 @@ export async function runAgent(run, deps) {
         let outcome;
         if (gate.allowed) {
           const started = Date.now();
-          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal });
+          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal, sandbox: deps.sandbox });
           gate.executed?.(outcome, Date.now() - started);
-          if (registry.isWrite(call.name) && outcome.ok && !outcome.result?.error && outcome.result?.path) written.add(outcome.result.path);
+          if (outcome.ok && !outcome.result?.error) {
+            const files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
+              : registry.isWrite(call.name) && outcome.result?.path ? [outcome.result.path] : [];
+            for (const f of files) { written.add(f); touched.add(f); }
+            if (files.length) changes.push(`${call.name} ${JSON.stringify(call.args)}`);
+          }
         } else {
           outcome = { ok: false, args: call.args, result: gate.result };
         }
@@ -160,6 +211,10 @@ export async function runAgent(run, deps) {
       }
       if (parsed.calls.length > calls.length) {
         messages.push({ role: 'user', content: `Only the first ${budget.maxCallsPerStep} tool calls of a step run; repeat the others if still needed.` });
+      }
+      if (deps.verify && touched.size && !signal?.aborted) {
+        const stop = await verifyStep();
+        if (stop) return end('verify_failed', { error: stop });
       }
     }
     return end('step_cap');

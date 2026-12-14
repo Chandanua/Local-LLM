@@ -1,0 +1,140 @@
+// P3.8 (book 8.5): every shell command of the agent runs inside WSL2 as the unprivileged "agent" user, with an
+// empty environment (env -i: no Windows PATH, no WSLENV), a Linux-side timeout that kills the whole process group,
+// and an output cap.
+// Deviation from the book, on purpose: the book used the owner's Ubuntu. On this laptop new home folders are mode
+// 0750 and the backend reaches WSL as the owner's Linux user, so it could not write a clone in /home/agent; and that
+// Ubuntu sees C:, D:, E: and can start Windows programs. tools/agent-sandbox/ makes a separate distro whose default
+// user is "agent", with no drive mounts and no Windows interop. The workspace is then a \\wsl.localhost\ path.
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const UNC = /^(?:\\\\|\/\/)(?:wsl\.localhost|wsl\$)[\\/]([^\\/]+)(?:[\\/](.*))?$/i;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// What wsl.exe itself needs on the Windows side. None of it reaches Linux (env -i, and WSLENV is not passed).
+const WINDOWS_ENV = ['SystemRoot', 'windir', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA'];
+
+// \\wsl.localhost\<distro>\home\agent\ws (or \\wsl$\...) -> { distro, linux: '/home/agent/ws' }; anything else -> null.
+export function parseWslUnc(p) {
+  const m = UNC.exec(String(p ?? '').replace(/^\\\\\?\\UNC\\/i, '\\\\')); // realpath can return \\?\UNC\wsl.localhost\...
+  if (!m) return null;
+  return { distro: m[1], linux: `/${(m[2] ?? '').split(/[\\/]+/).filter(Boolean).join('/')}` };
+}
+
+// A Linux path for a path the backend holds: a \\wsl.localhost path of this distro, or an absolute Linux path.
+// A Windows drive path maps to /mnt/<drive>/... (book 8.5.2); the agent distro has no drive mounts, so it only
+// matters for a distro that has them.
+export function toLinuxPath(p, distro) {
+  const s = String(p ?? '');
+  if (s.startsWith('/') && !s.startsWith('//')) return path.posix.normalize(s);
+  const unc = parseWslUnc(s);
+  if (unc) {
+    if (distro && unc.distro.toLowerCase() !== distro.toLowerCase()) throw new Error(`${s} is in WSL distro "${unc.distro}", not "${distro}"`);
+    return unc.linux;
+  }
+  const drive = /^([A-Za-z]):[\\/]?(.*)$/.exec(s);
+  if (drive) return `/mnt/${drive[1].toLowerCase()}/${drive[2].split(/[\\/]+/).filter(Boolean).join('/')}`.replace(/\/$/, '');
+  throw new Error(`not an absolute path: ${s}`);
+}
+
+// /home/agent/x -> \\wsl.localhost\<distro>\home\agent\x (how Windows reaches a file inside the distro).
+export const toWslUnc = (linuxPath, distro) => `\\\\wsl.localhost\\${distro}${linuxPath.replace(/\//g, '\\')}`;
+
+export const baseEnv = (home) => [`HOME=${home}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'CI=1', 'NO_COLOR=1', 'TERM=dumb'];
+
+// The wsl.exe argument vector (book 8.5.2). --exec passes it without a login shell; bash --noprofile --norc gives
+// the command a shell without anyone's configuration. extraEnv: { NAME: value } (values are argv, never parsed).
+export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, extraEnv = {} } = {}) {
+  if (!distro || !user) throw new Error('wslArgs: distro and user are required');
+  if (typeof command !== 'string' || !command.trim()) throw new Error('wslArgs: empty command');
+  const homeDir = home ?? `/home/${user}`;
+  const env = Object.entries(extraEnv).map(([k, v]) => {
+    if (!ENV_NAME.test(k)) throw new Error(`bad environment variable name: ${k}`);
+    return `${k}=${v}`;
+  });
+  const t = Math.max(1, Math.min(3600, Math.round(timeoutSec)));
+  return ['-d', distro, '--user', user, '--cd', cwd ?? homeDir, '--exec', 'env', '-i', ...baseEnv(homeDir), ...env,
+    'timeout', '-k', '5', `${t}s`, 'bash', '--noprofile', '--norc', '-c', command];
+}
+
+// 124 = the timeout fired, 137 = killed (SIGKILL after the grace period, or out of memory), 126/127 = not
+// executable / not found. A code outside 0-255 comes from wsl.exe itself (distro missing or not starting).
+export function classifyExit(code) {
+  if (code === 0) return 'ok';
+  if (code === 124) return 'timed_out';
+  if (code === 137) return 'killed';
+  if (code === 126) return 'not_executable';
+  if (code === 127) return 'not_found';
+  if (typeof code !== 'number' || code < 0 || code > 255) return 'sandbox_error';
+  return 'failed';
+}
+
+// -> { exitCode, status, timedOut, stdout, stderr, truncated, durationMs }. Never throws.
+export function runInWsl(command, opts = {}, { spawnImpl = spawn } = {}) {
+  const { timeoutSec = 120, maxBytes = 200000, signal } = opts;
+  const started = Date.now();
+  const done = (exitCode, stdout, stderr, truncated, status = classifyExit(exitCode)) => ({
+    exitCode, status, timedOut: exitCode === 124 || exitCode === 137, stdout, stderr, truncated, durationMs: Date.now() - started,
+  });
+  let args;
+  try {
+    args = wslArgs(command, opts);
+  } catch (err) {
+    return Promise.resolve(done(-1, '', err.message, false));
+  }
+  const env = { WSL_UTF8: '1' }; // wsl.exe prints its own messages in UTF-16 otherwise
+  for (const k of WINDOWS_ENV) if (process.env[k] !== undefined) env[k] = process.env[k];
+
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnImpl('wsl.exe', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env });
+    } catch (err) {
+      resolve(done(-1, '', String(err?.message ?? err), false));
+      return;
+    }
+    const streams = { stdout: [], stderr: [] };
+    const sizes = { stdout: 0, stderr: 0 };
+    let truncated = false;
+    const take = (name) => (chunk) => {
+      const room = maxBytes - sizes[name];
+      if (room <= 0) { truncated = true; return; }
+      const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
+      if (part.length < chunk.length) truncated = true;
+      streams[name].push(part);
+      sizes[name] += part.length;
+    };
+    child.stdout?.on('data', take('stdout'));
+    child.stderr?.on('data', take('stderr'));
+    const text = (name) => Buffer.concat(streams[name]).toString('utf8');
+    let finished = false;
+    let guard = null;
+    const onAbort = () => { child.kill(); finish(130, '\n[cancelled]', 'cancelled'); };
+    function finish(code, extraErr = '', status = undefined) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(guard);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(done(code, text('stdout'), text('stderr') + extraErr, truncated, status));
+    }
+    // The Linux-side timeout ends the command; this only covers a wsl.exe that hangs.
+    guard = setTimeout(() => { child.kill(); finish(124, '\n[wsl.exe did not exit; stopped by the backend]'); }, (timeoutSec + 15) * 1000);
+    if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('error', (err) => finish(-1, String(err?.message ?? err)));
+    child.on('close', (code) => finish(code));
+  });
+}
+
+// One sandbox per agent workspace: a \\wsl.localhost path inside the configured distro. Anything else has none
+// (run_shell then explains why, and verification cannot run).
+export function createSandbox(workspace, { distro, user, home, run = runInWsl } = {}) {
+  const unc = parseWslUnc(workspace);
+  if (!unc || !distro || !user || unc.distro.toLowerCase() !== distro.toLowerCase()) return null;
+  const homeDir = home ?? `/home/${user}`;
+  const root = unc.linux;
+  return {
+    distro, user, home: homeDir, root,
+    toLinux: (p) => toLinuxPath(p, distro),
+    toWindows: (linuxPath) => toWslUnc(linuxPath, distro),
+    exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts }),
+  };
+}

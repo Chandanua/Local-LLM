@@ -1,2 +1,5 @@
 # The eval corpus must be byte for byte the same on every machine, or retrieval results would differ.
 backend/eval/fixtures/** -text
+
+# Shell scripts run inside Linux (tools/agent-sandbox): keep LF line endings on every checkout.
+*.sh text eol=lf
