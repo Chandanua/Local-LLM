@@ -47,9 +47,10 @@ export async function runAgent(run, deps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
   const deadline = Date.now() + budget.maxMinutes * 60000;
   let tokens = 0;
+  const written = new Set(); // P3.7: paths the write tools really changed
 
   const end = (status, details = {}) => {
-    trace.final(status, { tokens, ...details });
+    trace.final(status, { tokens, writtenFiles: [...written], ...details });
     return status;
   };
 
@@ -149,6 +150,7 @@ export async function runAgent(run, deps) {
           const started = Date.now();
           outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal });
           gate.executed?.(outcome, Date.now() - started);
+          if (registry.isWrite(call.name) && outcome.ok && !outcome.result?.error && outcome.result?.path) written.add(outcome.result.path);
         } else {
           outcome = { ok: false, args: call.args, result: gate.result };
         }

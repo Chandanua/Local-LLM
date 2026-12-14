@@ -94,6 +94,24 @@ function scopeMatches(scope, call, located) {
   return located.length > 0 && located.every((l) => scope.paths.includes(l.rel));
 }
 
+// What one "Deny" covers for the rest of the run, so the model cannot ask again for the same change with
+// another tool (P3.7 live check: one refused edit came back as 4 cards, apply_patch and write_file in turn).
+// A call with paths is matched by file, whatever the tool; one without paths by tool and first two command words.
+const firstTwoWords = (command) => String(command ?? '').trim().split(/\s+/).slice(0, 2).join(' ');
+export function denialScope(call, located) {
+  if (located.length) return { paths: located.map((l) => l.rel.toLowerCase()) };
+  if (typeof call.args?.command === 'string') return { tool: call.name, commandPrefix: firstTwoWords(call.args.command) };
+  return { tool: call.name, args: JSON.stringify(call.args ?? {}) };
+}
+export function deniedBefore(denials, call, located) {
+  return denials.find((s) => {
+    if (s.paths) return located.some((l) => s.paths.includes(l.rel.toLowerCase()));
+    if (s.tool !== call.name) return false;
+    if (s.commandPrefix !== undefined) return firstTwoWords(call.args?.command) === s.commandPrefix;
+    return s.args === JSON.stringify(call.args ?? {});
+  });
+}
+
 // call: { name, args }. run: { workspace, mode, startedAt (ms) }. opts: { pathArgsOf(name), runRules, now (ms) }.
 // Returns { decision: 'allow'|'ask'|'deny', ruleId, reason, resolvedBy: 'policy'|'auto_mode'|'user'|null, located }.
 export function decide(policy, call, run, { pathArgsOf = () => ['path'], runRules = [], now = Date.now() } = {}) {

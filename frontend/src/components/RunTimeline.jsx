@@ -275,6 +275,16 @@ export default function RunTimeline({ runId, onChanged }) {
               </ul>
             </div>
           ) : null}
+          {final.changedFiles?.length ? (
+            <p className="mt-3 text-xs text-[#9ca3af]">
+              Changed files: <span className="font-mono text-[#e5e7eb]">{final.changedFiles.join(', ')}</span>
+            </p>
+          ) : null}
+          {(final.claimedChangedFiles ?? []).filter((f) => !(final.changedFiles ?? []).includes(f)).length ? (
+            <p className="mt-1 text-xs text-[#fcd34d]">
+              The agent also listed {final.claimedChangedFiles.filter((f) => !(final.changedFiles ?? []).includes(f)).join(', ')} as changed, but no write to it happened.
+            </p>
+          ) : null}
           {final.verification ? <p className="mt-3 text-xs text-[#9ca3af]">Verification: {final.verification}</p> : null}
           {final.nextSteps?.length ? <p className="mt-1 text-xs text-[#9ca3af]">Next: {final.nextSteps.join('; ')}</p> : null}
         </div>

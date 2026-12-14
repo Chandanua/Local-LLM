@@ -274,7 +274,8 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     execute: ({ path: p }) => { pokes += 1; return { poked: p }; },
     preview: ({ path: p }) => `poke ${p}`,
   });
-  const gated = createRegistry([...READ_ONLY_TOOLS, poke], { exposeFor: (mode) => POLICY.modes[mode].exposeTools });
+  const prod = defineTool({ ...poke, name: 'prod', description: 'Touch a file another way (test tool).' });
+  const gated = createRegistry([...READ_ONLY_TOOLS, poke, prod], { exposeFor: (mode) => POLICY.modes[mode].exposeTools });
   const until = async (check, ms = 3000) => {
     const end = Date.now() + ms;
     while (!check()) {
@@ -331,6 +332,35 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     expect(events.find(([n]) => n === 'tool_result')[1].result).toMatchObject({ error: 'denied by the user', note: 'not that file' });
     expect(llm.seen.at(-1).messages.at(-1).content).toContain('denied by the user');
     expect(runs.audit(runId)[0]).toMatchObject({ decision: 'ask', resolution: 'deny', resolved_by: 'user', duration_ms: null });
+    store.close();
+  });
+
+  it('after a Deny, the same file is refused without a second card, even with another tool; another file still asks', async () => {
+    pokes = 0;
+    const llm = fakeLlm([
+      calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('prod', { path: 'A.txt' })), calls(toolCall('poke', { path: 'b.txt' })),
+      calls(toolCall('finish', finishArgs([], 'blocked'))),
+    ]);
+    const store = openDb(path.join(base, 'perm2b'));
+    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: policyOf() });
+    const { runId } = runs.start({ goal: 'poke a.txt', workspace, mode: 'act' });
+    const events = follow(runs, runId);
+    await until(() => pending(events));
+    runs.answer(runId, pending(events).approvalId, 'deny', 'leave it');
+    await until(() => events.filter(([n]) => n === 'approval_request').length === 2);
+    const second = events.filter(([n]) => n === 'approval_request')[1][1];
+    expect(second).toMatchObject({ tool: 'poke', args: { path: 'b.txt' } });
+    runs.answer(runId, second.approvalId, 'allow');
+    await runs.idle();
+    expect(pokes).toBe(1);
+    const results = events.filter(([n]) => n === 'tool_result').map(([, d]) => d.result);
+    expect(results[1]).toMatchObject({ error: 'denied by the user', note: 'Already refused at t1.1; not asked again.' });
+    expect(results[0].hint).toContain('Do not make this change again');
+    expect(runs.audit(runId).map((r) => [r.tool, r.resolution, r.resolved_by, r.note])).toEqual([
+      ['poke', 'deny', 'user', 'leave it'],
+      ['prod', 'deny', 'user', 'not asked again: you denied t1.1 in this run'],
+      ['poke', 'allow', 'user', null],
+    ]);
     store.close();
   });
 
@@ -510,6 +540,60 @@ describe('runs API (book 4.3.5)', () => {
     expect(body.audit[1].duration_ms).not.toBeNull();
     const events = sseEvents((await as(request(app).get(`/api/runs/${started.body.runId}/events`))).text);
     expect(events.some((e) => e.event === 'approval_request')).toBe(false);
+  });
+
+  it('book P3.7 verify: in act mode a write asks with a diff; Deny leaves the file unchanged; Allow writes it', async () => {
+    const note = path.join(workspace, 'note.txt');
+    fs.writeFileSync(note, 'first line\n');
+    const waitForApproval = async (runId) => {
+      for (let i = 0; i < 300; i += 1) {
+        const { body } = await as(request(app).get(`/api/runs/${runId}`));
+        const row = body.steps.find((s) => s.kind === 'approval');
+        if (row) return JSON.parse(row.result_json);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('no approval request');
+    };
+    const writeRun = async (decision) => {
+      stub.state.agentScript.push(
+        { tool_calls: [toolCall('write_file', { path: 'note.txt', content: 'first line\nsecond line\n' })] },
+        { tool_calls: [toolCall('finish', finishArgs([{ claim: 'written', tool_result_id: 't1.1' }], decision === 'deny' ? 'blocked' : 'done'))] },
+      );
+      const started = await as(request(app).post('/api/runs')).send({ goal: 'Add a second line to note.txt', mode: 'act' });
+      const approval = await waitForApproval(started.body.runId);
+      expect(approval).toMatchObject({ tool: 'write_file', toolCallId: 't1.1', ruleId: 'ask-writes' });
+      expect(approval.preview).toContain('+second line');
+      expect(fs.readFileSync(note, 'utf8')).toBe('first line\n'); // nothing written while it waits
+      const answered = await as(request(app).post(`/api/runs/${started.body.runId}/approve`)).send({ approvalId: approval.approvalId, decision });
+      expect(answered.status).toBe(200);
+      expect((await as(request(app).post(`/api/runs/${started.body.runId}/approve`)).send({ approvalId: approval.approvalId, decision })).status).toBe(409);
+      await app.locals.runs.idle();
+      return (await as(request(app).get(`/api/runs/${started.body.runId}`))).body;
+    };
+
+    const denied = await writeRun('deny');
+    expect(denied.status).toBe('blocked');
+    expect(fs.readFileSync(note, 'utf8')).toBe('first line\n');
+    expect(JSON.parse(denied.steps.find((s) => s.kind === 'final').result_json).changedFiles).toEqual([]);
+
+    const allowed = await writeRun('allow');
+    expect(allowed.status).toBe('finished');
+    expect(fs.readFileSync(note, 'utf8')).toBe('first line\nsecond line\n');
+    expect(JSON.parse(allowed.steps.find((s) => s.kind === 'final').result_json).changedFiles).toEqual(['note.txt']);
+    const { body } = await as(request(app).get(`/api/runs/${allowed.id}/audit`));
+    expect(body.audit[0]).toMatchObject({ tool: 'write_file', decision: 'ask', resolution: 'allow', rule_id: 'ask-writes', resolved_by: 'user' });
+    expect(body.audit[0].duration_ms).not.toBeNull();
+  });
+
+  it('plan mode does not even offer the write tools to the model', async () => {
+    stub.state.agentScript.push({ tool_calls: [toolCall('finish', finishArgs())] });
+    const before = stub.requests.length;
+    await as(request(app).post('/api/runs')).send({ goal: 'look around', mode: 'plan' });
+    await app.locals.runs.idle();
+    const toolsSent = stub.requests.slice(before).find((r) => r.body?.tools)?.body.tools.map((t) => t.function.name);
+    expect(toolsSent).toEqual(expect.arrayContaining(['read_file', 'list_dir', 'grep', 'finish']));
+    expect(toolsSent).not.toContain('write_file');
+    expect(toolsSent).not.toContain('apply_patch');
   });
 
   it('validates approval answers', async () => {

@@ -6,7 +6,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent } from './loop.js';
-import { decide, scopeRule } from '../permissions/policy.js';
+import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/policy.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
 
@@ -15,6 +15,8 @@ export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
 const clip = (text, max = 32 * 1024) => (text.length <= max ? text : JSON.stringify({ truncated: true, partial: text.slice(0, max - 60) }));
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const HINT = 'Choose another approach, or call finish with status "blocked" and say what is needed.';
+const USER_HINT = 'The user said no. Do not make this change again with any tool. If their note asks for something else, do that; '
+  + 'otherwise call finish with status "blocked" and say what you would have changed.';
 
 // One line a person can read in the timeline (the full result stays in the trace).
 export function summarizeResult(tool, result) {
@@ -56,6 +58,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
+  const runDenials = new Map(); // runId -> what you said no to in this run (never asked again)
   const audit = createAudit(store);
   let queue = Promise.resolve();
 
@@ -139,6 +142,19 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         return { allowed: false, decision: 'deny', result: { error: 'denied by policy', rule: d.ruleId, reason: d.reason ?? undefined, hint: HINT } };
       }
 
+      // You said no to this file (or command) earlier in this run: no second card for the same change.
+      const earlier = deniedBefore(runDenials.get(run.id) ?? [], call, d.located);
+      if (earlier) {
+        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'user', note: `not asked again: you denied ${earlier.callId} in this run` });
+        return { allowed: false, decision: 'rejected', result: { error: 'denied by the user', note: `Already refused at ${earlier.callId}; not asked again.`, hint: USER_HINT } };
+      }
+
+      // P3.7: a call that cannot work (a patch that does not apply) fails here, before you are asked.
+      const blocked = await registry.precheck(call.name, call.args, { workspace: run.workspace });
+      if (blocked) {
+        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: `not asked: ${blocked.error?.message ?? 'the call cannot work'}` });
+        return { allowed: false, decision: 'not asked', result: blocked };
+      }
       const preview = await registry.preview(call.name, call.args, { workspace: run.workspace }).catch((err) => `preview failed: ${err.message}`);
       const answer = await approvals.request({
         runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId,
@@ -150,10 +166,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         return allowed(id, answer.decision === 'allow_run' ? 'approved for this run' : 'approved');
       }
       const timedOut = answer.decision === 'timeout';
+      if (!timedOut) runDenials.set(run.id, [...(runDenials.get(run.id) ?? []), { ...denialScope(call, d.located), callId: toolCallId }]);
       return {
         allowed: false,
         decision: timedOut ? 'timeout' : 'rejected',
-        result: { error: timedOut ? 'approval timed out' : 'denied by the user', note: answer.note ?? undefined, hint: HINT },
+        result: { error: timedOut ? 'approval timed out' : 'denied by the user', note: answer.note ?? undefined, hint: timedOut ? HINT : USER_HINT },
       };
     };
   }
@@ -181,7 +198,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const final = {
           status,
           summary: details.summary ?? '',
-          changedFiles: details.changed_files ?? [],
+          // P3.7: the files the harness saw written, not only what the model says it changed.
+          changedFiles: details.writtenFiles ?? [],
+          claimedChangedFiles: details.changed_files ?? [],
           evidence: details.evidence ?? [],
           unknownEvidence: details.unknownEvidence ?? [],
           verification: details.verification ?? (status === 'finished' ? 'read-only run, nothing to verify' : 'not_run'),
@@ -196,6 +215,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
         runRules.delete(run.id);
+        runDenials.delete(run.id);
       },
     };
   }

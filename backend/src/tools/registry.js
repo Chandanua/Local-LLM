@@ -10,11 +10,12 @@ export const RESULT_CAP = 8000; // characters of JSON per tool result (book 8.1.
 const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*'], auto: ['*'] };
 
 // preview(args, ctx) is optional (P3.6): the text an approval card shows, e.g. a unified diff for a write.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', execute, preview }) {
+// precheck(args, ctx) is optional (P3.7): an error result when the call cannot work, so nobody is asked for nothing.
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', execute, preview, precheck }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, execute, preview });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, execute, preview, precheck });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -52,6 +53,27 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
     return [...byName.values()].filter((t) => names.some((p) => matchesName(p, t.name)));
   };
 
+  // Validation and path resolution shared by preview, precheck and call: { tool, args } or { error, args? }.
+  const prepare = (name, rawArgs, ctx) => {
+    const tool = byName.get(name);
+    if (!tool) return { error: errorResult('UNKNOWN_TOOL', `No tool named "${name}"`, { tools: [...byName.keys()] }) };
+    const parsed = tool.inputSchema.safeParse(rawArgs ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(args)'}: ${i.message}`);
+      return { error: errorResult('INVALID_ARGS', 'The arguments do not match the tool schema', { issues }) };
+    }
+    const args = { ...parsed.data };
+    try {
+      for (const key of tool.pathArgs) {
+        if (args[key] !== undefined || key === 'path') args[`${key}Abs`] = resolveInWorkspace(ctx.workspace, args[key] ?? '.');
+      }
+    } catch (err) {
+      const error = err instanceof ToolError ? errorResult(err.code, err.message) : errorResult('TOOL_FAILED', err?.message ?? String(err));
+      return { error, args };
+    }
+    return { tool, args };
+  };
+
   return {
     get: (name) => byName.get(name),
     names: () => [...byName.keys()],
@@ -67,36 +89,34 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
     // P3.6: what an approval card shows. The tool's own preview (a diff for writes, the command and folder for
     // shell), or else the tool name and its arguments. Paths are resolved exactly as call() resolves them.
     async preview(name, rawArgs, ctx) {
-      const tool = byName.get(name);
       const fallback = `${name} ${JSON.stringify(rawArgs ?? {}, null, 2)}`;
-      if (!tool?.preview) return fallback;
-      const parsed = tool.inputSchema.safeParse(rawArgs ?? {});
-      if (!parsed.success) return fallback;
-      const args = { ...parsed.data };
-      for (const key of tool.pathArgs) {
-        if (args[key] !== undefined || key === 'path') args[`${key}Abs`] = resolveInWorkspace(ctx.workspace, args[key] ?? '.');
+      const prepared = prepare(name, rawArgs, ctx);
+      if (prepared.error || !prepared.tool.preview) return fallback;
+      return prepared.tool.preview(prepared.args, ctx);
+    },
+
+    // P3.7: a call that cannot work (a patch that does not apply, a file too large) fails here, before anyone is
+    // asked to approve it. Returns null when the call may go ahead, else the error result the model gets.
+    async precheck(name, rawArgs, ctx) {
+      const prepared = prepare(name, rawArgs, ctx);
+      if (prepared.error) return prepared.error;
+      if (!prepared.tool.precheck) return null;
+      try {
+        return (await prepared.tool.precheck(prepared.args, ctx)) ?? null;
+      } catch (err) {
+        return err instanceof ToolError ? errorResult(err.code, err.message) : errorResult('TOOL_FAILED', err?.message ?? String(err));
       }
-      return tool.preview(args, ctx);
     },
 
     // Validates and runs one call. Returns { ok, result, args } where result is a plain object.
     async call(name, rawArgs, ctx) {
-      const tool = byName.get(name);
-      if (!tool) return { ok: false, result: errorResult('UNKNOWN_TOOL', `No tool named "${name}"`, { tools: [...byName.keys()] }) };
-      const parsed = tool.inputSchema.safeParse(rawArgs ?? {});
-      if (!parsed.success) {
-        const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(args)'}: ${i.message}`);
-        return { ok: false, result: errorResult('INVALID_ARGS', 'The arguments do not match the tool schema', { issues }) };
-      }
-      const args = { ...parsed.data };
+      const prepared = prepare(name, rawArgs, ctx);
+      if (prepared.error) return { ok: false, args: prepared.args, result: prepared.error };
       try {
-        for (const key of tool.pathArgs) {
-          if (args[key] !== undefined || key === 'path') args[`${key}Abs`] = resolveInWorkspace(ctx.workspace, args[key] ?? '.');
-        }
-        return { ok: true, args, result: await tool.execute(args, ctx) };
+        return { ok: true, args: prepared.args, result: await prepared.tool.execute(prepared.args, ctx) };
       } catch (err) {
-        if (err instanceof ToolError) return { ok: false, args, result: errorResult(err.code, err.message) };
-        return { ok: false, args, result: errorResult('TOOL_FAILED', err?.message ?? String(err)) };
+        if (err instanceof ToolError) return { ok: false, args: prepared.args, result: errorResult(err.code, err.message) };
+        return { ok: false, args: prepared.args, result: errorResult('TOOL_FAILED', err?.message ?? String(err)) };
       }
     },
   };

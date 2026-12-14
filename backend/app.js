@@ -30,6 +30,7 @@ import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/ext
 import { openDb } from './src/db/index.js';
 import { createRegistry } from './src/tools/registry.js';
 import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
+import { WRITE_TOOLS } from './src/tools/write.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
@@ -200,7 +201,8 @@ export function createApp(config) {
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   const runs = createRunService({
     store: db,
-    registry: createRegistry(READ_ONLY_TOOLS, { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
+    // P3.7: write_file and apply_patch exist in act and auto mode only (the policy's plan list leaves them out).
+    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
     policy,
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
