@@ -7,8 +7,9 @@
 #      Your own "Ubuntu" is not touched.
 #   2. Inside it, as root: user "agent" (no password, no sudo), Node 22, git, and the locks in /etc/wsl.conf:
 #      default user agent, no C:/D:/E: drives, cannot start Windows programs, no systemd (saves RAM).
-#   3. Restarts it and checks that the locks hold.
-#   4. Copies this repository into /home/agent/ws/Local-LLM (as a git bundle), runs npm ci for backend and
+#      The ONE folder it may see is E:\AgentWS (mounted at /home/agent/ws): the agent's own copy of the repo.
+#   3. Restarts it and checks that the locks hold and that E:\AgentWS works both ways.
+#   4. Copies this repository into E:\AgentWS\Local-LLM (as a git bundle), runs npm ci for backend and
 #      frontend, and runs the backend tests there.
 #   5. Prints the line to add to backend\.env.
 # It stops at the first error and says which step failed. Running it again skips what is already done.
@@ -18,7 +19,9 @@ param(
   [string]$Location = 'E:\WSL\LocalLLM-Agent',
   [string]$Branch = 'testing-building',
   # The official Ubuntu 24.04 WSL image (URL and SHA-256 from Microsoft's DistributionInfo.json).
-  [string]$Image = 'E:\WSL\cache\Ubuntu-24.04.wsl'
+  [string]$Image = 'E:\WSL\cache\Ubuntu-24.04.wsl',
+  # The only Windows folder the sandbox sees. Never point this at your own repository or a folder with secrets.
+  [string]$Workspace = 'E:\AgentWS'
 )
 $ImageUrl = 'https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl'
 $ImageSha256 = 'BB415D824822C4B878125729AF451A5D18FB13D1CF5CBED9A7393AD64AC6039E'
@@ -90,11 +93,11 @@ if ($names -contains $Name) {
 }
 
 Step '2/5 User agent, Node 22, git and the locks (as root inside the sandbox)'
-# Start it first and copy to /var/tmp: the Ubuntu image boots with systemd, which empties /tmp at every start, so a
-# file copied into /tmp while it starts can vanish (it did on 2026-12-14).
-Run 'root' 'true'
-Copy-Item (Join-Path $PSScriptRoot 'setup-root.sh') "$unc\var\tmp\setup-root.sh" -Force
-Run 'root' 'bash /var/tmp/setup-root.sh'
+# The script goes in as text inside the command (base64): with the locks on, Windows cannot reach the sandbox's own
+# files (\\wsl.localhost stops working once Windows programs are blocked), and /tmp is emptied at every start.
+New-Item -ItemType Directory -Force $Workspace | Out-Null
+$b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'setup-root.sh')))
+Run 'root' "echo $b64 | base64 -d > /var/tmp/setup-root.sh && bash /var/tmp/setup-root.sh '$Workspace'"
 
 Step '3/5 Restart and check the locks'
 & wsl.exe --terminate $Name | Out-Null
@@ -102,27 +105,33 @@ $who = Ask '' 'whoami'
 # What is mounted, not whether a folder exists: the first start leaves empty /mnt/c, /mnt/d, /mnt/e folders behind.
 $drives = Ask 'agent' 'if grep -qE '' /mnt/[a-z] '' /proc/mounts; then echo visible; else echo none; fi'
 $interop = Ask 'agent' 'if ls /proc/sys/fs/binfmt_misc 2>/dev/null | grep -qi wslinterop; then echo on; else echo off; fi'
-Write-Host "default user: $who | Windows drives: $drives | Windows programs: $interop"
+$wsMount = Ask 'agent' 'findmnt -n -o FSTYPE /home/agent/ws || echo none'
+Write-Host "default user: $who | Windows drives: $drives | Windows programs: $interop | ${Workspace}: $wsMount"
 if ($who -ne 'agent') { throw "The default user is '$who', not 'agent'." }
 if ($drives -ne 'none') { throw 'The Windows drives are still visible inside the sandbox.' }
 if ($interop -ne 'off') { Write-Warning 'Windows interop still looks enabled. Run: wsl --shutdown, then this script again.' }
+if ($wsMount -eq 'none') { throw "$Workspace is not mounted at /home/agent/ws inside the sandbox. Send Claude this output." }
+# Both ways: a file Linux writes shows up in Windows, and a file Windows writes belongs to agent inside Linux.
+$null = Ask 'agent' 'echo from-linux > ~/ws/.probe-from-linux'
+$fromLinux = if (Test-Path "$Workspace\.probe-from-linux") { (Get-Content "$Workspace\.probe-from-linux" -Raw).Trim() } else { 'missing' }
+Set-Content -Path "$Workspace\.probe-from-windows" -Value 'from-windows'
+$owner = Ask 'agent' 'stat -c %U ~/ws/.probe-from-windows 2>&1'
+Remove-Item "$Workspace\.probe-from-linux", "$Workspace\.probe-from-windows" -ErrorAction SilentlyContinue
+Write-Host "Linux -> Windows: $fromLinux | a file written from Windows belongs to: $owner"
+if ($fromLinux -ne 'from-linux') { throw "A file written in the sandbox did not appear in $Workspace." }
+if ($owner -ne 'agent') { throw "Files written from Windows belong to '$owner', not 'agent'." }
 
-Step "4/5 Copy the repository ($Branch) into the sandbox, npm ci, backend tests"
+Step "4/5 Copy the repository ($Branch) into $Workspace\Local-LLM, npm ci, backend tests"
 $state = Ask 'agent' 'if [ -d ~/ws/Local-LLM/.git ]; then echo exists; else echo missing; fi'
 if ($state -eq 'exists') {
   Write-Host 'The clone already exists - skipping the copy.'
 } else {
-  & git -C $repo bundle create "$unc\home\agent\incoming\base.bundle" $Branch
+  New-Item -ItemType Directory -Force "$Workspace\.transfer" | Out-Null
+  & git -C $repo bundle create "$Workspace\.transfer\base.bundle" $Branch
   if ($LASTEXITCODE -ne 0) { throw 'git bundle create failed.' }
-  Run 'agent' "git clone -q -b $Branch ~/incoming/base.bundle ~/ws/Local-LLM && git -C ~/ws/Local-LLM update-ref refs/remotes/source/$Branch HEAD"
+  Run 'agent' "git clone -q -b $Branch ~/ws/.transfer/base.bundle ~/ws/Local-LLM && git -C ~/ws/Local-LLM update-ref refs/remotes/source/$Branch HEAD"
 }
-# Files the backend writes through \\wsl.localhost must belong to agent, or the agent could not change them later.
-$probe = "$unc\home\agent\ws\Local-LLM\.probe-from-windows"
-Set-Content -Path $probe -Value 'probe'
-$owner = Ask 'agent' 'stat -c %U ~/ws/Local-LLM/.probe-from-windows'
-Remove-Item $probe
-Write-Host "a file written from Windows belongs to: $owner"
-if ($owner -ne 'agent') { Write-Warning "Files written from Windows belong to '$owner', not 'agent'. Tell Claude." }
+Write-Host 'npm ci for backend and frontend (a few minutes: the packages are written into E:)...'
 Run 'agent' 'cd ~/ws/Local-LLM/backend && npm ci --no-audit --no-fund --loglevel=error'
 Run 'agent' 'cd ~/ws/Local-LLM/frontend && npm ci --no-audit --no-fund --loglevel=error'
 Run 'agent' 'set -o pipefail; cd ~/ws/Local-LLM/backend && npm test --silent 2>&1 | tail -n 6'
@@ -130,6 +139,6 @@ Run 'agent' 'set -o pipefail; cd ~/ws/Local-LLM/backend && npm test --silent 2>&
 Step '5/5 Done'
 Write-Host 'Add this line to E:\Projects\Local-LLM\backend\.env (or add it to your WORKSPACES line with a ;), then restart the backend:'
 Write-Host ''
-Write-Host "WORKSPACES=$unc\home\agent\ws\Local-LLM" -ForegroundColor Green
+Write-Host "WORKSPACES=$Workspace\Local-LLM" -ForegroundColor Green
 Write-Host ''
 Write-Host 'Do not also add E:\Projects\Local-LLM itself as an agent workspace: the agent works only in its clone.'
