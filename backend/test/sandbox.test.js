@@ -209,6 +209,9 @@ describe('verification after writes (book 8.3.3)', () => {
     expect(failingLines(`ok 1\nok 2\n FAIL ${ROOT}/x.test.js > title\nexpected 'a' to be 'b'\n`, ROOT))
       .toBe(" FAIL x.test.js > title\nexpected 'a' to be 'b'");
     expect(failingLines(Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n'), ROOT).split('\n')).toHaveLength(40);
+    // vitest lists every file first ("1 failed" in the list); the summary section is what helps.
+    const vitest = ' ❯ test/t.test.js (1 test | 1 failed) 6ms\n ✓ test/a.test.js (7 tests)\n⎯⎯ Failed Tests 1 ⎯⎯\n FAIL  test/t.test.js > title\nAssertionError: expected \'a\' to be \'b\'';
+    expect(failingLines(vitest, ROOT).split('\n')[0]).toBe('⎯⎯ Failed Tests 1 ⎯⎯');
   });
 
   it('runs the checks in the sandbox and writes a short note for the model', async () => {
@@ -223,7 +226,9 @@ describe('verification after writes (book 8.3.3)', () => {
     expect(bad.note).toMatch(/^Verification FAILED: npm test --silent \(in backend\) -> exit 1\.\nFirst lines of the failure:\nFAIL test\/a\.test\.js/);
     expect(failing.log[0].cwd).toBe(`${ROOT}/backend`);
     const good = await verifyChanges({ changed: ['backend/src/a.js'], workspace: WS_UNC, sandbox: fakeSandbox(), fsImpl });
-    expect(good).toMatchObject({ passed: true, note: 'Verification passed: npm test --silent (in backend), npm run lint --silent (in backend).' });
+    expect(good.passed).toBe(true);
+    expect(good.note).toBe('Verification passed: npm test --silent (in backend), npm run lint --silent (in backend). '
+      + 'The app ran these checks for you after your change; do not run them again. If the goal is met, call finish.');
     expect((await verifyChanges({ changed: ['notes.md'], workspace: WS_UNC, sandbox: fakeSandbox(), fsImpl })).passed).toBeNull();
     expect((await verifyChanges({ changed: ['a.js'], workspace: WS_UNC, sandbox: null })).note).toMatch(/no sandbox/);
   });

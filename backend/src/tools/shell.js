@@ -28,8 +28,9 @@ export const CHANGED_SINCE = [
 export const runShell = defineTool({
   name: 'run_shell',
   description: 'Run a bash command inside the Linux sandbox, in the workspace. Use it for tests, lint and builds, for example '
-    + '"npm test --silent" with cwd "backend". Test, lint and build commands run at once; other commands need approval; '
-    + 'downloads, force pushes and secrets are refused.',
+    + '"npm test --silent" with cwd "backend". Set cwd to the folder that has the package.json; do not use cd, pipes or && '
+    + '(plain test, lint and build commands run at once; other commands need approval). After every change the app already '
+    + 'runs the tests and tells you the result. Downloads, force pushes and secrets are refused.',
   inputSchema: z.object({
     command: z.string().min(1).max(4000).describe('The bash command, for example "npm test --silent"'),
     cwd: z.string().optional().describe('Folder relative to the workspace, for example "backend". Default: the workspace root'),

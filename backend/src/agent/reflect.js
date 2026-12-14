@@ -46,12 +46,16 @@ export function pickChecks(changed, { exists, readJson }) {
   return out;
 }
 
-// The part of a failure worth reading: from the first line that names a failure, 40 lines; else the last 40.
+// The part of a failure worth reading: 40 lines from the best starting line, else the last 40. Test runners first
+// list every file (with "1 failed" in the list), so the summary sections are preferred (live P3.8 demo, 2026-12-14).
+const FAILURE_STARTS = [/Failed Tests/i, /^\s*FAIL\b/, /AssertionError|Error:/, /\bFAIL\b|Error|expected|✗|×|failed|not ok/i];
 export function failingLines(text, root) {
   const lines = forModel(text, root).split('\n').filter((l) => l.trim());
-  const first = lines.findIndex((l) => /\bFAIL\b|Error|AssertionError|expected|✗|×|failed|not ok/i.test(l));
-  const part = first >= 0 ? lines.slice(first, first + NOTE_LINES) : lines.slice(-NOTE_LINES);
-  return part.join('\n');
+  for (const start of FAILURE_STARTS) {
+    const at = lines.findIndex((l) => start.test(l));
+    if (at >= 0) return lines.slice(at, at + NOTE_LINES).join('\n');
+  }
+  return lines.slice(-NOTE_LINES).join('\n');
 }
 
 export async function runChecks(checks, sandbox, { signal, timeoutSec = 300 } = {}) {
@@ -89,6 +93,7 @@ export async function verifyChanges({ changed, workspace, sandbox, signal, fsImp
       failed[0].output || '(no output)',
       'Fix the cause; the checks run again after your next change.',
     ].join('\n')
-    : `Verification passed: ${results.map(named).join(', ')}.`;
+    : `Verification passed: ${results.map(named).join(', ')}. The app ran these checks for you after your change; `
+      + 'do not run them again. If the goal is met, call finish.';
   return { passed: failed.length === 0, checks: results, note };
 }
