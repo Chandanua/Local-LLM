@@ -69,8 +69,32 @@
     Fixed on the way: the eval warm-up was capped at 16 tokens (a CPU-spilled model spent minutes on it).
   - Interruption: the laptop restarted on 2026-12-14; Docker Desktop was started again and ollama-local restarted
     (allowed action); the gemma4 pull had completed before the shutdown.
-  - Next (needs the owner): Master E = P3.6-P3.8 (policy + approvals, write tools, sandbox + verification). The owner
-    decides when; owner decisions D1-D5 below are still open.
+- Master E IN PROGRESS (owner said "continue with P3.6 and go on", 2026-12-14; claude.ai chat):
+  - P3.6 DONE - 476bf42: backend/policy.json (rules, modes plan/act/auto, approvalTimeoutSec 300) loaded and
+    hot-reloaded (a bad edit keeps the previous policy); decide() = mode exposure -> inside workspace -> deny > ask >
+    allow -> defaults.unmatched (ask); "Allow for this run" scopes; auto mode turns ask into allow for writes only,
+    30 min max; deny is never converted. Approvals over SSE (Allow / Allow for this run / Deny, note, countdown);
+    audit row written before every tool runs, exec fields filled once (migration 003a). Runs view: approval cards,
+    "What did it do" audit table. Deviations from the book, on purpose: (1) the book's git-force regex missed
+    "git push origin main --force" - fixed, test documents it; (2) the catch-all ask-shell rule was removed because
+    it outranked allow-verify (npm test would always ask) - other shell commands still ask via defaults.unmatched;
+    (3) allow-verify no longer accepts chained commands (; & | ` $ < > ( ) newline).
+    Live (decoy workspace): read .env -> denied (deny-secrets), grep in .env -> denied, read src/server.js -> allowed.
+  - P3.7 DONE - 3b97096: write_file and apply_patch (diff 9.0.0, BSD-3, no dependencies). Writes are atomic
+    (temp + rename), keep LF/CRLF, refuse binary or non-UTF-8 files and anything over 200 KB. The approval card shows
+    a unified diff (capped at 400 lines). A patch that does not fit the file is refused before you are asked
+    (precheck), with the hunk and a hint. "Changed files" comes from the harness, not from what the model claims;
+    a claimed-but-unwritten file is shown as a warning. Tests 198/198, lint 0 errors.
+    Live check (headless Edge, decoy copy of src/chat/title.js, qwen3.5:4b): Deny -> file byte-identical (3/3);
+    Allow -> JSDoc added, only the 5 new lines differ, line endings kept, "Changed files: src/chat/title.js".
+    Finding 1 (fixed): after one Deny the model came back with apply_patch / write_file 4 times (4 cards). Now a Deny
+    covers that file (any tool) or that command for the rest of the run, without a new card, and the model is told
+    not to retry. After the fix: 1 card in 3/3 runs, no new attempt in 3/3.
+    Finding 2 (open): qwen3.5:4b's first patches often do not fit (2 of 3 runs: 2 refused patches each, then it fell
+    back to write_file). Not harmful (precheck stops them) but costs steps; revisit with P4 eval data.
+  - Next: P3.8 (WSL sandbox, run_shell, verification loop, branch hand-off). Needs the owner to run the P3.8a setup
+    commands (Linux user "agent", Node 22, git) - a system change, so the owner runs them.
+  - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
 | Criterion | Result | Evidence |
