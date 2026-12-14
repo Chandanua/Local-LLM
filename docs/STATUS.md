@@ -92,8 +92,23 @@
     not to retry. After the fix: 1 card in 3/3 runs, no new attempt in 3/3.
     Finding 2 (open): qwen3.5:4b's first patches often do not fit (2 of 3 runs: 2 refused patches each, then it fell
     back to write_file). Not harmful (precheck stops them) but costs steps; revisit with P4 eval data.
-  - Next: P3.8 (WSL sandbox, run_shell, verification loop, branch hand-off). Needs the owner to run the P3.8a setup
-    commands (Linux user "agent", Node 22, git) - a system change, so the owner runs them.
+  - P3.8 BUILT, live demo waiting for the owner's sandbox setup - eff00c6 (backend) + 961c68c (Runs view):
+    run_shell (WSL, user agent, env -i, Linux-side timeout, 200 KB cap; the harness finds changed files itself),
+    checks after every change picked from the nearest project (npm test / lint / tsc / pytest / node --check),
+    fix loop 3 rounds (same change failing twice ends early; finish "done" while failing is refused once ->
+    verify_failed), the agent's own clone on agent/<runId> committed at the end, POST /api/runs/:id/deliver fetches
+    the branch into this repository (never merges). Runs view: checks per step, the branch, Deliver button.
+    Tests 224/224, CI green. Real wsl.exe check (owner's Ubuntu, read-only): quoting/$/; intact, only the 6 fixed
+    variables reach Linux, no Windows PATH, timeout -> 124 in 2.07 s, missing distro -> sandbox_error.
+    Deviations from the book, on purpose (evidence: wsl checks on this laptop, 2026-12-14):
+    (1) a separate distro LocalLLM-Agent instead of a user in the owner's Ubuntu - Ubuntu's HOME_MODE is 0750 and
+    the backend reaches WSL as chandan_uttharkar_a, so it could not write /home/agent; and the owner's Ubuntu sees
+    C:/D:/E: and can start Windows programs. The new distro: default user agent, no drive mounts, interop off,
+    systemd off. (2) Branches move as git bundles through \\wsl.localhost (the distro cannot read the repo).
+    (3) Base branch testing-building, not main (main is P0.1, 49 commits behind). (4) Checks per project folder
+    (backend/, frontend/), because the repo root has no package.json.
+  - OWNER ACTION for P3.8: run tools\agent-sandbox\setup.ps1 (about 10-15 min, about 3 GB on E:, downloads),
+    then add WORKSPACES=\\wsl.localhost\LocalLLM-Agent\home\agent\ws\Local-LLM to backend\.env.
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
