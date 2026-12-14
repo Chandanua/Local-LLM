@@ -99,7 +99,8 @@ Run 'root' 'bash /var/tmp/setup-root.sh'
 Step '3/5 Restart and check the locks'
 & wsl.exe --terminate $Name | Out-Null
 $who = Ask '' 'whoami'
-$drives = Ask 'agent' 'if [ -e /mnt/c ] || [ -e /mnt/d ] || [ -e /mnt/e ]; then echo visible; else echo none; fi'
+# What is mounted, not whether a folder exists: the first start leaves empty /mnt/c, /mnt/d, /mnt/e folders behind.
+$drives = Ask 'agent' 'if grep -qE '' /mnt/[a-z] '' /proc/mounts; then echo visible; else echo none; fi'
 $interop = Ask 'agent' 'if ls /proc/sys/fs/binfmt_misc 2>/dev/null | grep -qi wslinterop; then echo on; else echo off; fi'
 Write-Host "default user: $who | Windows drives: $drives | Windows programs: $interop"
 if ($who -ne 'agent') { throw "The default user is '$who', not 'agent'." }
