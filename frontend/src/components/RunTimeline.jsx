@@ -9,6 +9,7 @@ import {
 import StatusChip from './StatusChip.jsx';
 import ApprovalCard, { ApprovalOutcome } from './ApprovalCard.jsx';
 import AuditView from './AuditView.jsx';
+import { CheckList, DeliverBox, SandboxLine, VerifiedLine } from './SandboxParts.jsx';
 
 const elapsed = (meta, now) => {
   if (!meta?.started_at) return null;
@@ -71,6 +72,7 @@ function Step({ step, tools, open, flash, onToggle, finishedHere, approvalFor })
           ))}
         </div>
       ) : null}
+      <CheckList checks={step.checks} />
       {finishedHere ? (
         <p className="mt-1 text-xs text-[#9ca3af]">Called finish (see Result below).</p>
       ) : !step.toolIds.length && step.models.some((m) => m.kind !== 'compact' && !m.error) ? (
@@ -224,6 +226,8 @@ export default function RunTimeline({ runId, onChanged }) {
         <p className="mb-6 text-sm text-[#9ca3af]">{status === 'queued' ? 'Waiting for the model to be free...' : 'Making a plan...'}</p>
       ) : null}
 
+      <SandboxLine prepare={state.sandbox.prepare} />
+
       {state.steps.length ? (
         <div className="mb-6">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Steps</h3>
@@ -285,8 +289,10 @@ export default function RunTimeline({ runId, onChanged }) {
               The agent also listed {final.claimedChangedFiles.filter((f) => !(final.changedFiles ?? []).includes(f)).join(', ')} as changed, but no write to it happened.
             </p>
           ) : null}
-          {final.verification ? <p className="mt-3 text-xs text-[#9ca3af]">Verification: {final.verification}</p> : null}
+          <VerifiedLine verified={final.verified} />
+          {final.verification ? <p className="mt-1 text-xs text-[#9ca3af]">The agent&apos;s own words on checking: {final.verification}</p> : null}
           {final.nextSteps?.length ? <p className="mt-1 text-xs text-[#9ca3af]">Next: {final.nextSteps.join('; ')}</p> : null}
+          <DeliverBox runId={runId} final={final} delivered={state.sandbox.deliver} />
         </div>
       ) : null}
     </section>

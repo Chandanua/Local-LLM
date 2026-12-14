@@ -82,7 +82,8 @@ export async function followRun(runId, { onEvent, onConnection, signal, stallMs 
 
 // Timeline state. steps keep the order the model worked in; tools are looked up by tool call id ("t3.1").
 // approvals: approvalId -> { tool, args, preview, expiresAt, status: 'pending' | 'resolved', decision, note } (P3.6).
-export const emptyRun = () => ({ status: null, plan: null, steps: [], tools: {}, approvals: {}, final: null, errors: [], ended: false, lastSeq: 0 });
+// steps[].checks: the checks the app ran after that step's changes; sandbox: { prepare, deliver } (P3.8).
+export const emptyRun = () => ({ status: null, plan: null, steps: [], tools: {}, approvals: {}, sandbox: {}, final: null, errors: [], ended: false, lastSeq: 0 });
 
 const withStep = (steps, stepN, change) => {
   const index = steps.findIndex((s) => s.stepN === stepN);
@@ -114,6 +115,8 @@ export function reduceRunEvent(state, name, data) {
       ...next,
       approvals: { ...next.approvals, [data.approvalId]: { ...next.approvals[data.approvalId], decision: data.decision, note: data.note, resolvedBy: data.resolvedBy, status: 'resolved' } },
     };
+    case 'reflect': return { ...next, steps: withStep(next.steps, data.stepN, (s) => ({ ...s, checks: [...(s.checks ?? []), data] })) };
+    case 'sandbox': return { ...next, sandbox: { ...next.sandbox, [data.phase]: data } };
     case 'final': return { ...next, final: data };
     case 'error': return { ...next, errors: [...next.errors, data] };
     case 'end': return { ...next, ended: true };
@@ -153,6 +156,8 @@ const STATUS = {
   time_cap: ['Stopped: time limit', 'warn'],
   format_failure: ['Failed: bad tool calls', 'bad'],
   provider_error: ['Failed: model error', 'bad'],
+  verify_failed: ['Stopped: checks still failing', 'bad'],
+  sandbox_error: ['Failed: sandbox not ready', 'bad'],
   cancelled: ['Cancelled', 'muted'],
 };
 export const statusLabel = (status) => STATUS[status]?.[0] ?? status ?? 'Loading';
