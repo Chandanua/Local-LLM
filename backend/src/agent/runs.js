@@ -58,7 +58,28 @@ function eventsOf(runId, row) {
 
 // policy: { get() } (the live policy store). registry needs pathArgsOf and preview (P3.6).
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor }) {
+// P4.2: what happened in a run, in a few lines, for the lesson prompt (no tool output, no file contents).
+export function runNotes(store, runId) {
+  const steps = store.all('SELECT kind, tool, decision, result_json, error FROM steps WHERE run_id = ? ORDER BY id', runId);
+  const parse = (t) => { try { return JSON.parse(t); } catch { return null; } };
+  const tools = steps.filter((s) => s.kind === 'tool');
+  const failed = tools.filter((s) => parse(s.result_json)?.ok === false);
+  const asked = steps.filter((s) => s.kind === 'approval' && parse(s.result_json)?.phase === 'request').length;
+  const denied = steps.filter((s) => s.kind === 'approval' && parse(s.result_json)?.phase === 'resolved' && !/^allow/.test(String(s.decision))).length;
+  const checks = steps.filter((s) => s.kind === 'reflect').map((s) => parse(s.result_json)?.passed);
+  const notes = [`Tool calls: ${tools.length} (${failed.length} failed)`];
+  if (asked) notes.push(`Approvals asked: ${asked}, refused or timed out: ${denied}`);
+  if (checks.length) notes.push(`Checks after changes: ${checks.filter((p) => p === true).length} passed, ${checks.filter((p) => p === false).length} failed`);
+  for (const s of failed.slice(0, 4)) {
+    const r = parse(s.result_json)?.summary ?? '';
+    notes.push(`${s.tool} failed: ${String(typeof r === 'string' ? r : JSON.stringify(r)).slice(0, 160)}`);
+  }
+  const errors = steps.filter((s) => s.error).map((s) => s.error);
+  if (errors.length) notes.push(`Errors: ${errors.slice(0, 3).map((e) => String(e).slice(0, 120)).join(' | ')}`);
+  return notes;
+}
+
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
@@ -227,6 +248,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         emit(run.id, 'status', { runId: run.id, status });
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
+        // P4.2: an episode and a lesson for memory, after the run has ended (never holds the run up).
+        if (onFinished) {
+          Promise.resolve()
+            .then(() => onFinished({ run, status, final, notes: runNotes(store, run.id) }))
+            .catch((err) => console.warn(`[memory] run ${run.id}: no episode: ${err?.message ?? err}`));
+        }
         runRules.delete(run.id);
         runDenials.delete(run.id);
       },
@@ -263,8 +290,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace, sandbox, signal })
             .catch((err) => ({ passed: null, checks: [], note: `Verification could not run: ${err.message}` })) : undefined;
+          const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
           await runAgent(run, {
-            llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal),
+            llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
             sandbox, verify,
           });
         } catch (err) {

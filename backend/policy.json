@@ -10,6 +10,7 @@
     { "id": "allow-finish", "tools": ["finish"], "decision": "allow" },
     { "id": "allow-verify", "tools": ["run_shell"], "commandRegex": "^(npm (test|run (lint|build|test:[\\w-]+))( --silent)?|npx (vitest|tsc|eslint)\\b[^;&|`$<>()\\n]*|node --check [^;&|`$<>()\\n]*)$", "decision": "allow" },
     { "id": "ask-writes", "tools": ["write_file", "apply_patch"], "pathGlobs": ["**"], "decision": "ask" },
+    { "id": "ask-memory", "tools": ["memory_remember"], "decision": "ask", "reason": "a fact is saved only with your OK" },
     { "id": "ask-browser", "tools": ["browser_*"], "decision": "ask" }
   ],
   "defaults": { "unmatched": "ask", "approvalTimeoutSec": 300 },

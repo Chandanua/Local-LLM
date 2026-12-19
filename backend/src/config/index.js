@@ -138,6 +138,11 @@ export function loadConfig(env = process.env) {
     agentMaxSteps: int(env, 'AGENT_MAX_STEPS', 25, { max: 200 }),
     agentMaxMinutes: int(env, 'AGENT_MAX_MINUTES', 20, { max: 240 }),
     agentMaxTokens: int(env, 'AGENT_MAX_TOKENS', 300000, { min: 1000 }),
+    // P4.2 (book 8.6.4): the memory block's fixed token budget, and how long a chat must be quiet before the
+    // extraction job reads it. MEMORY_JOBS=false stops the background jobs (tests start them by hand).
+    memoryBudget: int(env, 'MEMORY_BUDGET', 500, { min: 50, max: 4000 }),
+    memoryIdleMinutes: int(env, 'MEMORY_IDLE_MINUTES', 10, { max: 1440 }),
+    memoryJobs: bool(env, 'MEMORY_JOBS', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
     // P3.6: the permission policy (book 8.4.1). Re-read on change; a bad edit keeps the previous policy.
     policyFile: path.resolve(str(env, 'POLICY_FILE', DEFAULT_POLICY_FILE)),
     // P3.8: the agent sandbox (tools/agent-sandbox/). A workspace at \\wsl.localhost\<WSL_DISTRO>\... runs its shell

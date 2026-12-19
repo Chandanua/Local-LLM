@@ -15,7 +15,11 @@ import { openSse } from './src/lib/sse.js';
 import {
   DEFAULT_MODE, MODES, PROMPT_VERSION, TEMPERATURE_BY_MODE, buildSystemPrompt, isMode,
 } from './src/llm/prompts/index.js';
-import { checkProfilePatch, createProfileStore } from './src/profile.js';
+import { checkProfilePatch } from './src/profile.js';
+import { createMemoryStore, KINDS as FACT_KINDS } from './src/memory/store.js';
+import { createProfileView } from './src/memory/profile-view.js';
+import { createMemoryService } from './src/memory/service.js';
+import { createMemoryTools } from './src/tools/memory.js';
 import { planContext } from './src/chat/context.js';
 import { SUMMARY_FORMAT, readSummary, summaryMessages } from './src/chat/summary.js';
 import { estimateTokens, kindOf, updateRatio } from './src/llm/budget.js';
@@ -192,8 +196,6 @@ export function createApp(config) {
 
   const CHATS_ROOT = path.join(DATA_DIR, 'chats');
   const INDEX_ROOT = path.join(DATA_DIR, 'index');
-  const profileStore = createProfileStore(path.join(DATA_DIR, 'memory', 'profile.json'));
-  profileStore.ensure();
 
   // P3.1: SQLite for agent runs, steps, audit and approvals. P4.1: chats and messages live here too.
   const db = openDb(DATA_DIR);
@@ -204,6 +206,14 @@ export function createApp(config) {
       + `files moved to ${path.join(CHATS_ROOT, 'imported')}${imported.failed.length ? `; NOT imported: ${imported.failed.map((f) => `${f.file} (${f.reason})`).join(', ')}` : ''}`);
   }
   const chatStore = createSqlChatStore(db, { maxHistory: MAX_HISTORY_MESSAGES });
+  // P4.2 (book 8.6): memory. The profile is now a view over confirmed profile facts; profile.json is imported once
+  // as confirmed facts and then left where it is.
+  const memory = createMemoryStore(db, { model: EMBEDDING_MODEL });
+  const profileStore = createProfileView(memory, db, { file: path.join(DATA_DIR, 'memory', 'profile.json') });
+  const importedProfile = profileStore.importFile();
+  if (importedProfile) console.log(`[memory] imported ${importedProfile} profile fields from profile.json as confirmed facts`);
+  const expired = memory.sweep();
+  if (expired) console.log(`[memory] ${expired} pending facts older than 14 days were set to rejected`);
   // P4.1 part 2: each chat's document index lives in SQLite too (documents, chunks, chunks_fts, vec_items).
   const indexStore = createSqlIndexStore(db, { model: EMBEDDING_MODEL });
   // Old per-chat JSON indexes are imported once and MOVED to index\imported (kept). Safe at every start.
@@ -222,7 +232,14 @@ export function createApp(config) {
     store: db,
     // P3.7: write_file and apply_patch exist in act and auto mode only (the policy's plan list leaves them out).
     // P3.8: so does run_shell; it runs only in the agent sandbox.
-    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
+    // P4.2: memory_search (read) and memory_remember (creates a pending fact; the policy asks first).
+    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, ...createMemoryTools({
+      search: (...a) => memoryService.search(...a),
+      remember: (...a) => memoryService.remember(...a),
+    })], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
+    // P4.2 (owner's idea): confirmed lessons go into every run; each finished run leaves an episode and a lesson.
+    lessonsFor: (goal) => memoryService.lessonsFor(goal),
+    onFinished: (info) => memoryService.recordRun(info),
     policy,
     sandboxFor: (workspace) => createSandbox(workspace, {
       distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
@@ -351,6 +368,39 @@ export function createApp(config) {
   const prefix = prefixFor(EMBEDDING_MODEL);
   const embedDocs = (items) => embedTexts(items.map(({ text, title }) => prefix.doc(text, title)));
   const embedQuery = async (question) => (await embedTexts([prefix.query(question, 'search')]))[0] ?? null;
+
+  // P4.2: memory jobs use the chat model (same num_ctx, so Ollama does not reload it) with a JSON format.
+  const memoryGenerate = async (prompt, format, { numPredict = 500 } = {}) => {
+    const res = await ollama.chat({
+      model: CHAT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, format,
+      messages: [{ role: 'user', content: prompt }],
+      options: { num_ctx: NUM_CTX, num_predict: numPredict, temperature: 0 },
+    }, { signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`memory model call: HTTP ${res.status}`);
+    return (await res.json()).message?.content ?? '';
+  };
+  const memoryService = createMemoryService({
+    store: db,
+    memory,
+    profile: profileStore,
+    generate: memoryGenerate,
+    embedDoc: async (text) => (await embedDocs([{ text }]))[0],
+    embedQuery,
+    estimate: (text) => estimateTokens(text, kindOf(text), ratioByModel.get(CHAT_MODEL)),
+    idleMs: config.memoryIdleMinutes * 60 * 1000,
+    budget: config.memoryBudget,
+  });
+  const memoryTimers = [];
+  if (config.memoryJobs) {
+    // chats left unread while the backend was off; then the 14-day expiry of pending facts every 6 hours
+    memoryTimers.push(setTimeout(() => {
+      memoryService.catchUp()
+        .then((n) => { if (n) console.log(`[memory] read ${n} quiet chats`); })
+        .catch((err) => console.warn('[memory] catch-up failed:', err.message));
+    }, 30000));
+    memoryTimers.push(setInterval(() => memory.sweep(), 6 * 60 * 60 * 1000));
+    for (const t of memoryTimers) t.unref?.();
+  }
 
   // An index built with another embedding model or format is re-embedded from its stored texts before it is
   // searched or added to, so old and new vectors are never compared (I1). Returns the usable index or null.
@@ -602,6 +652,62 @@ export function createApp(config) {
     return res.json(profileStore.update(patch));
   });
 
+  // --- P4.2 memory API (card P4.2 item 8) -------------------------------------------------------------------
+  const FACT_STATUSES = ['pending', 'confirmed', 'rejected', 'all'];
+  app.get('/api/memory/facts', (req, res) => {
+    const status = req.query?.status ?? 'confirmed';
+    const chatId = req.query?.chatId;
+    if (!FACT_STATUSES.includes(status)) return sendError(res, 400, 'BAD_REQUEST', `status must be one of ${FACT_STATUSES.join(', ')}`);
+    if (chatId !== undefined && !isUuid(chatId)) return sendError(res, 400, 'BAD_REQUEST', 'chatId must be a chat id');
+    if (req.query?.kind !== undefined && !FACT_KINDS.includes(req.query.kind)) return sendError(res, 400, 'BAD_REQUEST', `kind must be one of ${FACT_KINDS.join(', ')}`);
+    return res.json({ facts: memory.listFacts({ status, chatId, kind: req.query?.kind }) });
+  });
+
+  app.get('/api/memory/facts/:id', (req, res) => {
+    const fact = isUuid(req.params.id) ? memory.getFact(req.params.id) : null;
+    if (!fact) return sendError(res, 404, 'NOT_FOUND', 'No such fact');
+    return res.json({ fact, log: memory.logFor(fact.id) });
+  });
+
+  // { action: 'confirm' | 'reject' | 'edit' | 'forget', object?, predicate? }
+  app.patch('/api/memory/facts/:id', asyncRoute(async (req, res) => {
+    const fact = isUuid(req.params.id) ? memory.getFact(req.params.id) : null;
+    if (!fact) return sendError(res, 404, 'NOT_FOUND', 'No such fact');
+    const { action, object, predicate } = req.body ?? {};
+    const text = (v, max) => v === undefined || (typeof v === 'string' && v.trim().length > 0 && v.length <= max);
+    if (!['confirm', 'reject', 'edit', 'forget'].includes(action)) return sendError(res, 400, 'BAD_REQUEST', 'action must be confirm, reject, edit or forget');
+    if (!text(object, 300) || !text(predicate, 60)) return sendError(res, 400, 'BAD_REQUEST', 'object (1-300 characters) and predicate (1-60) must be text');
+    if (action === 'edit' && object === undefined && predicate === undefined) return sendError(res, 400, 'BAD_REQUEST', 'edit needs object or predicate');
+    if (fact.supersededBy || (fact.status === 'rejected' && action !== 'edit')) return sendError(res, 409, 'NOT_LIVE', 'This fact was replaced or rejected already');
+    let result;
+    if (action === 'confirm') result = memory.confirm(fact.id, 'user');
+    else if (action === 'reject') result = memory.reject(fact.id, 'user');
+    else if (action === 'forget') result = memory.forget(fact.id, 'user');
+    else result = memory.edit(fact.id, { object, predicate }, 'user');
+    if (!result || result.skipped) return sendError(res, 409, 'NOT_CHANGED', result?.skipped ? `Not changed: ${result.skipped}` : 'Not changed');
+    if (result.id && result.status !== 'rejected') await memoryService.embedItems([{ item: `fact:${result.id}`, text: `${result.subject} ${result.predicate.replace(/_/g, ' ')}: ${result.object}` }]);
+    return res.json({ fact: result });
+  }));
+
+  app.post('/api/memory/search', asyncRoute(async (req, res) => {
+    const query = req.body?.query;
+    if (typeof query !== 'string' || !query.trim() || query.length > 500) return sendError(res, 400, 'BAD_REQUEST', 'query must be text of 1 to 500 characters');
+    return res.json({ results: await memoryService.search(query.trim(), { limit: 20 }) });
+  }));
+
+  // Runs the extraction job for one chat now, without waiting for it to be quiet (card P4.2 verify step).
+  app.post('/api/memory/extract', asyncRoute(async (req, res) => {
+    const chatId = req.body?.chatId;
+    if (!isUuid(chatId)) return sendError(res, 400, 'BAD_REQUEST', 'chatId must be a chat id');
+    const done = await memoryService.extractChat(chatId, { force: true });
+    return res.json(done);
+  }));
+
+  app.get('/api/memory/episodes', (req, res) => {
+    const limit = Math.min(200, Math.max(1, Number.parseInt(req.query?.limit ?? '50', 10) || 50));
+    return res.json({ episodes: memory.listEpisodes({ limit }) });
+  });
+
   app.get('/api/chats', (req, res) => {
     res.json(chatStore.list());
   });
@@ -656,6 +762,7 @@ export function createApp(config) {
 
     chatStore.remove(id);
     resetRag(id);
+    memory.detachChat(id); // P4.2: its facts and episodes stay, shown as "source deleted"
     return res.status(204).send();
   });
 
@@ -848,6 +955,24 @@ export function createApp(config) {
       }
     };
 
+    // P4.2 card item 6: "Forget ..." is answered from memory, without the model.
+    const forgot = turn ? await memoryService.forget(message).catch((err) => {
+      console.warn(`[chat ${res.locals.requestId}] forget check failed:`, err.message);
+      return null;
+    }) : null;
+    if (forgot) {
+      const sse = openSse(res);
+      sse.send('meta', { chatId, userMessageId: turn.messageId, model: 'memory', mode: chatMode, sources: [], chat: turn.chat });
+      sse.send('token', { t: forgot.reply });
+      const saved = chatStore.addReply(chatId, turn.messageId, forgot.reply, {
+        prompt_version: PROMPT_VERSION, mode: chatMode,
+        memoryForgot: forgot.fact ? { id: forgot.fact.id, predicate: forgot.fact.predicate, object: forgot.fact.object } : null,
+      });
+      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, memoryForgot: forgot.fact?.id ?? null });
+      sse.close();
+      return undefined;
+    }
+
     const wantDebug = ragDebug === true;
     let ragResult;
     try {
@@ -876,12 +1001,14 @@ export function createApp(config) {
     const injects = decision === 'cite' || decision === 'background';
 
     const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL });
+    // P4.2 (book 8.6.4): the memory block, inside its own fixed budget, counted like the system prompt.
+    const memoryBlock = await memoryService.blockFor(message);
     const ratio = ratioByModel.get(CHAT_MODEL);
     const plan = planContext({
       numCtx: NUM_CTX,
       numPredict: NUM_PREDICT,
       estimate: (text) => estimateTokens(text, kindOf(text), ratio),
-      system,
+      system: memoryBlock.text ? `${system}\n\n${memoryBlock.text}` : system,
       user: message,
       history: turn?.history,
       summary: turn?.summary,
@@ -910,6 +1037,7 @@ export function createApp(config) {
       model: CHAT_MODEL,
       mode: chatMode,
       sources,
+      memoryUsed: memoryBlock.used,
     };
     if (turn) meta.chat = turn.chat;
     sse.send('meta', meta);
@@ -935,6 +1063,8 @@ export function createApp(config) {
         if (summary) {
           messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}` });
         }
+        // user-role data, never system authority (book 8.6.4, M1)
+        if (memoryBlock.text) messagesForOllama.push({ role: 'user', content: memoryBlock.text });
         messagesForOllama.push(...plan.kept.map(({ role, content }) => ({ role, content })));
         const contextSystemMessage = contextMessage(decision, contextText, { fileNames: indexedFiles.map((f) => f.name) });
         if (contextSystemMessage) {
@@ -989,6 +1119,7 @@ export function createApp(config) {
           // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
+          ...(memoryBlock.used.length ? { memoryUsed: memoryBlock.used } : {}),
           ...(usage ? { usage, seed } : {}),
           ...(Object.keys(flags).length ? { flags } : {}),
         };
@@ -998,6 +1129,7 @@ export function createApp(config) {
           return;
         }
         messageId = saved.replyId;
+        if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
       sse.send('done', { messageId, usage, flags, ...(wantDebug ? { ragDebug: retrieval } : {}) });
     } catch (err) {
@@ -1152,7 +1284,12 @@ export function createApp(config) {
   app.locals.db = db;
   app.locals.chatStore = chatStore;
   app.locals.runs = runs;
+  app.locals.memory = memory;
+  app.locals.memoryService = memoryService;
   app.locals.shutdown = async () => {
+    for (const t of memoryTimers) clearTimeout(t);
+    memoryService.stop();
+    await memoryService.idle().catch(() => {});
     await ocr.shutdown();
     await runs.shutdown(); // every run writes its final row before the db closes
     policy.close();

@@ -93,6 +93,8 @@ export async function runAgent(run, deps) {
     });
     let messages = [
       { role: 'system', content: system },
+      // P4.2: lessons you confirmed from earlier runs, as user-role data (never system authority).
+      ...(deps.lessons ? [{ role: 'user', content: deps.lessons }] : []),
       { role: 'user', content: run.goal },
       { role: 'user', content: `Plan accepted:\n${JSON.stringify(plan)}` },
     ];
@@ -219,7 +221,7 @@ export async function runAgent(run, deps) {
         let outcome;
         if (gate.allowed) {
           const started = Date.now();
-          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal, sandbox: deps.sandbox });
+          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal, sandbox: deps.sandbox, runId: run.id });
           gate.executed?.(outcome, Date.now() - started);
           if (outcome.ok && !outcome.result?.error) {
             const files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
