@@ -174,7 +174,8 @@ async function main() {
     const passing = (list) => (inUse === null ? null : list.filter((c) => (c.topCosine ?? -1) >= inUse).length);
     result.gate = { ragMinConfidence: inUse, outOfScopeAbove: passing(outOfScope), inScopeBelow: inUse === null ? null : inScope.length - passing(inScope) };
 
-    const dir = path.join(HERE, 'results');
+    // --out <folder>: where the result file goes (P4.3: the eval_suite job keeps it out of the repo)
+    const dir = option('out') ? path.resolve(String(option('out'))) : path.join(HERE, 'results');
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${result.date}-${label}.json`);
     writeFileSync(file, `${JSON.stringify(result, (key, value) => (typeof value === 'number' ? round(value, 4) : value), 2)}\n`);

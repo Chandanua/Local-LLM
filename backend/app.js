@@ -45,7 +45,12 @@ import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
 import { USER_DECISIONS } from './src/permissions/approvals.js';
+import { fileURLToPath } from 'node:url';
 import { createForeground } from './src/lib/foreground.js';
+import { createScheduler } from './src/jobs/scheduler.js';
+import { API_TYPES, createHandlers } from './src/jobs/handlers.js';
+import { createNotifier } from './src/jobs/notify.js';
+import { createEvalSuite } from './src/jobs/eval-suite.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -95,7 +100,8 @@ function sendError(res, status, code, message) {
 // Wrap async route handlers so a rejected promise reaches the error middleware instead of crashing Node.
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-export function createApp(config) {
+// deps (tests): { notify } replaces the Windows notifier, so a test never pops up a real balloon.
+export function createApp(config, deps = {}) {
   const {
     port: PORT,
     apiToken: API_TOKEN,
@@ -327,6 +333,8 @@ export function createApp(config) {
 
   // P2.10 (M3): embeddings go in batches of 32 inputs, 60 seconds per batch, one more try on a 5xx answer.
   const EMBED_BATCH = 32;
+  // P4.3: a file with more chunks than this is embedded by a background job (two batches take ~45 s on the CPU).
+  const BACKGROUND_CHUNKS = 64;
   const EMBED_BATCH_TIMEOUT_MS = 60000;
 
   async function embedBatch(input, signal) {
@@ -397,6 +405,19 @@ export function createApp(config) {
     budget: config.memoryBudget,
     foreground,
   });
+  // P4.3: the job queue. Model jobs wait for the foreground (chat answers and runs); reminders do not.
+  const notify = deps.notify ?? createNotifier();
+  const jobs = createScheduler({
+    store: db,
+    foreground,
+    pollMs: config.jobsPollSeconds * 1000,
+    handlers: createHandlers({
+      notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
+      runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
+    }),
+  });
+  if (config.jobs) jobs.start();
+
   const memoryTimers = [];
   if (config.memoryJobs) {
     // chats left unread while the backend was off; then the 14-day expiry of pending facts every 6 hours
@@ -431,6 +452,7 @@ export function createApp(config) {
     const metadatas = [];
     const reports = [];
     const fileEntries = [];
+    const backgroundFiles = []; // P4.3: [{ report, entry, docs }] embedded later by an index_document job
     const indexedAt = Date.now();
 
     const existing = await loadIndex(chatId); // a stale index is rebuilt before new chunks join it
@@ -485,12 +507,15 @@ export function createApp(config) {
       const entry = {
         fileId, name: file.originalname, kind: sourceKind, sha256, chunks: report.chunks, chars: report.chars, indexedAt,
       };
-      fileEntries.push(entry);
       known.set(sha256, entry); // the same file twice in one upload counts once
+      // P4.3 (decision D5): a big file is stored now without vectors (keyword search works at once) and a background
+      // job embeds it with progress, so the upload request no longer waits minutes.
+      const later = config.jobs && chunkObjects.length > BACKGROUND_CHUNKS;
+      if (later) backgroundFiles.push({ report, entry, docs: [] });
+      else fileEntries.push(entry);
       for (let i = 0; i < chunkObjects.length; i += 1) {
         const chunk = chunkObjects[i];
-        texts.push(chunk.text);
-        metadatas.push({
+        const metadata = {
           fileId,
           fileName: file.originalname,
           mimeType: file.mimetype,
@@ -503,7 +528,24 @@ export function createApp(config) {
           lines: chunk.lines ?? null,
           sha256: chunk.sha256,
           indexedAt,
-        });
+        };
+        if (later) {
+          backgroundFiles.at(-1).docs.push({ id: `${fileId}-${String(i).padStart(4, '0')}`, text: chunk.text, metadata });
+        } else {
+          texts.push(chunk.text);
+          metadatas.push(metadata);
+        }
+      }
+    }
+
+    if (backgroundFiles.length) {
+      indexStore.add(chatId, backgroundFiles.map((b) => ({ ...b.entry, indexing: true })), backgroundFiles.flatMap((b) => b.docs));
+      for (const b of backgroundFiles) {
+        const job = jobs.enqueue('index_document', { chatId, fileId: b.entry.fileId, name: b.entry.name }, { title: `Index ${b.entry.name}` });
+        indexStore.setFileExtra(chatId, b.entry.fileId, { indexing: job.id });
+        b.report.status = 'indexing';
+        b.report.jobId = job.id;
+        b.report.warnings.push('Large file: it is searchable by keywords now and fully in a few minutes (see Jobs)');
       }
     }
 
@@ -1173,6 +1215,15 @@ export function createApp(config) {
 
   // --- P3.3 agent runs (book 4.3.5). A run is queued at once and executes when the GPU is free; its progress is
   // read from GET /api/runs/:id or followed live on /api/runs/:id/events (past events first, then live ones).
+  // The folder a run may work in: one of WORKSPACES (the only one when none is named). -> { workspace } or { error, code }.
+  function resolveWorkspace(raw) {
+    if (!config.workspaces.length) return { code: 'NO_WORKSPACE', error: 'No workspace is set up. Add WORKSPACES to backend/.env and restart.' };
+    let workspace = raw;
+    if (workspace == null && config.workspaces.length === 1) [workspace] = config.workspaces;
+    const allowed = typeof workspace === 'string' && path.isAbsolute(workspace) ? config.workspaces.find((w) => sameDir(w, workspace)) : undefined;
+    return allowed ? { workspace: allowed } : { code: 'BAD_WORKSPACE', error: 'workspace must be one of the folders in WORKSPACES' };
+  }
+
   app.post('/api/runs', (req, res) => {
     const body = req.body ?? {};
     const goal = typeof body.goal === 'string' ? body.goal.trim() : '';
@@ -1180,17 +1231,47 @@ export function createApp(config) {
     const mode = body.mode ?? 'plan';
     if (!['plan', 'act', 'auto'].includes(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be plan, act or auto');
     if (body.chatId != null && !isUuid(body.chatId)) return sendError(res, 400, 'BAD_REQUEST', 'chatId must be a chat id');
-    if (!config.workspaces.length) {
-      return sendError(res, 409, 'NO_WORKSPACE', 'No workspace is set up. Add WORKSPACES to backend/.env and restart.');
-    }
-    let workspace = body.workspace;
-    if (workspace == null && config.workspaces.length === 1) [workspace] = config.workspaces;
-    const allowed = typeof workspace === 'string' && path.isAbsolute(workspace)
-      ? config.workspaces.find((w) => sameDir(w, workspace))
-      : undefined;
-    if (!allowed) return sendError(res, 400, 'BAD_WORKSPACE', 'workspace must be one of the folders in WORKSPACES');
-    return res.status(201).json(runs.start({ goal, workspace: allowed, mode, chatId: body.chatId ?? null }));
+    const ws = resolveWorkspace(body.workspace);
+    if (ws.error) return sendError(res, ws.code === 'NO_WORKSPACE' ? 409 : 400, ws.code, ws.error);
+    return res.status(201).json(runs.start({ goal, workspace: ws.workspace, mode, chatId: body.chatId ?? null }));
   });
+
+  // --- P4.3 jobs (book 4.3.6): list, create, one job with its history, delete, pause, resume, run now.
+  app.get('/api/jobs', (req, res) => res.json({ jobs: jobs.list(), types: API_TYPES, polling: config.jobs ? config.jobsPollSeconds : null }));
+  app.post('/api/jobs', (req, res) => {
+    const { type, payload = {}, runAt, cron, title, maxAttempts } = req.body ?? {};
+    if (!API_TYPES.includes(type)) return sendError(res, 400, 'BAD_REQUEST', `type must be one of: ${API_TYPES.join(', ')}`);
+    if (title !== undefined && (typeof title !== 'string' || title.length > 200)) return sendError(res, 400, 'BAD_REQUEST', 'title must be text of up to 200 characters');
+    try {
+      const job = jobs.enqueue(type, payload, { runAt, cron, title, maxAttempts });
+      return res.status(201).json({ jobId: job.id, status: job.status, job });
+    } catch (err) {
+      if (err.status === 400) return sendError(res, 400, 'BAD_REQUEST', err.message);
+      throw err;
+    }
+  });
+  app.get('/api/jobs/:id', (req, res) => {
+    const job = isUuid(req.params.id) ? jobs.get(req.params.id) : null;
+    if (!job) return sendError(res, 404, 'NOT_FOUND', 'Job not found');
+    return res.json({ job, runs: jobs.runsOf(job.id) });
+  });
+  app.delete('/api/jobs/:id', (req, res) => {
+    if (!isUuid(req.params.id) || !jobs.remove(req.params.id)) return sendError(res, 404, 'NOT_FOUND', 'Job not found');
+    return res.status(204).end();
+  });
+  const jobAction = (action) => (req, res) => {
+    try {
+      const job = isUuid(req.params.id) ? jobs[action](req.params.id) : null;
+      if (!job) return sendError(res, 404, 'NOT_FOUND', 'Job not found');
+      return res.json({ job });
+    } catch (err) {
+      if (err.status === 409) return sendError(res, 409, 'CONFLICT', err.message);
+      throw err;
+    }
+  };
+  app.post('/api/jobs/:id/pause', jobAction('pause'));
+  app.post('/api/jobs/:id/resume', jobAction('resume'));
+  app.post('/api/jobs/:id/run-now', jobAction('runNow'));
 
   // P3.4: what the Runs view offers: the folders from WORKSPACES, the modes and the agent model.
   app.get('/api/workspaces', (req, res) => {
@@ -1296,7 +1377,10 @@ export function createApp(config) {
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;
   app.locals.foreground = foreground;
+  app.locals.jobs = jobs;
+  app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
+    await jobs.stop(); // running jobs are put back as queued and run again at the next start
     for (const t of memoryTimers) clearTimeout(t);
     memoryService.stop();
     await memoryService.idle().catch(() => {});

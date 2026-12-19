@@ -232,9 +232,42 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
   }
 
   // Chats that have documents but are not in the chats table (a deleted chat whose rows stayed behind).
+  // P4.3 background indexing: a big file's chunks are stored first (keyword search works at once) and get their
+  // vectors batch by batch. -> [{ rowId, text, title }] of the file's chunks that have no vector yet, oldest first.
+  function missingVectors(chatId, fileId, limit = 32) {
+    return store.all(`SELECT c.id, c.text, c.metadata FROM chunks c WHERE c.chat_id = ? AND c.file_id = ?
+      AND NOT EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id) ORDER BY c.id LIMIT ?`, chatId, fileId, limit)
+      .map((r) => ({ rowId: r.id, text: r.text, title: parse(r.metadata)?.fileName }));
+  }
+  const vectorCount = (chatId, fileId) => store.get(`SELECT COUNT(*) AS n FROM chunks c WHERE c.chat_id = ? AND c.file_id = ?
+    AND EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id)`, chatId, fileId).n;
+
+  // Vectors for chunks stored without one. rows[i] gets embeddings[i]; a chunk deleted meanwhile is skipped.
+  function setVectors(chatId, rows, embeddings) {
+    if (rows.length !== embeddings.length) throw new Error(`[index] ${chatId}: ${rows.length} chunks but ${embeddings.length} vectors`);
+    const dims = embeddings[0]?.length ?? null;
+    store.tx(() => {
+      ensureDims(dims);
+      rows.forEach((r, i) => {
+        if (store.get('SELECT 1 FROM chunks WHERE id = ? AND chat_id = ?', r.rowId, chatId)) insertVector(chatId, r.rowId, embeddings[i]);
+      });
+      if (dims) store.run('UPDATE chat_indexes SET dims = ? WHERE chat_id = ? AND dims IS NULL', dims, chatId);
+    });
+  }
+
+  // Changes the extra fields of one file (for example { indexing: null } when its background job is done).
+  function setFileExtra(chatId, fileId, patch) {
+    const r = store.get('SELECT extra FROM documents WHERE chat_id = ? AND file_id = ?', chatId, fileId);
+    if (!r) return false;
+    const extra = { ...(parse(r.extra) ?? {}), ...patch };
+    for (const [k, v] of Object.entries(extra)) if (v === null || v === undefined) delete extra[k];
+    store.run('UPDATE documents SET extra = ? WHERE chat_id = ? AND file_id = ?', json(Object.keys(extra).length ? extra : null), chatId, fileId);
+    return true;
+  }
+
   function orphans() {
     return store.all('SELECT DISTINCT chat_id FROM chat_indexes WHERE chat_id NOT IN (SELECT id FROM chats)').map((r) => r.chat_id);
   }
 
-  return { get, status, isStale, reembed, add, importIndex, listFiles, removeFile, remove, countChunks, vectorSearch, lexicalSearch, texts, chunksById, neighbour, orphans, vecDims };
+  return { get, status, isStale, reembed, add, importIndex, listFiles, removeFile, remove, countChunks, vectorSearch, lexicalSearch, texts, chunksById, neighbour, orphans, vecDims, missingVectors, vectorCount, setVectors, setFileExtra };
 }
