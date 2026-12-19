@@ -224,6 +224,28 @@
     memory (no .wslconfig, so WSL's default cap ~7.8 GB holds Docker + Ollama + the agent sandbox).
     Next: after Docker restart, /api/ps size vs size_vram; if it spills, time NUM_CTX 16384 and 8192 on the
     TEST backend; then the live checks one case at a time (free RAM >= 2 GB, 3 runs each).
+    Freeze cause (2026-12-19): qwen3.5:4b at num_ctx 32768 is 100% on the GPU (3.47 GB = size_vram), so
+    "does not fit" is DISPROVEN and a smaller context was not tried. The WSL VM (Docker + Ollama + agent
+    sandbox) grew to 7.5 GB of its ~7.8 GB default: ~2.5 GB processes + 5.4 GB file cache of the model files,
+    which WSL does not give back; Windows was left with ~1.5 GB. Owner set .wslconfig memory=6GB +
+    autoMemoryReclaim=dropcache. After: VM MemTotal 5.8 GB; with both models loaded vmmemWSL 6,079 MB (was
+    7,499) and Windows free 2,509 MB (was 1,481). Short reply straight on Ollama: 0.81 s median (0.64-1.30).
+  - P4.2 DONE except Demo M4 (needs a second day). Live checks 2026-12-19, 3 runs each, fresh test backend
+    per run (PORT 3002, DATA_DIR under TEMP), free RAM >= 2 GB before each (2.35-2.85 GB), gates written
+    before the runs, any timeout = NOT TESTED:
+    | Case | Result | Times (median, range) |
+    |---|---|---|
+    | pnpm: facts from what you said, then a NEW chat | 3/3 PASS (2 facts auto-saved as you said it, with quotes; answer uses pnpm; memoryUsed lists the fact) | extraction 3.5 s (3.4-4.1), answer 1.9 s (1.85-3.3) |
+    | hunter2 document | 3/3 PASS (upload indexed, the answer quoted the document, extraction done, 0 facts) | extraction 2.2 s (2.1-2.4) |
+    | lesson after a real agent run (plan mode) | 3/3 PASS after the prompt fix (fc1854c) | run 45.3 s (40.4-45.4), lesson within 3 s of the run's end |
+    Agent answers were correct (backend/app.js line 648, checked in E:\AgentWS\Local-LLM). Lesson prompt: the old
+    "if nothing worth learning, return an empty string" gave 9/9 empty lessons for successful runs (same
+    records, 3 tries); the new line ("what worked, or what to do differently; always write one") gave 0/9 empty.
+    Note: the assistant's reply quoted "hunter2" and replies do reach the extractor; the extraction prompt (only
+    things the user said) kept it out, and the secret filter is the tested backstop.
+    Note: answers sometimes cite memory as "[memory]" or "[1]".
+    Demo M4 (owner, real app): restart the real backend; today tell it something about you; tomorrow ask in a
+    NEW chat. Facts are read after a chat is quiet 10 minutes; "Remember this?" chips appear under the reply.
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
