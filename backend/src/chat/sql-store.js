@@ -62,9 +62,25 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
     return at;
   };
 
-  // Newest first, each with its messages (the sidebar shows the last one).
+  // Newest first, as summaries (card P4.1 item 4, audit L11): no message bodies, only how many there are and the
+  // start of the last one (the sidebar shows its time and searches its text). GET /api/chats/:id has the messages.
+  const PREVIEW = 200;
   function list() {
-    return store.all('SELECT * FROM chats ORDER BY updated_at DESC').map((row) => toChat(row, messagesOf(row.id)));
+    return store.all(
+      `SELECT c.*, (SELECT COUNT(*) FROM messages WHERE chat_id = c.id) AS message_count,
+              m.role AS last_role, substr(m.content, 1, ${PREVIEW}) AS last_content, m.created_at AS last_at
+       FROM chats c
+       LEFT JOIN messages m ON m.chat_id = c.id AND m.pos = (SELECT MAX(pos) FROM messages WHERE chat_id = c.id)
+       ORDER BY c.updated_at DESC`,
+    ).map((row) => ({
+      ...parse(row.extra),
+      id: row.id,
+      title: row.title,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      messageCount: row.message_count,
+      lastMessage: row.last_role ? { role: row.last_role, content: row.last_content, createdAt: row.last_at } : null,
+    }));
   }
 
   function create() {

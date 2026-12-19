@@ -147,7 +147,7 @@
     3/3 chats, 8/8 messages, 0 files left behind. Tests 231/231. The old JSON store (src/chat-store.js) is no
     longer used; it is removed after the owner's real import has run (book: "deleted after the import succeeds").
     Not done yet: GET /api/chats still returns whole chats (the sidebar shows each chat's last message).
-  - P4.1 part 2 BUILT, live acceptance waits for Docker (8ac5614, 1831056; CI green): migration 005 (documents, chunks,
+  - P4.1 part 2 DONE (8ac5614, 1831056, a45f738, this commit; CI green): migration 005 (documents, chunks,
     chunks_fts FTS5, vec_items vec0 cosine partitioned by chat, chat_indexes {model, dims, format}); sqlite-vec 0.1.9
     (MIT OR Apache-2.0, prebuilt dll for Windows, loaded in db/index.js); src/rag/sql-index-store.js keeps the seven
     index-store functions and adds status, vectorSearch, lexicalSearch, texts, chunksById, neighbour, importIndex;
@@ -161,7 +161,25 @@
     index\ folder at all, so index import was rehearsed with 3 hand-made old-format files + 1 tombstoned chat:
     2 imported (6 chunks, 6 vectors), 1 deleted-chat file moved, 1 file of an unknown chat left in place and
     reported; second run imports nothing; 0 files lost.
-    Still open for this card: npm run eval:rag (needs Docker + ollama-local) must give recall@5 >= 1.000 and MRR >= 0.909.
+    Eval gate (test backend 3002, fresh DATA_DIR per run, embeddinggemma, 2026-12-19), 3 runs, target = P2.10:
+    | Measure (n = 22) | P2.10 | P4.1b median | Range |
+    |---|---|---|---|
+    | recall@1 | 0.818 | 0.818 | 0.818-0.818 |
+    | recall@5 | 1.000 | 1.000 | 1.000-1.000 |
+    | MRR | 0.909 | 0.909 | 0.909-0.909 |
+    Per kind unchanged (identifier 0.714/1.000/0.857, code 0.667/1.000/0.833, fact, log, image all 1.000). Every one
+    of the 30 cases (22 in scope + 8 out of scope) has the same rank, in-prompt result and top cosine (3 decimals)
+    as P2.10. Verdict: PROVEN no regression. FTS5 with lexical.js tokens did not change any lexical ranking that
+    mattered here. Note: FTS5 counts word statistics over all chats, not per chat (the old BM25 was per chat);
+    with one chat per eval this cannot show; watch it when many chats hold documents.
+    Note: in run 2 the chat model's runner was killed once (Ollama HTTP 500, "resource limitations"; free RAM
+    ~1 GB); retrieval numbers come before generation and were not affected. Run 3 waited until RAM was back.
+    Also done (card item 4, audit L11): GET /api/chats returns summaries (id, title, dates, messageCount,
+    lastMessage with the first 200 characters) instead of whole chats; the sidebar reads lastMessage; opening a
+    chat still loads it in full. Browser check (headless Edge, Vite proxy, temp copy of the real chats):
+    3/3 chats in the sidebar, each opens with all its messages (2, 2, 4), search on the last message works,
+    no console errors except the old missing favicon.ico. Tests 242/242, lint 0 errors, build OK.
+    Owner: your 3 real chats import when you next start your real backend (files go to chats\imported).
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13

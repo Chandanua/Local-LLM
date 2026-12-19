@@ -104,6 +104,19 @@ describe('chats in SQLite (same functions as the JSON store)', () => {
     expect(chats.list()[0].id).toBe(chat.id);
   });
 
+  it('the list holds summaries: no message bodies, the count and the start of the last message (L11)', () => {
+    const empty = chats.create();
+    const chat = chats.create();
+    const t = chats.addUserMessage(chat.id, 'first');
+    chats.addReply(chat.id, t.messageId, `long answer ${'x'.repeat(400)}`);
+    const byId = Object.fromEntries(chats.list().map((c) => [c.id, c]));
+    expect(byId[chat.id]).toMatchObject({ title: 'First', messageCount: 2, lastMessage: { role: 'assistant' } });
+    expect(byId[chat.id].lastMessage.content).toHaveLength(200);
+    expect(byId[chat.id].lastMessage.createdAt).toMatch(/^\d{4}-/);
+    expect(byId[chat.id]).not.toHaveProperty('messages');
+    expect(byId[empty.id]).toMatchObject({ messageCount: 0, lastMessage: null });
+  });
+
   it('a failed question is kept with its reason, and a retry reuses it instead of adding a copy', () => {
     const chat = chats.create();
     const t = chats.addUserMessage(chat.id, 'q');

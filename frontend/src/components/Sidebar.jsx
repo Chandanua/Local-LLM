@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { formatTimestamp } from '../lib/time.js';
 
+// A chat loaded in full has messages; one from GET /api/chats is a summary with lastMessage (P4.1, L11).
+const lastMessageOf = (chat) => (chat.messages?.length ? chat.messages[chat.messages.length - 1] : chat.lastMessage ?? null);
+
 export default function Sidebar({
   chats,
   activeChatId,
@@ -17,10 +20,7 @@ export default function Sidebar({
   const filteredChats = trimmedSearch
     ? chats.filter((chat) => {
       const title = (chat.title || '').toLowerCase();
-      const lastMessage =
-        chat.messages && chat.messages.length > 0
-          ? chat.messages[chat.messages.length - 1]
-          : null;
+      const lastMessage = lastMessageOf(chat);
       const lastContent = (lastMessage?.content || '').toLowerCase();
 
       return (
@@ -86,10 +86,7 @@ export default function Sidebar({
               Your chats
             </p>
             {filteredChats.map((chat, index) => {
-              const lastMessage =
-                chat.messages && chat.messages.length > 0
-                  ? chat.messages[chat.messages.length - 1]
-                  : null;
+              const lastMessage = lastMessageOf(chat);
               const timeLabel = formatTimestamp(lastMessage?.createdAt);
 
               return (
