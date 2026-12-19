@@ -4,6 +4,7 @@ import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
 import RunsView from './components/RunsView.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
+import JobsPanel from './components/JobsPanel.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
 import { streamChat } from './lib/streamChat.js';
@@ -397,7 +398,7 @@ function App() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <HealthBanner />
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory']].map(([value, label]) => (
+          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs']].map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -415,6 +416,9 @@ function App() {
         </div>
         <div className={view === 'memory' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <MemoryPanel visible={view === 'memory'} onOpenChat={(id) => { handleSelectChat(id); refreshPending(id); }} />
+        </div>
+        <div className={view === 'jobs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <JobsPanel visible={view === 'jobs'} />
         </div>
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow

@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
 
 // Words shown on an attachment chip after the upload.
+// P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
+const READY = new Set(['indexed', 'indexing']);
 const FILE_STATUS = {
   indexed: 'ready',
+  indexing: 'indexing in the background',
   empty: 'no text',
   unsupported: 'not supported',
   failed: 'failed',
@@ -58,7 +61,7 @@ export default function ChatInput({
   // Uploads the files that are not indexed yet.
   // Returns { chatId, files: [{ fileId, name }] } when every file is ready, else null.
   const uploadAttachments = async () => {
-    const pending = attachments.filter((att) => att.status !== 'indexed');
+    const pending = attachments.filter((att) => !READY.has(att.status));
     const mark = (resultFor) =>
       setAttachments((prev) => prev.map((att) => ({ ...att, ...resultFor(att) })));
     const ready = (results) =>
@@ -93,14 +96,14 @@ export default function ChatInput({
       );
       mark((att) => results.get(att.id));
 
-      const bad = pending.filter((att) => results.get(att.id).status !== 'indexed');
+      const bad = pending.filter((att) => !READY.has(results.get(att.id).status));
       if (!bad.length) return { chatId, files: ready(results) };
       const why = bad.map((att) => `${att.name}: ${results.get(att.id).warning || FILE_STATUS[results.get(att.id).status]}`);
       setUploadError(`Not sent. ${why.join('; ')}. Remove the file and send again.`);
       return null;
     } catch (err) {
       const reason = err?.message || 'upload failed';
-      mark((att) => (att.status === 'indexed' ? null : { status: 'failed', warning: reason }));
+      mark((att) => (READY.has(att.status) ? null : { status: 'failed', warning: reason }));
       setUploadError(`Not sent. Upload failed: ${reason}`);
       return null;
     } finally {
@@ -350,7 +353,7 @@ export default function ChatInput({
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 text-[11px] text-[#e5e7eb] animate-fadeIn">
             {attachments.map((att) => {
-              const isBad = att.status && att.status !== 'indexed';
+              const isBad = att.status && !READY.has(att.status);
               return (
                 <button
                   key={att.id}
