@@ -4,6 +4,25 @@
 - From 2026-12-12 CLI sessions or the claude.ai chat; Claude is brain + builder, working directly on the laptop. Free workers via tools/worker.mjs (pal optional).
 
 ## Current step
+
+### P4.3 durable jobs (2026-12-19): built, live checks partly done, NOT finished
+- Commits 06b11c3 (backend), 95a0f19 (Jobs view), 8ff81ae (on-time timer). Tests 310/310, lint 0 errors, CI green.
+- Built: jobs + job_runs (migration 007), scheduler (30 s pass + own timer for the next due job, 10-min lease renewed
+  while running, backoff, croner 11.1.0 MIT pinned), model lane waits for chat answers/runs, light lane (reminders)
+  never waits; restart recovery; job types reminder, agent_run, extract_facts, eval_suite, index_document; API
+  /api/jobs (+ pause/resume/run-now/delete); Jobs tab; uploads over 64 chunks stored at once, vectors by a job (D5).
+- Live check A (card): reminder 2 min ahead, backend killed after 1 min and restarted: 3/3 PASS, done, attempts 1,
+  fired 7 / 7 / 14 ms after its time, Windows balloon shown.
+- Live check B (D5), 300 KB log, 218 chunks, real embedder: old path upload 127.5 / 127.9 / 130.7 s (median 127.9);
+  new path upload 0.24 / 0.26 / 0.55 s (median 0.26), job done 129-134 s, vectors 218/218, attempts 1.
+- **FAIL (open):** a question asked while the file is still indexing is NOT answered from it (3/3 "I don't have access").
+  Keyword search finds the line (unit test), so the cause is likely the retrieval path or confidence gate needing
+  vectors. Unproven; next: reproduce in a test, fix, rerun check B 3 times.
+- Not run yet: crash during indexing (p43-d5.ps1 -Crash), a UI check of the Jobs tab, review, card report.
+- Next after P4.3: P4.4 workspace indexer, P4.5 MCP, P4.6 trace + eval:memory, P4 exit report.
+- Helpers: %TEMP%\spike\p43-api.mjs, p43-restart.ps1, p43-d5.ps1 (-Jobs true|false, -Crash), p43-mid.log.
+
+### Earlier in this step
 - Master C DONE (claude.ai chat took over from the CLI on 2026-12-13; Parts C-F: P2.7-P2.10). P2 exit report below.
 - Master D DONE (P3.1-P3.5, read-only agent; OpenCode not installed; P3.6-P3.8 not started, as the card says):
   - P3.1 DONE - beeabc8: better-sqlite3 13.2.0 (prebuilt, no compiling); <DATA_DIR>\local-llm.db, WAL, foreign
