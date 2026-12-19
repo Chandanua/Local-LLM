@@ -180,6 +180,32 @@
     3/3 chats in the sidebar, each opens with all its messages (2, 2, 4), search on the last message works,
     no console errors except the old missing favicon.ico. Tests 242/242, lint 0 errors, build OK.
     Owner: your 3 real chats import when you next start your real backend (files go to chats\imported).
+  - P4.2 BUILT, live check half done (f3b50a2 backend, 5fbf672 tests, c1fea36 frontend; CI green):
+    migration 006 (facts, episodes, memory_progress, memory_items, memory_vec 768 cosine, memory_log
+    append-only). Facts follow book 8.6: auto-saved only when you said it, confidence >= 0.9, kind profile or
+    preference, and your exact words are found in your message; everything else waits as "Remember this?"
+    (Confirm / Edit / Reject); rejected facts never come back; pending ones expire after 14 days; a new value
+    replaces the old one (kept in the log). Extraction (prompt 9.7 verbatim) reads only your messages and the
+    assistant's replies, never documents or tool output; a secret filter drops passwords, keys and tokens.
+    Episodes: one summary per chat after 10 quiet minutes. Memory block: user-role <memory> message, 500 tokens,
+    profile + preferences always, other facts and episodes by similarity (floor 0.3); each reply records
+    memoryUsed. "Forget ..." in chat tombstones the closest matching fact without a model call (needs a shared
+    word, so "forget that I like opera" forgets nothing). Profile is now a view over facts (profile.json is
+    imported once). Lessons (your idea): after each agent run the model writes one short lesson; it is shown as a
+    pending fact (kind lesson); once confirmed, later runs get it as a user-role note. Agent tools memory_search
+    (allowed) and memory_remember (asks you first; only creates a pending fact). Chat delete keeps facts, marked
+    "source deleted". UI: chips under the reply, "From memory (n)" under answers, Memory view (waiting, what I
+    remember with source and quote, search, recent work). Deviations from the book: kind 'lesson' and chat_id on
+    facts; separate memory_vec table; 0.3 similarity floor.
+    Tests 271/271 (29 new: store rules, quote and secret checks, block, forget, profile, jobs, API, run lessons),
+    lint 0 errors, build OK. Browser check (headless Edge, stub model): chip shows, Confirm answers "Got it...",
+    the Memory view lists both facts with quotes, a new chat shows "From memory (3)"; no errors.
+    Live with qwen3.5:4b (2026-12-19, 1 run): "I use pnpm for new projects and my timezone is Asia/Kolkata" ->
+    2 facts, both auto-saved as "you said it" with the exact quotes (extraction took 123 s under memory
+    pressure). Then Docker stopped answering (engine HTTP 500, Ollama no reply; free RAM ~1.1 GB, Windows
+    memory compression 6.6 GB) and the next answer timed out. STILL OPEN: new-chat answer uses pnpm (live),
+    document with "deploy password is hunter2" -> no fact (live; proven with the stub), a lesson after a real
+    run, Demo M4 (next day).
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
