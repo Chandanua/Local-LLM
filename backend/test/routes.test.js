@@ -5,6 +5,7 @@ import path from 'path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
+import { openDb } from '../src/db/index.js';
 import { loadConfig } from '../src/config/index.js';
 import { sseEvents } from '../eval/sse.mjs';
 import { startStubOllama } from './stubOllama.js';
@@ -221,11 +222,12 @@ describe('routes with a stub Ollama', () => {
     await as(request(app).post('/api/upload'))
       .field('chatId', chat.id)
       .attach('files', Buffer.from('The museum opens at ten on Sundays.'), 'museum.txt');
-    const file = path.join(dataDir, 'index', `${chat.id}.json`);
-    const index = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect(index.version).toBe(2);
-    // pretend it was built by P2.7 with bare text and another model
-    fs.writeFileSync(file, JSON.stringify({ ...index, version: 1, model: 'old-embed', chunks: index.chunks.map((c) => ({ ...c, embedding: [0, 0, 1] })) }));
+    const sql = openDb(dataDir);
+    expect(sql.get('SELECT format FROM chat_indexes WHERE chat_id = ?', chat.id).format).toBe(2);
+    // pretend it was built by P2.7 with bare text and another model (the vectors are wrong for today's model)
+    sql.run("UPDATE chat_indexes SET format = 1, model = 'old-embed' WHERE chat_id = ?", chat.id);
+    sql.run('DELETE FROM vec_items WHERE chat_id = ?', chat.id);
+    sql.close();
     // a restart (nothing cached) with the real embedder's name, so its prefixes apply
     const fresh = createApp(loadConfig({ ...env, EMBED_MODEL: 'embeddinggemma' }));
     const before = stub.requests.length;
@@ -234,7 +236,10 @@ describe('routes with a stub Ollama', () => {
     const embeds = stub.requests.slice(before).filter((r) => r.path === '/api/embed').map((r) => r.body.input[0]);
     expect(embeds[0]).toBe('title: museum.txt | text: The museum opens at ten on Sundays.'); // the rebuild, with the doc prefix
     expect(embeds[1]).toBe('task: search result | query: when does the museum open');
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 2, model: 'embeddinggemma' });
+    const after = openDb(dataDir);
+    expect(after.get('SELECT format, model FROM chat_indexes WHERE chat_id = ?', chat.id)).toEqual({ format: 2, model: 'embeddinggemma' });
+    expect(after.get('SELECT COUNT(*) AS n FROM vec_items WHERE chat_id = ?', chat.id).n).toBeGreaterThan(0);
+    after.close();
     expect(events[0].data.sources[0]).toMatchObject({ file: 'museum.txt' });
   });
 
@@ -382,9 +387,11 @@ describe('uploads (P2.10)', () => {
     expect(byName['notes.md']).toMatchObject({ status: 'indexed', chunks: 1 });
 
     // the Word file keeps its headings, so sections stay together
-    const index = JSON.parse(fs.readFileSync(path.join(dataDir, 'index', `${chat.id}.json`), 'utf8'));
-    expect(index.chunks.find((c) => c.metadata.fileName === 'handbook.docx').text).toContain('## Opening hours');
-    expect(index.files.map((f) => f.name)).toEqual(['handbook.docx', 'notes.md']);
+    const sql = openDb(dataDir);
+    const chunks = sql.all('SELECT text, metadata FROM chunks WHERE chat_id = ?', chat.id).map((c) => ({ text: c.text, metadata: JSON.parse(c.metadata) }));
+    expect(chunks.find((c) => c.metadata.fileName === 'handbook.docx').text).toContain('## Opening hours');
+    expect(sql.all('SELECT name FROM documents WHERE chat_id = ? ORDER BY pos', chat.id).map((f) => f.name)).toEqual(['handbook.docx', 'notes.md']);
+    sql.close();
   });
 
   it('skips a file that is already in the chat, also within one upload (L14)', async () => {

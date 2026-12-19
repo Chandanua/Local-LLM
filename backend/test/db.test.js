@@ -18,9 +18,9 @@ describe('openDb', () => {
   it('applies the migrations to an empty database, in WAL mode with foreign keys on', () => {
     const store = openDb(tempDir());
     try {
-      expect(store.migrationsApplied).toEqual(['003_agent.sql', '003a_audit_exec.sql', '004_chats.sql']);
+      expect(store.migrationsApplied).toEqual(['003_agent.sql', '003a_audit_exec.sql', '004_chats.sql', '005_documents.sql']);
       expect(store.tables()).toEqual(expect.arrayContaining([
-        'approvals', 'audit', 'runs', 'schema_migrations', 'steps', 'chats', 'messages', 'chat_tombstones', 'imports',
+        'approvals', 'audit', 'runs', 'schema_migrations', 'steps', 'chats', 'messages', 'chat_tombstones', 'imports', 'documents', 'chunks', 'chunks_fts', 'vec_items', 'chat_indexes',
       ]));
       expect(store.db.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(store.db.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -35,7 +35,7 @@ describe('openDb', () => {
     const again = openDb(dir);
     try {
       expect(again.migrationsApplied).toEqual([]);
-      expect(again.all('SELECT name FROM schema_migrations ORDER BY name')).toEqual([{ name: '003_agent.sql' }, { name: '003a_audit_exec.sql' }, { name: '004_chats.sql' }]);
+      expect(again.all('SELECT name FROM schema_migrations ORDER BY name')).toEqual([{ name: '003_agent.sql' }, { name: '003a_audit_exec.sql' }, { name: '004_chats.sql' }, { name: '005_documents.sql' }]);
     } finally {
       again.close();
     }

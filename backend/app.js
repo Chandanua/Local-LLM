@@ -22,10 +22,11 @@ import { estimateTokens, kindOf, updateRatio } from './src/llm/budget.js';
 import { isUuid } from './src/lib/ids.js';
 import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
 import { cosineSimilarity } from './src/rag/score.js';
-import { buildBm25, identifierHits, queryIdentifiers } from './src/rag/lexical.js';
+import { identifierHits, queryIdentifiers } from './src/rag/lexical.js';
 import { rrf } from './src/rag/rrf.js';
 import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
-import { createIndexStore, INDEX_FORMAT, isFileId } from './src/rag/index-store.js';
+import { createSqlIndexStore, INDEX_FORMAT, isFileId } from './src/rag/sql-index-store.js';
+import { importJsonIndexes } from './src/db/import-json-index.js';
 import { prefixFor } from './src/rag/prefix.js';
 import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/extract.js';
 import { openDb } from './src/db/index.js';
@@ -190,6 +191,7 @@ export function createApp(config) {
   app.use(express.json({ limit: '2mb' }));
 
   const CHATS_ROOT = path.join(DATA_DIR, 'chats');
+  const INDEX_ROOT = path.join(DATA_DIR, 'index');
   const profileStore = createProfileStore(path.join(DATA_DIR, 'memory', 'profile.json'));
   profileStore.ensure();
 
@@ -202,8 +204,15 @@ export function createApp(config) {
       + `files moved to ${path.join(CHATS_ROOT, 'imported')}${imported.failed.length ? `; NOT imported: ${imported.failed.map((f) => `${f.file} (${f.reason})`).join(', ')}` : ''}`);
   }
   const chatStore = createSqlChatStore(db, { maxHistory: MAX_HISTORY_MESSAGES });
-  // P2.7: each chat's document index is persisted under <DATA_DIR>/index (survives restarts).
-  const indexStore = createIndexStore(path.join(DATA_DIR, 'index'), { model: EMBEDDING_MODEL });
+  // P4.1 part 2: each chat's document index lives in SQLite too (documents, chunks, chunks_fts, vec_items).
+  const indexStore = createSqlIndexStore(db, { model: EMBEDDING_MODEL });
+  // Old per-chat JSON indexes are imported once and MOVED to index\imported (kept). Safe at every start.
+  const importedIndexes = importJsonIndexes(db, indexStore, INDEX_ROOT);
+  if (importedIndexes.imported || importedIndexes.failed.length) {
+    console.log(`[index] imported ${importedIndexes.imported} JSON indexes (${importedIndexes.chunks} chunks, ${importedIndexes.vectors} with vectors) into SQLite; `
+      + `files moved to ${path.join(INDEX_ROOT, 'imported')}${importedIndexes.failed.length ? `; NOT imported: ${importedIndexes.failed.map((f) => `${f.file} (${f.reason})`).join(', ')}` : ''}`);
+  }
+  for (const chatId of indexStore.orphans()) indexStore.remove(chatId); // documents of a chat that no longer exists
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
@@ -346,11 +355,13 @@ export function createApp(config) {
   // An index built with another embedding model or format is re-embedded from its stored texts before it is
   // searched or added to, so old and new vectors are never compared (I1). Returns the usable index or null.
   async function loadIndex(chatId) {
+    const status = indexStore.status(chatId);
+    if (!status || !status.chunkCount || !indexStore.isStale(status)) return status;
     const index = indexStore.get(chatId);
-    if (!index || !index.chunks.length || !indexStore.isStale(index)) return index;
     console.log(`[index] ${chatId}: rebuilding ${index.chunks.length} chunks for ${EMBEDDING_MODEL} (format ${INDEX_FORMAT})`);
     const embeddings = await embedDocs(index.chunks.map((c) => ({ text: c.text, title: c.metadata?.fileName })));
-    return indexStore.reembed(chatId, embeddings);
+    indexStore.reembed(chatId, embeddings);
+    return indexStore.status(chatId);
   }
 
   // Index uploaded files for one chat: read each file (by its real type), chunk it, embed all new chunks in
@@ -366,8 +377,8 @@ export function createApp(config) {
     const indexedAt = Date.now();
 
     const existing = await loadIndex(chatId); // a stale index is rebuilt before new chunks join it
-    const known = new Map((existing?.files ?? []).map((f) => [f.sha256, f]));
-    let used = existing?.chunks.length ?? 0;
+    const known = new Map(indexStore.listFiles(chatId).map((f) => [f.sha256, f]));
+    let used = existing?.chunkCount ?? 0;
 
     for (const file of files) {
       // A stable id per file content (first 12 hex of SHA-256): chunk ids and DELETE /api/documents use it.
@@ -455,24 +466,18 @@ export function createApp(config) {
     return reports;
   }
 
-  // Lexical (BM25) index per chat, rebuilt only when that chat's index object changes.
-  const lexicalByIndex = new WeakMap();
-  const lexicalFor = (index) => {
-    if (!lexicalByIndex.has(index)) lexicalByIndex.set(index, buildBm25(index.chunks.map((c) => c.text)));
-    return lexicalByIndex.get(index);
-  };
-
-  // Retrieval v2 for one question (book 8.7.4, card P2.9):
-  //   1) vector list: top 40 chunks by cosine against the prefixed question
-  //   2) lexical list: chunks holding an exact identifier from the question, then the BM25 top 40
+  // Retrieval v2 for one question (book 8.7.4, card P2.9; P4.1: the lists now come from SQLite):
+  //   1) vector list: top 40 chunks by cosine against the prefixed question (sqlite-vec, k = 40)
+  //   2) lexical list: chunks holding an exact identifier from the question, then the FTS5 bm25 top 40
   //   3) reciprocal rank fusion (k = 60) of the two lists
   //   4) keep the top 6, skipping near-duplicates (cosine > 0.98 to a chunk already kept)
   //   5) add the next chunk of the best 2 results; they go last, so the token budget drops them first
   // No domain filter and no length, density, recency or domain multipliers any more (M13, M18).
+  // Chunks are named by their SQLite rowid inside this function; the public result uses the chunk's stable id.
   async function buildRagContext(chatId, question, { debug = false } = {}) {
     const index = await loadIndex(chatId);
-    const docs = index?.chunks;
-    if (!docs || !docs.length || typeof question !== 'string' || !question.trim()) {
+    const chunkCount = index?.chunkCount ?? 0;
+    if (!chunkCount || typeof question !== 'string' || !question.trim()) {
       return null;
     }
 
@@ -480,43 +485,47 @@ export function createApp(config) {
       const queryVector = await embedQuery(question);
       if (!queryVector) return null;
 
-      const cosines = docs.map((doc) => cosineSimilarity(queryVector, doc.embedding));
-      const byCosine = docs.map((_, i) => i).filter((i) => Number.isFinite(cosines[i])).sort((a, b) => cosines[b] - cosines[a]);
-      const vectorList = byCosine.slice(0, VECTOR_CANDIDATES);
+      const vectorHits = indexStore.vectorSearch(chatId, queryVector, VECTOR_CANDIDATES);
+      const vectorList = vectorHits.map((h) => h.rowId);
 
       const identifiers = queryIdentifiers(question);
-      const exact = identifierHits(docs.map((d) => d.text), identifiers);
-      const bm25 = lexicalFor(index).search(question, LEXICAL_CANDIDATES).map((h) => h.index);
+      const rows = indexStore.texts(chatId);
+      const exact = identifierHits(rows.map((r) => r.text), identifiers).map((i) => rows[i].id);
+      const bm25 = indexStore.lexicalSearch(chatId, question, LEXICAL_CANDIDATES);
       // Exact identifier hits lead the lexical list and are also fused as a list of their own: an exact
       // NEXT_PUBLIC_API_URL is a separate, strong signal (the book says "appended"; at the end of a 40-long list
       // they rarely survive the fusion, eval run p2-9b).
       const lexicalList = [...new Set([...exact, ...bm25])];
 
       const fused = rrf(exact.length ? [vectorList, lexicalList, exact] : [vectorList, lexicalList], RRF_K);
+      // Every chunk that can be shown or compared, with its vector.
+      const known = indexStore.chunksById(chatId, [...new Set([...fused.map((f) => f.id), ...vectorList.slice(0, 1)])]);
+      const cosineTo = (a, b) => (a && b ? cosineSimilarity(a, b) : NaN);
       const final = [];
       for (const { id, score } of fused) {
         if (final.length >= FINAL_CONTEXT_CHUNKS) break;
-        if (final.some((f) => cosineSimilarity(docs[f.i].embedding, docs[id].embedding) > NEAR_DUPLICATE)) continue;
+        if (final.some((f) => cosineTo(known.get(f.i).embedding, known.get(id).embedding) > NEAR_DUPLICATE)) continue;
         final.push({ i: id, score });
       }
       if (!final.length) return null;
 
-      const position = new Map(docs.map((d, i) => [`${d.metadata?.fileId}:${d.metadata?.chunkIndex}`, i]));
       const chosen = new Set(final.map((f) => f.i));
       const neighbours = [];
       for (const { i } of final.slice(0, NEIGHBOUR_EXPANSION)) {
-        const meta = docs[i].metadata || {};
-        const next = position.get(`${meta.fileId}:${meta.chunkIndex + 1}`);
-        if (next !== undefined && !chosen.has(next)) {
+        const meta = known.get(i).metadata || {};
+        const next = indexStore.neighbour(chatId, meta.fileId, meta.chunkIndex);
+        if (next !== null && !chosen.has(next)) {
           chosen.add(next);
           neighbours.push(next);
         }
       }
+      for (const [rowId, chunk] of indexStore.chunksById(chatId, neighbours)) known.set(rowId, chunk);
+      const docs = { get: (i) => known.get(i) };
 
       const sent = [...final.map((f) => f.i), ...neighbours];
-      const parts = sent.map((i, n) => `Source ${n + 1} [${chunkLabel(docs[i].metadata || {}, n)}]:\n${docs[i].text}`);
+      const parts = sent.map((i, n) => `Source ${n + 1} [${chunkLabel(docs.get(i).metadata || {}, n)}]:\n${docs.get(i).text}`);
       const sources = sent.map((i) => {
-        const doc = docs[i];
+        const doc = docs.get(i);
         const meta = doc.metadata || {};
         // (This used to end with a double-encoded "..." character that showed as garbage in the Sources panel.)
         const preview = doc.text.length > 260 ? `${doc.text.slice(0, 260)}…` : doc.text;
@@ -531,19 +540,21 @@ export function createApp(config) {
         };
       });
 
-      const topCosine = byCosine.length ? cosines[byCosine[0]] : null;
+      const topCosine = vectorHits.length ? vectorHits[0].cosine : null;
+      const cosineOf = new Map(vectorHits.map((h) => [h.rowId, h.cosine]));
       const vectorRank = new Map(vectorList.map((i, r) => [i, r + 1]));
       const lexicalRank = new Map(lexicalList.map((i, r) => [i, r + 1]));
       const exactSet = new Set(exact);
       const describe = (i) => ({
-        chunkId: docs[i].id,
-        file: docs[i].metadata?.fileName || 'unknown',
-        cosine: cosines[i],
+        chunkId: docs.get(i).id,
+        file: docs.get(i).metadata?.fileName || 'unknown',
+        // Chunks outside the vector top 40 have no k-NN distance: their cosine is computed from the stored vector.
+        cosine: cosineOf.get(i) ?? cosineTo(queryVector, docs.get(i).embedding),
         vectorRank: vectorRank.get(i) ?? null,
         lexicalRank: lexicalRank.get(i) ?? null,
         exact: exactSet.has(i),
-        textPreview: docs[i].text.slice(0, 200),
-        text: docs[i].text,
+        textPreview: docs.get(i).text.slice(0, 200),
+        text: docs.get(i).text,
       });
 
       // What the eval reads (P2.6): the fused ranking (top 10) and the neighbours that were added.
@@ -555,13 +566,12 @@ export function createApp(config) {
         confidence: topCosine,
         topCosine,
         threshold: RAG_MIN_CONFIDENCE,
-        chunksIndexed: docs.length,
+        chunksIndexed: chunkCount,
       };
-
       return {
         contextText: parts.join('\n\n'),
         parts,
-        partIds: sent.map((i) => docs[i].id),
+        partIds: sent.map((i) => docs.get(i).id),
         sources,
         debug: debugInfo,
         confidence: topCosine,

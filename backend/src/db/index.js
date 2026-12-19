@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import Database from 'better-sqlite3';
+import * as sqliteVec from 'sqlite-vec';
 
 const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
 export const DB_FILE = 'local-llm.db';
@@ -29,6 +30,7 @@ export function openDb(dataDir, { file = DB_FILE, migrationsDir = MIGRATIONS } =
   const db = new Database(dbPath);
   let pending;
   try {
+    sqliteVec.load(db); // P4.1: vec0 virtual tables (vector search); the extension ships prebuilt for this platform
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
