@@ -3,6 +3,8 @@ import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
 import RunsView from './components/RunsView.jsx';
+import MemoryPanel from './components/MemoryPanel.jsx';
+import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
 import { streamChat } from './lib/streamChat.js';
 import { createStreamStore } from './lib/streamStore.js';
@@ -29,6 +31,19 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
   const [view, setView] = useState('chat');
+  // P4.2: pending facts per chat, for the "Remember this?" chips. The extraction job runs once a chat has been quiet
+  // for a while, so the open chat is asked again every minute and when the window gets focus.
+  const [pendingByChat, setPendingByChat] = useState({});
+  const refreshPending = async (chatId) => {
+    // a new chat has a local draft id until the server makes it: nothing to ask for yet
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatId ?? '')) return;
+    try {
+      const facts = await listFacts({ status: 'pending', chatId });
+      setPendingByChat((prev) => ({ ...prev, [chatId]: facts }));
+    } catch {
+      // not important: the chips simply do not show
+    }
+  };
   // Persona is remembered per chat (audit H7); unknown chats use dev_buddy.
   const [modeByChat, setModeByChat] = useState({});
   // draft key -> promise of the server id, so one draft is created only once
@@ -71,6 +86,18 @@ function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!activeChatId || view !== 'chat') return undefined;
+    refreshPending(activeChatId);
+    const again = () => refreshPending(activeChatId);
+    const timer = setInterval(again, 60000);
+    window.addEventListener('focus', again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', again);
+    };
+  }, [activeChatId, view]);
 
   const handleNewChat = async () => {
     setView('chat');
@@ -320,7 +347,8 @@ function App() {
         else markFailed({ code: 'STOPPED', message: 'Stopped before an answer' });
       } else if (done) {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
-        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags } });
+        const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed } });
       } else {
         markFailed({ code: 'UPSTREAM', message: 'The answer broke off before it was finished' });
       }
@@ -369,7 +397,7 @@ function App() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <HealthBanner />
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['runs', 'Runs']].map(([value, label]) => (
+          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory']].map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -385,6 +413,9 @@ function App() {
         <div className={view === 'runs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <RunsView />
         </div>
+        <div className={view === 'memory' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <MemoryPanel visible={view === 'memory'} onOpenChat={(id) => { handleSelectChat(id); refreshPending(id); }} />
+        </div>
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow
           chat={activeChat}
@@ -396,6 +427,8 @@ function App() {
           stream={stream}
           onStop={handleStop}
           mode={modeByChat[activeKey] ?? 'dev_buddy'}
+          pendingFacts={activeChatId ? pendingByChat[activeChatId] : undefined}
+          onMemoryChanged={() => activeChatId && refreshPending(activeChatId)}
           onModeChange={(value) => {
             if (activeKey) setModeByChat((prev) => ({ ...prev, [activeKey]: value }));
           }}

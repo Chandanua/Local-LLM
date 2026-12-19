@@ -24,6 +24,8 @@ export default function MessageBubble({
   const attachments = isUser && Array.isArray(message.meta?.attachments) ? message.meta.attachments : [];
 
   const flags = (!isUser && message.meta?.flags) || {};
+  // P4.2 (book 8.6.6): what memory went into this answer is always visible.
+  const memoryUsed = !isUser && Array.isArray(message.meta?.memoryUsed) ? message.meta.memoryUsed : [];
 
   const [copied, setCopied] = useState(false);
 
@@ -125,6 +127,14 @@ export default function MessageBubble({
             </button>
           )}
         </div>
+      )}
+      {memoryUsed.length > 0 && (
+        <details className="w-full pl-11 text-[11px] text-[#9ca3af]" data-testid="memory-used">
+          <summary className="cursor-pointer list-none text-[#67e8f9]">From memory ({memoryUsed.length})</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {memoryUsed.map((u) => <li key={u.id}>{u.kind === 'episode' ? 'earlier: ' : ''}{u.text}</li>)}
+          </ul>
+        </details>
       )}
       {hasSources && (
         <div className="w-full pl-11 animate-fadeIn">

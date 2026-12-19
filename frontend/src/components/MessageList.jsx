@@ -1,6 +1,22 @@
 import MessageBubble from './MessageBubble.jsx';
+import MemoryChips from './MemoryChips.jsx';
 
-export default function MessageList({ messages, onRetry, onContinue, isBusy = false }) {
+// P4.2: a pending fact's chip goes under the first reply after the message it was taken from; a fact without a
+// source message goes under the last reply.
+function chipsByMessage(messages, facts = []) {
+  const out = new Map();
+  const lastReply = [...messages].reverse().find((m) => m.role === 'assistant');
+  for (const f of facts) {
+    const at = f.sourceMessageId ? messages.findIndex((m) => m.id === f.sourceMessageId) : -1;
+    const reply = (at >= 0 ? messages.slice(at + 1).find((m) => m.role === 'assistant') : null) ?? lastReply;
+    if (!reply) continue;
+    out.set(reply.id, [...(out.get(reply.id) ?? []), f]);
+  }
+  return out;
+}
+
+export default function MessageList({ messages, onRetry, onContinue, isBusy = false, pendingFacts, onMemoryChanged }) {
+  const chips = chipsByMessage(messages, pendingFacts);
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       {messages.map((msg, index) => {
@@ -10,8 +26,8 @@ export default function MessageList({ messages, onRetry, onContinue, isBusy = fa
         const isLastInGroup = !next || next.role !== msg.role;
 
         return (
+          <div key={msg.id} className="flex flex-col gap-2">
           <div
-            key={msg.id}
             className={msg.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
           >
             <MessageBubble
@@ -22,6 +38,8 @@ export default function MessageList({ messages, onRetry, onContinue, isBusy = fa
               onRetry={!next && !isBusy ? onRetry : undefined}
               onContinue={!next && !isBusy ? onContinue : undefined}
             />
+          </div>
+          <MemoryChips facts={chips.get(msg.id)} onChanged={onMemoryChanged} />
           </div>
         );
       })}
