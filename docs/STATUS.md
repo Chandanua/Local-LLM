@@ -206,6 +206,24 @@
     memory compression 6.6 GB) and the next answer timed out. STILL OPEN: new-chat answer uses pnpm (live),
     document with "deploy password is hunter2" -> no fact (live; proven with the stub), a lesson after a real
     run, Demo M4 (next day).
+    Owner rule added (46393ae, CI green): memory jobs never make a chat answer or agent run wait. Answers and
+    runs hold a "foreground" gate; memory model/embedder calls start only when it is free (after a 250 ms
+    pause) and are cancelled the moment an answer or run starts, then redone. Proof: test/foreground.test.js
+    (17 tests): with a one-GPU stub, a 1.5 s memory call is cancelled before the answer's model call starts and
+    the answer is not delayed; removing the gate for chat, lessons or embeddings makes tests fail. Reviewed by
+    3 reviewers + 3 verifiers: 6 confirmed defects fixed (shutdown hang, lost episode/lesson on interruption,
+    jobs starting in the gap between queued runs, 3 test holes). Tests 288/288 (3 full runs).
+    Live check retry 2026-12-19 run 1 (then stopped: Docker/Ollama froze again):
+    | Check | Result |
+    |---|---|
+    | Facts from "I use pnpm ... Asia/Kolkata" | 2/2 auto-saved with quotes (extraction 192 s) |
+    | New chat: memory block | memoryUsed had the pnpm fact + episode; the answer itself timed out (120 s) |
+    | hunter2 document | NOT TESTED: upload timed out (504, embedder), so no verdict |
+    | Lesson after a real run | run ended sandbox_error: "git status ... wsl.exe did not exit" (WSL VM frozen too) |
+    A plain reply took 112 s. Suspect (unproven): the model does not fit on the GPU and spills into the WSL VM's
+    memory (no .wslconfig, so WSL's default cap ~7.8 GB holds Docker + Ollama + the agent sandbox).
+    Next: after Docker restart, /api/ps size vs size_vram; if it spills, time NUM_CTX 16384 and 8192 on the
+    TEST backend; then the live checks one case at a time (free RAM >= 2 GB, 3 runs each).
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
