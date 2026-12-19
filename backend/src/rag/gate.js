@@ -44,10 +44,12 @@ export function isDirected(message, { attachmentsThisTurn = 0, askFiles = false,
 // never claims to have searched documents that do not exist.
 // exactMatch (P2.9): a chunk holds an exact identifier from the question (NEXT_PUBLIC_API_URL); that is strong
 // evidence even when the cosine is low, so it counts as confident.
-export function decideInjection({ directed, confidence, threshold, hasChunks, hasFiles = true, exactMatch = false }) {
+// keywordWhileIndexing (P4.3): a file of this chat is still being indexed in the background (part of it has no vectors,
+// so the cosine says little) and the keyword search found chunks. That counts only for a question about the files.
+export function decideInjection({ directed, confidence, threshold, hasChunks, hasFiles = true, exactMatch = false, keywordWhileIndexing = false }) {
   if (directed && hasFiles === false) return 'no-files';
   const confident = Boolean(hasChunks)
-    && (exactMatch === true || (typeof confidence === 'number' && confidence >= threshold));
+    && (exactMatch === true || (typeof confidence === 'number' && confidence >= threshold) || (directed && keywordWhileIndexing === true));
   if (directed) return confident ? 'cite' : 'not-covered';
   return confident ? 'background' : 'plain';
 }

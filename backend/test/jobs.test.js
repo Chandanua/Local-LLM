@@ -13,6 +13,7 @@ import { createForeground } from '../src/lib/foreground.js';
 import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { startStubOllama } from './stubOllama.js';
+import { sseEvents } from '../eval/sse.mjs';
 
 const roots = [];
 const freshDb = () => {
@@ -444,5 +445,28 @@ describe('jobs API and background indexing (stub model)', () => {
     const small = await as(request(app).post('/api/upload')).field('chatId', chat.id).attach('files', Buffer.from('a short note about pnpm'), 'note.txt');
     expect(small.body.files[0]).toMatchObject({ status: 'indexed' });
     expect(small.body.files[0].jobId).toBeUndefined();
+  });
+
+  it('a question about a file that is still indexing is answered from it (keyword hits count while vectors are missing)', async () => {
+    const chat = (await as(request(app).post('/api/chats'))).body;
+    const lines = Array.from({ length: 9000 }, (_, i) => `2026-12-20 10:${String(i % 60).padStart(2, '0')} INFO worker ${i} batch processed`);
+    lines[5000] = '2026-12-20 11:41 ERROR payment-gateway PGW-4471 upstream timed out; order 88123 left pending';
+    const release = app.locals.foreground.enter(); // a chat answer elsewhere holds the model: the index job waits
+    try {
+      const up = await as(request(app).post('/api/upload')).field('chatId', chat.id).attach('files', Buffer.from(lines.join('\n')), 'late.log');
+      const report = up.body.files[0];
+      expect(report.status).toBe('indexing');
+      expect(app.locals.indexStore.vectorCount(chat.id, report.fileId)).toBe(0);
+      const res = await as(request(app).post('/api/chat')).send({
+        chatId: chat.id, message: 'Which order was left pending, and what was the error?', attachments: [report.fileId], ragDebug: true,
+      });
+      const events = sseEvents(res.text);
+      if (!events.some((e) => e.event === 'done')) throw new Error(`no done event: ${res.status} ${res.text.slice(0, 300)}`);
+      const done = events.find((e) => e.event === 'done').data;
+      expect(done.ragDebug.gate.decision).toBe('cite');
+      expect(done.ragDebug.final.filter((c) => c.injected).map((c) => c.text).join(' ')).toContain('88123');
+    } finally {
+      release();
+    }
   });
 });

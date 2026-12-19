@@ -194,6 +194,8 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
 
   // The k chunks closest to the question vector: [{ rowId, cosine }] best first.
   function vectorSearch(chatId, queryVector, k) {
+    // No vector of this size stored yet (a big file still indexing, P4.3): nothing to compare with.
+    if (vecDims() !== queryVector.length) return [];
     return store.all(
       'SELECT rowid, distance FROM vec_items WHERE embedding MATCH ? AND k = ? AND chat_id = ? ORDER BY distance',
       toBlob(queryVector), k, chatId,

@@ -43,6 +43,13 @@ describe('isDirected', () => {
 
 describe('decideInjection', () => {
   const base = { threshold: 0.28, hasChunks: true };
+  it('P4.3: while a file is still indexing, keyword hits count for a question about the files only', () => {
+    const indexing = { ...base, confidence: null, keywordWhileIndexing: true };
+    expect(decideInjection({ ...indexing, directed: true })).toBe('cite');
+    expect(decideInjection({ ...indexing, directed: false })).toBe('plain');
+    expect(decideInjection({ ...indexing, directed: true, hasChunks: false })).toBe('not-covered');
+    expect(decideInjection({ ...base, directed: true, confidence: null })).toBe('not-covered');
+  });
 
   it('covers the 2 x 2 table', () => {
     expect(decideInjection({ ...base, directed: true, confidence: 0.6 })).toBe('cite');

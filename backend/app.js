@@ -677,6 +677,8 @@ export function createApp(config, deps = {}) {
         // P2.7 gate inputs (book 8.7.6): the best raw cosine, and whether an exact identifier was found.
         topCosine,
         exactMatch: exact.length > 0,
+        // P4.3: a file is still indexing in the background and the keyword search found something
+        keywordWhileIndexing: lexicalList.length > 0 && indexStore.listFiles(chatId).some((f) => f.indexing),
       };
     } catch (err) {
       // An Ollama failure must reach the user; answering without their documents would be misleading.
@@ -1048,6 +1050,7 @@ export function createApp(config, deps = {}) {
       hasChunks: Boolean(ragResult?.parts?.length),
       hasFiles: indexedFiles.length > 0,
       exactMatch: ragResult?.exactMatch === true,
+      keywordWhileIndexing: ragResult?.keywordWhileIndexing === true,
     });
     const injects = decision === 'cite' || decision === 'background';
 
