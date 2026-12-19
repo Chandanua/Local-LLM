@@ -147,8 +147,21 @@
     3/3 chats, 8/8 messages, 0 files left behind. Tests 231/231. The old JSON store (src/chat-store.js) is no
     longer used; it is removed after the owner's real import has run (book: "deleted after the import succeeds").
     Not done yet: GET /api/chats still returns whole chats (the sidebar shows each chat's last message).
-  - Next: P4.1 part 2 = document index into SQLite (documents, chunks, FTS5, sqlite-vec 0.1.9 MIT/Apache,
-    prebuilt), with eval:rag not regressing.
+  - P4.1 part 2 BUILT, live acceptance waits for Docker (8ac5614, 1831056; CI green): migration 005 (documents, chunks,
+    chunks_fts FTS5, vec_items vec0 cosine partitioned by chat, chat_indexes {model, dims, format}); sqlite-vec 0.1.9
+    (MIT OR Apache-2.0, prebuilt dll for Windows, loaded in db/index.js); src/rag/sql-index-store.js keeps the seven
+    index-store functions and adds status, vectorSearch, lexicalSearch, texts, chunksById, neighbour, importIndex;
+    retrieval in app.js reads the vector list from vec_items (k = 40) and the keyword list from FTS5 bm25 (chunk
+    tokens come from lexical.js tokenize(), so stemming and identifier parts are unchanged); exact-identifier hits
+    unchanged. Old index\*.json are imported at start (and by npm run db:import) and MOVED to index\imported;
+    a stale file (other model or format 1) comes over without vectors and is re-embedded on first use. A new embedding
+    size drops and re-makes vec_items and marks every chat stale. Old JSON chat store, JSON index store and the
+    file-based P1.5 checks moved to _archive/backend. Tests 241/241, lint 0 errors.
+    Rehearsal on a COPY of the real data (D: only read): 3/3 chats, 8/8 messages; the real data folder has no
+    index\ folder at all, so index import was rehearsed with 3 hand-made old-format files + 1 tombstoned chat:
+    2 imported (6 chunks, 6 vectors), 1 deleted-chat file moved, 1 file of an unknown chat left in place and
+    reported; second run imports nothing; 0 files lost.
+    Still open for this card: npm run eval:rag (needs Docker + ollama-local) must give recall@5 >= 1.000 and MRR >= 0.909.
   - Owner decisions D1-D5 below are still open.
 
 ## P2 exit report (book 5.4 exit criteria + Demo M1/M2), 2026-12-13
