@@ -79,7 +79,7 @@ export function runNotes(store, runId) {
   return notes;
 }
 
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
@@ -272,6 +272,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const run = { id, goal, workspace, mode, seed };
       queue = queue.then(async () => {
         if (controller.signal.aborted) return traceFor(run).final('cancelled', {});
+        // P4.2 owner rule: a working run holds the foreground, so memory jobs wait (the lesson job included: it
+        // is queued from final() and starts once this run lets go below).
+        const release = foreground?.enter() ?? (() => {});
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
         try {
@@ -299,6 +302,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
           controllers.delete(id);
+          release();
         }
       });
       return { runId: id, status: 'queued' };

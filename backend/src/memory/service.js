@@ -1,15 +1,31 @@
 // P4.2: memory jobs and per-turn retrieval. Model and embedder calls are passed in (generate, embedDoc, embedQuery),
 // so the route tests run on the stub Ollama. One memory job runs at a time.
+// Owner rule: every model and embedder call of a BACKGROUND job (extraction, episodes, lessons, catch-up) goes
+// through foreground.background(): it starts only when no chat answer or agent run is working, and it is cancelled
+// and retried later if one starts. Calls made for the owner's own turn (block, lessons, search, remember, forget)
+// are foreground work and run at once.
 import { autoConfirmable, candidatesFrom, EPISODE_FORMAT, episodeFrom, episodePrompt, extractPrompt, FACTS_FORMAT, LESSON_FORMAT, lessonFrom, lessonPrompt, runOutcome, runRecord } from './extract.js';
 import { episodeText, factText } from './store.js';
 import { renderLessons, renderMemoryBlock } from './retrieve.js';
 import { forgetRequest, matchFact, sentence } from './forget.js';
 import { SYSTEM_PREDICATES } from './profile-view.js';
+import { createForeground } from '../lib/foreground.js';
+import { runNotes } from '../agent/runs.js';
+
+const RUN_CATCHUP_DAYS = 3;
+const ACTIVE_RUN = ['queued', 'planning', 'running', 'waiting'];
 
 export function createMemoryService({
   store, memory, profile, generate, embedDoc, embedQuery, estimate,
-  idleMs = 10 * 60 * 1000, budget = 500, log = console, now = () => Date.now(),
+  idleMs = 10 * 60 * 1000, budget = 500, log = console, now = () => Date.now(), foreground = createForeground(),
 }) {
+  const stopAll = new AbortController();
+  // A background model call: waits for the foreground to be free, steps aside when it is taken.
+  const bg = (label, fn) => foreground.background(label, fn, { stop: stopAll.signal });
+  const think = (label, prompt, format, numPredict) => bg(label, (signal) => generate(prompt, format, { numPredict, signal }));
+  // A call that stepped aside too often, or was stopped at shutdown: the job must not count as done (it is redone
+  // by the next extraction or the start-up catch-up), unlike a model failure, which is logged and skipped.
+  const interrupted = (err) => err?.name === 'Yielded' || stopAll.signal.aborted;
   const timers = new Map();
   let chain = Promise.resolve();
   const serial = (fn) => {
@@ -19,16 +35,17 @@ export function createMemoryService({
   };
   const name = () => profile.get().name || 'the user';
 
-  async function embedItems(items) {
+  // background: true for jobs (waits for the foreground); false when the owner's own action needs it now.
+  async function embedItems(items, { background = false } = {}) {
     for (const { item, text } of items) {
       try {
-        memory.setVector(item, await embedDoc(text));
+        memory.setVector(item, background ? await bg(`embed ${item}`, (signal) => embedDoc(text, { signal })) : await embedDoc(text));
       } catch (err) {
         log.warn?.(`[memory] could not embed ${item}: ${err.message}`); // missingVectors() retries it later
       }
     }
   }
-  const embedFacts = (facts) => embedItems(facts.map((f) => ({ item: `fact:${f.id}`, text: factText(f) })));
+  const embedFacts = (facts, opts) => embedItems(facts.map((f) => ({ item: `fact:${f.id}`, text: factText(f) })), opts);
 
   // User and assistant messages after what the last extraction read (pos > upto_pos).
   const newMessages = (chatId) => store.all(
@@ -44,7 +61,7 @@ export function createMemoryService({
       if (!msgs.some((m) => m.role === 'user')) return { reason: 'nothing new', facts: [], skipped: [], dropped: [], episode: null };
       if (!force && now() - Date.parse(msgs.at(-1).created_at) < idleMs) return { reason: 'not idle yet', facts: [], skipped: [], dropped: [], episode: null };
 
-      const content = await generate(extractPrompt(name(), msgs), FACTS_FORMAT, { numPredict: 700 });
+      const content = await think(`facts for ${chatId}`, extractPrompt(name(), msgs), FACTS_FORMAT, 700);
       const { kept, dropped } = candidatesFrom(content, msgs, { chatId });
       const facts = [];
       const skipped = [];
@@ -54,17 +71,18 @@ export function createMemoryService({
         if (autoConfirmable(c)) f = memory.confirm(f.id, 'system', 'auto_confirmed');
         facts.push(f);
       }
-      await embedFacts(facts);
+      await embedFacts(facts, { background: true });
 
       let episode = null;
       if (msgs.some((m) => m.role === 'assistant')) {
         try {
-          const ep = episodeFrom(await generate(episodePrompt(name(), msgs), EPISODE_FORMAT, { numPredict: 400 }));
+          const ep = episodeFrom(await think(`episode for ${chatId}`, episodePrompt(name(), msgs), EPISODE_FORMAT, 400));
           if (ep) {
             episode = memory.addEpisode({ sessionId: chatId, ...ep, uptoPos: msgs.at(-1).pos });
-            await embedItems([{ item: `episode:${episode.id}`, text: episodeText(episode) }]);
+            await embedItems([{ item: `episode:${episode.id}`, text: episodeText(episode) }], { background: true });
           }
         } catch (err) {
+          if (interrupted(err)) throw err; // progress stays put: the redo skips the facts it already has
           log.warn?.(`[memory] episode for ${chatId} failed: ${err.message}`); // the facts are kept either way
         }
       }
@@ -99,7 +117,22 @@ export function createMemoryService({
         break; // the model is probably down; the next start tries again
       }
     }
-    await embedItems(memory.missingVectors());
+    // runs that ended in the last few days without an episode (the backend stopped before the lesson was made)
+    const since = new Date(now() - RUN_CATCHUP_DAYS * 86400000).toISOString();
+    const missed = store.all(`SELECT id, goal, mode, status FROM runs r WHERE r.ended_at >= ? AND r.status NOT IN (${ACTIVE_RUN.map(() => '?').join(', ')})
+      AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.run_id = r.id) ORDER BY r.ended_at`, since, ...ACTIVE_RUN);
+    for (const r of missed) {
+      let final = {};
+      try { final = JSON.parse(store.get("SELECT result_json FROM steps WHERE run_id = ? AND kind = 'final' ORDER BY id DESC LIMIT 1", r.id)?.result_json ?? '{}'); } catch { /* no final row */ }
+      try {
+        await recordRun({ run: { id: r.id, goal: r.goal, mode: r.mode }, status: r.status, final, notes: runNotes(store, r.id) });
+        n += 1;
+      } catch (err) {
+        log.warn?.(`[memory] catch-up lesson for run ${r.id} failed: ${err.message}`);
+        break;
+      }
+    }
+    await embedItems(memory.missingVectors(), { background: true });
     return n;
   }
 
@@ -109,8 +142,9 @@ export function createMemoryService({
     return serial(async () => {
       let l = { summary: null, outcome: null, lesson: null };
       try {
-        l = lessonFrom(await generate(lessonPrompt(name(), runRecord({ goal: run.goal, mode: run.mode, status, final, notes })), LESSON_FORMAT, { numPredict: 400 }));
+        l = lessonFrom(await think(`lesson for run ${run.id}`, lessonPrompt(name(), runRecord({ goal: run.goal, mode: run.mode, status, final, notes })), LESSON_FORMAT, 400));
       } catch (err) {
+        if (interrupted(err)) throw err; // no episode yet, so the start-up catch-up redoes this run
         log.warn?.(`[memory] lesson for run ${run.id} failed: ${err.message}`);
       }
       const outcome = runOutcome(status, final.finishStatus);
@@ -124,7 +158,7 @@ export function createMemoryService({
         const f = memory.addFact({ subject: 'agent', predicate: 'lesson', object: l.lesson, kind: 'lesson', confidence: 0.5, provenance: 'assistant_inferred', runId: run.id }, 'extractor');
         if (!f.skipped) { lesson = f; items.push({ item: `fact:${f.id}`, text: factText(f) }); }
       }
-      await embedItems(items);
+      await embedItems(items, { background: true });
       return { episode, lesson };
     });
   }
@@ -194,7 +228,8 @@ export function createMemoryService({
     return { reply: `Done. I have forgotten that ${sentence(fact)}.`, fact };
   }
 
-  const stop = () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); };
+  // Shutdown: no new timers, and a job waiting for the foreground gives up instead of holding the server open.
+  const stop = () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); stopAll.abort(new Error('memory service stopped')); };
 
   return { extractChat, touch, catchUp, recordRun, blockFor, lessonsFor, search, remember, forget, embedItems, stop, idle: () => chain };
 }

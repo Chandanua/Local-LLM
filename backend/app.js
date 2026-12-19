@@ -45,6 +45,7 @@ import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
 import { USER_DECISIONS } from './src/permissions/approvals.js';
+import { createForeground } from './src/lib/foreground.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -228,8 +229,11 @@ export function createApp(config) {
   // come from the same file.
   const AGENT_MODEL = config.agentModel;
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
+  // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
+  const foreground = createForeground();
   const runs = createRunService({
     store: db,
+    foreground,
     // P3.7: write_file and apply_patch exist in act and auto mode only (the policy's plan list leaves them out).
     // P3.8: so does run_shell; it runs only in the agent sandbox.
     // P4.2: memory_search (read) and memory_remember (creates a pending fact; the policy asks first).
@@ -325,15 +329,16 @@ export function createApp(config) {
   const EMBED_BATCH = 32;
   const EMBED_BATCH_TIMEOUT_MS = 60000;
 
-  async function embedBatch(input) {
+  async function embedBatch(input, signal) {
     for (let attempt = 1; ; attempt += 1) {
       let res;
       try {
         res = await ollama.embed(
           { model: EMBEDDING_MODEL, input, keep_alive: KEEP_ALIVE, options: { num_gpu: 0 } },
-          { signal: AbortSignal.timeout(EMBED_BATCH_TIMEOUT_MS) },
+          { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(EMBED_BATCH_TIMEOUT_MS)]) : AbortSignal.timeout(EMBED_BATCH_TIMEOUT_MS) },
         );
       } catch (err) {
+        if (signal?.aborted) throw signal.reason ?? err; // stepped aside: not an Ollama failure
         throw ollamaFailure(mapOllamaError(err), err);
       }
       if (res.ok) {
@@ -352,30 +357,31 @@ export function createApp(config) {
 
   // Texts in, one vector per text out. A failure throws with a clear code (OLLAMA_DOWN, MODEL_MISSING, TIMEOUT,
   // UPSTREAM) so the caller can tell the user.
-  async function embedTexts(texts) {
+  async function embedTexts(texts, { signal } = {}) {
     const input = texts.filter((t) => typeof t === 'string' && t.trim().length > 0);
     if (!input.length) return [];
     const batches = Math.ceil(input.length / EMBED_BATCH);
     const out = [];
     for (let b = 0; b < batches; b += 1) {
       if (batches > 1) console.log(`[rag] embedding batch ${b + 1}/${batches}`);
-      out.push(...(await embedBatch(input.slice(b * EMBED_BATCH, (b + 1) * EMBED_BATCH))));
+      out.push(...(await embedBatch(input.slice(b * EMBED_BATCH, (b + 1) * EMBED_BATCH), signal)));
     }
     return out;
   }
 
   // P2.9 (book 8.7.3): the embedder gets task prefixes; stored chunk text stays as it was.
   const prefix = prefixFor(EMBEDDING_MODEL);
-  const embedDocs = (items) => embedTexts(items.map(({ text, title }) => prefix.doc(text, title)));
+  const embedDocs = (items, opts) => embedTexts(items.map(({ text, title }) => prefix.doc(text, title)), opts);
   const embedQuery = async (question) => (await embedTexts([prefix.query(question, 'search')]))[0] ?? null;
 
   // P4.2: memory jobs use the chat model (same num_ctx, so Ollama does not reload it) with a JSON format.
-  const memoryGenerate = async (prompt, format, { numPredict = 500 } = {}) => {
+  // signal: set by the foreground gate, aborts the call when a chat answer or run starts (it is retried later).
+  const memoryGenerate = async (prompt, format, { numPredict = 500, signal } = {}) => {
     const res = await ollama.chat({
       model: CHAT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, format,
       messages: [{ role: 'user', content: prompt }],
       options: { num_ctx: NUM_CTX, num_predict: numPredict, temperature: 0 },
-    }, { signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS) });
+    }, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]) : AbortSignal.timeout(OLLAMA_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`memory model call: HTTP ${res.status}`);
     return (await res.json()).message?.content ?? '';
   };
@@ -384,11 +390,12 @@ export function createApp(config) {
     memory,
     profile: profileStore,
     generate: memoryGenerate,
-    embedDoc: async (text) => (await embedDocs([{ text }]))[0],
+    embedDoc: async (text, opts) => (await embedDocs([{ text }], opts))[0],
     embedQuery,
     estimate: (text) => estimateTokens(text, kindOf(text), ratioByModel.get(CHAT_MODEL)),
     idleMs: config.memoryIdleMinutes * 60 * 1000,
     budget: config.memoryBudget,
+    foreground,
   });
   const memoryTimers = [];
   if (config.memoryJobs) {
@@ -889,6 +896,8 @@ export function createApp(config) {
   // the stream starts (bad input, unknown chat, embedding failure) is a normal JSON error with its status.
   app.post('/api/chat', asyncRoute(async (req, res) => {
     const startedAt = Date.now();
+    // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
+    res.on('close', foreground.enter());
     const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
@@ -1286,6 +1295,7 @@ export function createApp(config) {
   app.locals.runs = runs;
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;
+  app.locals.foreground = foreground;
   app.locals.shutdown = async () => {
     for (const t of memoryTimers) clearTimeout(t);
     memoryService.stop();

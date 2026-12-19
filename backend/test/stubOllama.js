@@ -27,16 +27,39 @@ function agentChat(json, state, send) {
 
 // The last user message picks the behaviour: "SLOW" never finishes, "BROKEN" errors, anything else answers.
 function chat(json, entry, res, send, state) {
-  const last = json.messages.at(-1)?.content ?? '';
   if (json.tools?.length || json.format?.properties?.steps) return agentChat(json, state, send);
   // P4.2 memory jobs: facts from state.memoryFacts, a fixed episode, and state.lesson for runs.
   const props = json.format?.properties ?? {};
-  const asJson = (value) => send({ message: { role: 'assistant', content: JSON.stringify(value) }, ...FINAL });
+  // state.memoryDelayMs: memory calls answer only after this long (a slow model); entry.startedAt / endedAt /
+  // aborted show whether the backend cancelled one (a chat answer or run started meanwhile).
+  const isMemory = Boolean(props.facts || props.lesson || (props.lessons && props.outcome));
+  entry.memory = isMemory;
+  entry.startedAt = Date.now();
+  if (isMemory) state.onMemory?.(entry); // tests note who was busy when it arrived
+  const asJson = (value) => {
+    if (isMemory) state.inflight.add(entry);
+    const answer = () => { state.inflight.delete(entry); entry.endedAt = Date.now(); send({ message: { role: 'assistant', content: JSON.stringify(value) }, ...FINAL }); };
+    if (!isMemory || !state.memoryDelayMs) return answer();
+    const timer = setTimeout(answer, state.memoryDelayMs);
+    res.on('close', () => { if (!res.writableEnded) { clearTimeout(timer); state.inflight.delete(entry); entry.aborted = true; entry.endedAt = Date.now(); } });
+    return undefined;
+  };
   if (props.facts) return asJson(state.memoryFacts ?? { facts: [] });
   if (props.lesson) return asJson(state.lesson ?? { summary: 'stub run summary', outcome: 'success', lesson: '' });
   if (props.lessons && props.outcome) return asJson({ summary: 'stub episode summary.', outcome: 'success', lessons: '' });
   if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
   if (!json.stream) return send({ message: { role: 'assistant', content: 'stub reply' }, ...FINAL });
+  // state.oneGpu: like Ollama with one model slot, an answer starts only after the memory calls in flight end.
+  if (state.oneGpu && state.inflight.size) {
+    entry.queuedBehindMemory = true;
+    const wait = setInterval(() => { if (!state.inflight.size) { clearInterval(wait); streamAnswer(json, entry, res); } }, 5);
+    return undefined;
+  }
+  return streamAnswer(json, entry, res);
+}
+
+function streamAnswer(json, entry, res) {
+  const last = json.messages.at(-1)?.content ?? '';
 
   res.setHeader('Content-Type', 'application/x-ndjson');
   const line = (value) => res.write(`${JSON.stringify(value)}\n`);
@@ -66,13 +89,13 @@ function chat(json, entry, res, send, state) {
 
 export async function startStubOllama() {
   const requests = [];
-  const state = { agentScript: [], plan: null };
+  const state = { agentScript: [], plan: null, inflight: new Set() };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       const json = body ? JSON.parse(body) : null;
-      const entry = { path: req.url, body: json, aborted: false };
+      const entry = { path: req.url, body: json, aborted: false, at: Date.now() };
       requests.push(entry);
       const send = (value, status = 200) => {
         res.statusCode = status;

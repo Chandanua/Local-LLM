@@ -698,6 +698,13 @@ describe('runs API (book 4.3.5)', () => {
   });
 
   it('P4.2: a finished run leaves an episode and a PENDING lesson; once confirmed, the next run gets it as user-role data', async () => {
+    // earlier tests' runs make their lessons after a short pause (memory jobs wait for the foreground): let them
+    // finish first, or one of them would take the lesson scripted below
+    const ended = async () => (await as(request(app).get('/api/runs?limit=50'))).body.runs.filter((r) => !['queued', 'planning', 'running', 'waiting'].includes(r.status)).length;
+    for (let i = 0; i < 100 && app.locals.memory.listEpisodes().filter((e) => e.runId).length < await ended(); i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
+      await app.locals.memoryService.idle();
+    }
     stub.state.lesson = { summary: 'The agent found the route with grep.', outcome: 'success', lesson: 'Use grep with literal true to find a route quickly.' };
     stub.state.agentScript.push({ tool_calls: [toolCall('finish', finishArgs())] });
     const first = await as(request(app).post('/api/runs')).send({ goal: 'Where is the health route?' });
