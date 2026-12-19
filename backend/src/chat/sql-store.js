@@ -1,5 +1,5 @@
 // P4.1 (book 4.4): chats and messages in SQLite, behind the same functions as the old JSON chat store
-// (src/chat-store.js), so the routes do not change. Every function is synchronous (better-sqlite3) and each change
+// (_archive/backend/src/chat-store.js), so the routes do not change. Every function is synchronous (better-sqlite3) and each change
 // is one transaction, so one read-change-write cannot be interrupted by another request. A deleted chat stays
 // deleted (tombstone).
 import crypto from 'crypto';
