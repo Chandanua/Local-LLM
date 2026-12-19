@@ -697,6 +697,41 @@ describe('runs API (book 4.3.5)', () => {
     expect(agentCall.body.options.temperature).toBe(0.2);
   });
 
+  it('P4.2: a finished run leaves an episode and a PENDING lesson; once confirmed, the next run gets it as user-role data', async () => {
+    stub.state.lesson = { summary: 'The agent found the route with grep.', outcome: 'success', lesson: 'Use grep with literal true to find a route quickly.' };
+    stub.state.agentScript.push({ tool_calls: [toolCall('finish', finishArgs())] });
+    const first = await as(request(app).post('/api/runs')).send({ goal: 'Where is the health route?' });
+    await app.locals.runs.idle();
+    let episode;
+    for (let i = 0; i < 50 && !episode; i += 1) {
+      await app.locals.memoryService.idle();
+      episode = app.locals.memory.listEpisodes().find((e) => e.runId === first.body.runId);
+      if (!episode) await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(episode).toMatchObject({ outcome: 'success', summary: 'The agent found the route with grep.' });
+    const lesson = app.locals.memory.listFacts({ status: 'pending', kind: 'lesson' }).find((l) => l.runId === first.body.runId);
+    expect(lesson).toMatchObject({ subject: 'agent', object: 'Use grep with literal true to find a route quickly.', provenance: 'assistant_inferred' });
+    const lessonCall = stub.requests.findLast((r) => r.body?.format?.properties?.lesson);
+    expect(lessonCall.body.messages[0].content).toContain('Goal: Where is the health route?');
+
+    // not confirmed: the next run does not see it; confirmed: it does, as a user message before the goal
+    const sees = async () => {
+      stub.state.agentScript.push({ tool_calls: [toolCall('finish', finishArgs())] });
+      const before = stub.requests.length;
+      await as(request(app).post('/api/runs')).send({ goal: 'Find the health route again' });
+      await app.locals.runs.idle();
+      const call = stub.requests.slice(before).find((r) => r.path === '/api/chat' && r.body?.tools);
+      return call.body.messages.filter((m) => m.role === 'user' && m.content.includes('Use grep with literal true'));
+    };
+    expect(await sees()).toHaveLength(0);
+    expect((await as(request(app).patch(`/api/memory/facts/${lesson.id}`)).send({ action: 'confirm' })).status).toBe(200);
+    const seen = await sees();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].content).toMatch(/^<memory>\nLessons from earlier runs/);
+    await app.locals.memoryService.idle();
+    stub.state.lesson = undefined;
+  });
+
   it('book P3.6 verify: a run that tries to read .env is denied and audited; a read inside is allowed without a prompt', async () => {
     stub.state.agentScript.push(
       { tool_calls: [toolCall('read_file', { path: '.env' })] },

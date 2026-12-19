@@ -29,6 +29,12 @@ function agentChat(json, state, send) {
 function chat(json, entry, res, send, state) {
   const last = json.messages.at(-1)?.content ?? '';
   if (json.tools?.length || json.format?.properties?.steps) return agentChat(json, state, send);
+  // P4.2 memory jobs: facts from state.memoryFacts, a fixed episode, and state.lesson for runs.
+  const props = json.format?.properties ?? {};
+  const asJson = (value) => send({ message: { role: 'assistant', content: JSON.stringify(value) }, ...FINAL });
+  if (props.facts) return asJson(state.memoryFacts ?? { facts: [] });
+  if (props.lesson) return asJson(state.lesson ?? { summary: 'stub run summary', outcome: 'success', lesson: '' });
+  if (props.lessons && props.outcome) return asJson({ summary: 'stub episode summary.', outcome: 'success', lessons: '' });
   if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
   if (!json.stream) return send({ message: { role: 'assistant', content: 'stub reply' }, ...FINAL });
 

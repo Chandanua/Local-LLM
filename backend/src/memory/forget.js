@@ -17,17 +17,21 @@ export function forgetRequest(message) {
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9][a-z0-9.+#/_-]*/g) ?? []);
 
 // The live fact the request is about, or null. A fact whose value appears in the request wins (the most similar one
-// when there are several); without that, only a close vector match (cosine >= minCosine) counts.
+// when there are several); without that, only a close vector match (cosine >= minCosine) that also shares a word
+// with the fact's predicate or value counts ("forget my timezone" -> timezone). Forgetting the wrong fact is worse
+// than asking again.
 export function matchFact(request, facts, cosineOf = () => 0, { minCosine = 0.6 } = {}) {
   const asked = words(request);
   const scored = facts.map((f) => {
     const objectWords = [...words(f.object)];
     const byValue = objectWords.length > 0 && objectWords.every((w) => asked.has(w));
-    return { f, byValue, cosine: cosineOf(f) };
+    const factWords = new Set([...objectWords, ...String(f.predicate).toLowerCase().split('_').filter((w) => w.length > 2)]);
+    const overlap = [...asked].some((w) => w.length > 2 && factWords.has(w));
+    return { f, byValue, overlap, cosine: cosineOf(f) };
   });
   const byValue = scored.filter((s) => s.byValue).sort((a, b) => b.cosine - a.cosine);
   if (byValue.length) return byValue[0].f;
-  const best = scored.sort((a, b) => b.cosine - a.cosine)[0];
+  const best = scored.filter((x) => x.overlap).sort((a, b) => b.cosine - a.cosine)[0];
   return best && best.cosine >= minCosine ? best.f : null;
 }
 

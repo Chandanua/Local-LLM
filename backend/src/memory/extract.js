@@ -45,7 +45,8 @@ const SECRET_VALUES = /\b(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{10,}|xox[ab
 const RANDOMISH = /(?<![\w/.-])(?=[A-Za-z0-9_+=-]{24,}(?![\w/.-]))(?=[\w+=-]*[a-z])(?=[\w+=-]*[A-Z])(?=[\w+=-]*\d)[A-Za-z0-9_+=-]{24,}/;
 export const looksSecret = (...texts) => texts.some((t) => {
   const s = String(t ?? '');
-  return SECRET_WORDS.test(s) || SECRET_VALUES.test(s) || RANDOMISH.test(s);
+  // snake_case names (deploy_password) are words too
+  return SECRET_WORDS.test(s.replace(/_/g, ' ')) || SECRET_VALUES.test(s) || RANDOMISH.test(s);
 });
 
 // Lower-case, one space, straight quotes: what "verbatim" means for a quote check.
