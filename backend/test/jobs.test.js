@@ -242,6 +242,22 @@ describe('scheduler (card P4.3)', () => {
     expect(s.runsOf(job.id)[0].status).toBe('interrupted');
   });
 
+  it('runs a job at its time even when the regular pass is a minute away (own timer)', async () => {
+    const { db } = freshDb();
+    const ran = [];
+    const s = createScheduler({ store: db, handlers: { ping: { lane: 'light', run: async () => { ran.push(Date.now()); } } }, pollMs: 60000, log: quiet });
+    s.start();
+    const due = Date.now() + 300;
+    s.enqueue('ping', {}, { runAt: new Date(due).toISOString() });
+    s.enqueue('ping', {}, { runAt: new Date(due + 60 * MIN).toISOString() }); // a later one does not push the first back
+    s.tick();
+    await new Promise((r) => setTimeout(r, 900));
+    await s.stop();
+    expect(ran).toHaveLength(1);
+    expect(ran[0] - due).toBeGreaterThanOrEqual(-20);
+    expect(ran[0] - due).toBeLessThan(400);
+  });
+
   it('renews the lease while a long job runs (so another worker would not take it)', async () => {
     const { db } = freshDb();
     let finish;

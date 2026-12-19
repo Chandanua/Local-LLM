@@ -185,15 +185,22 @@ export function createScheduler({
     if (due.some((r) => !running.has(r.id) && (handlers[r.type]?.lane ?? 'model') === 'model') && foreground.busy()) {
       foreground.whenIdle().then(() => schedule(300), () => {}); // start soon after the answer ends, not 30 s later
     }
+    // the next job due before the next pass gets its own timer, so a reminder is on time to the second
+    const next = store.get("SELECT MIN(run_at) AS at FROM jobs WHERE status = 'queued' AND run_at > ?", t)?.at;
+    if (next) schedule(Date.parse(next) - now());
     return started;
   }
 
   let soon = null;
+  let soonAt = Infinity;
   function schedule(ms) {
     if (stopped || timer === null) return; // not started (tests call tick() themselves)
     if (ms > pollMs) return; // the regular pass will find it
+    const at = Date.now() + Math.max(0, ms);
+    if (soon && soonAt <= at) return; // an earlier wake-up is already set
     clearTimeout(soon);
-    soon = setTimeout(() => { soon = null; tick(); }, ms);
+    soonAt = at;
+    soon = setTimeout(() => { soon = null; soonAt = Infinity; tick(); }, Math.max(0, ms) + 5);
     soon.unref?.();
   }
 
