@@ -2,7 +2,7 @@ An agent run on {{name}}'s machine has ended. Write down what happened so later 
 
 - summary: 3 to 6 plain sentences: the goal, what the agent did, how it ended.
 - outcome: "success", "partial", "failed" or "abandoned".
-- lesson: ONE short, concrete sentence (at most 30 words) for future runs: what went wrong and how to avoid it, or what worked and should be repeated. Name the tool, file or command when it matters. No secrets. If there is nothing worth learning, return an empty string.
+- lesson: ONE short, concrete sentence (at most 30 words) for future runs. If something went wrong: what to do differently next time. If the run went well: the approach that worked, so it can be repeated. Name the tool, file or command when it matters. Always write one. No secrets.
 
 Run record:
 {{run}}
