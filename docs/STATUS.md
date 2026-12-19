@@ -15,9 +15,11 @@
   fired 7 / 7 / 14 ms after its time, Windows balloon shown.
 - Live check B (D5), 300 KB log, 218 chunks, real embedder: old path upload 127.5 / 127.9 / 130.7 s (median 127.9);
   new path upload 0.24 / 0.26 / 0.55 s (median 0.26), job done 129-134 s, vectors 218/218, attempts 1.
-- **FAIL (open):** a question asked while the file is still indexing is NOT answered from it (3/3 "I don't have access").
-  Keyword search finds the line (unit test), so the cause is likely the retrieval path or confidence gate needing
-  vectors. Unproven; next: reproduce in a test, fix, rerun check B 3 times.
+- Question during indexing: FAILED 3/3 live ("I don't have access"). Cause PROVEN by a test: the gate needed a
+  cosine and the file has no vectors yet (and the live helper sent the question without the attachment, unlike the
+  app). Fixed in 017bc79: while a file is indexing, keyword hits count for a question about the files; other
+  questions unchanged; vector search returns no hits instead of failing before any vector exists. 312/312 tests.
+  Live rerun (with the attachment) was stopped by Claude Code for low memory before run 1 finished: NOT TESTED yet.
 - Not run yet: crash during indexing (p43-d5.ps1 -Crash), a UI check of the Jobs tab, review, card report.
 - Next after P4.3: P4.4 workspace indexer, P4.5 MCP, P4.6 trace + eval:memory, P4 exit report.
 - Helpers: %TEMP%\spike\p43-api.mjs, p43-restart.ps1, p43-d5.ps1 (-Jobs true|false, -Crash), p43-mid.log.
