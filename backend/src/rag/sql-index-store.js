@@ -233,7 +233,6 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
     return store.get('SELECT id FROM chunks WHERE chat_id = ? AND file_id = ? AND chunk_index = ?', chatId, fileId, chunkIndex + 1)?.id ?? null;
   }
 
-  // Chats that have documents but are not in the chats table (a deleted chat whose rows stayed behind).
   // P4.3 background indexing: a big file's chunks are stored first (keyword search works at once) and get their
   // vectors batch by batch. -> [{ rowId, text, title }] of the file's chunks that have no vector yet, oldest first.
   function missingVectors(chatId, fileId, limit = 32) {
@@ -267,6 +266,7 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
     return true;
   }
 
+  // Chats that have documents but are not in the chats table (a deleted chat whose rows stayed behind).
   function orphans() {
     return store.all('SELECT DISTINCT chat_id FROM chat_indexes WHERE chat_id NOT IN (SELECT id FROM chats)').map((r) => r.chat_id);
   }

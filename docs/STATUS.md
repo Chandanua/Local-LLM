@@ -5,24 +5,29 @@
 
 ## Current step
 
-### P4.3 durable jobs (2026-12-19): built, live checks partly done, NOT finished
-- Commits 06b11c3 (backend), 95a0f19 (Jobs view), 8ff81ae (on-time timer). Tests 310/310, lint 0 errors, CI green.
+### P4.3 durable jobs (2026-12-20): DONE
+- Commits 06b11c3 (backend), 95a0f19 (Jobs view), 8ff81ae (on-time timer), 017bc79 (question during indexing). Tests 312/312, lint 0 errors.
 - Built: jobs + job_runs (migration 007), scheduler (30 s pass + own timer for the next due job, 10-min lease renewed
   while running, backoff, croner 11.1.0 MIT pinned), model lane waits for chat answers/runs, light lane (reminders)
   never waits; restart recovery; job types reminder, agent_run, extract_facts, eval_suite, index_document; API
   /api/jobs (+ pause/resume/run-now/delete); Jobs tab; uploads over 64 chunks stored at once, vectors by a job (D5).
-- Live check A (card): reminder 2 min ahead, backend killed after 1 min and restarted: 3/3 PASS, done, attempts 1,
-  fired 7 / 7 / 14 ms after its time, Windows balloon shown.
-- Live check B (D5), 300 KB log, 218 chunks, real embedder: old path upload 127.5 / 127.9 / 130.7 s (median 127.9);
-  new path upload 0.24 / 0.26 / 0.55 s (median 0.26), job done 129-134 s, vectors 218/218, attempts 1.
-- Question during indexing: FAILED 3/3 live ("I don't have access"). Cause PROVEN by a test: the gate needed a
-  cosine and the file has no vectors yet (and the live helper sent the question without the attachment, unlike the
-  app). Fixed in 017bc79: while a file is indexing, keyword hits count for a question about the files; other
-  questions unchanged; vector search returns no hits instead of failing before any vector exists. 312/312 tests.
-  Live rerun (with the attachment) was stopped by Claude Code for low memory before run 1 finished: NOT TESTED yet.
-- Not run yet: crash during indexing (p43-d5.ps1 -Crash), a UI check of the Jobs tab, review, card report.
-- Next after P4.3: P4.4 workspace indexer, P4.5 MCP, P4.6 trace + eval:memory, P4 exit report.
-- Helpers: %TEMP%\spike\p43-api.mjs, p43-restart.ps1, p43-d5.ps1 (-Jobs true|false, -Crash), p43-mid.log.
+- Live checks (test backend on port 3002, temp DATA_DIR, real embedder, 3 runs each, fresh backend per run):
+  | Check | Gate (written before) | Result (median, range) |
+  |---|---|---|
+  | A reminder, backend killed after 1 min | toast on time, job done, attempts 1 | 3/3 PASS; fired 7 / 7 / 14 ms after its time |
+  | D5 upload, old path (baseline) | timings only | 127.9 s (127.5-130.7) |
+  | D5 upload, new path | HTTP 200, status indexing, under 10 s | 0.26 s (0.24-0.55): 3/3 PASS |
+  | Question during indexing (with the attachment, like the app) | answer names 88123 or PGW-4471, cites the file | 3/3 PASS; answer 3.2 s (1.9-5.4); decision cite; job done 133.6 s (132.1-141.2), vectors 218/218, attempts 1 |
+  | Crash 20 s into indexing, backend restarted | job_runs interrupted then done, attempts 1, vectors = chunks | 3/3 PASS; job done 138.5 s (133.2-138.5), 218/218 |
+  | Jobs tab, headless Edge, stub model | status, progress, next run, last result; pause/resume/run now/delete; reminder form | 12/12 gates PASS (screenshot in %TEMP%\pw-ui\jobs-tab.png) |
+- Review (self, against the card): all 7 items present. Deviations: migration is 007_jobs.sql (005/006 were taken); a
+  cron job missed by more than 24 h skips to its next time and a one-off one fails with a note (card: run once if within
+  24 h, otherwise skip). Fixed one misplaced comment. Open edge (not fixed, low impact): deleting an index_document job
+  mid-way, or three failed attempts, leaves its file marked "indexing", so questions about that chat keep using the
+  keyword fallback until you press Run now. An act-mode agent_run that waits for approval holds the model lane until you answer.
+- Not tested: a toast through BurntToast (module not installed here, the balloon was shown); a recurring job over several days.
+- Next: P4.4 workspace indexer, P4.5 MCP, P4.6 trace + eval:memory, P4 exit report.
+- Helpers: %TEMP%\spike\p43-api.mjs, p43-restart.ps1, p43-d5.ps1 (-Jobs true|false, -Crash, -From n); %TEMP%\pw-ui (playwright-core 1.66.1, ui-jobs.mjs, run-ui.ps1).
 
 ### Earlier in this step
 - Master C DONE (claude.ai chat took over from the CLI on 2026-12-13; Parts C-F: P2.7-P2.10). P2 exit report below.
