@@ -12,6 +12,8 @@ const FILE_STATUS = {
   failed: 'failed',
 };
 
+const folderName = (dir) => String(dir).split(/[\\/]/).filter(Boolean).pop() ?? dir;
+
 export default function ChatInput({
   onSend,
   disabled,
@@ -32,9 +34,29 @@ export default function ChatInput({
   const [uploadError, setUploadError] = useState('');
   // P2.7: when on, every question is treated as a question about this chat's files.
   const [askFiles, setAskFiles] = useState(false);
+  // P4.4: an indexed workspace folder searched together with this chat's files. The choice is remembered.
+  const [workspaces, setWorkspaces] = useState([]);
+  const [workspace, setWorkspace] = useState(() => {
+    try { return window.localStorage.getItem('llm.workspace') || ''; } catch { return ''; }
+  });
+  const chosenWorkspace = workspaces.some((w) => w.workspace === workspace) ? workspace : '';
+  const chooseWorkspace = (next) => {
+    setWorkspace(next);
+    try { window.localStorage.setItem('llm.workspace', next); } catch { /* private mode: not remembered */ }
+  };
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
+
+  // which workspace folders are indexed (looked up again each time the menu opens, after an index finished)
+  useEffect(() => {
+    let live = true;
+    fetch('/api/workspaces/index')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (live && data) setWorkspaces(data.workspaces.filter((w) => w.indexed)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [isMenuOpen]);
 
   useEffect(() => {
     if (autoFocus && !disabled && textareaRef.current) {
@@ -130,7 +152,7 @@ export default function ChatInput({
     }
 
     // P2.7: files travel as data next to the message, never pasted into its text.
-    onSend(trimmed, chatId, { attachments: sentFiles, askFiles });
+    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace });
     setValue('');
     setAttachments([]);
     if (textareaRef.current) {
@@ -396,6 +418,21 @@ export default function ChatInput({
             </button>
           </div>
         )}
+        {chosenWorkspace && (
+          <div className="flex text-[11px]">
+            <button
+              type="button"
+              onClick={() => chooseWorkspace('')}
+              title="Turn off: the project folder is not searched"
+              className="flex items-center gap-1.5 rounded-3xl border border-[#22d3ee] bg-[#0a0e14] px-3 py-1 text-[#22d3ee] hover:shadow-cyan transition-all duration-300"
+              data-testid="workspace-chip"
+            >
+              <span className="font-bold uppercase text-[9px]">On</span>
+              <span>Searching project {folderName(chosenWorkspace)}</span>
+              <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
+            </button>
+          </div>
+        )}
         {uploadError && (
           <div role="alert" className="rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-[11px] text-[#fecaca]">
             {uploadError}
@@ -488,6 +525,23 @@ export default function ChatInput({
                   <span className="text-[16px]">{askFiles ? '☑' : '☐'}</span>
                   <span className="font-medium">Ask my files</span>
                 </button>
+                {workspaces.map((w) => (
+                  <button
+                    key={w.workspace}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={chosenWorkspace === w.workspace}
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gradient-to-r hover:from-[#22d3ee]/10 hover:to-transparent transition-all duration-300"
+                    onClick={() => {
+                      chooseWorkspace(chosenWorkspace === w.workspace ? '' : w.workspace);
+                      setIsMenuOpen(false);
+                    }}
+                    title={w.workspace}
+                  >
+                    <span className="text-[16px]">{chosenWorkspace === w.workspace ? '☑' : '☐'}</span>
+                    <span className="font-medium">Search project: {folderName(w.workspace)}</span>
+                  </button>
+                ))}
               </div>
             )}
             <input

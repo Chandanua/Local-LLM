@@ -248,7 +248,7 @@ function App() {
   };
 
   // Shows the user's message at once, streams the answer, and on failure marks that message (never a fake reply).
-  // extras (P2.7): { attachments: [{ fileId, name }], askFiles } — files go as data, never inside the text.
+  // extras (P2.7): { attachments: [{ fileId, name }], askFiles, workspace } — files go as data, never inside the text.
   const sendMessage = async (chat, text, knownChatId, extras = {}) => {
     const key = keyOf(chat);
     const creating = knownChatId ? Promise.resolve(knownChatId) : ensureServerChat(chat);
@@ -258,6 +258,7 @@ function App() {
     stream.start(key);
     const attachments = Array.isArray(extras.attachments) ? extras.attachments.filter((a) => a?.fileId) : [];
     const askFiles = extras.askFiles === true;
+    const workspace = typeof extras.workspace === 'string' ? extras.workspace : '';
 
     updateMessages(key, (messages) => [
       ...messages,
@@ -308,6 +309,7 @@ function App() {
           chatId,
           ...(attachments.length ? { attachments: attachments.map((a) => a.fileId) } : {}),
           ...(askFiles ? { askFiles: true } : {}),
+          ...(workspace ? { workspace } : {}),
         },
         signal: controller.signal,
         onEvent: (name, data) => {

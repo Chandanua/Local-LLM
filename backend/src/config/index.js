@@ -148,6 +148,11 @@ export function loadConfig(env = process.env) {
     jobs: bool(env, 'JOBS', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
     jobsPollSeconds: int(env, 'JOBS_POLL_SECONDS', 30),
     evalPort: int(env, 'EVAL_PORT', 3003),
+    // P4.4: workspace indexing. Limits per workspace; the watcher (fs.watch) asks for an incremental pass 5 s after the last change.
+    workspaceMaxFiles: int(env, 'WORKSPACE_MAX_FILES', 5000, { min: 10, max: 100000 }),
+    workspaceMaxChunks: int(env, 'WORKSPACE_MAX_CHUNKS', 20000, { min: 100, max: 500000 }),
+    workspaceWatch: bool(env, 'WORKSPACE_WATCH', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
+    workspaceDebounceMs: int(env, 'WORKSPACE_DEBOUNCE_MS', 5000, { min: 100, max: 600000 }),
     // P3.6: the permission policy (book 8.4.1). Re-read on change; a bad edit keeps the previous policy.
     policyFile: path.resolve(str(env, 'POLICY_FILE', DEFAULT_POLICY_FILE)),
     // P3.8: the agent sandbox (tools/agent-sandbox/). A workspace at \\wsl.localhost\<WSL_DISTRO>\... runs its shell

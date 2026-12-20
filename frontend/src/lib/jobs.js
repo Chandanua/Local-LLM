@@ -20,4 +20,10 @@ export const TYPE_NAMES = {
   extract_facts: 'Memory',
   eval_suite: 'Eval',
   index_document: 'Indexing',
+  workspace_index: 'Project',
 };
+
+// P4.4: the project folders of WORKSPACES and their index (a pass is a job; see the job rows for its progress).
+export const listWorkspaceIndex = () => call('/api/workspaces/index');
+export const indexWorkspace = (workspace, full = false) => post('/api/workspaces/index', { workspace, ...(full ? { full: true } : {}) });
+export const forgetWorkspaceIndex = (workspace) => call(`/api/workspaces/index?workspace=${encodeURIComponent(workspace)}`, { method: 'DELETE' });

@@ -33,13 +33,15 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
 
   // The vector table has a fixed size. A model with another size means a new table: every chat's vectors are gone,
   // so every chat becomes stale (its texts stay) and is re-embedded the next time it is used.
+  // -> true when the vector table was made again (every vector of every chat is gone).
   function ensureDims(dims) {
     const current = vecDims();
-    if (!dims || current === dims) return;
+    if (!dims || current === dims) return false;
     if (!Number.isInteger(dims) || dims < 1 || dims > 8192) throw new Error(`[index] unusable embedding size ${dims}`);
     log.warn?.(`[index] vector size changes ${current} -> ${dims}; every chat's index is re-embedded when it is next used`);
     store.db.exec(`DROP TABLE vec_items; CREATE VIRTUAL TABLE vec_items USING vec0(chat_id TEXT PARTITION KEY, embedding FLOAT[${dims}] distance_metric = cosine);`);
     store.run("UPDATE chat_indexes SET model = '', dims = NULL");
+    return true;
   }
 
   const toFile = (row) => ({
@@ -119,9 +121,10 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
 
   // Adds one upload's files and chunks. Nothing is ever dropped here: P2.10 refuses a file that would go over
   // the chat's chunk budget before it is embedded (the old 1,000-chunk cap silently evicted the oldest files).
-  function add(chatId, files, chunks) {
-    const index = get(chatId);
-    if (index && isStale(index) && index.chunks.length) throw new Error(`[index] ${chatId}: rebuild the index before adding to it`);
+  // lite (P4.4, a workspace with thousands of chunks): only the summary is read and returned, not every chunk.
+  function add(chatId, files, chunks, { lite = false } = {}) {
+    const index = lite ? status(chatId) : get(chatId);
+    if (index && isStale(index) && (lite ? index.chunkCount : index.chunks.length)) throw new Error(`[index] ${chatId}: rebuild the index before adding to it`);
     const dims = chunks.find((c) => Array.isArray(c.embedding))?.embedding.length ?? index?.dims ?? null;
     store.tx(() => {
       ensureDims(dims);
@@ -141,7 +144,7 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
       for (const c of chunks) insertChunk(chatId, c);
       saveMeta(chatId, { format: INDEX_FORMAT, modelName: model, dims: dims ?? vecDims() });
     });
-    return get(chatId);
+    return lite ? status(chatId) : get(chatId);
   }
 
   // The old JSON index of one chat, as it was on disk: { version, model, dims, files, chunks: [{ id, text, embedding, metadata }] }.
@@ -235,24 +238,43 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
 
   // P4.3 background indexing: a big file's chunks are stored first (keyword search works at once) and get their
   // vectors batch by batch. -> [{ rowId, text, title }] of the file's chunks that have no vector yet, oldest first.
+  // fileId null/undefined: every file of the chat (P4.4: a whole workspace).
   function missingVectors(chatId, fileId, limit = 32) {
-    return store.all(`SELECT c.id, c.text, c.metadata FROM chunks c WHERE c.chat_id = ? AND c.file_id = ?
-      AND NOT EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id) ORDER BY c.id LIMIT ?`, chatId, fileId, limit)
+    const one = fileId !== undefined && fileId !== null;
+    return store.all(`SELECT c.id, c.text, c.metadata FROM chunks c WHERE c.chat_id = ? ${one ? 'AND c.file_id = ?' : ''}
+      AND NOT EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id) ORDER BY c.id LIMIT ?`, ...(one ? [chatId, fileId, limit] : [chatId, limit]))
       .map((r) => ({ rowId: r.id, text: r.text, title: parse(r.metadata)?.fileName }));
   }
-  const vectorCount = (chatId, fileId) => store.get(`SELECT COUNT(*) AS n FROM chunks c WHERE c.chat_id = ? AND c.file_id = ?
-    AND EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id)`, chatId, fileId).n;
+  const vectorCount = (chatId, fileId) => {
+    const one = fileId !== undefined && fileId !== null;
+    return store.get(`SELECT COUNT(*) AS n FROM chunks c WHERE c.chat_id = ? ${one ? 'AND c.file_id = ?' : ''}
+      AND EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id)`, ...(one ? [chatId, fileId] : [chatId])).n;
+  };
+  // P4.4: the chunks of a chat/workspace that still have no vector (a cheap yes/no for retrieval).
+  const hasMissingVectors = (chatId) => Boolean(store.get(`SELECT 1 FROM chunks c WHERE c.chat_id = ?
+    AND NOT EXISTS (SELECT 1 FROM vec_items v WHERE v.rowid = c.id) LIMIT 1`, chatId));
+  // P4.4: drop every vector of a scope and mark it as built for today's model and format; missingVectors then lists
+  // all its chunks, so a background job can re-embed them with progress (a workspace is too big to redo in one call).
+  function resetVectors(chatId) {
+    store.tx(() => {
+      store.run('DELETE FROM vec_items WHERE chat_id = ?', chatId);
+      if (store.get('SELECT 1 FROM chat_indexes WHERE chat_id = ?', chatId)) saveMeta(chatId, { format: INDEX_FORMAT, modelName: model, dims: vecDims() });
+    });
+  }
 
   // Vectors for chunks stored without one. rows[i] gets embeddings[i]; a chunk deleted meanwhile is skipped.
   function setVectors(chatId, rows, embeddings) {
     if (rows.length !== embeddings.length) throw new Error(`[index] ${chatId}: ${rows.length} chunks but ${embeddings.length} vectors`);
     const dims = embeddings[0]?.length ?? null;
     store.tx(() => {
-      ensureDims(dims);
+      const rebuilt = ensureDims(dims);
       rows.forEach((r, i) => {
         if (store.get('SELECT 1 FROM chunks WHERE id = ? AND chat_id = ?', r.rowId, chatId)) insertVector(chatId, r.rowId, embeddings[i]);
       });
-      if (dims) store.run('UPDATE chat_indexes SET dims = ? WHERE chat_id = ? AND dims IS NULL', dims, chatId);
+      // A table made again wiped this chat's earlier vectors too, and the vectors being stored are today's model's:
+      // the chat is current, and missingVectors lists what has to be embedded again (it is not "stale").
+      if (rebuilt && store.get('SELECT 1 FROM chat_indexes WHERE chat_id = ?', chatId)) saveMeta(chatId, { format: INDEX_FORMAT, modelName: model, dims });
+      else if (dims) store.run('UPDATE chat_indexes SET dims = ? WHERE chat_id = ? AND dims IS NULL', dims, chatId);
     });
   }
 
@@ -268,8 +290,9 @@ export function createSqlIndexStore(store, { model, log = console } = {}) {
 
   // Chats that have documents but are not in the chats table (a deleted chat whose rows stayed behind).
   function orphans() {
-    return store.all('SELECT DISTINCT chat_id FROM chat_indexes WHERE chat_id NOT IN (SELECT id FROM chats)').map((r) => r.chat_id);
+    // 'ws-...' ids belong to workspace indexes (P4.4), which are not chats
+    return store.all("SELECT DISTINCT chat_id FROM chat_indexes WHERE chat_id NOT IN (SELECT id FROM chats) AND chat_id NOT LIKE 'ws-%'").map((r) => r.chat_id);
   }
 
-  return { get, status, isStale, reembed, add, importIndex, listFiles, removeFile, remove, countChunks, vectorSearch, lexicalSearch, texts, chunksById, neighbour, orphans, vecDims, missingVectors, vectorCount, setVectors, setFileExtra };
+  return { get, status, isStale, reembed, add, importIndex, listFiles, removeFile, remove, countChunks, vectorSearch, lexicalSearch, texts, chunksById, neighbour, orphans, vecDims, missingVectors, vectorCount, hasMissingVectors, resetVectors, setVectors, setFileExtra };
 }

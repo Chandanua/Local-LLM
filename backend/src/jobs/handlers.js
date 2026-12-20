@@ -5,13 +5,16 @@
 //   extract_facts   P4.2 memory extraction for one chat, or every quiet chat.
 //   eval_suite      npm run eval:rag against a test backend started for it; keeps the summary.
 //   index_document  internal (P4.3 / decision D5): vectors for a big upload, in batches, with progress.
+//   workspace_index (P4.4) one incremental pass over a workspace folder: new and changed files in, deleted files out.
+import path from 'node:path';
+
 const MODES = ['plan', 'act'];
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
-export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite']; // index_document is made by uploads
+export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index']; // index_document is made by uploads
 
-export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval }) {
+export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace }) {
   return {
     reminder: {
       lane: 'light',
@@ -75,6 +78,16 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
       validate: (p) => (p.label === undefined || (typeof p.label === 'string' && /^[A-Za-z0-9._-]{1,60}$/.test(p.label)) ? null : 'payload.label: letters, digits, . _ - (up to 60)'),
       // The whole eval steps aside when a chat answer or run starts (it is long and uses the model) and runs again.
       run: (p, { signal, progress }) => foreground.background('eval_suite', (s) => runEval({ label: p.label ?? 'job' }, { signal: s, progress }), { stop: signal, maxYields: 5 }),
+    },
+
+    workspace_index: {
+      lane: 'model',
+      title: (p) => `Index workspace ${path.basename(String(p.workspace ?? ''))}`,
+      validate(p) {
+        if (p.full !== undefined && typeof p.full !== 'boolean') return 'payload.full must be true or false';
+        return resolveWorkspace(p.workspace).error ?? null;
+      },
+      run: (p, { signal, progress }) => indexWorkspace(resolveWorkspace(p.workspace).workspace, { signal, progress, full: p.full === true }),
     },
 
     index_document: {

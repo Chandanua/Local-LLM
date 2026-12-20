@@ -1,6 +1,7 @@
 // Builds the Express app (Master B P2.1). It never listens: server.js does that, and tests import this file.
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import pdfParse from 'pdf-parse';
@@ -51,6 +52,9 @@ import { createScheduler } from './src/jobs/scheduler.js';
 import { API_TYPES, createHandlers } from './src/jobs/handlers.js';
 import { createNotifier } from './src/jobs/notify.js';
 import { createEvalSuite } from './src/jobs/eval-suite.js';
+import { createWorkspaceIndexer, workspaceScope } from './src/workspace/indexer.js';
+import { createWorkspaceWatcher } from './src/workspace/watcher.js';
+import { createWorkspaceSearchTool } from './src/tools/workspace-search.js';
 
 // Safety bound only: what really goes into a prompt is decided by the token budget (P2.3).
 const MAX_HISTORY_MESSAGES = 1000;
@@ -243,7 +247,7 @@ export function createApp(config, deps = {}) {
     // P3.7: write_file and apply_patch exist in act and auto mode only (the policy's plan list leaves them out).
     // P3.8: so does run_shell; it runs only in the agent sandbox.
     // P4.2: memory_search (read) and memory_remember (creates a pending fact; the policy asks first).
-    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, ...createMemoryTools({
+    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
       search: (...a) => memoryService.search(...a),
       remember: (...a) => memoryService.remember(...a),
     })], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
@@ -407,6 +411,10 @@ export function createApp(config, deps = {}) {
   });
   // P4.3: the job queue. Model jobs wait for the foreground (chat answers and runs); reminders do not.
   const notify = deps.notify ?? createNotifier();
+  // P4.4: whole-folder indexing (a workspace lives in the index tables under a "ws-..." scope id)
+  const wsIndexer = createWorkspaceIndexer({
+    indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH, maxFiles: config.workspaceMaxFiles, maxChunks: config.workspaceMaxChunks,
+  });
   const jobs = createScheduler({
     store: db,
     foreground,
@@ -414,9 +422,49 @@ export function createApp(config, deps = {}) {
     handlers: createHandlers({
       notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
+      indexWorkspace: wsIndexer.run,
     }),
   });
   if (config.jobs) jobs.start();
+
+  // --- P4.4 workspace index: one waiting pass per folder, a nightly pass, and a watcher for changes while we run ---
+  const NIGHTLY_CRON = '30 3 * * *';
+  const workspaceJobs = (workspace) => jobs.list({ types: ['workspace_index'] })
+    .filter((j) => typeof j.payload.workspace === 'string' && sameDir(j.payload.workspace, workspace));
+  // A pass that is already waiting covers the change; one that is running may have missed it, so a second may queue.
+  function requestWorkspaceIndex(workspace, { full = false } = {}) {
+    const waiting = workspaceJobs(workspace).find((j) => !j.cron && j.status === 'queued' && (j.payload.full === true) === full);
+    if (waiting) return waiting;
+    return jobs.enqueue('workspace_index', { workspace, ...(full ? { full: true } : {}) });
+  }
+  const watcher = createWorkspaceWatcher({
+    debounceMs: config.workspaceDebounceMs,
+    skipUnder: [DATA_DIR],
+    // only while the folder is enrolled (its nightly job exists); deleting the index stops the watcher
+    onChange: (workspace) => {
+      if (!config.jobs || !workspaceJobs(workspace).some((j) => j.cron)) { watcher.stop(workspace); return; }
+      requestWorkspaceIndex(workspace);
+    },
+  });
+  // Enrol a folder: the nightly pass exists and, when allowed, its changes are watched.
+  function enrollWorkspace(workspace) {
+    if (!workspaceJobs(workspace).some((j) => j.cron)) {
+      jobs.enqueue('workspace_index', { workspace }, { cron: NIGHTLY_CRON, title: `Nightly index: ${path.basename(workspace)}` });
+    }
+    if (config.workspaceWatch && config.jobs) watcher.start(workspace);
+  }
+  if (config.workspaceWatch && config.jobs) {
+    for (const j of jobs.list({ types: ['workspace_index'] })) {
+      if (j.cron && typeof j.payload.workspace === 'string' && config.workspaces.some((w) => sameDir(w, j.payload.workspace)) && fs.existsSync(j.payload.workspace)) watcher.start(j.payload.workspace);
+    }
+  }
+
+  // search_workspace (agent tool): the best pieces of the indexed workspace for a query, or null when not indexed.
+  async function searchWorkspace({ workspace, query, k }) {
+    if (!wsIndexer.summary(workspace).indexed) return null;
+    const r = await buildRagContext(null, query, { workspace, limit: k, expand: 0 });
+    return (r?.items ?? []).map((it) => ({ file: it.file, label: it.label, lines: it.lines, text: it.text.slice(0, 700) }));
+  }
 
   const memoryTimers = [];
   if (config.memoryJobs) {
@@ -573,9 +621,26 @@ export function createApp(config, deps = {}) {
   //   5) add the next chunk of the best 2 results; they go last, so the token budget drops them first
   // No domain filter and no length, density, recency or domain multipliers any more (M13, M18).
   // Chunks are named by their SQLite rowid inside this function; the public result uses the chunk's stable id.
-  async function buildRagContext(chatId, question, { debug = false } = {}) {
-    const index = await loadIndex(chatId);
-    const chunkCount = index?.chunkCount ?? 0;
+  // P4.4: `workspace` (a folder of WORKSPACES) adds that folder's index to the chat's own uploads: the vector lists
+  // are merged by cosine, the keyword lists interleaved (bm25 scores of two indexes cannot be compared), then the
+  // same fusion runs. chatId may be null (the agent's search_workspace). limit / expand: how many chunks to keep and
+  // how many get their next chunk added. With no workspace the result is exactly what it was before P4.4.
+  async function buildRagContext(chatId, question, { debug = false, workspace = null, limit = FINAL_CONTEXT_CHUNKS, expand = NEIGHBOUR_EXPANSION } = {}) {
+    const index = chatId ? await loadIndex(chatId) : null;
+    const scopes = index?.chunkCount ? [chatId] : [];
+    let wsScope = null;
+    let vectorScopes = [...scopes];
+    if (workspace) {
+      const st = indexStore.status(workspaceScope(workspace));
+      if (st?.chunkCount) {
+        wsScope = workspaceScope(workspace);
+        scopes.push(wsScope);
+        // vectors of another model cannot be compared: keyword search only, until the re-index job has run
+        if (indexStore.isStale(st)) requestWorkspaceIndex(workspace);
+        else vectorScopes = [...vectorScopes, wsScope];
+      }
+    }
+    const chunkCount = scopes.reduce((n, sc) => n + indexStore.countChunks(sc), 0);
     if (!chunkCount || typeof question !== 'string' || !question.trim()) {
       return null;
     }
@@ -584,13 +649,16 @@ export function createApp(config, deps = {}) {
       const queryVector = await embedQuery(question);
       if (!queryVector) return null;
 
-      const vectorHits = indexStore.vectorSearch(chatId, queryVector, VECTOR_CANDIDATES);
+      const vectorHits = vectorScopes.flatMap((sc) => indexStore.vectorSearch(sc, queryVector, VECTOR_CANDIDATES))
+        .sort((a, b) => b.cosine - a.cosine).slice(0, VECTOR_CANDIDATES);
       const vectorList = vectorHits.map((h) => h.rowId);
 
       const identifiers = queryIdentifiers(question);
-      const rows = indexStore.texts(chatId);
+      const rows = identifiers.length ? scopes.flatMap((sc) => indexStore.texts(sc)) : [];
       const exact = identifierHits(rows.map((r) => r.text), identifiers).map((i) => rows[i].id);
-      const bm25 = indexStore.lexicalSearch(chatId, question, LEXICAL_CANDIDATES);
+      const bm25Lists = scopes.map((sc) => indexStore.lexicalSearch(sc, question, LEXICAL_CANDIDATES));
+      const bm25 = [];
+      for (let r = 0; r < LEXICAL_CANDIDATES; r += 1) for (const list of bm25Lists) if (r < list.length) bm25.push(list[r]);
       // Exact identifier hits lead the lexical list and are also fused as a list of their own: an exact
       // NEXT_PUBLIC_API_URL is a separate, strong signal (the book says "appended"; at the end of a 40-long list
       // they rarely survive the fusion, eval run p2-9b).
@@ -598,11 +666,20 @@ export function createApp(config, deps = {}) {
 
       const fused = rrf(exact.length ? [vectorList, lexicalList, exact] : [vectorList, lexicalList], RRF_K);
       // Every chunk that can be shown or compared, with its vector.
-      const known = indexStore.chunksById(chatId, [...new Set([...fused.map((f) => f.id), ...vectorList.slice(0, 1)])]);
+      // rowids are unique across scopes (one chunks table); chunkScope remembers which scope a chunk came from
+      const chunkScope = new Map();
+      const chunksOf = (ids) => {
+        const found = new Map();
+        for (const sc of scopes) {
+          for (const [rowId, chunk] of indexStore.chunksById(sc, ids.filter((id) => !found.has(id)))) { found.set(rowId, chunk); chunkScope.set(rowId, sc); }
+        }
+        return found;
+      };
+      const known = chunksOf([...new Set([...fused.map((f) => f.id), ...vectorList.slice(0, 1)])]);
       const cosineTo = (a, b) => (a && b ? cosineSimilarity(a, b) : NaN);
       const final = [];
       for (const { id, score } of fused) {
-        if (final.length >= FINAL_CONTEXT_CHUNKS) break;
+        if (final.length >= limit) break;
         if (final.some((f) => cosineTo(known.get(f.i).embedding, known.get(id).embedding) > NEAR_DUPLICATE)) continue;
         final.push({ i: id, score });
       }
@@ -610,15 +687,15 @@ export function createApp(config, deps = {}) {
 
       const chosen = new Set(final.map((f) => f.i));
       const neighbours = [];
-      for (const { i } of final.slice(0, NEIGHBOUR_EXPANSION)) {
+      for (const { i } of final.slice(0, expand)) {
         const meta = known.get(i).metadata || {};
-        const next = indexStore.neighbour(chatId, meta.fileId, meta.chunkIndex);
+        const next = indexStore.neighbour(chunkScope.get(i), meta.fileId, meta.chunkIndex);
         if (next !== null && !chosen.has(next)) {
           chosen.add(next);
           neighbours.push(next);
         }
       }
-      for (const [rowId, chunk] of indexStore.chunksById(chatId, neighbours)) known.set(rowId, chunk);
+      for (const [rowId, chunk] of chunksOf(neighbours)) known.set(rowId, chunk);
       const docs = { get: (i) => known.get(i) };
 
       const sent = [...final.map((f) => f.i), ...neighbours];
@@ -636,6 +713,7 @@ export function createApp(config, deps = {}) {
           chunk: typeof meta.chunkIndex === 'number' ? meta.chunkIndex + 1 : null,
           kind: meta.sourceKind || null,
           preview,
+          ...(meta.workspace ? { workspace: true, lines: meta.lines ?? null } : {}),
         };
       });
 
@@ -672,13 +750,17 @@ export function createApp(config, deps = {}) {
         parts,
         partIds: sent.map((i) => docs.get(i).id),
         sources,
+        // the pieces themselves, for the agent's search_workspace
+        items: sent.map((i) => ({ file: docs.get(i).metadata?.fileName ?? 'unknown', label: chunkLabel(docs.get(i).metadata || {}, 0), lines: docs.get(i).metadata?.lines ?? null, text: docs.get(i).text })),
+        usedWorkspace: wsScope !== null,
         debug: debugInfo,
         confidence: topCosine,
         // P2.7 gate inputs (book 8.7.6): the best raw cosine, and whether an exact identifier was found.
         topCosine,
         exactMatch: exact.length > 0,
         // P4.3: a file is still indexing in the background and the keyword search found something
-        keywordWhileIndexing: lexicalList.length > 0 && indexStore.listFiles(chatId).some((f) => f.indexing),
+        keywordWhileIndexing: lexicalList.length > 0 && ((chatId && indexStore.listFiles(chatId).some((f) => f.indexing))
+          || (wsScope !== null && indexStore.hasMissingVectors(wsScope))),
       };
     } catch (err) {
       // An Ollama failure must reach the user; answering without their documents would be misleading.
@@ -942,7 +1024,7 @@ export function createApp(config, deps = {}) {
     const startedAt = Date.now();
     // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
     res.on('close', foreground.enter());
-    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles } = req.body ?? {};
+    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -968,6 +1050,15 @@ export function createApp(config, deps = {}) {
     }
     if (askFiles !== undefined && typeof askFiles !== 'boolean') {
       return sendError(res, 400, 'BAD_REQUEST', 'askFiles must be true or false');
+    }
+
+    // P4.4: a workspace chosen in the composer is searched in addition to the chat's own files.
+    let chatWorkspace = null;
+    if (rawWorkspace !== undefined && rawWorkspace !== null && rawWorkspace !== '') {
+      const ws = resolveWorkspace(rawWorkspace);
+      if (ws.error) return sendError(res, 400, 'BAD_REQUEST', ws.error);
+      if (!wsIndexer.summary(ws.workspace).indexed) return sendError(res, 409, 'NOT_INDEXED', 'This workspace is not indexed yet. Index it in the Jobs tab first.');
+      chatWorkspace = ws.workspace;
     }
 
     if (req.body?.reset === true && chatId) {
@@ -1029,7 +1120,7 @@ export function createApp(config, deps = {}) {
     const wantDebug = ragDebug === true;
     let ragResult;
     try {
-      ragResult = await buildRagContext(chatId, message, { debug: wantDebug || RAG_DEBUG });
+      ragResult = await buildRagContext(chatId, message, { debug: wantDebug || RAG_DEBUG, workspace: chatWorkspace });
     } catch (err) {
       const failure = asFailure(err);
       logFailure(err);
@@ -1040,7 +1131,7 @@ export function createApp(config, deps = {}) {
     // P2.7 gate (book 8.7.6, audit H4): the model is always called; only what it is given changes.
     const directed = isDirected(message, {
       attachmentsThisTurn: attached.length,
-      askFiles: askFiles === true,
+      askFiles: askFiles === true || chatWorkspace !== null, // choosing a workspace is asking about it
       fileNames: indexedFiles.map((f) => f.name),
     });
     const decision = decideInjection({
@@ -1048,7 +1139,7 @@ export function createApp(config, deps = {}) {
       confidence: ragResult?.topCosine ?? null,
       threshold: RAG_MIN_CONFIDENCE,
       hasChunks: Boolean(ragResult?.parts?.length),
-      hasFiles: indexedFiles.length > 0,
+      hasFiles: indexedFiles.length > 0 || chatWorkspace !== null,
       exactMatch: ragResult?.exactMatch === true,
       keywordWhileIndexing: ragResult?.keywordWhileIndexing === true,
     });
@@ -1276,6 +1367,36 @@ export function createApp(config, deps = {}) {
   app.post('/api/jobs/:id/resume', jobAction('resume'));
   app.post('/api/jobs/:id/run-now', jobAction('runNow'));
 
+  // --- P4.4 workspace index: state per folder of WORKSPACES, start a pass (and enrol the folder), forget the index.
+  const wsActive = (workspace) => {
+    const j = workspaceJobs(workspace).find((x) => !x.cron && (x.status === 'running' || x.status === 'queued'));
+    return j ? { id: j.id, status: j.status, progress: j.progress, full: j.payload.full === true } : null;
+  };
+  const wsView = (workspace) => ({
+    ...wsIndexer.summary(workspace),
+    enrolled: workspaceJobs(workspace).some((j) => j.cron),
+    watching: watcher.watching().some((w) => sameDir(w, workspace)),
+    active: wsActive(workspace),
+  });
+  app.get('/api/workspaces/index', (req, res) => res.json({ workspaces: config.workspaces.map(wsView), jobs: config.jobs }));
+  app.post('/api/workspaces/index', (req, res) => {
+    const ws = resolveWorkspace(req.body?.workspace);
+    if (ws.error) return sendError(res, ws.code === 'NO_WORKSPACE' ? 409 : 400, ws.code, ws.error);
+    if (req.body?.full !== undefined && typeof req.body.full !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'full must be true or false');
+    if (!config.jobs) return sendError(res, 409, 'JOBS_OFF', 'The job scheduler is off (JOBS=false), so nothing can be indexed.');
+    const job = requestWorkspaceIndex(ws.workspace, { full: req.body?.full === true });
+    enrollWorkspace(ws.workspace);
+    return res.status(202).json({ jobId: job.id, status: job.status, workspace: wsView(ws.workspace) });
+  });
+  app.delete('/api/workspaces/index', (req, res) => {
+    const ws = resolveWorkspace(req.query?.workspace);
+    if (ws.error) return sendError(res, ws.code === 'NO_WORKSPACE' ? 409 : 400, ws.code, ws.error);
+    watcher.stop(ws.workspace);
+    for (const j of workspaceJobs(ws.workspace)) jobs.remove(j.id); // a running pass is cancelled first
+    wsIndexer.clear(ws.workspace);
+    return res.status(204).end();
+  });
+
   // P3.4: what the Runs view offers: the folders from WORKSPACES, the modes and the agent model.
   app.get('/api/workspaces', (req, res) => {
     const pol = policy.get();
@@ -1381,8 +1502,11 @@ export function createApp(config, deps = {}) {
   app.locals.memoryService = memoryService;
   app.locals.foreground = foreground;
   app.locals.jobs = jobs;
+  app.locals.workspaceIndexer = wsIndexer;
+  app.locals.searchWorkspace = searchWorkspace;
   app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
+    watcher.stopAll();
     await jobs.stop(); // running jobs are put back as queued and run again at the next start
     for (const t of memoryTimers) clearTimeout(t);
     memoryService.stop();
