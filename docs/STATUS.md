@@ -5,6 +5,36 @@
 
 ## Current step
 
+### P4.4 workspace indexer (2026-12-20): built and live-proven; UI check + 2 eval repeats still open
+- Commit ca0dd0d. Tests 334/334 (22 new), lint 0 errors. New dependency: ignore 5.3.2 (MIT, pinned; it was already installed through eslint).
+- Built: backend/src/workspace/scan.js (what is indexed), indexer.js (incremental pass), watcher.js (fs.watch recursive, 5 s
+  debounce); job type workspace_index; API GET/POST/DELETE /api/workspaces/index (POST starts a pass, enrols a nightly pass
+  at 03:30 and the watcher; DELETE forgets the index, never touches files); chat body field "workspace" (needs an indexed
+  folder from WORKSPACES; choosing one counts as asking about it); agent tool search_workspace {query, k} (policy.json already
+  listed it); composer menu "Search project: <folder>"; Jobs tab section "Projects" (index / update / rebuild / forget, progress).
+- Rules in scan.js: never follows a link or junction; never reads node_modules, .git, secret files (.env*, *.pem, *.key, id_rsa*);
+  respects .gitignore (root and nested) plus default excludes (dist, build, caches, lock files, *.min.js, *.map, *.log, *.svg,
+  files over 1 MB, binary files); text types only (no PDF/Word/images in a workspace: too slow for a whole project).
+- Deviations from the card: documents are stored under a scope id "ws-<hash of the folder>" in place of chat_id (the column is
+  NOT NULL and the vector table is partitioned by it; orphan cleanup skips "ws-" ids); the "nightly full pass" is the same
+  hash-compare pass, so it only re-embeds what changed. Found and fixed on the way: rebuilding the vector table (a model with a
+  new vector size) marked the chat being filled as stale (setVectors).
+- Live (real embedder, test backend port 3002, temp data), gates written before:
+  | Check | Result |
+  |---|---|
+  | G1 first index of a copy of backend/app.js + backend/src (80 files) | 628 chunks, 628 vectors, 124 s, attempts 1 (1 run) |
+  | G2 "Where is the bearer token checked?", fresh backend process each | 3/3 PASS: decision cite, source "app.js L196-L205" (the check is line 200), answer 5.4 / 2.9 / 3.5 s |
+  | G3 second pass, nothing changed | 3.2 s, added 0 updated 0 removed 0 unchanged 80, nothing embedded (1 run) |
+  | G4 edit one file, no click: watcher starts a pass | 5/5 PASS: updated 1, job 1.4-1.5 s, question about the new function cites that file (3 of 5 asked) |
+  | G4 move one file away: watcher removes it | 3/3 PASS (runs 1, 4, 5): removed 1 |
+  | G5 backend killed ~20 s into a pass, restarted | 5/5 PASS: job done, attempts 1, history done + interrupted, vectors = chunks (236/240) |
+  Runs 2 and 3 of G4-delete were NOT TESTED (my script moved to a name that already existed); runs 4 and 5 replaced them.
+- Regression: eval:rag on the P4.4 code, run 1: recall@1 0.8182, recall@5 1, MRR 0.9091 = identical to the P4.1b baseline.
+  Runs 2 and 3: NOT TESTED (free RAM fell under 2 GB; Windows memory compression 5.9 GB from other apps).
+- Not tested live: index of the whole repo E:\Projects\Local-LLM (231 files; memory), the composer picker and Projects section
+  in the browser, an agent run that uses search_workspace, an embedding-model change on a workspace (unit-tested only).
+- The card's example file backend/src/middleware/auth.js does not exist in this repo; the bearer check is in backend/app.js.
+
 ### P4.3 durable jobs (2026-12-20): DONE
 - Commits 06b11c3 (backend), 95a0f19 (Jobs view), 8ff81ae (on-time timer), 017bc79 (question during indexing). Tests 312/312, lint 0 errors.
 - Built: jobs + job_runs (migration 007), scheduler (30 s pass + own timer for the next due job, 10-min lease renewed
