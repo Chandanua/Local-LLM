@@ -33,12 +33,14 @@ const write = (root, rel, text) => {
 };
 const quiet = { warn: () => {}, log: () => {} };
 
-const AUTH = `// Checks the bearer token on every request.
-export function requireBearerToken(req, res, next) {
-  const header = req.headers.authorization || '';
-  const supplied = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!supplied || supplied !== process.env.API_TOKEN) {
-    return res.status(401).json({ error: 'missing or wrong token' });
+// Deliberately unlike this app's own code: this repo is itself indexed, and a fixture that posed as the real auth
+// middleware was cited as the answer to "where is the bearer token checked?" (P4.4 live check, 2026-12-20).
+const TICKET = `// Looks at the entry ticket of each visitor.
+export function requireEntryTicket(req, res, next) {
+  const header = req.headers['x-ticket'] || '';
+  const supplied = header.startsWith('No. ') ? header.slice(4) : '';
+  if (!supplied || supplied !== process.env.ENTRY_TICKET) {
+    return res.status(401).json({ error: 'missing or wrong ticket' });
   }
   return next();
 }
@@ -135,7 +137,7 @@ describe('workspace indexer: incremental passes on the real store', () => {
   };
   const project = () => {
     const root = tmp('ws-index-src-');
-    write(root, 'src/middleware/auth.js', AUTH);
+    write(root, 'src/gate/ticket.js', TICKET);
     write(root, 'src/util.js', OTHER(1));
     write(root, 'docs/guide.md', '# Guide\n\nHow to run the app. '.repeat(30));
     return root;
@@ -150,11 +152,11 @@ describe('workspace indexer: incremental passes on the real store', () => {
     expect(r.vectors).toBe(r.chunks);
     expect(progress.at(-1)).toEqual([r.chunks, r.chunks, 'embedding']);
     const scope = workspaceScope(root);
-    const auth = store.listFiles(scope).find((f) => f.name === 'src/middleware/auth.js');
+    const auth = store.listFiles(scope).find((f) => f.name === 'src/gate/ticket.js');
     expect(auth).toMatchObject({ kind: 'code' });
-    const chunk = store.get(scope).chunks.find((c) => c.metadata.fileName === 'src/middleware/auth.js');
-    expect(chunk.metadata.label).toMatch(/^src\/middleware\/auth\.js L\d+-L\d+$/);
-    expect(chunk.text).toContain('requireBearerToken');
+    const chunk = store.get(scope).chunks.find((c) => c.metadata.fileName === 'src/gate/ticket.js');
+    expect(chunk.metadata.label).toMatch(/^src\/gate\/ticket\.js L\d+-L\d+$/);
+    expect(chunk.text).toContain('requireEntryTicket');
     expect(indexer.summary(root)).toMatchObject({ indexed: true, files: 3, stale: false });
     expect(store.hasMissingVectors(scope)).toBe(false);
   });
@@ -195,7 +197,7 @@ describe('workspace indexer: incremental passes on the real store', () => {
     write(root, 'docs/guide.md', Buffer.from([0x23, 0x00, 0x01])); // now binary
     const r = await indexer.run(root);
     expect(r.removed).toBe(2);
-    expect(store.listFiles(workspaceScope(root)).map((f) => f.name)).toEqual(['src/middleware/auth.js']);
+    expect(store.listFiles(workspaceScope(root)).map((f) => f.name)).toEqual(['src/gate/ticket.js']);
   });
 
   it('resumes after a crash: stored chunks are kept and only the missing vectors are embedded', async () => {
@@ -212,7 +214,7 @@ describe('workspace indexer: incremental passes on the real store', () => {
     const total = store.countChunks(scope);
     expect(total).toBeGreaterThan(4);
     expect(store.vectorCount(scope)).toBe(4); // one batch made it
-    expect(store.lexicalSearch(scope, 'requireBearerToken', 3).length).toBeGreaterThan(0); // keyword search worked all along
+    expect(store.lexicalSearch(scope, 'requireEntryTicket', 3).length).toBeGreaterThan(0); // keyword search worked all along
 
     calls.length = 0;
     const done = await indexer.run(root);
@@ -407,7 +409,7 @@ describe('workspace API, chat retrieval and agent search (stub model)', () => {
     dataDir = tmp('ws-api-data-');
     ws = tmp('ws-api-proj-');
     other = tmp('ws-api-other-');
-    write(ws, 'backend/src/middleware/auth.js', AUTH);
+    write(ws, 'server/gate/ticket.js', TICKET);
     for (let i = 1; i <= 4; i += 1) write(ws, `backend/src/lib/helper${i}.js`, OTHER(i).replace('OFFTOPIC', ''));
     write(ws, 'backend/.env', 'API_TOKEN=do-not-index-me\n');
     write(ws, 'README.md', '# Demo\n\nStart with npm start.\n');
@@ -429,7 +431,7 @@ describe('workspace API, chat retrieval and agent search (stub model)', () => {
     expect((await as(request(app).post('/api/workspaces/index')).send({ workspace: ws, full: 'yes' })).status).toBe(400);
     expect((await as(request(app).post('/api/jobs')).send({ type: 'workspace_index', payload: { workspace: other } })).status).toBe(400);
     const chat = (await as(request(app).post('/api/chats'))).body;
-    expect((await ask({ chatId: chat.id, message: 'where is the token checked?', workspace: ws })).error.code).toBe('NOT_INDEXED');
+    expect((await ask({ chatId: chat.id, message: 'where is the ticket checked?', workspace: ws })).error.code).toBe('NOT_INDEXED');
     expect((await ask({ chatId: chat.id, message: 'x y', workspace: other })).status).toBe(400);
     expect((await request(app).get('/api/workspaces/index').set('Host', HOST)).status).toBe(401);
   });
@@ -458,19 +460,19 @@ describe('workspace API, chat retrieval and agent search (stub model)', () => {
     expect(nightly[0]).toMatchObject({ cron: '30 3 * * *', status: 'queued', payload: { workspace: ws } });
     const names = app.locals.indexStore.listFiles(workspaceScope(ws)).map((f) => f.name);
     expect(names).not.toContain('backend/.env');
-    expect(names).toContain('backend/src/middleware/auth.js');
+    expect(names).toContain('server/gate/ticket.js');
   });
 
   it('a chat with the workspace chosen finds the code and cites the file with line numbers; with no workspace it does not', async () => {
     const chat = (await as(request(app).post('/api/chats'))).body;
-    const q = 'Where is requireBearerToken checking the token?';
+    const q = 'Where is requireEntryTicket checking the ticket?';
     const withWs = await ask({ chatId: chat.id, message: q, workspace: ws });
     expect(withWs.status).toBe(200);
     expect(withWs.done.ragDebug.gate.decision).toBe('cite');
     const src = withWs.meta.sources[0];
-    expect(src).toMatchObject({ file: 'backend/src/middleware/auth.js', workspace: true });
-    expect(src.label).toMatch(/^backend\/src\/middleware\/auth\.js L\d+-L\d+$/);
-    expect(withWs.done.ragDebug.final.filter((c) => c.injected).map((c) => c.text).join(' ')).toContain('supplied !== process.env.API_TOKEN');
+    expect(src).toMatchObject({ file: 'server/gate/ticket.js', workspace: true });
+    expect(src.label).toMatch(/^server\/gate\/ticket\.js L\d+-L\d+$/);
+    expect(withWs.done.ragDebug.final.filter((c) => c.injected).map((c) => c.text).join(' ')).toContain('supplied !== process.env.ENTRY_TICKET');
 
     const chat2 = (await as(request(app).post('/api/chats'))).body;
     const without = await ask({ chatId: chat2.id, message: q });
@@ -481,19 +483,19 @@ describe('workspace API, chat retrieval and agent search (stub model)', () => {
     const chat = (await as(request(app).post('/api/chats'))).body;
     await as(request(app).post('/api/upload')).field('chatId', chat.id)
       .attach('files', Buffer.from('OFFTOPIC note: set PNPM_STORE_DIR to the D drive before installing.'), 'note.txt');
-    const r = await ask({ chatId: chat.id, message: 'What do requireBearerToken and PNPM_STORE_DIR do?', workspace: ws });
+    const r = await ask({ chatId: chat.id, message: 'What do requireEntryTicket and PNPM_STORE_DIR do?', workspace: ws });
     const files = r.meta.sources.map((s) => s.file);
-    expect(files).toContain('backend/src/middleware/auth.js');
+    expect(files).toContain('server/gate/ticket.js');
     expect(files).toContain('note.txt');
   });
 
   it('search_workspace (the agent tool) returns file, lines and text; k limits the pieces; not-indexed gives null', async () => {
-    const hits = await app.locals.searchWorkspace({ workspace: ws, query: 'requireBearerToken', k: 3 });
+    const hits = await app.locals.searchWorkspace({ workspace: ws, query: 'requireEntryTicket', k: 3 });
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.length).toBeLessThanOrEqual(3);
-    expect(hits[0]).toMatchObject({ file: 'backend/src/middleware/auth.js' });
+    expect(hits[0]).toMatchObject({ file: 'server/gate/ticket.js' });
     expect(hits[0].lines).toMatchObject({ from: expect.any(Number), to: expect.any(Number) });
-    expect(hits[0].text).toContain('requireBearerToken');
+    expect(hits[0].text).toContain('requireEntryTicket');
     expect(await app.locals.searchWorkspace({ workspace: other, query: 'anything', k: 3 })).toBeNull();
   });
 
@@ -514,7 +516,7 @@ describe('workspace API, chat retrieval and agent search (stub model)', () => {
     const view = (await as(request(app).get('/api/workspaces/index'))).body.workspaces[0];
     expect(view).toMatchObject({ indexed: false, files: 0, enrolled: false });
     expect((await as(request(app).get('/api/jobs'))).body.jobs.filter((j) => j.type === 'workspace_index')).toEqual([]);
-    expect(fs.existsSync(path.join(ws, 'backend/src/middleware/auth.js'))).toBe(true);
+    expect(fs.existsSync(path.join(ws, 'server/gate/ticket.js'))).toBe(true);
     expect(app.locals.indexStore.orphans()).toEqual([]);
   });
 });

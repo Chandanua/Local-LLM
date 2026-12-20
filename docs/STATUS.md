@@ -5,8 +5,8 @@
 
 ## Current step
 
-### P4.4 workspace indexer (2026-12-20): built and live-proven; UI check + 2 eval repeats still open
-- Commit ca0dd0d. Tests 334/334 (22 new), lint 0 errors. New dependency: ignore 5.3.2 (MIT, pinned; it was already installed through eslint).
+### P4.4 workspace indexer (2026-12-20): DONE
+- Commit ca0dd0d + the closing commit (test fixture, eval results, this section). Tests 334/334 (22 new), lint 0 errors. New dependency: ignore 5.3.2 (MIT, pinned; it was already installed through eslint).
 - Built: backend/src/workspace/scan.js (what is indexed), indexer.js (incremental pass), watcher.js (fs.watch recursive, 5 s
   debounce); job type workspace_index; API GET/POST/DELETE /api/workspaces/index (POST starts a pass, enrols a nightly pass
   at 03:30 and the watcher; DELETE forgets the index, never touches files); chat body field "workspace" (needs an indexed
@@ -25,14 +25,30 @@
   | G1 first index of a copy of backend/app.js + backend/src (80 files) | 628 chunks, 628 vectors, 124 s, attempts 1 (1 run) |
   | G2 "Where is the bearer token checked?", fresh backend process each | 3/3 PASS: decision cite, source "app.js L196-L205" (the check is line 200), answer 5.4 / 2.9 / 3.5 s |
   | G3 second pass, nothing changed | 3.2 s, added 0 updated 0 removed 0 unchanged 80, nothing embedded (1 run) |
-  | G4 edit one file, no click: watcher starts a pass | 5/5 PASS: updated 1, job 1.4-1.5 s, question about the new function cites that file (3 of 5 asked) |
+  | G4 edit one file, no click: watcher starts a pass | 5/5 PASS: updated 1, job 1.4-1.5 s, the question about the new function was asked in all 5, and all 5 had src/rag/gate.js L88-L99 as first source with decision cite; the wording of some answers was muddled (one said the definition was not in the text, one called it a constant) |
   | G4 move one file away: watcher removes it | 3/3 PASS (runs 1, 4, 5): removed 1 |
   | G5 backend killed ~20 s into a pass, restarted | 5/5 PASS: job done, attempts 1, history done + interrupted, vectors = chunks (236/240) |
   Runs 2 and 3 of G4-delete were NOT TESTED (my script moved to a name that already existed); runs 4 and 5 replaced them.
-- Regression: eval:rag on the P4.4 code, run 1: recall@1 0.8182, recall@5 1, MRR 0.9091 = identical to the P4.1b baseline.
-  Runs 2 and 3: NOT TESTED (free RAM fell under 2 GB; Windows memory compression 5.9 GB from other apps).
-- Not tested live: index of the whole repo E:\Projects\Local-LLM (231 files; memory), the composer picker and Projects section
-  in the browser, an agent run that uses search_workspace, an embedding-model change on a workspace (unit-tested only).
+- Whole repo E:\Projects\Local-LLM as the workspace (gates written before):
+  | Check | Result |
+  |---|---|
+  | R1 first index | PASS (1 run): 234 files, 2,204 chunks = 2,204 vectors, 757 s, attempts 1, not truncated; 2 secret files skipped |
+  | R1b second pass after one file changed | 12.2 s: updated 1, unchanged 233 (1 run) |
+  | R2 "Where is the bearer token checked?", first round | FAIL on the answer, 3/3: the right lines (backend/app.js L196-L205) were a source each time, but the answers named backend/src/middleware/auth.js, a file that does not exist |
+  | R3 same index and question, only the test fixture changed | right lines cited 3/3, invented file named 0/3; app.js named in the answer text 2/3 (run 3 showed the right code and cited it as "Source 2"), so the strict gate is 2/3 |
+  Cause (one variable changed, 3 runs before and after): backend/test/workspace.test.js held a made-up auth middleware under that
+  path, and the model took it for real code. The fixture is now a neutral "entry ticket". General limit, not solved: test and
+  sample code in a project can be cited as if it were the real code.
+- Browser (headless Edge, stub model): 12/12 PASS in each of 3 runs with the final script. Four earlier runs of older script versions
+  showed 9, 10, 11 and 10 of 12; what failed was the script reading the page too early (checks 6, 9, 10). The app was not changed in between.
+  The results of 2 older runs were overwritten (tag not passed on) and are not counted.
+- Regression: eval:rag on the P4.4 code, 3/3 runs identical to the P4.1b baseline: recall@1 0.8182, recall@5 1, MRR 0.9091, n 22.
+  An earlier try at run 2 was NOT TESTED: Ollama stopped answering (120 s timeout on one question).
+- Memory, logged every 30 s: vmmemWSL private 3.2-3.3 GB while only the embedder is loaded, 10.4-10.5 GB (working set up to
+  5.7 GB) once the chat model is loaded too, 2.0 GB about a minute after both are unloaded (Ollama API, keep_alive 0). No WSL
+  restart was needed. Lowest free RAM 959 MB, peak Memory Compression 3.7 GB; Ollama never went silent for 30 s.
+  Correction: an earlier version of this section blamed "other apps" for the compression; it was the WSL VM.
+- Not tested live: an agent run that uses search_workspace, an embedding-model change on a workspace (unit-tested only).
 - The card's example file backend/src/middleware/auth.js does not exist in this repo; the bearer check is in backend/app.js.
 
 ### P4.3 durable jobs (2026-12-20): DONE
