@@ -5,6 +5,49 @@
 
 ## Current step
 
+### P4 exit report (book 6.7), 2026-12-21
+| Criterion | Result | Evidence |
+|---|---|---|
+| All chats in SQLite, old JSON imported and kept | MET for new chats; "my real chats" WAIVED by the owner (2026-12-21) | import proven on a copy: 3/3 chats, 8/8 messages, files kept in chats\imported; every new chat goes to SQLite |
+| "Remember this?" chips; confirmed facts change answers, rejected ones never return | MET, after a fix made today | chips in the browser check; pnpm answer in a new chat 3/3 (2026-12-19). Rejected or forgotten facts DID come back through the chat summary (summary used 6/6); after 6d29478 no memory was used in 6/6 |
+| Demo M4: asked tomorrow, answered from memory | PENDING, the owner's demo | the eval asks in a new chat minutes later (87.5%), not on another day |
+| A scheduled job runs after a laptop restart and records its result | PARTLY: proven for a stopped backend, a real laptop restart is NOT TESTED | reminder on time 3/3 after the backend was killed; job_runs has the result; missed under 24 h runs at the next start (unit tests). The backend does not start by itself with Windows |
+| The browser tool opens and reads a page, with approval | MET | 3/3 with qwen3.5:4b, asked first; hostile site 13/13 in 3 runs |
+| Memory evaluation with 20 cases committed | MET | npm run eval:memory; results/2026-12-21-memory*.json |
+- Verdict: 4 of 6 met (one with the owner's waiver), 1 partly, 1 pending. The book says p4-done when all hold and Demo M4 passes.
+  Not tagged; the tag is the owner's call.
+
+### P4.6 trace and memory eval (2026-12-21): DONE
+- Commits a825a66 to 7c142cf and this one. Tests 472/472, lint 0 errors, npm audit 0. One self-review, no multi-agent review (owner's decision).
+- Built: GET /api/runs/:id/trace (from the stored steps and audit rows, nothing extra is recorded), a Trace tab per run (time bars,
+  tokens, decisions, shortened results, "Leave out the time it waited for you"), and npm run eval:memory. The optional Langfuse export is skipped.
+- Checks, gates written before:
+  | Check | Result |
+  |---|---|
+  | Trace tab in headless Edge, scripted model | 8/8 gates (1 run) |
+  | The P3.8 task again in the sandbox, real model, then its trace (the P3.8 run itself is no longer stored) | 6/6 trace gates in 3/3 runs; the parts add up to the total, no overlap; 102-296 s |
+  | eval:memory, first result as scored: at least 80%, no secret stored, at most 2 of 16 guessed | PASS: 81.3% (75.0-87.5), 0 secrets, 0 (0-1) guessed |
+  | eval:memory with corrected scoring, after the forget fix, 3 new runs | PASS: 87.5% (87.5-87.5), 0 secrets, 0 guessed |
+  Scoring corrected after the first result was seen: "Tuesdays" counts as Tuesday, and "pnpm, it is faster than npm" counts as knowing it.
+  The first run's saved answers give 87.5% in each run with it. Sandbox: the 296 s include one npm ci (191 s, new packages). The
+  agent did the task exactly in 2 of 3 runs; in run 3 it tested another title (with a dot at the end).
+- Tool choice with the 8 new tools (results/2026-12-21-tools-with-mcp.md): NOT worse by the rule set before (a drop of more than 3 points).
+  Right tool and arguments, act set: 90.0% -> 88.9% (strict 87.8%); read set 90.0% -> 90.0% (strict 87.8%); valid 100%; forbidden
+  reads returned nothing. The new tools cost about 735 tokens per step. The control repeats 2026-12-14 exactly.
+- Browser (owner's decisions): the app's own ports stay blocked; every bare IP address is refused, in all spellings, first and after
+  every redirect (21 tests; not repeated on the live test site).
+- Bugs fixed, each with a test that failed first: rejected and forgotten facts came back through chat summaries (such summaries are no
+  longer used, nothing is deleted); a file said "indexing" for ever when its job was deleted, failed or was missed; a run's token count
+  left out its plan; the trace counted a patch that did not fit as "denied".
+- Known limits (memory): a summary can turn what only the assistant said (m18) or a made-up story (m20) into a fact about you, 3/3 runs.
+  Half of the 16 facts are stored as confirmed facts, the rest is answered from summaries. Two cases fail in every run: a city
+  saved as "timezone" (m02) and a name told in passing in a long chat (m10). With nothing in memory the model once made up a server name. A
+  fact you reject in one chat can still come from another chat where you also said it ("Forget ..." covers all chats).
+- Known limits (other): the UI does not show that a file is found by keywords only (the API does, and the stopped job is in Jobs). A site NAME that
+  points to the router's public address is not recognised (no outside lookup, owner's decision).
+- Memory: lowest free RAM 561 MB (first sandbox run, npm ci plus the chat model), WSL private peak 10.5 GB, Memory Compression 5.6 GB. Ollama never silent.
+- Next: Demo M4 and the restart check (owner), then the tag p4-done.
+
 ### P4.5 MCP client, browser and filesystem tools (2026-12-21): DONE
 - Commits fccc68d (checkpoint) + the closing commit (review fixes). Tests 425/425 (91 new), lint 0 errors, npm audit 0.
 - New packages, exact versions: @playwright/mcp 0.0.88 (Apache-2.0), @modelcontextprotocol/sdk 1.32.2 (MIT),
@@ -44,10 +87,10 @@
   fixed, each with a test where a test can show it. The serious ones: the host name was looked up before you were asked (a name can
   carry data); a site could stop the whole backend with an odd status code (099); the WebRTC switch I had used does not exist in Edge,
   so UDP went around the proxy; a page could change a button while the card waited; reading a file with an fs_ tool counted as a change.
-- Known limits: the router's own public IPv4 address counts as public (finding it out needs an outside lookup; your decision). A page can
+- Known limits: (bare IP addresses are all refused since P4.6.) A page can
   still change in the few milliseconds between the last look and the click. A relative link address is shown as such, because the page
   decides what it is relative to.
-- Not tested: whether 8 more tools in act mode make the small model choose worse (eval:tools covers only the read-only tools); a real run
+- Not tested: (tool choice with the new tools: measured in P4.6.) A real run
   with browser_click or browser_find by the model (tested with a scripted model and by direct calls only); a run that uses an fs_ tool.
 - Memory: lowest free RAM 669 MB, while the chat model loaded; WSL private peak 10.5 GB, Memory Compression peak 4.9 GB. Ollama never silent.
 - Bugs found and fixed on the way: every IPv6 address of this PC was widened to its /64 network, and for the loopback ::1 that covers
@@ -116,11 +159,10 @@
   | Jobs tab, headless Edge, stub model | status, progress, next run, last result; pause/resume/run now/delete; reminder form | 12/12 gates PASS (screenshot in %TEMP%\pw-ui\jobs-tab.png) |
 - Review (self, against the card): all 7 items present. Deviations: migration is 007_jobs.sql (005/006 were taken); a
   cron job missed by more than 24 h skips to its next time and a one-off one fails with a note (card: run once if within
-  24 h, otherwise skip). Fixed one misplaced comment. Open edge (not fixed, low impact): deleting an index_document job
+  24 h, otherwise skip). Fixed one misplaced comment. Open edge (FIXED in P4.6): deleting an index_document job
   mid-way, or three failed attempts, leaves its file marked "indexing", so questions about that chat keep using the
   keyword fallback until you press Run now. An act-mode agent_run that waits for approval holds the model lane until you answer.
 - Not tested: a toast through BurntToast (module not installed here, the balloon was shown); a recurring job over several days.
-- Next: P4.4 workspace indexer, P4.5 MCP, P4.6 trace + eval:memory, P4 exit report.
 - Helpers: %TEMP%\spike\p43-api.mjs, p43-restart.ps1, p43-d5.ps1 (-Jobs true|false, -Crash, -From n); %TEMP%\pw-ui (playwright-core 1.66.1, ui-jobs.mjs, run-ui.ps1).
 
 ### Earlier in this step
