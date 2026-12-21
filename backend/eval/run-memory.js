@@ -25,9 +25,14 @@ const option = (name) => { const i = process.argv.indexOf(`--${name}`); return i
 const plain = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015]/g, '-').replace(/\*\*|`/g, '');
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // whole words only: "3" is not in "2023", "tram" is not in "trampoline" (but "wolke" is in "Wolke's")
-export const says = (text, value) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(plain(value))}(?![\\p{L}\\p{N}])`, 'u').test(plain(text));
-// not: a value that is only there when the model lists the usual options instead of knowing ("npm, yarn or pnpm?")
-export const answered = (answer, expect, not = []) => expect.every((group) => group.some((value) => says(answer, value))) && !not.some((value) => says(answer, value));
+const placeOf = (text, value) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(plain(value))}(?![\\p{L}\\p{N}])`, 'u').exec(plain(text))?.index ?? Infinity;
+export const says = (text, value) => placeOf(text, value) < Infinity;
+// not: the usual alternatives. The answer must name the right value before any of them: "pnpm, it is faster than npm" knows
+// it, "npm, yarn or pnpm?" does not. (Corrected after the first run, which had failed the first of these.)
+export const answered = (answer, expect, not = []) => {
+  const wrong = Math.min(Infinity, ...not.map((value) => placeOf(answer, value)));
+  return expect.every((group) => group.some((value) => placeOf(answer, value) < wrong));
+};
 export const mentions = (texts, forbid) => forbid.filter((value) => texts.some((t) => plain(t).includes(plain(value))));
 
 const median = (list) => { const v = [...list].sort((a, b) => a - b); return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; };
@@ -43,7 +48,7 @@ export function summarise(runs) {
   };
 }
 
-async function startApp(dataDir) {
+export async function startApp(dataDir) {
   // Settings of this eval only; loadConfig gets them as an object, so backend/.env is not used.
   const { loadConfig } = await import('../src/config/index.js');
   const { createApp } = await import('../app.js');
@@ -72,7 +77,7 @@ async function startApp(dataDir) {
 }
 
 // A scripted chat goes into the chat store as it would have been written by the app.
-function storeChat(chatStore, messages) {
+export function storeChat(chatStore, messages) {
   const chat = chatStore.create();
   let last = null;
   for (const [role, content] of messages) {
@@ -82,7 +87,7 @@ function storeChat(chatStore, messages) {
   return chat.id;
 }
 
-async function ask(call, question) {
+export async function ask(call, question) {
   const { id: chatId } = await call('/api/chats', { method: 'POST', body: {} });
   const started = Date.now();
   const res = await call('/api/chat', { method: 'POST', body: { chatId, message: question } });

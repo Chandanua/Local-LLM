@@ -163,13 +163,17 @@ export function createMemoryService({
     });
   }
 
-  const asRelated = (hit) => {
-    if (hit.kind === 'fact') {
-      const fact = memory.getFact(hit.id);
-      return memory.isLive(fact) ? { kind: 'fact', fact, cosine: hit.cosine } : null;
-    }
-    const episode = memory.getEpisode(hit.id);
-    return episode ? { kind: 'episode', episode, cosine: hit.cosine } : null;
+  // The nearest items that may be used: live facts, and summaries without anything you rejected or told it to forget.
+  const nearestUsable = (vector, k) => {
+    const usable = memory.episodeFilter();
+    return memory.nearest(vector, k).map((hit) => {
+      if (hit.kind === 'fact') {
+        const fact = memory.getFact(hit.id);
+        return memory.isLive(fact) ? { kind: 'fact', fact, cosine: hit.cosine } : null;
+      }
+      const episode = memory.getEpisode(hit.id);
+      return episode && usable(episode) ? { kind: 'episode', episode, cosine: hit.cosine } : null;
+    }).filter(Boolean);
   };
 
   // Book 8.6.4: the memory block for one chat turn. queryVector: the question already embedded with the query
@@ -178,7 +182,7 @@ export function createMemoryService({
     try {
       let vector = queryVector;
       if (!vector) vector = await embedQuery(question).catch(() => null);
-      const related = vector ? memory.nearest(vector, 20).map(asRelated).filter((r) => r && !(r.kind === 'fact' && r.fact.kind === 'lesson')) : [];
+      const related = vector ? nearestUsable(vector, 20).filter((r) => !(r.kind === 'fact' && r.fact.kind === 'lesson')) : [];
       const pinned = memory.pinnedProfile(10 + SYSTEM_PREDICATES.size).filter((f) => !SYSTEM_PREDICATES.has(f.predicate)).slice(0, 10);
       const block = renderMemoryBlock({ name: name(), pinned, related, budget, estimate });
       memory.markUsed(block.used.filter((u) => u.kind === 'fact').map((u) => u.id));
@@ -203,7 +207,7 @@ export function createMemoryService({
   // POST /api/memory/search and the memory_search tool: live facts and episodes, best first.
   async function search(query, { limit = 10 } = {}) {
     const vector = await embedQuery(query);
-    return memory.nearest(vector, Math.min(50, limit * 3)).map(asRelated).filter(Boolean).slice(0, limit).map((r) => (r.kind === 'fact'
+    return nearestUsable(vector, Math.min(50, limit * 3)).slice(0, limit).map((r) => (r.kind === 'fact'
       ? { kind: 'fact', id: r.fact.id, text: factText(r.fact), provenance: r.fact.provenance, cosine: r.cosine }
       : { kind: 'episode', id: r.episode.id, text: r.episode.summary, outcome: r.episode.outcome, createdAt: r.episode.createdAt, cosine: r.cosine }));
   }

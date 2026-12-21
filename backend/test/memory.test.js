@@ -343,6 +343,71 @@ describe('memory service with a fake model', () => {
     db.close();
   });
 
+  // Found by the memory eval work (2026-12-21): "Done. I have forgotten" - and the next chat said it again, from the summary.
+  describe('what you rejected or told it to forget does not come back through a chat summary', () => {
+    const world = async () => {
+      const w = setup([]);
+      const fact = (chatId, object, predicate = 'prefers_package_manager') => w.memory.addFact({ subject: 'user', predicate, object, kind: 'preference', confidence: 1, chatId });
+      const episode = (sessionId, summary) => w.memory.addEpisode({ sessionId, summary, outcome: 'success' });
+      const seen = async () => {
+        await w.service.embedItems(w.memory.missingVectors());
+        const block = (await w.service.blockFor('which package manager, backend or timezone?')).used.filter((u) => u.kind === 'episode').map((u) => u.id);
+        const found = (await w.service.search('which package manager, backend or timezone?')).filter((r) => r.kind === 'episode').map((r) => r.id);
+        expect(found.sort()).toEqual([...block].sort()); // the memory_search tool follows the same rule
+        return found;
+      };
+      return { ...w, fact, episode, seen };
+    };
+
+    it('"Forget ...": every summary that holds the value is left out, others stay', async () => {
+      const { db, memory, service, fact, episode, seen } = await world();
+      memory.confirm(fact('c1', 'pnpm').id);
+      episode('c1', 'The user uses pnpm as package manager.');
+      episode('c2', 'Fixed the backend with PNPM.');
+      const other = episode('c3', 'The backend timezone was wrong.');
+      expect(await seen()).toHaveLength(3);
+      expect((await service.forget('Forget that I use pnpm')).reply).toContain('Done.');
+      expect(await seen()).toEqual([other.id]);
+      episode('c4', 'The user asked to forget pnpm as package manager.'); // the summary of the "forget" chat itself comes later
+      expect(await seen()).toEqual([other.id]);
+      expect(memory.listEpisodes()).toHaveLength(4); // nothing is deleted
+      db.close();
+    });
+
+    it('"Reject": the summary of the chat it came from is left out; the same word in another chat is not', async () => {
+      const { db, memory, fact, episode, seen } = await world();
+      const wrong = fact('c1', 'python', 'uses_editor');
+      episode('c1', 'The user edits the backend in Python.');
+      const other = episode('c2', 'Fixed a Python bug in the backend.');
+      memory.reject(wrong.id);
+      expect(await seen()).toEqual([other.id]);
+      db.close();
+    });
+
+    it('a value spelled differently is found; a very short one only counts in its own chat', async () => {
+      const { db, memory, fact, episode, seen } = await world();
+      const [ram, spaces] = [fact('c1', '96GB', 'server_ram'), fact('c2', '3', 'indent')];
+      for (const f of [ram, spaces]) memory.confirm(f.id);
+      episode('c5', 'The backend server has 96 GB of RAM.');
+      const other = episode('c6', 'Fixed 3 bugs in the backend.');
+      for (const f of [ram, spaces]) memory.forget(f.id);
+      expect(await seen()).toEqual([other.id]);
+      db.close();
+    });
+
+    it('only your own no counts: an expired chip, a rejected lesson and a value you confirmed again hide nothing', async () => {
+      const { db, memory, fact, episode, seen } = await world();
+      memory.reject(fact('c1', 'yarn').id, 'system', 'expired');
+      memory.reject(memory.addFact({ subject: 'agent', predicate: 'lesson', object: 'Use the backend.', kind: 'lesson', confidence: 0.5, chatId: 'c1' }).id);
+      const again = memory.confirm(fact('c1', 'pnpm').id);
+      memory.forget(again.id);
+      memory.confirm(memory.addFact({ subject: 'user', predicate: 'prefers_package_manager', object: 'pnpm', kind: 'preference', confidence: 1, allowRejected: true }).id);
+      episode('c1', 'The user uses pnpm in the backend.');
+      expect(await seen()).toHaveLength(1);
+      db.close();
+    });
+  });
+
   it('the tool path only ever creates pending facts', async () => {
     const { db, service } = setup([]);
     const f = await service.remember({ subject: 'user', predicate: 'likes', object: 'tea', kind: 'preference' }, { runId: 'r9' });

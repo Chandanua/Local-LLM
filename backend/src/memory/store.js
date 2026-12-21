@@ -24,6 +24,8 @@ export const normSubject = (s) => {
 };
 export const normObject = (o) => String(o ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
 const same = (a, b) => normObject(a).toLowerCase() === normObject(b).toLowerCase();
+// "96GB", "96 GB" and "sesame_allergy" as words: letters and digits apart
+const wordsOf = (text) => String(text ?? '').normalize('NFKC').toLowerCase().match(/\p{L}+|\p{N}+/gu) ?? [];
 
 // The text a fact is embedded and shown as: "user prefers package manager: pnpm".
 export const factText = (f) => `${f.subject} ${String(f.predicate).replace(/_/g, ' ')}: ${f.object}`;
@@ -201,6 +203,25 @@ export function createMemoryStore(store, { model = 'unknown', now = () => new Da
     );
     return toEpisode(store.get('SELECT * FROM episodes WHERE id = ?', id));
   }
+  // What you rejected or told it to forget must not come back through a summary: the chat's text is still in there.
+  // -> (episode) => may it be used? Left out are the summaries of the chat or run such a fact came from and, after
+  // "forget", every summary that holds the value. Nothing is deleted. Only your own no counts (not a chip that expired),
+  // and not when you confirmed the same value again.
+  function episodeFilter() {
+    const live = liveFacts();
+    const noes = store.all(`SELECT f.*, EXISTS (SELECT 1 FROM memory_log l WHERE l.fact_id = f.id AND l.action = 'forgotten') AS forgotten
+      FROM facts f WHERE f.status = 'rejected' AND f.object <> '' AND f.kind <> 'lesson'
+      AND EXISTS (SELECT 1 FROM memory_log l WHERE l.fact_id = f.id AND l.actor = 'user' AND l.action IN ('rejected', 'forgotten'))`)
+      .filter((f) => !live.some((l) => l.subject === f.subject && l.predicate === f.predicate && same(l.object, f.object)));
+    const sources = new Set(noes.flatMap((f) => [f.chat_id, f.run_id]).filter(Boolean));
+    const values = noes.filter((f) => f.forgotten).map((f) => wordsOf(f.object)).filter((w) => w.join('').length >= 3); // "3" is in too many
+    return (e) => {
+      if (sources.has(e.sessionId) || sources.has(e.runId)) return false;
+      const words = new Set(wordsOf(episodeText(e)));
+      return !values.some((value) => value.every((w) => words.has(w)));
+    };
+  }
+
   const getEpisode = (id) => toEpisode(store.get('SELECT * FROM episodes WHERE id = ?', String(id)));
   const listEpisodes = ({ limit = 50, sessionId } = {}) => store.all(
     `SELECT * FROM episodes ${sessionId ? 'WHERE session_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, ...(sessionId ? [sessionId, limit] : [limit]),
@@ -262,6 +283,6 @@ export function createMemoryStore(store, { model = 'unknown', now = () => new Da
 
   return {
     addFact, getFact, confirm, reject, edit, forget, listFacts, liveFacts, isLive, pinnedProfile, profileValues, markUsed, sweep,
-    detachChat, refusal, addEpisode, getEpisode, listEpisodes, progress, setProgress, setVector, missingVectors, nearest, vecDims, logFor,
+    detachChat, refusal, addEpisode, episodeFilter, getEpisode, listEpisodes, progress, setProgress, setVector, missingVectors, nearest, vecDims, logFor,
   };
 }
