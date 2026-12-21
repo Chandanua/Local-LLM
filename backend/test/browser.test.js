@@ -44,6 +44,24 @@ describe('web addresses', () => {
     `https://example.com/${'a'.repeat(2100)}`,
   ])('refused: %s', (url) => { expect(checkWebUrl(url).ok).toBe(false); });
 
+  // Decision 2026-12-21: no page by bare IP address at all, public or not (the router's own public address is one of them).
+  const BARE = ['1.1.1.1', '1.1.1.1.', '16843009', '0x01010101', '0x1.1.1.1', '01.01.01.01', '1.1.257', '1.257', '%31.1.1.1', '\uff11.1.1.1', '1\u30021\u30021\u30021',
+    '[2606:4700:4700::1111]', '[2606:4700:4700:0:0:0:0:1111]', '[::ffff:1.1.1.1]', '[::ffff:101:101]', '[::1.1.1.1]', '[64:ff9b::1.1.1.1]', '[2002:101:101::]'];
+  it.each(BARE)('refused, a bare IP address: %s', (host) => {
+    for (const url of [`https://${host}/`, `http://${host}:8080/x`]) expect(checkWebUrl(url), url).toMatchObject({ ok: false, reason: expect.stringContaining('bare IP address') });
+  });
+
+  it('the proxy\'s own check knows the same forms, before any lookup', async () => {
+    const lookup = vi.fn(async () => [{ address: '1.1.1.1' }]);
+    for (const host of [...BARE, '2606:4700:4700::1111', '::ffff:1.1.1.1', '1.1.1.999', 'example.1', 'a b.com', 'x@1.1.1.1', '1.1.1.1/x', '1.1.1.1#x']) {
+      await expect(resolvePublic(host, { lookup, interfaces: HOME }), host).rejects.toMatchObject({ code: 'BLOCKED_ADDRESS' });
+    }
+    expect(lookup).not.toHaveBeenCalled();
+    for (const host of ['example.com', 'example.com.', '1.1.1.1.example.com', '3com.com', 'xn--bcher-kva.example.org', 'my_app.example.com']) {
+      await expect(resolvePublic(host, { lookup, interfaces: HOME }), host).resolves.toEqual(['1.1.1.1']);
+    }
+  });
+
   it.each(['https://example.com/', 'http://docs.ollama.com/context-length', 'https://example.com:8443/x?y=1#z', 'https://xn--bcher-kva.example.org/'])('allowed: %s', (url) => {
     expect(checkWebUrl(url).ok).toBe(true);
   });
@@ -142,6 +160,20 @@ describe('the proxy', () => {
     expect(open.size).toBe(0);
     await slow.stop();
     slowSite.close();
+  });
+
+  it('a redirect or an https tunnel to a bare IP address is refused, a public one too', async () => {
+    const strict = createWebProxy();
+    const port = Number(new URL(await strict.start()).port);
+    try {
+      for (const host of ['1.1.1.1', '16843009', '0x1.1.1.1', '[2606:4700:4700::1111]', '[::ffff:1.1.1.1]']) {
+        const status = await new Promise((ok, fail) => { http.get({ host: '127.0.0.1', port, path: `http://${host}/` }, (r) => { r.resume(); ok(r.statusCode); }).on('error', fail); });
+        expect(status, host).toBe(403);
+        const line = await new Promise((ok, fail) => { const c = net.connect(port, '127.0.0.1', () => c.write(`CONNECT ${host}:443 HTTP/1.1\r\n\r\n`)); c.once('data', (d) => { ok(String(d).split('\r\n')[0]); c.destroy(); }); c.on('error', fail); });
+        expect(line, host).toContain('403');
+      }
+      expect(strict.takeBlocked().every((b) => b.reason.includes('bare IP address'))).toBe(true);
+    } finally { await strict.stop(); }
   });
 
   it('Edge\'s own background calls go nowhere and are not reported', async () => {
@@ -311,6 +343,14 @@ describe('the browser tools', () => {
     expect(find.split('\n')).toHaveLength(2);
     expect(find.split('\n')[1]).toBe('Page: https://docs.example.com/a');
     expect(destination('/pay')).toEqual({ text: 'an address relative to the page: /pay (usually the same site)' });
+  });
+
+  it('a page that ends up on a bare IP address is closed, and a link to one is refused before you are asked', async () => {
+    const { run, calls } = setup({ browser_snapshot: at('https://1.0.0.1/x', '- paragraph [ref=e1]: hi') });
+    const { result } = await run('browser_navigate', { url: 'https://docs.example.com/a' });
+    expect(result.error).toMatchObject({ code: 'BLOCKED_ADDRESS', message: expect.stringContaining('bare IP address') });
+    expect(calls.map((c) => c[0])).toContain('browser_close');
+    expect(destination('http://16843009/x').refused).toContain('bare IP address');
   });
 
   it('warns on the card when an address is long enough to carry data out', async () => {
