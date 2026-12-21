@@ -49,6 +49,15 @@ describe('buildTrace', () => {
     expect(trace.totals).toMatchObject({ tokensIn: 600, tokensOut: 50, modelCalls: 2, repaired: 1, toolCalls: 2, toolsFailed: 1, asked: 1, denied: 1 });
   });
 
+  it('"denied" is a no from you, the clock or the rules, not a call that could not work and was never shown', () => {
+    const rows = [
+      audit('t1', { decision: 'ask', resolution: 'deny', resolved_by: 'user' }), audit('t2', { decision: 'ask', resolution: 'timeout', resolved_by: 'timeout' }),
+      audit('t3', { decision: 'deny', resolution: null, resolved_by: 'policy' }),
+      audit('t4', { tool: 'apply_patch', decision: 'ask', resolution: 'deny', resolved_by: 'policy', note: 'not asked: hunk 1 does not match a.js' }),
+    ];
+    expect(buildTrace(RUN, steps, rows).totals.denied).toBe(3);
+  });
+
   it('keeps decisions, and clips long arguments and results', () => {
     const tool = trace.spans.find((s) => s.toolCallId === 't1.1' && s.kind === 'tool');
     expect(tool).toMatchObject({ decision: 'approved', ok: true, summary: 'wrote' });

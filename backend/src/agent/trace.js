@@ -106,7 +106,8 @@ export function buildTrace(run, steps, audit, { now = Date.now() } = {}) {
       tokensIn: sum(models, (s) => s.tokensIn), tokensOut: sum(models, (s) => s.tokensOut),
       modelCalls: models.length, repaired: models.filter((s) => s.repaired).length,
       toolCalls: tools.length, toolsFailed: tools.filter((s) => s.ok === false).length,
-      asked: spans.filter((s) => s.kind === 'waiting').length, denied: decisions.filter((d) => d.decision === 'deny' || ['deny', 'timeout'].includes(d.resolution)).length,
+      asked: spans.filter((s) => s.kind === 'waiting').length, // a call that could not work (a patch that does not fit) is turned back without asking: that is a failed call, not a no
+      denied: decisions.filter((d) => d.decision === 'deny' || (['deny', 'timeout'].includes(d.resolution) && d.resolved_by !== 'policy')).length,
     },
     spans,
     audit: decisions,
