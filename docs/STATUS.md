@@ -5,6 +5,45 @@
 
 ## Current step
 
+### MASTER G step 2, P5.5 (morning briefing, reminders from chat, monitors, quiet hours): DONE except what needs you (OWNER CHECKS) (2026-12-21)
+- Built, backend (`backend/src/briefing/`): `when.js` (a plain-words time parser in the owner's time zone, no model: "in 3 minutes", "at 5pm", "tomorrow at 9", "on Friday", "tonight", noon/midnight; a bare "at 5" means the next 5 o'clock that is
+  still ahead; "today at 9" when 9 has passed is refused, never set in the past; works across daylight saving changes), `reminders.js` ("remind me ...", "set a reminder ..." in chat is answered WITHOUT the model: "Reminder set for 17:06 today, in 3 minutes: stretch."
+  and a `reminder` job is made; no time in the sentence -> the model is asked once to split the sentence, its time words go through the SAME parser; still no time -> "When should I remind you about ...?"; a question that merely contains the words,
+  like "How do I set a reminder in Outlook?", goes to the model as usual), `facts.js` (runs since yesterday, pending approvals, pending facts count, reminders due today, per workspace `git status -b --porcelain` with fixed arguments (branch,
+  uncommitted files, unpushed commits), failing scheduled jobs, free space on C: D: E:, Ollama up/model on GPU or CPU, and what was held back during quiet hours), `briefing.js` + `prompts/briefing.md` (book 9.12; "use only the facts below"), `monitors.js`, `quiet.js`.
+- Briefing job (`briefing`, default cron `30 8 * * 1-5`, editable in the Jobs tab): facts -> model -> a message in the chat called "Briefings" (the exact facts it was given are stored with it: `meta.facts`) -> notification with the first line
+  -> if the page was in front of you in the last 10 minutes (it pings /api/presence once a minute) the first lines are also read aloud when "Read replies aloud" is on. If the model fails or answers with nothing, the plain fact list is the briefing
+  (it still arrives and still has facts). New default jobs (briefing + `monitor`) are created ONCE at first start with `DEFAULT_JOBS` on (on outside tests); delete them in the Jobs tab and they stay deleted.
+- Monitor job (`monitor`, every 5 minutes): free space of a drive under 10 GB, Ollama not answering or a model spilled to the CPU, a scheduled job (also the nightly test/eval job) failing, new files in watched folders (`WATCH_FOLDERS=path;path`,
+  disks `MONITOR_DISKS=C:\;D:\`, default C:). Each check keeps its last state in SQLite: you are told when the state CHANGES (and when it recovers), never every 5 minutes, also not after a backend restart. A healthy first look says nothing.
+- Quiet hours (default 22:00-08:00 in your profile time zone; Settings > Quiet hours, or `PUT /api/settings/notifications`): notifications are not shown, they are kept (table `held_notifications`) and listed in the next briefing, then cleared.
+  DECISION for you to confirm: a reminder you asked for at a time, and the briefing itself, are marked `urgent` and are NOT held (a reminder for 23:00 that you asked for should ring at 23:00). Monitor messages are held. Change it if you want reminders held too.
+- Also: `GET/PUT /api/settings/notifications`, `POST /api/presence`, notification stream `?passive=1` (a page that only wants the text to speak), migration `008_briefing.sql` (held_notifications, monitor_state, app_settings).
+- Tests: 651 backend tests pass (new: when.test.js 12, briefing.test.js 31 incl. a real git repository with one unpushed commit and one uncommitted file, reminders through the API (job due 3 minutes after the message), quiet hours, monitors,
+  default jobs), backend lint 0 errors, frontend lint 0 errors, build OK.
+- Live check (real test backend on port 3002 with a temp data dir, real Ollama qwen3.5:4b, this repo as the workspace; gates written before the run, see the header of `%TEMP%\p55\p55-live.mjs`): per run 3 briefing jobs created with a cron 2 / 4 / 6 minutes ahead and
+  3 reminders made from chat ("remind me in 3 / 5 / 7 minutes to stretch k"), notifications observed on the notification stream.
+  | what | result (3 runs, 29 gates each, all pass) |
+  |---|---|
+  | briefing notification after its cron minute (B1) | 3.3 - 4.9 s (median 3.8 s); gate: within 120 s |
+  | Briefings chat holds one briefing per run, made by the model (B2) | 3 of 3 runs, 9 of 9 briefings with `usedModel: true` |
+  | briefing names the real branch `testing-building` (B3) | 9 of 9 |
+  | first line at most 90 characters (B4) | 9 of 9 (63 - 81 characters) |
+  | no number that is not in the facts or the date (B5) | 9 of 9 |
+  | facts line equals `git status` at the same moment (B6): branch, uncommitted files, unpushed commits | 9 of 9 (0 uncommitted, 1 unpushed) |
+  | text to speak: none before any presence ping, 147 - 203 characters after it (P1) | 3 of 3 runs |
+  | "remind me in 3 / 5 / 7 minutes to stretch k": reply text and a queued job due exactly N minutes later (R1) | 9 of 9 (180 / 300 / 420 s after the message) |
+  | the reminder notification arrives between its due time and +15 s (R2) | 9 of 9, all under 0.05 s after the due time |
+  | monitor job run twice on this healthy machine: done, 3 checks, no notification (M1) | 3 of 3 runs |
+  | memory (guard, every 30 s) | lowest free RAM 449 / 725 / 1084 MB during the three runs (before each run 3.7 - 5 GB; Windows and other programs take the rest); WSL working set peak 4.4 - 4.8 GB, Memory Compression peak 0.8 - 2.8 GB |
+  (The guard refused to start run 3 once, at 1.5 GB free RAM: recorded as NOT STARTED, retried when 4.9 GB were free.)
+- Honest notes: the 4B model's briefings are short and factual but not perfect: run 1's third briefing said "Push the uncommitted commit" (the fact is "1 unpushed commit") and the first one said "evening stretches" ("evening" is not in the facts).
+  The numbers gate (no number that is not in the facts) held in every run; the wording gate cannot be automated. The "briefing mentions the real repo state" gate passed because the facts line was right (git checked independently each time).
+- NOT TESTED here: a real Windows toast and its click (the check used the notification stream the desktop app reads), the briefing read aloud with a real voice (the `speak` text was checked, the page's `say()` path is tested in P5.2/P5.3), a reminder across a
+  laptop restart (-> your own check), quiet hours at real night time (unit and API tests only), the page's presence ping in the packaged app. -> OWNER CHECKS: (1) leave the backend running and wait for 08:30 on a weekday: a "Morning briefing" notification
+  and a "Briefings" chat; (2) say or type "remind me in 3 minutes to stretch" and watch it ring; (3) Settings > Quiet hours: set it to start 2 minutes from now, wait, trigger a monitor message (or ask me), and see it appear in the next briefing instead of a toast.
+- Limits: a time like "next week" or "in the evening" alone is not understood (you are asked "When should I remind you?"); one-shot reminders only (no "every Monday"; use the Jobs tab with a cron); the briefing is in English; the monitor does not look at network drives.
+
 ### MASTER G step 2, P5.3 (voice conversation, barge-in, spoken approvals): DONE except real-room checks (OWNER CHECKS) (2026-12-21)
 - Built, backend: `voice_mode.md` (book 9.11) is added to the system prompt whenever the reply is spoken (`speak: true` or `voiceMode: true` in /api/chat; stored as `meta.voiceMode`); the speaker never speaks anything
   after a line `CODE:` (also when the marker is split across stream pieces); /api/stt now returns `confidence` (e^mean avg_logprob of whisper's segments) and `noSpeechProb`; `GET /api/approvals/pending` lists the
