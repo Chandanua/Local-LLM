@@ -101,13 +101,16 @@ function scopeMatches(scope, call, located) {
 // another tool (P3.7 live check: one refused edit came back as 4 cards, apply_patch and write_file in turn).
 // A call with paths is matched by file, whatever the tool; one without paths by tool and first two command words.
 const firstTwoWords = (command) => String(command ?? '').trim().split(/\s+/).slice(0, 2).join(' ');
-export function denialScope(call, located) {
+// own (P4.5): a tool's own answer to "what is the same call" (a browser action: the site, or the page and the element).
+export function denialScope(call, located, own) {
+  if (own !== undefined) return { tool: call.name, own };
   if (located.length) return { paths: located.map((l) => l.rel.toLowerCase()) };
   if (typeof call.args?.command === 'string') return { tool: call.name, commandPrefix: firstTwoWords(call.args.command) };
   return { tool: call.name, args: JSON.stringify(call.args ?? {}) };
 }
-export function deniedBefore(denials, call, located) {
+export function deniedBefore(denials, call, located, owns = []) {
   return denials.find((s) => {
+    if (s.own !== undefined) return s.tool === call.name && owns.includes(s.own);
     if (s.paths) return located.some((l) => s.paths.includes(l.rel.toLowerCase()));
     if (s.tool !== call.name) return false;
     if (s.commandPrefix !== undefined) return firstTwoWords(call.args?.command) === s.commandPrefix;

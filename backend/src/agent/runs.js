@@ -169,7 +169,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       }
 
       // You said no to this file (or command) earlier in this run: no second card for the same change.
-      const earlier = deniedBefore(runDenials.get(run.id) ?? [], call, d.located);
+      const earlier = deniedBefore(runDenials.get(run.id) ?? [], call, d.located, [registry.denyScope(call.name, call.args), registry.denyScope(call.name, call.args, { note: true })]);
       if (earlier) {
         audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'user', note: `not asked again: you denied ${earlier.callId} in this run` });
         return { allowed: false, decision: 'rejected', result: { error: 'denied by the user', note: `Already refused at ${earlier.callId}; not asked again.`, hint: USER_HINT } };
@@ -192,7 +192,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         return allowed(id, answer.decision === 'allow_run' ? 'approved for this run' : 'approved');
       }
       const timedOut = answer.decision === 'timeout';
-      if (!timedOut) runDenials.set(run.id, [...(runDenials.get(run.id) ?? []), { ...denialScope(call, d.located), callId: toolCallId }]);
+      if (!timedOut) runDenials.set(run.id, [...(runDenials.get(run.id) ?? []), { ...denialScope(call, d.located, registry.denyScope(call.name, call.args, { note: Boolean(answer.note) })), callId: toolCallId }]);
       return {
         allowed: false,
         decision: timedOut ? 'timeout' : 'rejected',
@@ -294,7 +294,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace, sandbox, signal })
             .catch((err) => ({ passed: null, checks: [], note: `Verification could not run: ${err.message}` })) : undefined;
-          if (mode !== 'plan') await mcp?.ensureStarted(); // P4.5: tools of MCP servers (browser, filesystem)
+          if (mode !== 'plan') await mcp?.ensureStarted({ signal: controller.signal }); // P4.5: tools of MCP servers (browser, filesystem)
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
           await runAgent(run, {
             llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,

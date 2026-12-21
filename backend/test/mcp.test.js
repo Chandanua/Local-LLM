@@ -11,7 +11,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { createMcpManager, readMcpConfig, capText } from '../src/tools/mcpClient.js';
 import { createRegistry, RESULT_CAP, formatResult } from '../src/tools/registry.js';
 import { createAgentBrowser } from '../src/browser/agent-browser.js';
-import { decide, parsePolicy } from '../src/permissions/policy.js';
+import { decide, denialScope, deniedBefore, parsePolicy } from '../src/permissions/policy.js';
 import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { startStubOllama, toolCall } from './stubOllama.js';
@@ -50,7 +50,7 @@ function fakeServer({ tools, answer = () => 'ok', failStarts = 0 }) {
   };
   return state;
 }
-const FS = { enabled: true, prefix: 'fs_', command: 'node', args: ['node_modules/x/index.js'], tools: ['read_text_file'] };
+const FS = { enabled: true, prefix: 'fs_', command: 'node', args: ['node_modules/x/index.js'], tools: ['read_text_file'], readOnly: true };
 const manager = (fake, { servers = { filesystem: FS }, registry = createRegistry([], { exposeFor: () => ['*'] }), ...rest } = {}) => ({
   registry, mcp: createMcpManager({ servers, registry, baseDir: base, connect: fake.connect, log: quiet, firstPauseMs: 5, ...rest }),
 });
@@ -59,7 +59,7 @@ describe('mcp.json', () => {
   it('the shipped file is valid: pinned local packages, the browser isolated, files read-only', () => {
     const servers = readMcpConfig(new URL('../mcp.json', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1').replaceAll('%20', ' '));
     expect(servers.playwright.args).toEqual(['node_modules/@playwright/mcp/cli.js', '--browser', 'msedge', '--isolated', '--headless']);
-    expect(servers.filesystem.tools).toEqual(['read_text_file', 'list_directory', 'get_file_info']);
+    expect(servers.filesystem).toMatchObject({ readOnly: true, tools: ['read_text_file', 'list_directory', 'get_file_info'] });
   });
 
   it('rejects other commands and unknown settings', () => {
@@ -93,6 +93,7 @@ describe('MCP servers', () => {
     await mcp.ensureStarted();
     const ok = await registry.call('fs_read_text_file', { path: 'a.txt', head: 3 }, { workspace });
     expect(ok.result).toEqual({ path: 'a.txt', text: 'content' });
+    expect(registry.isWrite('fs_read_text_file')).toBe(false); // reading must not start the run's checks
     expect(fake.calls).toEqual([['read_text_file', { path: fs.realpathSync.native(path.join(workspace, 'a.txt')), head: 3 }]]);
     expect((await registry.call('fs_read_text_file', { path: '../outside.txt' }, { workspace })).result.error.code).toBe('OUTSIDE_WORKSPACE');
     expect((await registry.call('fs_read_text_file', { head: 3 }, { workspace })).result.error.code).toBe('INVALID_ARGS');
@@ -145,6 +146,62 @@ describe('MCP servers', () => {
     expect(fake.starts).toBe(8);
   });
 
+  it('a file too large for the connection is refused before the server gets it', async () => {
+    fs.writeFileSync(path.join(workspace, 'big.log'), Buffer.alloc(1024 * 1024 + 1, 97));
+    const fake = fakeServer({ tools: [pathTool('read_text_file')] });
+    const { mcp, registry } = manager(fake);
+    await mcp.ensureStarted();
+    expect((await registry.call('fs_read_text_file', { path: 'big.log' }, { workspace })).result.error.code).toBe('TOO_LARGE');
+    expect(fake.calls).toEqual([]);
+    await mcp.stop();
+  });
+
+  it('a server that does not answer in time is started afresh', async () => {
+    let hang = true;
+    const fake = fakeServer({ tools: [pathTool('read_text_file')], answer: () => (hang ? new Promise(() => {}) : 'ok') });
+    const { mcp, registry } = manager(fake, { callTimeoutMs: 40 });
+    await mcp.ensureStarted();
+    expect((await registry.call('fs_read_text_file', { path: 'a.txt' }, { workspace })).ok).toBe(false);
+    hang = false;
+    await until(() => fake.starts === 2 && mcp.status()[0].state === 'ready');
+    expect((await registry.call('fs_read_text_file', { path: 'a.txt' }, { workspace })).ok).toBe(true);
+    await mcp.stop();
+  });
+
+  it('a run that starts while a server waits for its next try gets it at once', async () => {
+    const fake = fakeServer({ tools: [pathTool('read_text_file')] });
+    const { mcp, registry } = manager(fake, { firstPauseMs: 60000 });
+    await mcp.ensureStarted();
+    await fake.server.close();
+    await until(() => mcp.status()[0].state === 'restarting');
+    await mcp.ensureStarted();
+    expect(registry.names()).toEqual(['fs_read_text_file']);
+    await mcp.stop();
+  });
+
+  it('cancel and stop do not wait for a server that hangs while starting', async () => {
+    const { mcp } = manager({ connect: () => InMemoryTransport.createLinkedPair()[0] }); // nobody answers
+    const began = Date.now();
+    await mcp.ensureStarted({ signal: AbortSignal.timeout(30) });
+    await mcp.stop();
+    expect(Date.now() - began).toBeLessThan(2000);
+    expect(mcp.status()[0].state).toBe('stopped');
+  });
+
+  it('a server that cannot be cleaned up after a run is ended, and the next run gets a new one', async () => {
+    const fake = fakeServer({ tools: [pathTool('read_text_file')] });
+    const adapter = { runEnded: vi.fn(async () => { throw new Error('the browser did not close'); }), reset: vi.fn() };
+    const { mcp, registry } = manager(fake, { adapters: { filesystem: adapter } });
+    await mcp.ensureStarted();
+    await mcp.runEnded();
+    expect(mcp.status()[0]).toMatchObject({ state: 'not started', tools: 0 });
+    expect(registry.names()).toEqual([]);
+    expect(adapter.reset).toHaveBeenCalled();
+    await mcp.ensureStarted();
+    expect(fake.starts).toBe(2);
+    await mcp.stop();
+  });
+
   it('a disabled server never starts', async () => {
     const fake = fakeServer({ tools: [] });
     const { mcp } = manager(fake, { servers: { filesystem: { ...FS, enabled: false } } });
@@ -185,7 +242,7 @@ describe('a run with the browser (API)', () => {
   beforeAll(async () => {
     stub = await startStubOllama();
     fake = fakeServer({ tools: NAMES.map((name) => ({ name, inputSchema: { type: 'object', properties: {} } })), answer: (n) => (n === 'browser_snapshot' ? PAGE : 'ok') });
-    browser = createAgentBrowser({ resolve: async () => ['1.1.1.1'], tempRoot: base });
+    browser = createAgentBrowser({ tempRoot: base });
     const args = ['node_modules/@playwright/mcp/cli.js', '--browser', 'msedge', '--isolated'];
     app = createApp(loadConfig({
       API_TOKEN: TOKEN, PORT: '3998', DATA_DIR: path.join(base, 'data'), OLLAMA_HOST: stub.url, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', WORKSPACES: workspace,
@@ -222,7 +279,7 @@ describe('a run with the browser (API)', () => {
       const { run, asked } = await drive(mode, [open, click, click], 'allow_run');
       expect(asked.map((a) => [a.tool, a.once])).toEqual([['browser_navigate', true], ['browser_click', true], ['browser_click', true]]);
       expect(asked[0].preview).toContain('https://docs.example.com/a');
-      expect(asked[1].preview).toContain('link "Next" [e2] (/b)');
+      expect(asked[1].preview).toContain('Element: link "Next"\nGoes to: an address relative to the page: /b');
       const tools = run.steps.filter((s) => s.kind === 'tool').map((s) => JSON.parse(s.result_json));
       expect(tools[0].result.text).toContain('the answer is 4k');
       expect(tools[0].summary).toBe('Docs (https://docs.example.com/a)');
@@ -232,11 +289,19 @@ describe('a run with the browser (API)', () => {
     expect((await as(request(app).get('/api/health'))).body.mcp).toEqual([{ name: 'playwright', state: 'ready', tools: 5, restarts: 0 }]);
   });
 
-  it('Deny: the browser is never touched', async () => {
+  it('Deny: the browser is never touched, and the same site is not asked again in this run; another one is', async () => {
     fake.calls.length = 0;
-    const { asked } = await drive('act', [open], 'deny');
-    expect(asked).toHaveLength(1);
+    const nav = (url) => ({ tool_calls: [toolCall('browser_navigate', { url })] });
+    const { asked } = await drive('act', [nav('https://evil.example.com/?a=1'), nav('https://evil.example.com/?a=2'), nav('https://other.example.com/')], 'deny');
+    expect(asked.map((a) => a.args.url)).toEqual(['https://evil.example.com/?a=1', 'https://other.example.com/']);
     expect(fake.calls).toEqual([]);
+  });
+
+  it('one Deny on a click does not cover another element', async () => {
+    const page = (name) => ({ name: 'browser_click', args: { target: name } });
+    const scope = (own) => [denialScope(page('e2'), [], own)];
+    expect(deniedBefore(scope('Page A, Subscribe'), page('e2'), [], ['Page B, Next'])).toBeUndefined();
+    expect(deniedBefore(scope('Page A, Subscribe'), page('e2'), [], ['Page A, Subscribe'])).toBeTruthy();
   });
 
   it('a local address is refused without a card', async () => {

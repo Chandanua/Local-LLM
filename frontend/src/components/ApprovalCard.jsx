@@ -12,10 +12,11 @@ const lineClass = (line) => {
   return 'text-[#d1d5db]';
 };
 
-function Preview({ text }) {
+// wrap (P4.5): a browser card shows the whole address, however long, instead of a line that runs off the side.
+function Preview({ text, wrap }) {
   const lines = String(text ?? '').split('\n');
   return (
-    <pre className="max-h-80 overflow-auto rounded-lg border border-[#1f2933] bg-black p-2 text-[11px] leading-snug">
+    <pre dir="ltr" className={`max-h-80 overflow-auto rounded-lg border border-[#1f2933] bg-black p-2 text-[11px] leading-snug ${wrap ? 'whitespace-pre-wrap break-all' : ''}`}>
       {lines.map((line, i) => (
         <div key={i} className={lineClass(line)}>{line || ' '}</div>
       ))}
@@ -60,7 +61,7 @@ export default function ApprovalCard({ runId, approval, now }) {
           {left > 0 ? `denied automatically in ${clock(left)}` : 'time is up'}
         </span>
       </div>
-      <Preview text={approval.preview} />
+      <Preview text={approval.preview} wrap={approval.once} />
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}

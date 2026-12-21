@@ -11,12 +11,13 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 
 // preview(args, ctx) is optional (P3.6): the text an approval card shows, e.g. a unified diff for a write.
 // precheck(args, ctx) is optional (P3.7): an error result when the call cannot work, so nobody is asked for nothing.
+// denyScope(args, { note }) (P4.5, optional): what one "Deny" of this call covers for the rest of the run, as a text.
 // alwaysAsk (P4.5): every single call needs your OK; no policy rule, auto mode or "Allow for this run" skips it.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, execute, preview, precheck }) {
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, denyScope, execute, preview, precheck }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, execute, preview, precheck });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, denyScope, execute, preview, precheck });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -37,8 +38,11 @@ function parametersOf(schema) {
 export function formatResult(result) {
   const text = JSON.stringify(result);
   if (text.length <= RESULT_CAP) return text;
-  const head = text.slice(0, RESULT_CAP - 60);
-  return JSON.stringify({ truncated: true, partial: head });
+  // The cut text is quoted once more, which makes its quotes longer: shorten until the whole fits.
+  for (let size = RESULT_CAP - 60; ; size = Math.floor(size * 0.9)) {
+    const cut = JSON.stringify({ truncated: true, partial: text.slice(0, size) });
+    if (cut.length <= RESULT_CAP) return cut;
+  }
 }
 
 export const errorResult = (code, message, extra = {}) => ({ error: { code, message, ...extra } });
@@ -81,6 +85,7 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
     isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
     pathArgsOf: (name) => byName.get(name)?.pathArgs ?? [],
     alwaysAsk: (name) => byName.get(name)?.alwaysAsk ?? false,
+    denyScope: (name, args, info) => byName.get(name)?.denyScope?.(args ?? {}, info),
     // P4.5: tools of MCP servers come and go with their server.
     register(tool) {
       if (byName.has(tool.name)) throw new Error(`there is already a tool ${tool.name}`);

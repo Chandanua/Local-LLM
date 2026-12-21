@@ -21,7 +21,8 @@ for (const [address, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 
 }
 
 // This PC's own addresses and its home network: with IPv6 the devices at home have global addresses too. One list per
-// family, and only a global IPv6 address is widened to its /64: "::1/64" would cover every IPv4-mapped address.
+// family, and only a global IPv6 address is widened, to the /56 a provider usually gives a home (guest network, router):
+// "::1/64" would cover every IPv4-mapped address.
 function inOwnNetwork(address, family, interfaces) {
   const own = new net.BlockList();
   for (const list of Object.values(interfaces)) {
@@ -31,7 +32,7 @@ function inOwnNetwork(address, family, interfaces) {
       if (type !== family) continue;
       own.addAddress(mine, type);
       const prefix = Number(String(i.cidr ?? '').split('/')[1]);
-      if (type === 'ipv6' && GLOBAL_V6.check(mine, 'ipv6')) own.addSubnet(mine, Math.min(prefix || 64, 64), type);
+      if (type === 'ipv6' && GLOBAL_V6.check(mine, 'ipv6')) own.addSubnet(mine, Math.min(prefix || 56, 56), type);
       else if (type === 'ipv4' && prefix >= 8) own.addSubnet(mine, prefix, type);
     }
   }

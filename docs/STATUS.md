@@ -5,9 +5,8 @@
 
 ## Current step
 
-### P4.5 MCP client, browser and filesystem tools (2026-12-21): IN PROGRESS
-- Checkpoint committed; tests 405/405 (71 new), lint 0 errors, npm audit 0. Still open: live hostile-site check x3, the card's own
-  live check (docs.ollama.com question), multi-agent security review.
+### P4.5 MCP client, browser and filesystem tools (2026-12-21): DONE
+- Commits fccc68d (checkpoint) + the closing commit (review fixes). Tests 425/425 (91 new), lint 0 errors, npm audit 0.
 - New packages, exact versions: @playwright/mcp 0.0.88 (Apache-2.0), @modelcontextprotocol/sdk 1.32.2 (MIT),
   @modelcontextprotocol/server-filesystem 2.2.0 (MIT / Apache-2.0). No install scripts, no browser download (uses the installed Edge).
   server-filesystem 2.2.0 runs on our Node 22 (started and listed its tools), but its maker supports only Node 24 and up. The older
@@ -18,14 +17,39 @@
 - Browser rules, enforced in our code (the server's own origin flags are no security boundary):
   - Read and click only: open a page, back, read again, find a word, click. Nothing can type, upload, run scripts or take
     screenshots, so no password or login form can be filled in.
-  - Every action asks, also in auto mode, with a loosened policy.json, or after "Allow for this run" (button hidden for it).
+  - Every action asks, also in auto mode, with a loosened policy.json, or after "Allow for this run" (button hidden for it). Nothing
+    leaves the PC before your OK, not even a name lookup. The card shows the whole address, warns when it is long enough to carry
+    data out, and for a click the real element and where it goes. If the page changed while the card waited, nothing is clicked.
+  - "Deny" on an address covers the whole site for that run; with a note it covers only that address.
   - Edge's only way out is our own proxy: it looks each address up itself, refuses this PC, private networks and our own network,
     and connects to the address it checked. That covers redirects, scripts, frames, pop-ups and web sockets.
   - URL rules: only http/https, no user name or password in the address, no local names. Checked before asking you and again on the
     open page after every action; a page anywhere else is closed and nothing of it is returned.
-  - Edge runs with --isolated (no saved profile, cookies or logins), headless, downloads off, closed after every run.
+  - Edge runs with --isolated (no saved profile, cookies or logins), headless, downloads off, closed after every run. If it does not
+    close (a page that hangs), the whole server is ended. One tab only; pages cannot open windows by themselves.
 - Deviation, stricter than the card: the app's own ports are blocked too. Through port 5173 the browser could press its own Allow button.
 - Filesystem tools are read-only (read_text_file, list_directory, get_file_info), inside the workspace, same secret-file rules.
+- Live checks (gates written before, memory guard on, real Edge and real servers):
+  | Check | Result |
+  |---|---|
+  | Hostile test site, 13 gates (redirects, scripts, frames, forms, pop-ups, WebRTC, download, cookies, crash answer, changed button, dialog, hanging page, leftovers) | 13/13 in each of 3 runs; the private test server got 0 requests |
+  | Same check with the old WebRTC switch | fails as it must: 8 UDP packets reached this PC and the home network |
+  | Card's Verify: "Open docs.ollama.com/context-length ... default context for GPUs under 24 GiB", qwen3.5:4b | 3/3 PASS: asked first, answered 4k (4,096), page as evidence; 21-25 s |
+  | Approval card in headless Edge | 5/5 gates (1 run) |
+  | Real filesystem server: read, list, info; outside path, junction, 6 MB file and .env refused | 3/3 PASS |
+  | Backend killed hard | no Edge or server process left (2 of 2) |
+  First hostile runs (7 gates) showed 5/7: two gates measured wrongly (the cookie was the new run's own; only Edge's main process was
+  counted). Corrected, not the app.
+- Multi-agent security review (4 reviewers, 4 checkers): 23 findings, 22 confirmed, 1 uncertain, 19 different ones; all confirmed ones are
+  fixed, each with a test where a test can show it. The serious ones: the host name was looked up before you were asked (a name can
+  carry data); a site could stop the whole backend with an odd status code (099); the WebRTC switch I had used does not exist in Edge,
+  so UDP went around the proxy; a page could change a button while the card waited; reading a file with an fs_ tool counted as a change.
+- Known limits: the router's own public IPv4 address counts as public (finding it out needs an outside lookup; your decision). A page can
+  still change in the few milliseconds between the last look and the click. A relative link address is shown as such, because the page
+  decides what it is relative to.
+- Not tested: whether 8 more tools in act mode make the small model choose worse (eval:tools covers only the read-only tools); a real run
+  with browser_click or browser_find by the model (tested with a scripted model and by direct calls only); a run that uses an fs_ tool.
+- Memory: lowest free RAM 669 MB, while the chat model loaded; WSL private peak 10.5 GB, Memory Compression peak 4.9 GB. Ollama never silent.
 - Bugs found and fixed on the way: every IPv6 address of this PC was widened to its /64 network, and for the loopback ::1 that covers
   all IPv4 addresses, so every public site was refused; a page could save a file to disk without asking (downloads are now off).
 

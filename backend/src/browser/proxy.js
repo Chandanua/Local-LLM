@@ -4,6 +4,7 @@
 // backend stops, the proxy is gone and the browser has no network at all.
 import http from 'node:http';
 import net from 'node:net';
+import { pipeline } from 'node:stream';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { resolvePublic } from './web-address.js';
 
@@ -52,17 +53,27 @@ export function createWebProxy({ resolve = (host) => resolvePublic(host, { looku
       if (err.code === 'BLOCKED_ADDRESS') { note(`${url.hostname}:${port}`, err.message); return refuse(403, 'Blocked: not a public web address.'); }
       return refuse(502, 'The site could not be reached.');
     }
+    if (res.destroyed) { socket.destroy(); return undefined; } // the browser gave up while we connected
+    res.on('close', () => socket.destroy());
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP_BY_HOP.includes(k)));
     headers.host = url.host; // the checked host, whatever the request says
-    const upstream = http.request({ method: req.method, path: `${url.pathname}${url.search}`, headers, createConnection: () => socket });
-    upstream.on('response', (r) => {
-      const out = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !HOP_BY_HOP.includes(k)));
-      res.writeHead(r.statusCode, out);
-      r.pipe(res);
-    });
-    upstream.on('error', () => { if (!res.headersSent) refuse(502, 'The site could not be reached.'); else res.destroy(); });
-    res.on('close', () => socket.destroy());
-    req.pipe(upstream);
+    // The site's answer is hostile input, and an exception in here would end the whole backend: a status like 099 or a
+    // header Node does not accept becomes a 502, and a cut-off answer ends the browser's request too.
+    const lost = () => { if (!res.headersSent) refuse(502, 'The site could not be reached.'); else res.destroy(); };
+    try {
+      const upstream = http.request({ method: req.method, path: `${url.pathname}${url.search}`, headers, createConnection: () => socket });
+      upstream.on('response', (r) => {
+        try {
+          const out = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !HOP_BY_HOP.includes(k)));
+          if (r.statusCode < 200) throw new Error('bad status');
+          res.writeHead(r.statusCode, out);
+          pipeline(r, res, () => {});
+        } catch { r.destroy(); lost(); }
+      });
+      upstream.on('error', lost);
+      upstream.on('close', () => { if (!res.headersSent) lost(); });
+      pipeline(req, upstream, () => {});
+    } catch { socket.destroy(); lost(); }
     return undefined;
   });
 
