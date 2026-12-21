@@ -321,7 +321,7 @@ describe('job handlers', () => {
     expect(h.reminder.validate({ text: '' })).toMatch(/1 to 200/);
     expect(h.reminder.validate({ text: 'x'.repeat(201) })).toMatch(/1 to 200/);
     expect(await h.reminder.run({ text: 'stretch' }, ctx())).toMatchObject({ notified: 'balloon' });
-    expect(shown).toEqual([{ title: 'Reminder', body: 'stretch' }]);
+    expect(shown).toEqual([{ title: 'Reminder', body: 'stretch', urgent: true }]);
     const bad = createHandlers({ notify: async () => ({ ok: false, error: 'no desktop' }), resolveWorkspace: () => ({}) });
     await expect(bad.reminder.run({ text: 'x' }, ctx())).rejects.toThrow('no desktop');
   });
@@ -408,7 +408,7 @@ describe('jobs API and background indexing (stub model)', () => {
     const shownJob = (await as(request(app).get(`/api/jobs/${id}`))).body;
     expect(shownJob.job).toMatchObject({ status: 'done', attempts: 1, lastResult: { notified: 'balloon' } });
     expect(shownJob.runs).toMatchObject([{ attempt: 1, status: 'done' }]);
-    expect(shown).toContainEqual({ title: 'Reminder', body: 'drink water' });
+    expect(shown).toContainEqual({ title: 'Reminder', body: 'drink water', urgent: true });
     expect((await as(request(app).delete(`/api/jobs/${id}`))).status).toBe(204);
     expect((await as(request(app).get(`/api/jobs/${id}`))).status).toBe(404);
     expect((await as(request(app).delete(`/api/jobs/${id}`))).status).toBe(404);

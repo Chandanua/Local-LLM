@@ -65,6 +65,13 @@ export function buildSystemPrompt(mode, profile, now = new Date(), { voice = fal
   });
 }
 
+// P5.5 (book 9.12): the morning briefing prompt. values = the strings of renderFacts() (runs, approvals, reminders, pending_facts, workspaces, system, failed_jobs, held).
+export function buildBriefingPrompt(profile, date, values) {
+  return fillTemplate(promptText('briefing.md'), { name: profile.name, date, ...values });
+}
+const BRIEFING_KEYS = ['runs', 'approvals', 'reminders', 'pending_facts', 'workspaces', 'system', 'failed_jobs', 'held'];
+buildBriefingPrompt({ name: 'n' }, 'd', Object.fromEntries(BRIEFING_KEYS.map((k) => [k, 'x'])));
+
 // A prompt file with a placeholder nobody fills must stop the server at start, not reach the model.
 for (const mode of MODES) {
   buildSystemPrompt(mode, { assistantName: 'a', name: 'n', tone: 't', model: 'm', timezone: 'UTC' }, new Date(0));

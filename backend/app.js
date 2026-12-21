@@ -61,6 +61,11 @@ import { createScheduler } from './src/jobs/scheduler.js';
 import { API_TYPES, createHandlers } from './src/jobs/handlers.js';
 import { createNotifier } from './src/jobs/notify.js';
 import { createNotificationHub } from './src/notify/hub.js';
+import { createBriefing } from './src/briefing/briefing.js';
+import { gatherFacts } from './src/briefing/facts.js';
+import { createMonitors } from './src/briefing/monitors.js';
+import { DEFAULT_QUIET, isQuiet, normalizeQuiet } from './src/briefing/quiet.js';
+import { askWhen, confirmation, extractReminder } from './src/briefing/reminders.js';
 import { createEvalSuite } from './src/jobs/eval-suite.js';
 import { createWorkspaceIndexer, workspaceScope } from './src/workspace/indexer.js';
 import { createWorkspaceWatcher } from './src/workspace/watcher.js';
@@ -441,7 +446,21 @@ export function createApp(config, deps = {}) {
   // click; the Windows toast below is only the fallback for when nobody listens.
   const hub = createNotificationHub();
   const toast = deps.notify ?? createNotifier();
+  // P5.5: settings (a key/value table), quiet hours and the notifications held back during them.
+  const getSetting = (key, fallback = null) => { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); try { return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
+  const setSetting = (key, value) => db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
+  const ownerZone = () => profileStore.get().timezone;
+  const getQuiet = () => normalizeQuiet(getSetting('quietHours', DEFAULT_QUIET)).quiet ?? DEFAULT_QUIET;
+  const held = {
+    list: () => db.all('SELECT * FROM held_notifications ORDER BY id'),
+    add: (n) => db.run('INSERT INTO held_notifications (created_at, title, body, chat_id, run_id) VALUES (?, ?, ?, ?, ?)',
+      new Date().toISOString(), String(n.title ?? 'Jarvis').slice(0, 80), String(n.body ?? '').slice(0, 240), n.chatId ?? null, n.runId ?? null),
+    clear: (ids) => db.tx(() => { for (const id of ids) db.run('DELETE FROM held_notifications WHERE id = ?', id); }),
+    count: () => db.get('SELECT COUNT(*) AS n FROM held_notifications').n,
+  };
+  let focusedAt = null; // the last time the page told us you were looking at it (POST /api/presence): "at the desk"
   const notify = async (n) => {
+    if (!n?.urgent && isQuiet(Date.now(), ownerZone(), getQuiet())) { held.add(n ?? {}); return { ok: true, method: 'held' }; } // read out in the next briefing
     const item = hub.publish(n ?? {});
     if (hub.listeners > 0) return { ok: true, method: 'desktop', id: item.id };
     item.toasted = true;
@@ -451,6 +470,20 @@ export function createApp(config, deps = {}) {
   const wsIndexer = createWorkspaceIndexer({
     indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH, maxFiles: config.workspaceMaxFiles, maxChunks: config.workspaceMaxChunks,
   });
+  // P5.5: the briefing and the monitor pass. They read `jobs` only when they run: the scheduler below is built with their handlers.
+  const jobList = (o) => jobs.list(o);
+  const briefing = createBriefing({
+    gather: ({ held: heldRows }) => gatherFacts({
+      tz: ownerZone(), db, jobs: { list: jobList }, runs, listPendingFacts: () => memory.listFacts({ status: 'pending' }),
+      workspaces: config.workspaces, ollama, held: heldRows,
+    }),
+    askModel: (system) => memoryGenerate(`${system}\n\nWrite the briefing now.`, undefined, { numPredict: 500 }),
+    chatStore, notify, getProfile: () => profileStore.get(), held, presence: () => focusedAt, tz: ownerZone,
+  });
+  const monitors = createMonitors({
+    store: db, notify, ollama, jobs: { list: jobList }, watchFolders: config.watchFolders,
+    diskRoots: config.monitorDisks.length ? config.monitorDisks : (process.platform === 'win32' ? ['C:\\'] : []),
+  });
   const jobs = createScheduler({
     store: db,
     foreground,
@@ -459,9 +492,16 @@ export function createApp(config, deps = {}) {
       notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
       indexWorkspace: wsIndexer.run,
+      briefing, monitors,
     }),
   });
   if (config.jobs) jobs.start();
+  // P5.5: the morning briefing and the monitor pass exist from the first start on (once: a job you delete stays deleted).
+  if (config.jobs && config.defaultJobs && !getSetting('defaultJobsCreated')) {
+    jobs.enqueue('briefing', {}, { cron: '30 8 * * 1-5', title: 'Morning briefing' });
+    jobs.enqueue('monitor', {}, { cron: '*/5 * * * *', title: 'Monitors' });
+    setSetting('defaultJobsCreated', new Date().toISOString());
+  }
 
   // --- P4.4 workspace index: one waiting pass per folder, a nightly pass, and a watcher for changes while we run ---
   const NIGHTLY_CRON = '30 3 * * *';
@@ -840,7 +880,8 @@ export function createApp(config, deps = {}) {
     const after = Number.parseInt(String(req.headers['last-event-id'] ?? ''), 10);
     const sse = openSse(res);
     sse.send('ready', {});
-    const stop = hub.subscribe((item) => sse.send('notification', item), { after: Number.isInteger(after) ? after : null });
+    // ?passive=1 (P5.5): the page only wants the text to speak; it shows nothing, so a Windows toast is still used when nobody else listens
+    const stop = hub.subscribe((item) => sse.send('notification', item), { after: Number.isInteger(after) ? after : null, passive: req.query.passive === '1' });
     res.on('close', () => { stop(); sse.close(); });
   });
   app.post('/api/notifications', (req, res) => {
@@ -850,6 +891,20 @@ export function createApp(config, deps = {}) {
     }
     const item = hub.publish({ title, body, chatId: req.body.chatId, runId: req.body.runId });
     return res.status(201).json({ id: item.id, delivered: hub.listeners });
+  });
+
+  // --- P5.5 quiet hours, presence ("at the desk") and the held-back notifications.
+  app.get('/api/settings/notifications', (req, res) => res.set('Cache-Control', 'no-store').json({ quietHours: getQuiet(), held: held.count(), timezone: ownerZone() }));
+  app.put('/api/settings/notifications', (req, res) => {
+    const out = normalizeQuiet(req.body?.quietHours);
+    if (out.error) return sendError(res, 400, 'BAD_REQUEST', out.error);
+    setSetting('quietHours', out.quiet);
+    return res.json({ quietHours: out.quiet, held: held.count(), timezone: ownerZone() });
+  });
+  // The page says every minute that you are looking at it. A briefing is spoken only if this was true within the last 10 minutes.
+  app.post('/api/presence', (req, res) => {
+    if (req.body?.focused === true) focusedAt = Date.now();
+    return res.status(204).end();
   });
 
   // --- P5.1 speech to text: one WAV (16 kHz, 16-bit, mono, up to 60 s, 5 MB) in field "audio" -> { text, ms, audioMs }.
@@ -1271,6 +1326,41 @@ export function createApp(config, deps = {}) {
       return undefined;
     }
 
+    // P5.5 card item 2: "remind me in 3 minutes to stretch" makes a reminder job (in your time zone) and is answered without the model.
+    // The model is asked only to split the sentence when no time could be found in it; its words go through the same time parser.
+    const askReminderModel = async (text) => JSON.parse(await memoryGenerate(
+      `Split this reminder request into the thing to remember and the time words, copied exactly as written. Request: ${JSON.stringify(text)}`,
+      { type: 'object', properties: { text: { type: 'string' }, when: { type: 'string' } }, required: ['text', 'when'] }, { numPredict: 80 },
+    ));
+    const reminder = turn && config.jobs ? await extractReminder(message, { tz: ownerZone(), askModel: askReminderModel }).catch((err) => {
+      console.warn(`[chat ${res.locals.requestId}] reminder check failed:`, err.message);
+      return null;
+    }) : null;
+    if (reminder) {
+      let reply;
+      let job = null;
+      if (reminder.needsWhen) {
+        reply = askWhen(reminder.text);
+      } else {
+        job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
+        reply = confirmation(reminder);
+      }
+      const sse = openSse(res);
+      sse.send('meta', { chatId, userMessageId: turn.messageId, model: 'reminders', mode: chatMode, sources: [], chat: turn.chat });
+      sse.send('token', { t: reply });
+      const saved = chatStore.addReply(chatId, turn.messageId, reply, { prompt_version: PROMPT_VERSION, mode: chatMode, ...(job ? { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } } : {}) });
+      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(job ? { reminderJobId: job.id } : {}) });
+      if (speak && saved?.replyId) {
+        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
+        speaker.push(reply);
+        const speech = await speaker.finish();
+        chatStore.mergeMeta(chatId, saved.replyId, { speech });
+        sse.send('speech_done', speech);
+      }
+      sse.close();
+      return undefined;
+    }
+
     const wantDebug = ragDebug === true;
     let ragResult;
     try {
@@ -1681,6 +1771,8 @@ export function createApp(config, deps = {}) {
 
   app.locals.db = db;
   app.locals.chatStore = chatStore;
+  app.locals.notify = notify; // P5.5 (tests): what the jobs call, with quiet hours applied
+  app.locals.held = held;
   app.locals.runs = runs;
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;

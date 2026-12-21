@@ -12,6 +12,7 @@ import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
 import { streamChat } from './lib/streamChat.js';
 import { desktopBridge, isQuick, parseHash } from './lib/desktop.js';
+import { useBriefingVoice } from './lib/useBriefing.js';
 import { createStreamStore } from './lib/streamStore.js';
 
 // A chat keeps one stable key in this browser session, even when a new chat gets its server id.
@@ -28,6 +29,7 @@ const newDraft = () => {
 function App() {
   const speech = useSpeech(); // P5.2: spoken replies
   const quick = isQuick(); // P5.4: the small quick-ask window of the desktop app
+  useBriefingVoice(speech, !quick); // P5.5: tells the backend you are at the desk; reads a briefing aloud when speech is on
   const [chats, setChats] = useState([]);
   const [activeChatId, setActiveChatId] = useState(null);
   const [draftChat, setDraftChat] = useState(null);

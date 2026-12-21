@@ -12,18 +12,40 @@ const MODES = ['plan', 'act'];
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
-export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index']; // index_document is made by uploads
+export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index', 'briefing', 'monitor']; // index_document is made by uploads
 
-export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace }) {
+export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors }) {
   return {
     reminder: {
       lane: 'light',
       title: (p) => `Reminder: ${String(p.text).slice(0, 60)}`,
       validate: (p) => (text(p.text, 200) ? null : 'payload.text must be 1 to 200 characters'),
       async run(p, { job }) {
-        const r = await notify({ title: 'Reminder', body: p.text });
+        const r = await notify({ title: 'Reminder', body: p.text, urgent: true }); // you asked for this time: quiet hours do not hold it
         if (!r.ok) throw new Error(`the notification could not be shown: ${r.error ?? r.method}`);
         return { notified: r.method, title: job.title };
+      },
+    },
+
+    // P5.5: the morning briefing (default cron 30 8 * * 1-5): facts -> model -> the "Briefings" chat + a notification with the first line.
+    briefing: {
+      lane: 'model',
+      title: () => 'Morning briefing',
+      validate: () => null,
+      async run() {
+        const r = await briefing.run();
+        return { chatId: r.chatId, firstLine: r.firstLine, usedModel: r.usedModel, spoken: r.spoken, held: r.heldCount };
+      },
+    },
+
+    // P5.5: the monitor pass (default cron every 5 minutes): disk, Ollama, failing jobs, watched folders; tells you once per state change.
+    monitor: {
+      lane: 'light',
+      title: () => 'Monitors',
+      validate: () => null,
+      async run() {
+        const r = await monitors.run();
+        return { checked: r.checked, notified: r.notified };
       },
     },
 

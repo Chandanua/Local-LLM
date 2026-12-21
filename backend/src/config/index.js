@@ -184,6 +184,11 @@ export function loadConfig(env = process.env) {
     // P4.4: workspace indexing. Limits per workspace; the watcher (fs.watch) asks for an incremental pass 5 s after the last change.
     workspaceMaxFiles: int(env, 'WORKSPACE_MAX_FILES', 5000, { min: 10, max: 100000 }),
     workspaceMaxChunks: int(env, 'WORKSPACE_MAX_CHUNKS', 20000, { min: 100, max: 500000 }),
+    // P5.5: the briefing (30 8 * * 1-5) and the monitor pass (every 5 minutes) are created once, the first time the backend starts with jobs on
+    // (delete them in the Jobs tab and they stay deleted). MONITOR_DISKS and WATCH_FOLDERS are ';' lists of absolute paths.
+    defaultJobs: bool(env, 'DEFAULT_JOBS', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
+    monitorDisks: pathList(env, 'MONITOR_DISKS'),
+    watchFolders: pathList(env, 'WATCH_FOLDERS'),
     workspaceWatch: bool(env, 'WORKSPACE_WATCH', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
     workspaceDebounceMs: int(env, 'WORKSPACE_DEBOUNCE_MS', 5000, { min: 100, max: 600000 }),
     // P3.6: the permission policy (book 8.4.1). Re-read on change; a bad edit keeps the previous policy.
