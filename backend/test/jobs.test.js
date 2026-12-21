@@ -469,4 +469,62 @@ describe('jobs API and background indexing (stub model)', () => {
       release();
     }
   });
+
+  // The file of a big upload whose job is gone, failed or was missed: it must not say "indexing" for ever.
+  describe('when the index job ends without finishing', () => {
+    const fileOf = async (chat, fileId) => (await as(request(app).get(`/api/documents?chatId=${chat.id}`))).body.files.find((f) => f.fileId === fileId);
+    const upload = async (chat, name) => {
+      const lines = Array.from({ length: 9000 }, (_, i) => `2026-12-20 10:${String(i % 60).padStart(2, '0')} INFO ${name} ${i} batch processed`);
+      lines[5000] = '2026-12-20 11:41 ERROR payment-gateway PGW-4471 upstream timed out; order 88123 left pending';
+      const file = Buffer.from(lines.join('\n'));
+      return { file, report: (await as(request(app).post('/api/upload')).field('chatId', chat.id).attach('files', file, `${name}.log`)).body.files[0] };
+    };
+    const settle = async (jobId, done) => {
+      for (let i = 0; i < 100 && !done(app.locals.jobs.get(jobId)); i += 1) { await new Promise((r) => setTimeout(r, 30)); await app.locals.jobs.idle(); }
+    };
+
+    it('deleted half-way: not "indexing" any more, still answers by keywords, and the same file again finishes the work', async () => {
+      const chat = (await as(request(app).post('/api/chats'))).body;
+      const release = app.locals.foreground.enter();
+      let report; let file;
+      try {
+        ({ report, file } = await upload(chat, 'deleted'));
+        expect((await fileOf(chat, report.fileId)).indexing).toBe(report.jobId);
+        expect((await as(request(app).delete(`/api/jobs/${report.jobId}`))).status).toBe(204);
+        const after = await fileOf(chat, report.fileId);
+        expect(after.indexing).toBeUndefined();
+        expect(after.keywordsOnly).toBe(true);
+        const res = await as(request(app).post('/api/chat')).send({ chatId: chat.id, message: 'Which order was left pending, and what was the error?', attachments: [report.fileId], ragDebug: true });
+        expect(sseEvents(res.text).find((e) => e.event === 'done').data.ragDebug.gate.decision).toBe('cite');
+      } finally { release(); }
+      const again = (await as(request(app).post('/api/upload')).field('chatId', chat.id).attach('files', file, 'deleted.log')).body.files[0];
+      expect(again).toMatchObject({ status: 'indexing', fileId: report.fileId, chunks: report.chunks });
+      expect(again.jobId).not.toBe(report.jobId);
+      await settle(again.jobId, (j) => j.status === 'done');
+      const end = await fileOf(chat, report.fileId);
+      expect([end.indexing, end.keywordsOnly]).toEqual([undefined, undefined]);
+      expect(app.locals.indexStore.vectorCount(chat.id, report.fileId)).toBe(report.chunks);
+      expect((await as(request(app).post('/api/upload')).field('chatId', chat.id).attach('files', file, 'deleted.log')).body.files[0].warnings).toEqual(['duplicate, skipped']);
+    });
+
+    it('failed three times: "indexing" while it is tried again, not after the last try; "run now" brings it back', async () => {
+      const chat = (await as(request(app).post('/api/chats'))).body;
+      stub.state.embedFails = true;
+      let report;
+      try {
+        ({ report } = await upload(chat, 'failing'));
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          if (attempt > 1) app.locals.jobs.runNow(report.jobId);
+          await settle(report.jobId, (j) => !j.running && j.attempts === attempt);
+          expect(app.locals.jobs.get(report.jobId)).toMatchObject({ attempts: attempt, status: attempt < 3 ? 'queued' : 'failed' });
+          expect((await fileOf(chat, report.fileId)).indexing).toBe(attempt < 3 ? report.jobId : undefined);
+        }
+        expect((await fileOf(chat, report.fileId)).keywordsOnly).toBe(true);
+      } finally { stub.state.embedFails = false; }
+      app.locals.jobs.runNow(report.jobId);
+      await settle(report.jobId, (j) => j.status === 'done');
+      const end = await fileOf(chat, report.fileId);
+      expect([end.indexing, end.keywordsOnly]).toEqual([undefined, undefined]);
+    });
+  });
 });

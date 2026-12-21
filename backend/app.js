@@ -502,6 +502,24 @@ export function createApp(config, deps = {}) {
     return indexStore.status(chatId);
   }
 
+  // The files of a chat, each with the true state of its background indexing. The stored mark only names the job; the job
+  // can be deleted, fail for good, be missed, or vanish in a crash, so what counts is whether it can still finish:
+  //   indexing: <job id>   it is queued, running or paused
+  //   keywordsOnly: true   it is not, and vectors are missing: the file is found by keywords only (upload it again to finish)
+  const JOB_ALIVE = new Set(['queued', 'running', 'paused']);
+  function chatFiles(chatId) {
+    return indexStore.listFiles(chatId).map((f) => {
+      if (!f.indexing || JOB_ALIVE.has(jobs.get(f.indexing)?.status)) return f;
+      const { indexing, ...file } = f; // eslint-disable-line no-unused-vars
+      return indexStore.vectorCount(chatId, f.fileId) < (f.chunks ?? 0) ? { ...file, keywordsOnly: true } : file;
+    });
+  }
+  const queueIndexJob = (chatId, { fileId, name }) => {
+    const job = jobs.enqueue('index_document', { chatId, fileId, name }, { title: `Index ${name}` });
+    indexStore.setFileExtra(chatId, fileId, { indexing: job.id });
+    return job.id;
+  };
+
   // Index uploaded files for one chat: read each file (by its real type), chunk it, embed all new chunks in
   // batches, and add them to the chat's index on disk. Returns one report per file:
   // { name, fileId, status: 'indexed' | 'empty' | 'unsupported' | 'failed', chunks, chars, warnings }.
@@ -516,7 +534,7 @@ export function createApp(config, deps = {}) {
     const indexedAt = Date.now();
 
     const existing = await loadIndex(chatId); // a stale index is rebuilt before new chunks join it
-    const known = new Map(indexStore.listFiles(chatId).map((f) => [f.sha256, f]));
+    const known = new Map(chatFiles(chatId).map((f) => [f.sha256, f]));
     let used = existing?.chunkCount ?? 0;
 
     for (const file of files) {
@@ -530,6 +548,13 @@ export function createApp(config, deps = {}) {
       if (same) {
         report.chunks = same.chunks ?? 0;
         report.chars = same.chars ?? 0;
+        if (same.keywordsOnly && config.jobs) { // its job ended without finishing: go on where it stopped
+          report.status = 'indexing';
+          report.jobId = queueIndexJob(chatId, same);
+          report.warnings.push('Already here, but its indexing had stopped: it goes on now (see Jobs)');
+          known.set(sha256, { ...same, keywordsOnly: false });
+          continue;
+        }
         report.warnings.push('duplicate, skipped');
         continue;
       }
@@ -601,10 +626,8 @@ export function createApp(config, deps = {}) {
     if (backgroundFiles.length) {
       indexStore.add(chatId, backgroundFiles.map((b) => ({ ...b.entry, indexing: true })), backgroundFiles.flatMap((b) => b.docs));
       for (const b of backgroundFiles) {
-        const job = jobs.enqueue('index_document', { chatId, fileId: b.entry.fileId, name: b.entry.name }, { title: `Index ${b.entry.name}` });
-        indexStore.setFileExtra(chatId, b.entry.fileId, { indexing: job.id });
         b.report.status = 'indexing';
-        b.report.jobId = job.id;
+        b.report.jobId = queueIndexJob(chatId, b.entry);
         b.report.warnings.push('Large file: it is searchable by keywords now and fully in a few minutes (see Jobs)');
       }
     }
@@ -770,8 +793,8 @@ export function createApp(config, deps = {}) {
         // P2.7 gate inputs (book 8.7.6): the best raw cosine, and whether an exact identifier was found.
         topCosine,
         exactMatch: exact.length > 0,
-        // P4.3: a file is still indexing in the background and the keyword search found something
-        keywordWhileIndexing: lexicalList.length > 0 && ((chatId && indexStore.listFiles(chatId).some((f) => f.indexing))
+        // P4.3: a file has no vectors yet (or its indexing stopped) and the keyword search found something
+        keywordWhileIndexing: lexicalList.length > 0 && ((chatId && chatFiles(chatId).some((f) => f.indexing || f.keywordsOnly))
           || (wsScope !== null && indexStore.hasMissingVectors(wsScope))),
       };
     } catch (err) {
@@ -968,7 +991,7 @@ export function createApp(config, deps = {}) {
     const chatId = req.query?.chatId;
     if (!isUuid(chatId)) return sendError(res, 400, 'BAD_REQUEST', 'Needs ?chatId=<chat id>');
     if (!chatStore.load(chatId)) return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
-    return res.json({ files: indexStore.listFiles(chatId) });
+    return res.json({ files: chatFiles(chatId) });
   });
 
   // P2.7: forget one file of a chat (its chunks go with it).

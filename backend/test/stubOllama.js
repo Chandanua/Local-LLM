@@ -105,6 +105,7 @@ export async function startStubOllama() {
       if (req.url === '/api/chat') return chat(json, entry, res, send, state);
       // Every text gets the same vector, except text with "OFFTOPIC", which points the other way (cosine 0).
       if (req.url === '/api/embed') {
+        if (state.embedFails) { res.statusCode = 500; return res.end('{"error":"stub: no embeddings"}'); }
         return send({ embeddings: json.input.map((t) => (String(t).includes('OFFTOPIC') ? [0, 1, 0] : [1, 0, 0])) });
       }
       if (req.url === '/api/tags') return send({ models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] });
