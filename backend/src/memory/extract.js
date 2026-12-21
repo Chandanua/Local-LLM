@@ -74,8 +74,63 @@ export function transcript(messages, { maxChars = 12000, assistantChars = 600 } 
   return out;
 }
 
-export const extractPrompt = (name, messages, opts) => fillTemplate(promptText('memory/extract_facts.md'), { name, messages: transcript(messages, opts) });
-export const episodePrompt = (name, messages, opts) => fillTemplate(promptText('memory/episode.md'), { name, messages: transcript(messages, opts) });
+// ---- what is not about the user (P5 step 1, from the memory eval: a story sentence and a word only the assistant used
+// became "what you type on" and "your favourite colour" in later chats; a 4B model does not obey "say who said it") ----
+
+// A request for made-up text. Its words, and the answer to it, say nothing about the user. Narrow on purpose: a miss only
+// costs a detail of that chat, a false hit only hides one exchange from the summary.
+const NOUNS = 'story|stories|poem|poetry|sonnet|haiku|joke|song|lyrics|limerick|fairy ?tale|fiction|dialogue|screenplay|novel|role-?play';
+const CREATIVE = new RegExp(`\\b(?:write|compose|draft|invent|make up|create|generate|tell me|give me)\\b[^.?!\\n]{0,60}?\\b(?:${NOUNS})\\b(?! points)|\\b(?:pretend|imagine|role-?play|let'?s play|act as if)\\b`, 'i');
+const CREATIVE_NOTE = '(I asked the assistant for creative writing: a story, poem, joke, example or role-play. What it wrote is made up and says nothing about me.)';
+
+// The messages with every such request (and the assistant's answer to it) replaced by one neutral note.
+export function withoutCreative(messages) {
+  const out = [];
+  let skipping = false;
+  for (const m of messages) {
+    if (m.role === 'user') {
+      skipping = typeof m.content === 'string' && CREATIVE.test(m.content);
+      out.push(skipping ? { ...m, content: CREATIVE_NOTE } : m);
+    } else if (!skipping) {
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+// Words that say what happened in a chat, not what it was about; they are not evidence for anything.
+const META = new Set(('user users assistant asked asks stated states wanted wants requested requests mentioned explained discussed described preferred decided confirmed corrected correct '
+  + 'noted agreed acknowledged recommended suggested offered provided gave said told answered replied responded also then there their they them this that these those with from into about '
+  + 'which what when where while would could should have been were will your yours very more most some much many other another only just like such than because after before during '
+  + 'does done make made need needs help please thanks thank sure here exchange discussion conversation chat task tasks further specific general question questions topic topics').split(' '));
+const stem = (w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w);
+const termsOf = (text) => new Set((String(text ?? '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+  .filter((w) => (w.length >= 4 || /\d/.test(w)) && !META.has(w)).map(stem));
+const SPLIT_BEFORE_ASSISTANT = /(,?\s+(?:and|but|while|whereas|then)\s+)(?=the assistant)/i;
+
+// A summary is written by a model from the whole chat. A clause about the USER that holds a word which only the ASSISTANT
+// used ("the user asked ... on the Colemak layout") is dropped; the user's own words are added instead.
+export function groundSummary(summary, messages) {
+  const chat = withoutCreative(messages).filter((m) => typeof m.content === 'string');
+  const said = termsOf(chat.filter((m) => m.role === 'user').map((m) => m.content).join('\n'));
+  const assistantOnly = new Set([...termsOf(chat.filter((m) => m.role === 'assistant').map((m) => m.content).join('\n'))].filter((t) => !said.has(t)));
+  let dropped = false;
+  const sentences = String(summary).split(/(?<=[.!?])\s+/).map((sentence) => {
+    const parts = sentence.split(SPLIT_BEFORE_ASSISTANT).filter((p, i) => i % 2 === 0); // clauses, without the joiners
+    const kept = parts.filter((p) => /\bassistant\b/i.test(p) || ![...termsOf(p)].some((t) => assistantOnly.has(t)));
+    if (kept.length === parts.length) return sentence;
+    dropped = true;
+    if (!kept.length) return '';
+    const text = kept.join(', ').trim().replace(/[.!?]+$/, '');
+    return `${text[0].toUpperCase()}${text.slice(1)}.`;
+  }).filter(Boolean);
+  if (!dropped) return summary;
+  const wrote = chat.filter((m) => m.role === 'user').slice(0, 3).map((m) => `"${m.content.trim().replace(/\s+/g, ' ').slice(0, 160)}"`);
+  return `${sentences.join(' ')} The user wrote: ${wrote.join(' / ')}`.trim();
+}
+
+export const extractPrompt = (name, messages, opts) => fillTemplate(promptText('memory/extract_facts.md'), { name, messages: transcript(withoutCreative(messages), opts) });
+export const episodePrompt = (name, messages, opts) => fillTemplate(promptText('memory/episode.md'), { name, messages: transcript(withoutCreative(messages), opts) });
 export const lessonPrompt = (name, record) => fillTemplate(promptText('memory/lesson.md'), { name, run: record });
 
 const parseJson = (content) => {

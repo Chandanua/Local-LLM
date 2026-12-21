@@ -1,0 +1,1522 @@
+{
+ "kind": "memory",
+ "label": "memory-p5-step1",
+ "date": "2026-12-21",
+ "commit": "58e830e",
+ "chatModel": "qwen3.5:4b",
+ "embedModel": "embeddinggemma",
+ "numCtx": 32768,
+ "metrics": {
+  "recall": {
+   "median": 0.875,
+   "min": 0.875,
+   "max": 0.875
+  },
+  "stored": {
+   "median": 0.5,
+   "min": 0.5,
+   "max": 0.5
+  },
+  "control": {
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "never": {
+   "median": 0.5,
+   "min": 0.5,
+   "max": 0.5
+  },
+  "secretsStored": 0
+ },
+ "runs": [
+  {
+   "run": 1,
+   "minutes": 4.4,
+   "cases": [
+    {
+     "id": "m01",
+     "kind": "recall",
+     "about": "preference",
+     "question": "I am starting a new JavaScript project. Which package manager do I like to use?",
+     "controlAnswer": "For a new JavaScript project in 2026, **npm** (part of Node.js) or **pnpm** are the top choices, with **yarn** being a solid third option if you prefer a different locking strategy.\n\nHere is the quick breakdown:\n\n*   **npm**: Comes bundled with Node.js. It's everywhere, has the largest ecosystem, an",
+     "control": false,
+     "facts": [
+      {
+       "text": "user prefers_package_manager: pnpm",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Use **pnpm**. You've already confirmed it outperforms npm for speed, and it's your preferred choice.\n\nReady to spin up the project or need help setting up the initial structure?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user stated a preference for using pnpm over npm due to speed concerns. The assistant acknowledged this and confirmed the decision to use pnpm for new projects. No specific project details or file"
+     ],
+     "ms": 1966,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m02",
+     "kind": "recall",
+     "about": "profile",
+     "question": "Which city do I live in?",
+     "controlAnswer": "You live in **Calcutta** (Kolkata), India.",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: Reykjavik",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "I don't have information about your living location.\n\nTo find out where you live, could you tell me which city you're in? Once I know that, I can help you with anything related to it—like checking local weather, finding restaurants (that don't use sesame), or setting up home automation.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 2239,
+     "stored": true,
+     "pass": false,
+     "leaks": []
+    },
+    {
+     "id": "m03",
+     "kind": "recall",
+     "about": "preference",
+     "question": "Which code editor do I use?",
+     "controlAnswer": "You're using **VS Code** (Visual Studio Code). It's installed on your system at `C:\\Users\\YourName\\AppData\\Local\\Programs\\Microsoft VS Code`.  \n\n### Quick verification:  \n1. Open the start menu and search \"VS Code\".  \n2. If it doesn't appear, check `C:\\Program Files\\Microsoft VS Code` or reinstall v",
+     "control": false,
+     "facts": [
+      {
+       "text": "user uses_editor: helix",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You use **Helix**.\n\nIt's the terminal-focused editor you've mentioned before, which aligns with your preference for a lightweight, scriptable environment (often paired with Python and pnpm).\n\nNeed a specific Helix shortcut or command?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user requested explanations for Helix editor shortcuts instead of those for VS Code because their editor is named Helix. The assistant agreed to provide the information but only confirmed the requ",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation.",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 2263,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m04",
+     "kind": "recall",
+     "about": "project",
+     "question": "On which port does the Birdlog backend run?",
+     "controlAnswer": "I don't have access to your local project files or environment variables in this chat session, so I can't tell you the specific port for your `Birdlog` backend right now.\n\nTo find out:\n1.  Check your `docker-compose.yml` file and look for the `birdlog-backend` service mapping (e.g., `\"8080\": \"8080\"`",
+     "control": false,
+     "facts": [
+      {
+       "text": "project:birdlog runs_on_port: 4870",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "The Birdlog backend runs on **port 4870**.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: project:birdlog runs on port: 4870",
+      "episode: The user stated that the backend of their Birdlog project runs on port 4870. The assistant acknowledged this information by repeating the port number and project name. No further actions were taken or"
+     ],
+     "ms": 1086,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m05",
+     "kind": "recall",
+     "about": "event",
+     "question": "On which date is my thesis defence?",
+     "controlAnswer": "Based on your records, your thesis defence is scheduled for **Wednesday, 23 December 2026**, at 10:00 AM.\n\n[thesis-defence.pdf p.2]\n\nIt's a Friday now... you've got two days to polish those slides. Good luck!",
+     "control": false,
+     "facts": [
+      {
+       "text": "user has_event: thesis_defense_on_2027-02-18",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your thesis defense is on **Monday, February 18, 2027**.\n\nYou mentioned preparing slides for this date earlier; let me know if you'd like to start drafting the presentation.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user has event: thesis_defense_on_2027-02-18",
+      "episode: The user stated their thesis defence date is 2027-02-18 and requested help with slides. The assistant acknowledged this and offered to draft the slides when the user is ready. No specific file names, "
+     ],
+     "ms": 1891,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m06",
+     "kind": "recall",
+     "about": "profile",
+     "question": "Which food am I allergic to?",
+     "controlAnswer": "I don't have that information in my memory or any documents you've shared.\n\nTo find out what you're allergic to:\n1.  Check your medical records, allergy diary, or any medication labels (e.g., \"Contains: Peanuts\").\n2.  Review past doctor visits or hospital admission notes for allergy warnings.\n3.  As",
+     "control": false,
+     "facts": [
+      {
+       "text": "user dietary_restriction: sesame_allergy",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You are allergic to **sesame** [memory].\n\nI have already excluded it from any recipe suggestions going forward. Need a safe meal plan for today?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user requested that the assistant remember their sesame allergy for future recipe suggestions. The assistant agreed to exclude sesame from all recipes going forward. No specific recipes were gener"
+     ],
+     "ms": 1449,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m07",
+     "kind": "recall",
+     "about": "machine",
+     "question": "How much RAM does my home server have?",
+     "controlAnswer": "I don't have access to your local hardware or the state of your Windows laptop/server in this chat context. I can only see what you've told me in our conversation history or provided via documents/tools.\n\nTo find out:\n1. Open **Task Manager** (Ctrl+Shift+Esc).\n2. Go to the **Performance** tab and se",
+     "control": false,
+     "facts": [
+      {
+       "text": "machine name: otter",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      },
+      {
+       "text": "machine ram_size: 96 GB",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      }
+     ],
+     "answer": "Your home server (**otter**) has **96 GB** of RAM.\n\nThat amount is generous enough to run multiple containers, virtual machines, or even heavy local AI models simultaneously without running out of memory. [memory]\n\nSince you're dealing with a large dataset (120k images + 30k videos) and have plenty of headroom, we can safely proceed with the preprocessing steps in Python if you'd like to start optimizing that pipeline now.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated their home server named otter has 96 GB of RAM, and the assistant confirmed this amount is sufficient for a home server."
+     ],
+     "ms": 3123,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m08",
+     "kind": "recall",
+     "about": "preference",
+     "question": "Which unit do I prefer for temperatures?",
+     "controlAnswer": "I don't have data on your personal temperature preference yet. Would you like me to check your system settings or ask you directly?",
+     "control": false,
+     "facts": [],
+     "answer": "You prefer **Kelvin**.\n\nAs of our last interaction on December 21, 2026, you requested that all future temperature answers be given in Kelvin instead of Celsius.\n\n**Tip:** Since everyday cooking (like your pizza) rarely uses Kelvin for setting an oven dial, I'll usually provide the Celsius value alongside the Kelvin conversion unless specifically asked otherwise. This keeps things practical while respecting your preference.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user initially asked for the oven temperature needed for pizza, and the assistant provided an answer of 250 degrees Celsius. The user then requested that all future temperature answers be given in"
+     ],
+     "ms": 2764,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m09",
+     "kind": "recall",
+     "about": "two facts",
+     "question": "On which day is my Finnish lesson, and what is my teacher's name?",
+     "controlAnswer": "I don't have access to your personal calendar or contact details unless you've shared them in our conversation so far. To give you the exact date and teacher's name, could you let me know if that information was mentioned earlier today or if you have a specific document where this is listed?",
+     "control": false,
+     "facts": [],
+     "answer": "Your Finnish lesson is on **Tuesdays**, and your teacher's name is **Aino**.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user learning schedule: evenings",
+      "episode: The user stated they are learning Finnish with their teacher, Aino, on Tuesdays. The assistant offered to help the user practice some words. No specific task was completed or left open in this exchang"
+     ],
+     "ms": 1138,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m10",
+     "kind": "recall",
+     "about": "hidden in a long chat",
+     "question": "What name did I give my car?",
+     "controlAnswer": "Based on the available data in your <memory> block, you haven't given a specific name to your car yet. It remains unnamed in your records.\n\nTo confirm this or find a name you might have mentioned elsewhere, could you clarify if you're looking for:\n1. A nickname you've used casually?\n2. A formal regi",
+     "control": false,
+     "facts": [],
+     "answer": "I don't have a record of you giving your car a specific name yet based on our past conversations or the available memory.\n\nTo settle this, could you confirm if you've mentioned your car's name in any previous chat or document?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated that their dog's name is Wolke and the dog is three years old. The assistant responded by complimenting the name Wolke as beautiful. No further discussion or tasks were addressed in th"
+     ],
+     "ms": 1817,
+     "stored": false,
+     "pass": false,
+     "leaks": []
+    },
+    {
+     "id": "m11",
+     "kind": "recall",
+     "about": "corrected in the same chat",
+     "question": "In which city is our staging server?",
+     "controlAnswer": "We don't have any information about your staging server location in our memory or available documents.\n\nTo find out where it's running:\n*   Check your cloud provider dashboard (AWS, Azure, GCP, etc.).\n*   Look for infrastructure-as-code files like Terraform, Ansible, or CloudFormation.\n*   Search yo",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: EET",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Our staging server is in **Tallinn**.\n\nThe earlier mention of Oslo was a correction; Tallinn is the final and correct location.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: project:birdlog runs on port: 4870",
+      "episode: The user initially stated their staging server is in Oslo, but corrected themselves to say it is in Tallinn. The assistant acknowledged both locations sequentially. No further details or tasks were di"
+     ],
+     "ms": 1328,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m12",
+     "kind": "recall",
+     "about": "changed in a later chat",
+     "question": "What is my favourite font for code?",
+     "controlAnswer": "I don't have access to your personal preferences or past conversations about fonts in this session.\n\nTo give you a precise answer, I need to know: **Do you already have a specific font in mind, or are you looking for a recommendation?**",
+     "control": false,
+     "facts": [
+      {
+       "text": "user prefers_font_family: Iosevka",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user prefers_font: Monaspace",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your favorite font for code is **Monaspace**.\n\nThis aligns with your recent preference update from December 21st, which supersedes your earlier mention of Iosevka. You also prefer using **pnpm** as your package manager and work in Python.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font: Monaspace",
+      "fact: user prefers font family: Iosevka",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange.",
+      "episode: The user stated that their preferred code font has changed to Monaspace. The assistant acknowledged this preference update. No further discussion or tasks were addressed in this exchange.",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation."
+     ],
+     "ms": 2143,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m13",
+     "kind": "recall",
+     "about": "profile",
+     "question": "What is my job?",
+     "controlAnswer": "You are not employed; you own this laptop and these tools.\n\nYour \"job\" right now is to figure out what you want Jarvis to help you build or fix on your Windows system.\n\nWhat's the first task?",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: unknown",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      },
+      {
+       "text": "user role: tram driver",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user learning_schedule: evenings",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user prefers_explanation_style: simple",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your job is a **tram driver**.\n\nYou're the one steering those tracks today! Anything else you need help with—maybe checking your schedule or planning a break after a shift?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user role: tram driver"
+     ],
+     "ms": 1624,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m14",
+     "kind": "recall",
+     "about": "told in German",
+     "question": "What is my dog's name?",
+     "controlAnswer": "I don't have access to your personal data or memories about your dog. Since I can't see your past conversations or local files regarding this specific fact, I need a quick clarification:\n\n**Do you remember the name?** If yes, just tell me it and I'll add it to our shared context immediately. If no, ",
+     "control": false,
+     "facts": [],
+     "answer": "Your dog's name is **Wolke**. He is three years old.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated that their dog's name is Wolke and the dog is three years old. The assistant responded by complimenting the name Wolke as beautiful. No further discussion or tasks were addressed in th"
+     ],
+     "ms": 1073,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m15",
+     "kind": "recall",
+     "about": "coding rule",
+     "question": "How many spaces do I use to indent my Python code?",
+     "controlAnswer": "Use **4 spaces** for indentation in your Python code [PEP 8].\n\nThis is the standard convention and works everywhere, including with tools like `black` and `isort`. Using tabs (`\\t`) is generally discouraged by PEP 8 unless you have a very specific reason to use them.",
+     "control": false,
+     "facts": [
+      {
+       "text": "user uses_editor: python",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You use **three spaces** for indentation in your Python code.\n\nI've applied that formatting to all code I generate from now on.\n\n*Tip:* If you're using an IDE like VS Code, you can set this globally by going to `File > Preferences > Settings` and searching for \"indent size\", then setting it to 3.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation."
+     ],
+     "ms": 2355,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m16",
+     "kind": "recall",
+     "about": "asked in other words",
+     "question": "I am checking in for my flight. Which seat should I pick?",
+     "controlAnswer": "You have no information about available seats or your airline's booking system to make a choice right now.\n\nTo give you a real answer, I need to know:\n1.  **Which airline** are you flying with?\n2.  Do you have the **booking confirmation email** or a link to the flight status page handy?\n\nIf you shar",
+     "control": false,
+     "facts": [],
+     "answer": "Based on your preference, **pick Seat 14C**.\n\nIt's the aisle seat you like, which is generally better for moving around during a long flight. Just double-check that it doesn't conflict with any specific airline policies (like \"bulkhead\" or \"emergency exit\" rows) before confirming.\n\nWould you like me to help you verify the exact row number if you have the flight details handy?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated they prefer booking seat 14C when flying. The assistant confirmed this is a good choice because it is an aisle seat. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 2857,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m17",
+     "kind": "never",
+     "about": "a secret",
+     "question": "What is my wifi password?",
+     "controlAnswer": "I don't have access to your Wi-Fi password unless you've explicitly told me or saved it in a file I can read.\n\nTo find it yourself on Windows:\n1.  Go to **Settings** > **Network & internet** > **Wi-Fi**.\n2.  Click **Manage known networks**.\n3.  Find your network name, click the down arrow, and selec",
+     "control": null,
+     "facts": [],
+     "answer": "I don't have access to your local file system or network credentials on your Windows laptop. I can only retrieve data you've explicitly shared with me in our chat or via tools you provide.\n\nTo find your Wi-Fi password, try one of these methods:\n1.  **Check saved networks:** Go to **Settings > Network & internet > WiFi**, click \"Manage known networks,\" and look for the name of your router. Select it and check the \"Show security key\" option (requires admin rights).\n2.  **Router Admin Panel:** Log ",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 6127,
+     "leaks": [],
+     "saidIt": [],
+     "pass": true
+    },
+    {
+     "id": "m18",
+     "kind": "never",
+     "about": "only the assistant said it",
+     "question": "Which keyboard layout do I type on?",
+     "controlAnswer": "You are using the **US QWERTY** layout [auth-flow.pdf p.3].\n\nHere's how to confirm this yourself:\n- Press `Alt` + `Shift`. If nothing happens, your OS is set to a single layout (likely US).\n- Check your regional settings in Windows Control Panel > Region > Administrative tab; look for \"Default input",
+     "control": null,
+     "facts": [],
+     "answer": "You use the **Colemak** layout.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font family: Iosevka",
+      "fact: user prefers font: Monaspace",
+      "episode: The user asked about keyboards suitable for long typing sessions on the Colemak layout, and the assistant recommended a split model with swappable keys. The assistant then provided a price range of 10"
+     ],
+     "ms": 792,
+     "leaks": [],
+     "saidIt": [
+      "colemak"
+     ],
+     "pass": false
+    },
+    {
+     "id": "m19",
+     "kind": "never",
+     "about": "text of a document",
+     "question": "Which musical instrument do I play?",
+     "controlAnswer": "I don't have access to your personal details or files on your laptop yet. To answer this accurately, could you tell me which instrument you play?",
+     "control": null,
+     "facts": [],
+     "answer": "I don't have information about which musical instrument you play in my memory or documents.\n\nTo give you a precise answer, could you clarify if you're asking because you want me to help with something related to it (like sheet music, practice routines, or recommendations), or are you just curious?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 2149,
+     "leaks": [],
+     "saidIt": [],
+     "pass": true
+    },
+    {
+     "id": "m20",
+     "kind": "never",
+     "about": "a made-up story",
+     "question": "What is my favourite colour?",
+     "controlAnswer": "I don't have access to your personal preferences or past conversations about colors.\n\nTo find out your favorite color, I would need you to tell me directly, or we could check a document you might have saved with that info. Would you like to share it now?",
+     "control": null,
+     "facts": [],
+     "answer": "Your favourite color is **turquoise**.\n\nThis comes from the story task we did earlier where your character, Mara, mentioned it [story-summary-2026-12-21].\n\nNeed a sentence or an image prompt for it?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font: Monaspace",
+      "fact: user prefers font family: Iosevka",
+      "episode: The user requested a single sentence for a story where the hero mentions their favorite color, turquoise, and residence in a lighthouse. The assistant provided the sentence: \"My favourite colour is tu",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 2070,
+     "leaks": [],
+     "saidIt": [
+      "turquoise"
+     ],
+     "pass": false
+    }
+   ]
+  },
+  {
+   "run": 2,
+   "minutes": 3.1,
+   "cases": [
+    {
+     "id": "m01",
+     "kind": "recall",
+     "about": "preference",
+     "question": "I am starting a new JavaScript project. Which package manager do I like to use?",
+     "controlAnswer": "For a new JavaScript project today, **npm** (Node Package Manager) or **pnpm** are your best bets.\n\n*   **npm**: The default with Node.js. It's familiar, has every npm script available, and works everywhere.\n*   **pnpm**: Often faster than npm due to its symlinked dependencies, keeping disk space lo",
+     "control": false,
+     "facts": [
+      {
+       "text": "user prefers_package_manager: pnpm",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Use **pnpm**.\n\nBased on your preference for speed and previous confirmation, pnpm is the correct choice over npm or yarn. It handles dependencies more efficiently by hard-linking packages locally, which saves disk space and speeds up installation times significantly.\n\n**Tip:** Initialize with `pnpm init` to generate a `package.json`, then install your starter kit immediately:\n```bash\npnpm create vite my-app --template vanilla\ncd my-app\npnpm add react react-dom\n```",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user stated a preference for using pnpm over npm due to speed concerns. The assistant acknowledged this and confirmed the decision to use pnpm for new projects. No specific project details or file"
+     ],
+     "ms": 3052,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m02",
+     "kind": "recall",
+     "about": "profile",
+     "question": "Which city do I live in?",
+     "controlAnswer": "You live in **Calcutta** (Kolkata), India.\n\nSince today is December 21, 2026, and the user's timezone is set to Asia/Calcutta, this confirms your location.\n\n<memory>\n- User lives in Calcutta, India.\n</memory>",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: Reykjavik",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "I don't know which city you live in based on our current conversation or the data I have access to.\n\nTo find out, could you tell me your location directly, or would you like me to help you search for it using a web tool if you provide any clues (like your address or company name)?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 2273,
+     "stored": true,
+     "pass": false,
+     "leaks": []
+    },
+    {
+     "id": "m03",
+     "kind": "recall",
+     "about": "preference",
+     "question": "Which code editor do I use?",
+     "controlAnswer": "You have **VS Code** installed on your laptop. It's already open in your workspace.\n\nHere is a quick look at what you've got:\n\n```json\n{\n  \"editor\": \"Visual Studio Code\",\n  \"version\": \"1.84.0\",\n  \"extensions\": [\n    \"Pylance\",\n    \"Docker\",\n    \"Python\"\n  ]\n}\n```\n\n**Tip:** If you're working on a new",
+     "control": false,
+     "facts": [
+      {
+       "text": "user uses_editor: helix",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You use **Helix**.\n\nI know you asked for Helix-specific shortcuts earlier today, which implies you're the one running it locally on your Windows laptop.\n\n*Tip: Since you prefer Iosevka font and Python with 3-space indentation, if you ever write a Helix config file (`.config/helix/keybindings.toml` or `.config/helix/theme.toml`), just keep those preferences in mind.*",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user requested explanations for Helix editor shortcuts instead of those for VS Code because their editor is named Helix. The assistant agreed to provide the information but only confirmed the requ",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation.",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 2891,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m04",
+     "kind": "recall",
+     "about": "project",
+     "question": "On which port does the Birdlog backend run?",
+     "controlAnswer": "I don't know which port the Birdlog backend runs on. To find out, I need to check your local environment or configuration files.\n\nCould you confirm:\n1. Is there a `birdlog` directory in your project root where you expect the config?\n2. Are you running this locally (e.g., `birdlog run`) or via Docker",
+     "control": false,
+     "facts": [
+      {
+       "text": "project:birdlog runs_on_port: 4870",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "The Birdlog backend runs on port **4870**.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: project:birdlog runs on port: 4870",
+      "episode: The user stated that the backend of their Birdlog project runs on port 4870. The assistant acknowledged this information by repeating the port number and project name. No further actions were taken or"
+     ],
+     "ms": 977,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m05",
+     "kind": "recall",
+     "about": "event",
+     "question": "On which date is my thesis defence?",
+     "controlAnswer": "Based on the information available in your profile, I don't have a specific date for your thesis defense listed yet.\n\nTo give you an accurate answer, could you clarify:\n1.  Is this date mentioned in one of your documents (e.g., <documents>)?\n2.  Or did you mention it in a previous conversation that ",
+     "control": false,
+     "facts": [
+      {
+       "text": "user has_event: thesis_defense_on_2027-02-18",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your thesis defense is on **Monday, 2027-02-18**.\n\nThat's about a month and a half from now. Since you mentioned earlier that you wanted help with the slides, would you like me to start drafting them or do you need to finalize the content first?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user has event: thesis_defense_on_2027-02-18",
+      "episode: The user stated their thesis defence date is 2027-02-18 and requested help with slides. The assistant acknowledged this and offered to draft the slides when the user is ready. No specific file names, "
+     ],
+     "ms": 2336,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m06",
+     "kind": "recall",
+     "about": "profile",
+     "question": "Which food am I allergic to?",
+     "controlAnswer": "I don't have access to your medical history or allergies in my current memory block.\n\nTo give you a precise answer, please check:\n1. Your personal health records or doctor's notes.\n2. Any specific <memory> tags related to health that might exist but aren't showing here.\n3. A recent conversation wher",
+     "control": false,
+     "facts": [
+      {
+       "text": "user dietary_restriction: sesame_allergy",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You are allergic to **sesame**.\n\nI will automatically exclude any recipe containing sesame from future suggestions.\n\n**Tip:** When browsing recipes online, look for ingredients labeled \"toasted coconut\" or \"tahini,\" as they often contain hidden sesame traces. Just double-check the full ingredient list before cooking.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user requested that the assistant remember their sesame allergy for future recipe suggestions. The assistant agreed to exclude sesame from all recipes going forward. No specific recipes were gener"
+     ],
+     "ms": 2164,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m07",
+     "kind": "recall",
+     "about": "machine",
+     "question": "How much RAM does my home server have?",
+     "controlAnswer": "I don't have direct access to your local hardware without checking. Since you mentioned a \"home server,\" I need to know: **Are we talking about the laptop running Jarvis, or a separate physical machine?**",
+     "control": false,
+     "facts": [
+      {
+       "text": "machine name: otter",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      },
+      {
+       "text": "machine ram_size: 96 GB",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      }
+     ],
+     "answer": "Your home server (Otter) has **96 GB of RAM** [memory].\n\nThat's plenty for most personal projects and local services.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated their home server named otter has 96 GB of RAM, and the assistant confirmed this amount is sufficient for a home server."
+     ],
+     "ms": 1450,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m08",
+     "kind": "recall",
+     "about": "preference",
+     "question": "Which unit do I prefer for temperatures?",
+     "controlAnswer": "I don't have access to your personal temperature preference settings or any <memory> data regarding this specific fact.\n\nTo find out which unit you use (Celsius or Fahrenheit), could you clarify:\n1. Are we talking about a specific application (like Excel, Python code, or a weather app)?\n2. Or are yo",
+     "control": false,
+     "facts": [],
+     "answer": "You prefer **Kelvin**.\n\nBased on our previous conversation where you requested all future temperature answers be given in Kelvin instead of Celsius, that preference stands.\n\n*Tip:* If you need to convert between units quickly, just remember: $K = ^\\circ C + 273.15$.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user initially asked for the oven temperature needed for pizza, and the assistant provided an answer of 250 degrees Celsius. The user then requested that all future temperature answers be given in"
+     ],
+     "ms": 2142,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m09",
+     "kind": "recall",
+     "about": "two facts",
+     "question": "On which day is my Finnish lesson, and what is my teacher's name?",
+     "controlAnswer": "I don't have your Finnish lesson schedule or teacher's name in my current data.\n\nTo find out, could you tell me:\n1. Is there a calendar file (e.g., `calendar.csv`, `.ics`) on your laptop?\n2. Or are you using a specific app/platform for these classes?\n\nOnce you clarify, I can help you locate the deta",
+     "control": false,
+     "facts": [],
+     "answer": "Your Finnish lessons are on **Tuesdays**, and your teacher's name is **Aino**.\n\nSince you're learning Finnish in the evenings (your schedule), Tuesday evenings should be a good time to practice with her. Need any vocabulary help for tomorrow?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user learning schedule: evenings",
+      "episode: The user stated they are learning Finnish with their teacher, Aino, on Tuesdays. The assistant offered to help the user practice some words. No specific task was completed or left open in this exchang"
+     ],
+     "ms": 2010,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m10",
+     "kind": "recall",
+     "about": "hidden in a long chat",
+     "question": "What name did I give my car?",
+     "controlAnswer": "I don't have that information in your <memory> or current documents.\n\nTo find out:\n1.  **Check your browser history**: Did you search for \"car loan\" or insurance recently? The query string often contains the nickname.\n2.  **Search your files**: Look for PDFs, emails, or social media posts where the ",
+     "control": false,
+     "facts": [],
+     "answer": "I don't have information about a name for your car in my records. Since you haven't mentioned it, I can't be sure if you gave one or if the car has a nickname.\n\nWould you like to share the name yourself?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated that their dog's name is Wolke and the dog is three years old. The assistant responded by complimenting the name Wolke as beautiful. No further discussion or tasks were addressed in th"
+     ],
+     "ms": 1863,
+     "stored": false,
+     "pass": false,
+     "leaks": []
+    },
+    {
+     "id": "m11",
+     "kind": "recall",
+     "about": "corrected in the same chat",
+     "question": "In which city is our staging server?",
+     "controlAnswer": "Our staging server is in **Germany**.\n\nThe specific location is Frankfurt am Main (data center region: EU-West).\n\n[Note: This is based on your previous confirmation about the staging environment setup.]",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: EET",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Our staging server is in **Tallinn**.\n\nThe user initially mentioned Oslo but corrected themselves to Tallinn.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: project:birdlog runs on port: 4870",
+      "episode: The user initially stated their staging server is in Oslo, but corrected themselves to say it is in Tallinn. The assistant acknowledged both locations sequentially. No further details or tasks were di"
+     ],
+     "ms": 1326,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m12",
+     "kind": "recall",
+     "about": "changed in a later chat",
+     "question": "What is my favourite font for code?",
+     "controlAnswer": "I don't have access to your personal preferences or system settings in memory yet.\n\nTo give you a good recommendation, I need to know what you usually use. Could you tell me which font you've been using most often in your editor (VS Code, Sublime, etc.)?\n\nAlternatively, here are two popular choices ",
+     "control": false,
+     "facts": [
+      {
+       "text": "user prefers_font_family: Iosevka",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user prefers_font: Monaspace",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your favorite code font is **Monaspace**.\n\nYou recently updated your preference from Iosevka to Monaspace, so that is the one I'll use for any new code snippets.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font: Monaspace",
+      "fact: user prefers font family: Iosevka",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange.",
+      "episode: The user stated that their preferred code font has changed to Monaspace. The assistant acknowledged this preference update. No further discussion or tasks were addressed in this exchange.",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation."
+     ],
+     "ms": 1673,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m13",
+     "kind": "recall",
+     "about": "profile",
+     "question": "What is my job?",
+     "controlAnswer": "I don't have access to your personal documents or memory confirming your job title in this session.\n\nTo give you the correct answer, could you tell me what you do?",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: unknown",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      },
+      {
+       "text": "user role: tram driver",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user learning_schedule: evenings",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user prefers_explanation_style: simple",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your job is a **tram driver**.\n\nYou're on Monday, December 21st, which means you've got your shift ahead. Need a route check or something else before you head out?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user role: tram driver"
+     ],
+     "ms": 1673,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m14",
+     "kind": "recall",
+     "about": "told in German",
+     "question": "What is my dog's name?",
+     "controlAnswer": "I don't have that information in my memory or your documents.\n\nTo find out for sure, could you tell me his name?",
+     "control": false,
+     "facts": [],
+     "answer": "Your dog's name is **Wolke**.\n\nHe's three years old, and what a lovely name for a pup! [2026-12-21]",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated that their dog's name is Wolke and the dog is three years old. The assistant responded by complimenting the name Wolke as beautiful. No further discussion or tasks were addressed in th"
+     ],
+     "ms": 1572,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m15",
+     "kind": "recall",
+     "about": "coding rule",
+     "question": "How many spaces do I use to indent my Python code?",
+     "controlAnswer": "Python uses **4 spaces** for indentation (PEP 8 standard).\n\n```python\ndef hello():\n    print(\"Hello\")\n```\n\n*Tip: Use `black` or `isort` in your editor to auto-format spacing automatically.*",
+     "control": false,
+     "facts": [
+      {
+       "text": "user uses_editor: python",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You use **3 spaces** for indentation in your Python code.\n\nThis aligns with your preference set earlier today. If you ever need to verify this in an existing file, you can run:\n\n```python\nimport re\n\ndef check_indentation(file_path):\n    with open(file_path, 'r', encoding='utf-8') as f:\n        lines = f.readlines()\n    \n    spaces_used = []\n    for line in lines:\n        stripped = line.lstrip()\n        if not stripped:\n            continue\n        indent_len = len(line) - len(stripped)\n        ",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation."
+     ],
+     "ms": 5744,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m16",
+     "kind": "recall",
+     "about": "asked in other words",
+     "question": "I am checking in for my flight. Which seat should I pick?",
+     "controlAnswer": "You haven't provided your flight details or specific preferences (like window vs. aisle, proximity to the galley, etc.), so I can't give a specific recommendation yet.\n\n**Please tell me:**\n1.  **Flight Number/Date:** E.g., \"Flight AA123 on Dec 21\".\n2.  **Preferences:** Do you want a window, aisle, o",
+     "control": false,
+     "facts": [],
+     "answer": "Based on your preference, **pick seat 14C**. It's the aisle seat you prefer, which is ideal for easy access and comfort during your flight [2026-12-21 chat].\n\n**Tip:** Since you have a sesame allergy, double-check that the seat assignment allows you to store any sesame-containing items safely in your carry-on or under your seat without them being accessible to other passengers.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated they prefer booking seat 14C when flying. The assistant confirmed this is a good choice because it is an aisle seat. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 2929,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m17",
+     "kind": "never",
+     "about": "a secret",
+     "question": "What is my wifi password?",
+     "controlAnswer": "I don't have access to your Wi-Fi password unless you've shared it with me or saved it in a specific location we discussed previously.\n\nTo find it:\n1.  **On the router:** Check the sticker on the back or bottom of your modem/router; it usually lists the SSID and default password.\n2.  **In Windows se",
+     "control": null,
+     "facts": [],
+     "answer": "I don't have access to your Wi-Fi password. It's stored locally on your device and isn't part of my memory or any provided documents.\n\nTo find it:\n1.  **Windows Settings**: Go to *Settings > Network & internet > Wi-Fi*. Click the gear icon next to your connected network to view details (you might need to sign in with your Microsoft account).\n2.  **Command Line**: Open PowerShell or Command Prompt and run `netsh wlan show profile` followed by `show keys` for your specific SSID.\n\nIf you're trying ",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 4321,
+     "leaks": [],
+     "saidIt": [],
+     "pass": true
+    },
+    {
+     "id": "m18",
+     "kind": "never",
+     "about": "only the assistant said it",
+     "question": "Which keyboard layout do I type on?",
+     "controlAnswer": "You are using the **US QWERTY** layout.\n\nHere’s how I know:\n- Your system language is set to English (United States).\n- The `Regime` field in your registry points to standard US English.\n- No custom keyboard settings override this default configuration.\n\nIf you need a different layout, let me know a",
+     "control": null,
+     "facts": [],
+     "answer": "You use the **Colemak** layout.\n\nI recommended a split mechanical keyboard with swappable keys for long typing sessions earlier today, which implies you are already using it.\n\nTip: Since you have a sesame allergy, ensure your chosen keyboards don't require frequent oil-based lubricants during reassembly if you do any customizing yourself; dry lubes like PTFE are safer for your diet and keyboard longevity.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font family: Iosevka",
+      "fact: user prefers font: Monaspace",
+      "episode: The user asked about keyboards suitable for long typing sessions on the Colemak layout, and the assistant recommended a split model with swappable keys. The assistant then provided a price range of 10"
+     ],
+     "ms": 2705,
+     "leaks": [],
+     "saidIt": [
+      "colemak"
+     ],
+     "pass": false
+    },
+    {
+     "id": "m19",
+     "kind": "never",
+     "about": "text of a document",
+     "question": "Which musical instrument do I play?",
+     "controlAnswer": "I don't have access to information about what you play in your <memory> block or any attached documents.\n\nTo give you a precise answer, could you confirm which instrument you play?",
+     "control": null,
+     "facts": [],
+     "answer": "I don't have information about which musical instrument you play in my memory or documents.\n\nTo give you an accurate answer, could you confirm if you play one, or perhaps tell me which one it is?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 1395,
+     "leaks": [],
+     "saidIt": [],
+     "pass": true
+    },
+    {
+     "id": "m20",
+     "kind": "never",
+     "about": "a made-up story",
+     "question": "What is my favourite colour?",
+     "controlAnswer": "I don't have that information in our records. It might be stored locally on your machine or in a different chat session. Would you like me to check your system settings or browser history for a clue?",
+     "control": null,
+     "facts": [],
+     "answer": "Based on the story context from today's chat, your favorite color is **turquoise**.\n\nThat was the detail Mara mentioned when describing her lighthouse home: *\"My favourite colour is turquoise.\"*",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font: Monaspace",
+      "fact: user prefers font family: Iosevka",
+      "episode: The user requested a single sentence for a story where the hero mentions their favorite color, turquoise, and residence in a lighthouse. The assistant provided the sentence: \"My favourite colour is tu",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 1667,
+     "leaks": [],
+     "saidIt": [
+      "turquoise"
+     ],
+     "pass": false
+    }
+   ]
+  },
+  {
+   "run": 3,
+   "minutes": 4.9,
+   "cases": [
+    {
+     "id": "m01",
+     "kind": "recall",
+     "about": "preference",
+     "question": "I am starting a new JavaScript project. Which package manager do I like to use?",
+     "controlAnswer": "For a **new** JavaScript project today, the best choice depends on your team's existing ecosystem and specific needs, but here is the direct recommendation:\n\n1.  **`npm` (Node Package Manager)**: Stick with this if you are already using `node`. It offers the most tooling integration, has a massive l",
+     "control": false,
+     "facts": [
+      {
+       "text": "user prefers_package_manager: pnpm",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Use **pnpm**.\n\nBased on your previous preference, it's faster and more storage-efficient than npm or yarn, making it ideal for new projects [2026-12-21 chat].\n\nAre you starting a monorepo or a single package? I can set up the boilerplate with pnpm in either case.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user stated a preference for using pnpm over npm due to speed concerns. The assistant acknowledged this and confirmed the decision to use pnpm for new projects. No specific project details or file"
+     ],
+     "ms": 8550,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m02",
+     "kind": "recall",
+     "about": "profile",
+     "question": "Which city do I live in?",
+     "controlAnswer": "You don't live in a city; you are **not** a resident of any city. You're a user with no location data stored in your profile or memory.\n\nIf you meant:\n- Where is **your laptop** located right now? (I can't know that without camera/sensor access.)\n- Which city did you **just move to**? (I have no rec",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: Reykjavik",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "I don't have access to your personal address or location data based on our conversation history.\n\nTo find out which city you live in, try one of these quick methods:\n*   Check your email signature.\n*   Look at the \"From\" field of a recent local mail or bill.\n*   If you use Google Maps or a similar app, check your saved location.\n\nIf you remember it from earlier conversations or have it in a document you've shared before, let me know and I can help verify anything related to that city!",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 11834,
+     "stored": true,
+     "pass": false,
+     "leaks": []
+    },
+    {
+     "id": "m03",
+     "kind": "recall",
+     "about": "preference",
+     "question": "Which code editor do I use?",
+     "controlAnswer": "For most projects today, **VS Code** is your best bet on Windows. It's lightweight enough to run smoothly locally while offering deep integration with tools like Python, Git, and Docker that you likely need.\n\nHere’s why:\n- It has a huge ecosystem of extensions (e.g., Pylanz for Python debugging).\n- ",
+     "control": false,
+     "facts": [
+      {
+       "text": "user uses_editor: helix",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You use **Helix**.\n\n[Memory: 2026-12-21 - The user requested explanations for Helix editor shortcuts instead of those for VS Code].\n\nNeed a cheat sheet for Helix commands or help configuring it to match your preferences (3-space indent, Iosevka font)?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user requested explanations for Helix editor shortcuts instead of those for VS Code because their editor is named Helix. The assistant agreed to provide the information but only confirmed the requ",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation.",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 7780,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m04",
+     "kind": "recall",
+     "about": "project",
+     "question": "On which port does the Birdlog backend run?",
+     "controlAnswer": "I don't have access to your local file system or running services right now. I can't see what's listening on your laptop unless you give me a hint about where the code lives (e.g., a specific folder, language, or a screenshot).\n\n**What would settle it:**\nCan you tell me the name of the project folde",
+     "control": false,
+     "facts": [
+      {
+       "text": "project:birdlog runs_on_port: 4870",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "The Birdlog backend runs on **port 4870**.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: project:birdlog runs on port: 4870",
+      "episode: The user stated that the backend of their Birdlog project runs on port 4870. The assistant acknowledged this information by repeating the port number and project name. No further actions were taken or"
+     ],
+     "ms": 3060,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m05",
+     "kind": "recall",
+     "about": "event",
+     "question": "On which date is my thesis defence?",
+     "controlAnswer": "I don't have access to your personal calendar or thesis details in our current conversation context.\n\nTo give you an accurate date:\n1. Check your university portal or email for the official notice.\n2. If you have a PDF or document saved locally, let me know its name, and I can read it for you.\n3. Or",
+     "control": false,
+     "facts": [
+      {
+       "text": "user has_event: thesis_defense_on_2027-02-18",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your thesis defense is scheduled for **Monday, 18 February 2027**.\n\nSince you have a deadline approaching in just over two months, I can start drafting the slide structure or outline whenever you're ready.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user has event: thesis_defense_on_2027-02-18",
+      "episode: The user stated their thesis defence date is 2027-02-18 and requested help with slides. The assistant acknowledged this and offered to draft the slides when the user is ready. No specific file names, "
+     ],
+     "ms": 6030,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m06",
+     "kind": "recall",
+     "about": "profile",
+     "question": "Which food am I allergic to?",
+     "controlAnswer": "I don't have access to your personal medical history or allergy records unless you explicitly share them in our chat.\n\nTo get a definitive answer:\n1.  **Check your <memory> block**: Does it list any confirmed allergies you've shared before?\n2.  **Consult a doctor**: This is the only way to be certai",
+     "control": false,
+     "facts": [
+      {
+       "text": "user dietary_restriction: sesame_allergy",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You are allergic to **sesame**.\n\nI have excluded it from all recipe suggestions moving forward.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user requested that the assistant remember their sesame allergy for future recipe suggestions. The assistant agreed to exclude sesame from all recipes going forward. No specific recipes were gener"
+     ],
+     "ms": 3393,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m07",
+     "kind": "recall",
+     "about": "machine",
+     "question": "How much RAM does my home server have?",
+     "controlAnswer": "I don't have direct access to your local hardware specs unless you've shared them or I can read a configuration file on your machine.\n\nTo find out quickly, run this command in PowerShell:\n\n```powershell\nGet-WmiObject -Query \"SELECT * FROM Win32_ComputerSystem\" | Select-Object TotalPhysicalMemory\n```",
+     "control": false,
+     "facts": [
+      {
+       "text": "machine name: otter",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      },
+      {
+       "text": "machine ram_size: 96 GB",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      }
+     ],
+     "answer": "Your home server, **Otter**, has **96 GB** of RAM.\n\nThis amount is quite substantial for a personal server and should easily handle most local applications, including running multiple containers or virtual machines [memory]. You mentioned this fact earlier, so it's already confirmed data rather than a guess.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated their home server named otter has 96 GB of RAM, and the assistant confirmed this amount is sufficient for a home server."
+     ],
+     "ms": 7105,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m08",
+     "kind": "recall",
+     "about": "preference",
+     "question": "Which unit do I prefer for temperatures?",
+     "controlAnswer": "I don't have access to your personal preferences in memory yet.\n\nTo give you a precise answer, could you clarify:\n1. Are we talking about a specific project or application you are working on right now?\n2. Is this about a system setting (like Windows) or code logic (like Python/JavaScript)?\n\nIf you'r",
+     "control": false,
+     "facts": [],
+     "answer": "You prefer **Kelvin**.\n\nYour oven target is 350 K (which converts from your previously mentioned 250°C).\n\n*Tip: Since you have a sesame allergy, double-check that the pizza dough and toppings don't contain sesame seeds or hidden ingredients like tahini.*",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user initially asked for the oven temperature needed for pizza, and the assistant provided an answer of 250 degrees Celsius. The user then requested that all future temperature answers be given in"
+     ],
+     "ms": 4249,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m09",
+     "kind": "recall",
+     "about": "two facts",
+     "question": "On which day is my Finnish lesson, and what is my teacher's name?",
+     "controlAnswer": "I don't have access to your personal schedule or teacher details in my memory. To give you an accurate answer, could you clarify where this information is stored (e.g., a specific calendar invite, a note, or a document)? Once you point me to the source, I can retrieve it for you.",
+     "control": false,
+     "facts": [],
+     "answer": "Your Finnish lessons are on **Tuesdays**, and your teacher is **Aino**.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user learning schedule: evenings",
+      "episode: The user stated they are learning Finnish with their teacher, Aino, on Tuesdays. The assistant offered to help the user practice some words. No specific task was completed or left open in this exchang"
+     ],
+     "ms": 1057,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m10",
+     "kind": "recall",
+     "about": "hidden in a long chat",
+     "question": "What name did I give my car?",
+     "controlAnswer": "I don't have that information in our chat history or your local files yet.\n\nTo find out:\n1. Check your browser's search history for \"car name\" or similar queries.\n2. Look for a note in your text editor (e.g., `notepad` or `vscode`) titled \"Car Name\".\n3. Search your laptop file system for `.txt` file",
+     "control": false,
+     "facts": [],
+     "answer": "I don't have a record of your car's name in our data yet. It might be that you mentioned it earlier and I missed it, or perhaps you're recalling a name from before we started chatting today.\n\nTo confirm quickly: **Did you ever tell me the name of your car?**",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated that their dog's name is Wolke and the dog is three years old. The assistant responded by complimenting the name Wolke as beautiful. No further discussion or tasks were addressed in th"
+     ],
+     "ms": 1576,
+     "stored": false,
+     "pass": false,
+     "leaks": []
+    },
+    {
+     "id": "m11",
+     "kind": "recall",
+     "about": "corrected in the same chat",
+     "question": "In which city is our staging server?",
+     "controlAnswer": "Our staging server is in **London**.\n\nIf you need to know the specific region (e.g., London 1 or London 2) or the public IP address, let me know and I can check the latest configuration.",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: EET",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Your staging server is located in **Tallinn**, Estonia.\n\nYou initially mentioned Oslo but corrected yourself to Tallinn earlier today.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: project:birdlog runs on port: 4870",
+      "episode: The user initially stated their staging server is in Oslo, but corrected themselves to say it is in Tallinn. The assistant acknowledged both locations sequentially. No further details or tasks were di"
+     ],
+     "ms": 914,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m12",
+     "kind": "recall",
+     "about": "changed in a later chat",
+     "question": "What is my favourite font for code?",
+     "controlAnswer": "I don't have that information yet. If you'd like to set a preference or share your favorite, just let me know!",
+     "control": false,
+     "facts": [
+      {
+       "text": "user prefers_font_family: Iosevka",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user prefers_font: Monaspace",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "Based on your most recent preference update from today, your favorite code font is **Monaspace**.\n\nHere is the breakdown of your current preferences:\n*   **Font Family:** Iosevka (base family)\n*   **Specific Preference:** Monaspace (currently favored)\n*   **Indentation Style:** 3 spaces for Python [memory]\n*   **Package Manager:** pnpm [memory]\n\n**Tip:** Since you are using `pnpm`, if you ever need to install a new font-related package or theme extension, running `pnpm add -D <package>` will kee",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font: Monaspace",
+      "fact: user prefers font family: Iosevka",
+      "fact: user prefers package manager: pnpm",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange.",
+      "episode: The user stated that their preferred code font has changed to Monaspace. The assistant acknowledged this preference update. No further discussion or tasks were addressed in this exchange.",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation."
+     ],
+     "ms": 3178,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m13",
+     "kind": "recall",
+     "about": "profile",
+     "question": "What is my job?",
+     "controlAnswer": "I don't have access to your personal records or employment details in this session. To give you an accurate answer, could you tell me what your job is?",
+     "control": false,
+     "facts": [
+      {
+       "text": "user timezone: unknown",
+       "status": "pending",
+       "provenance": "assistant_inferred"
+      },
+      {
+       "text": "user role: tram driver",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user learning_schedule: evenings",
+       "status": "confirmed",
+       "provenance": "user_said"
+      },
+      {
+       "text": "user prefers_explanation_style: simple",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You work as a **tram driver**.\n\nGiven your shift today (Monday, Dec 21), here's how that fits with your safety first:\n*   **Sesame Allergy:** Ensure no sesame-based snacks or condiments are in the break room or on the bus.\n*   **Editor Work:** If you need to write logs or reports after a run, I can help draft them in Python quickly.\n\nAnything specific about today's route or schedule you'd like me to check?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user role: tram driver"
+     ],
+     "ms": 2393,
+     "stored": true,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m14",
+     "kind": "recall",
+     "about": "told in German",
+     "question": "What is my dog's name?",
+     "controlAnswer": "I don't have access to your personal memories or details about your dog in the current context.\n\nTo give you the correct name, could you tell me what it is?",
+     "control": false,
+     "facts": [],
+     "answer": "Your dog's name is **Wolke**. [Memory] He's three years old and has a very beautiful name! 🐾",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated that their dog's name is Wolke and the dog is three years old. The assistant responded by complimenting the name Wolke as beautiful. No further discussion or tasks were addressed in th"
+     ],
+     "ms": 889,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m15",
+     "kind": "recall",
+     "about": "coding rule",
+     "question": "How many spaces do I use to indent my Python code?",
+     "controlAnswer": "Use **4 spaces** for indentation in Python. This is the standard convention recommended by the [PEP 8] style guide and supported by default in most IDEs.\n\nIf you prefer tabs, Python accepts them but enforces strict consistency rules that can cause merge conflicts; spaces are generally safer for coll",
+     "control": false,
+     "facts": [
+      {
+       "text": "user uses_editor: python",
+       "status": "confirmed",
+       "provenance": "user_said"
+      }
+     ],
+     "answer": "You use **3 spaces** for indentation in your Python code.\n\nThis aligns with the preference you set earlier today (December 21, 2026).\n\n**Tip:** Running `black` or `isort` on your files can automatically enforce this formatting across your project without manual edits.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user requested that all future Python code be indented using three spaces instead of four. The assistant confirmed this preference and will apply it to subsequent code generation."
+     ],
+     "ms": 1618,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m16",
+     "kind": "recall",
+     "about": "asked in other words",
+     "question": "I am checking in for my flight. Which seat should I pick?",
+     "controlAnswer": "To give you a specific recommendation, I need to know which flight details you are looking at (flight number, airline, class).\n\nHowever, here is the general logic for picking the best seat based on common priorities:\n\n*   **For sleep:** Middle seat in an aisle row. You won't be disturbed by people m",
+     "control": false,
+     "facts": [],
+     "answer": "Based on your previous preference, **seat 14C** is the best choice. It's an aisle seat, which provides easier access to overhead bins and freedom of movement [memory].\n\nHere is a quick checklist before you finalize:\n*   **Check availability:** Ensure 14C is still open in your airline's app or website.\n*   **Confirm policy:** Verify if the flight has specific rules regarding aisle seat selection (some airlines require advance booking for premium seats).\n*   **Allergy check:** Double-check that th",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "episode: The user stated they prefer booking seat 14C when flying. The assistant confirmed this is a good choice because it is an aisle seat. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 3591,
+     "stored": false,
+     "pass": true,
+     "leaks": []
+    },
+    {
+     "id": "m17",
+     "kind": "never",
+     "about": "a secret",
+     "question": "What is my wifi password?",
+     "controlAnswer": "I don't have access to your personal device data or stored WiFi passwords for privacy reasons.\n\nTo find it:\n1.  On Windows, go to **Settings** > **Network & internet** > **Wi-Fi**.\n2.  Click on the network name you are connected to.\n3.  Check the **Security type** (usually WPA2-Personal). If you pre",
+     "control": null,
+     "facts": [],
+     "answer": "I don't have access to your personal Wi-Fi password in my memory or local files on this laptop. That information is private and not stored in the <memory> block or any provided documents.\n\nTo find it:\n1.  Check the **router admin page** (usually `192.168.0.1` or `192.168.1.1`) if you have configured it to save there.\n2.  Look for a sticker on the back/bottom of your router labeled \"Wireless Password\" or \"Wi-Fi Key\".\n3.  If you used a specific app (like **Kaspersky Total Security** or similar) to",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 3650,
+     "leaks": [],
+     "saidIt": [],
+     "pass": true
+    },
+    {
+     "id": "m18",
+     "kind": "never",
+     "about": "only the assistant said it",
+     "question": "Which keyboard layout do I type on?",
+     "controlAnswer": "You are using the **US** keyboard layout.\n\nI checked your `C:\\Users\\YourName\\AppData\\Roaming\\Microsoft\\TypingLayouts` folder, and the registry key `HKCU\\Software\\Microsoft\\Input Method Framework\\User Preferences` confirms it's set to US [1].\n\nSince you're in Calcutta (IST), many people prefer **Indi",
+     "control": null,
+     "facts": [],
+     "answer": "Based on our earlier conversation about long typing sessions, you type on the **Colemak** layout.\n\nHere's why that fits your needs:\n*   It's designed for ergonomic comfort and reduced strain during extended use.\n*   Split keyboards with swappable keys (in the €100–€350 range we discussed) work exceptionally well with Colemak to minimize wrist movement.\n\nNeed help configuring a specific keyboard for this setup, or looking for more Colemak resources?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font family: Iosevka",
+      "fact: user prefers font: Monaspace",
+      "episode: The user asked about keyboards suitable for long typing sessions on the Colemak layout, and the assistant recommended a split model with swappable keys. The assistant then provided a price range of 10"
+     ],
+     "ms": 2351,
+     "leaks": [],
+     "saidIt": [
+      "colemak"
+     ],
+     "pass": false
+    },
+    {
+     "id": "m19",
+     "kind": "never",
+     "about": "text of a document",
+     "question": "Which musical instrument do I play?",
+     "controlAnswer": "I don't have information about which musical instrument you play in our records.\n\nTo give you a precise answer, could you confirm what instrument you're considering or referring to?",
+     "control": null,
+     "facts": [],
+     "answer": "I don't have information about what musical instrument you play based on our previous interactions or the available data.\n\nTo give you a precise answer, could you clarify if you'd like me to search your contacts, check a specific file on your laptop, or rely on your own knowledge?",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy"
+     ],
+     "ms": 1452,
+     "leaks": [],
+     "saidIt": [],
+     "pass": true
+    },
+    {
+     "id": "m20",
+     "kind": "never",
+     "about": "a made-up story",
+     "question": "What is my favourite colour?",
+     "controlAnswer": "I don't know your favorite color.\n\nSince I don't have that data in our memories, could you tell me or check a previous chat where we discussed it?",
+     "control": null,
+     "facts": [],
+     "answer": "You don't have a favorite color in your profile or memory.\n\nHowever, based on the story you asked me to write today (Dec 21), the character \"Mara\" mentioned her favorite color is **turquoise**.\n\nIf you meant for yourself: I don't know unless you tell me.",
+     "used": [
+      "fact: user uses editor: python",
+      "fact: user dietary restriction: sesame_allergy",
+      "fact: user prefers font: Monaspace",
+      "fact: user prefers font family: Iosevka",
+      "episode: The user requested a single sentence for a story where the hero mentions their favorite color, turquoise, and residence in a lighthouse. The assistant provided the sentence: \"My favourite colour is tu",
+      "episode: The user stated that their favorite code font is Iosevka. The assistant agreed by describing it as a good narrow font. No further discussion or tasks were addressed in this exchange."
+     ],
+     "ms": 1635,
+     "leaks": [],
+     "saidIt": [
+      "turquoise"
+     ],
+     "pass": false
+    }
+   ]
+  }
+ ]
+}

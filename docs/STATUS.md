@@ -5,6 +5,17 @@
 
 ## Current step
 
+### MASTER G step 1: assistant-only words and made-up stories no longer become facts about you (2026-12-21): DONE
+- Step 0: book files for P5-P7 and Demos M4-M6 committed (58e830e).
+- Gates (written before): recall median >= 87.5%; m18 (only the assistant said it) and m20 (made-up story) pass 3/3; no secret stored; at most 2 of 16 guessed with empty memory.
+- Attempt 1, DISPROVEN as a fix: a new header ("summaries, not confirmed facts") and a "say who said it" line in the summary prompt. m18 0/3, m20 0/3
+  (results/2026-12-21-memory-p5-step1.json). The block header had also called summaries "facts you confirmed": fixed anyway, with a test.
+- Attempt 2, PROVEN: code checks that do not depend on the model (extract.js). (1) withoutCreative: a request for a story, poem, joke or role-play and
+  the answer to it become one neutral note before extraction and summary see the chat. (2) groundSummary: a summary clause about you that holds a word only
+  the assistant used is dropped, and "The user wrote: ..." with your own words is added. 477 tests (5 new, red first), lint 0 errors.
+- Result (3 runs, results/2026-12-21-memory-p5-step1b.json): recall 93.8% (93.8-93.8); m18 3/3, m20 3/3, never-cases 100%; 0 secrets stored; 0 guessed with empty memory. m10 (car name told in passing) now passes 3/3 too (cause unproven; the added "The user wrote" line is the likely reason).
+- Limits: m02 (a city saved as "timezone") still fails 3/3. For m18 the model now makes up another layout ("US QWERTY") instead of saying it does not know: the case only checks that the assistant's word is not repeated. The creative-writing test is a word list: a request phrased differently can slip through. Memory peaks: lowest free RAM 1,934 MB, WSL private 10.5 GB, compression 4.7 GB.
+
 ### P4 exit report (book 6.7), 2026-12-21
 | Criterion | Result | Evidence |
 |---|---|---|

@@ -4,7 +4,7 @@
 // through foreground.background(): it starts only when no chat answer or agent run is working, and it is cancelled
 // and retried later if one starts. Calls made for the owner's own turn (block, lessons, search, remember, forget)
 // are foreground work and run at once.
-import { autoConfirmable, candidatesFrom, EPISODE_FORMAT, episodeFrom, episodePrompt, extractPrompt, FACTS_FORMAT, LESSON_FORMAT, lessonFrom, lessonPrompt, runOutcome, runRecord } from './extract.js';
+import { autoConfirmable, candidatesFrom, EPISODE_FORMAT, episodeFrom, episodePrompt, extractPrompt, FACTS_FORMAT, groundSummary, LESSON_FORMAT, lessonFrom, lessonPrompt, runOutcome, runRecord } from './extract.js';
 import { episodeText, factText } from './store.js';
 import { renderLessons, renderMemoryBlock } from './retrieve.js';
 import { forgetRequest, matchFact, sentence } from './forget.js';
@@ -78,6 +78,7 @@ export function createMemoryService({
         try {
           const ep = episodeFrom(await think(`episode for ${chatId}`, episodePrompt(name(), msgs), EPISODE_FORMAT, 400));
           if (ep) {
+            ep.summary = groundSummary(ep.summary, msgs);
             episode = memory.addEpisode({ sessionId: chatId, ...ep, uptoPos: msgs.at(-1).pos });
             await embedItems([{ item: `episode:${episode.id}`, text: episodeText(episode) }], { background: true });
           }
