@@ -204,18 +204,23 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
 
   function traceFor(run) {
     let lastStep = 0;
+    const countTokens = (reply) => store.run('UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE id = ?',
+      reply?.prompt_eval_count ?? 0, reply?.eval_count ?? 0, run.id);
     return {
       status: (status) => setStatus(run.id, status),
-      plan: (plan, reply) => insertStep(run.id, 0, {
-        kind: 'plan', model, tier: 'local', result: plan, tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
-      }),
+      plan: (plan, reply) => {
+        insertStep(run.id, 0, {
+          kind: 'plan', model, tier: 'local', result: plan, tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
+        });
+        countTokens(reply);
+      },
       model: (step, reply, extra = {}) => {
         lastStep = step;
         insertStep(run.id, step, {
           kind: 'model', model, tier: 'local', tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
           doneReason: reply?.done_reason, validCall: extra.validCall ?? null, error: extra.error, result: extra.kind ? { kind: extra.kind } : undefined,
         });
-        store.run('UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE id = ?', reply?.prompt_eval_count ?? 0, reply?.eval_count ?? 0, run.id);
+        countTokens(reply);
       },
       tool: (step, toolCallId, call, outcome, decision = 'allow') => {
         const summary = summarizeResult(call.name, outcome.result);

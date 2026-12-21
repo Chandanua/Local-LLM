@@ -131,6 +131,8 @@ describe('GET /api/runs/:id/trace', () => {
     expect(typeof read.durationMs).toBe('number');
     expect(read.result).toContain('hello');
     expect(body.totals.tokensIn).toBeGreaterThan(0);
+    const run = (await as(request(app).get(`/api/runs/${runId}`))).body; // the header of the Runs view: the plan's tokens count too
+    expect([run.tokens_in, run.tokens_out]).toEqual([body.totals.tokensIn, body.totals.tokensOut]);
     expect(body.audit).toHaveLength(1);
     expect((await as(request(app).get('/api/runs/00000000-0000-4000-8000-000000000000/trace'))).status).toBe(404);
     expect((await as(request(app).get('/api/runs/x/trace'))).status).toBe(404);

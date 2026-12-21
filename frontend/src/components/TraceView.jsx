@@ -73,7 +73,7 @@ export default function TraceView({ runId, refreshKey }) {
       <p className="mb-3 text-sm text-[#d1d5db]">
         {formatDuration(totals.totalMs)} in all · {formatTokens(totals.tokensIn)} tokens in, {formatTokens(totals.tokensOut)} out · {totals.modelCalls} model calls
         {totals.repaired ? ` (${totals.repaired} repaired)` : ''} · {totals.toolCalls} tool calls{totals.toolsFailed ? ` (${totals.toolsFailed} failed)` : ''}
-        {totals.asked ? ` · asked you ${totals.asked} times` : ''}{totals.denied ? ` · ${totals.denied} denied` : ''}
+        {totals.asked ? ` · asked you ${totals.asked === 1 ? 'once' : `${totals.asked} times`}` : ''}{totals.denied ? ` · ${totals.denied} denied` : ''}
       </p>
       <ul className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#9ca3af]" aria-label="Where the time went">
         {parts.map((p) => (
