@@ -9,6 +9,7 @@ import {
 import StatusChip from './StatusChip.jsx';
 import ApprovalCard, { ApprovalOutcome } from './ApprovalCard.jsx';
 import AuditView from './AuditView.jsx';
+import TraceView from './TraceView.jsx';
 import { CheckList, DeliverBox, SandboxLine, VerifiedLine } from './SandboxParts.jsx';
 
 const elapsed = (meta, now) => {
@@ -91,6 +92,7 @@ export default function RunTimeline({ runId, onChanged }) {
   const [now, setNow] = useState(() => Date.now());
   const [cancelError, setCancelError] = useState(null);
   const [showAudit, setShowAudit] = useState(false);
+  const [tab, setTab] = useState('steps'); // P4.6: 'steps' | 'trace'
   const flashTimer = useRef(null);
 
   useEffect(() => {
@@ -196,6 +198,20 @@ export default function RunTimeline({ runId, onChanged }) {
             <AuditView runId={runId} refreshKey={`${status}-${Object.keys(state.tools).length}-${approvals.length}`} />
           </div>
         ) : null}
+        <div role="tablist" aria-label="Run views" className="flex gap-1 pt-1">
+          {[['steps', 'Steps'], ['trace', 'Trace']].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              onClick={() => setTab(value)}
+              className={`rounded-lg px-3 py-1 text-xs font-medium ${tab === value ? 'bg-[#164e63] text-[#e5e7eb]' : 'text-[#9ca3af] hover:bg-[#0b1120]'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </header>
 
       {pendingApprovals.length ? (
@@ -204,97 +220,103 @@ export default function RunTimeline({ runId, onChanged }) {
         </div>
       ) : null}
 
-      {state.plan ? (
-        <div className="mb-6">
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Plan</h3>
-          <ul className="space-y-1">
-            {state.plan.steps.map((s) => (
-              <li key={s.id} className="flex gap-2 text-sm text-[#d1d5db]">
-                <span className={finished ? 'text-[#4ade80]' : 'text-[#4b5563]'} aria-hidden="true">{finished ? '☑' : '☐'}</span>
-                <span>
-                  {s.action}
-                  <span className="block text-xs text-[#6b7280]">Expect: {s.expected}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          {state.plan.done_when?.length ? (
-            <p className="mt-2 text-xs text-[#6b7280]">Done when: {state.plan.done_when.join('; ')}</p>
-          ) : null}
-        </div>
-      ) : status === 'planning' || status === 'queued' ? (
-        <p className="mb-6 text-sm text-[#9ca3af]">{status === 'queued' ? 'Waiting for the model to be free...' : 'Making a plan...'}</p>
-      ) : null}
-
-      <SandboxLine prepare={state.sandbox.prepare} />
-
-      {state.steps.length ? (
-        <div className="mb-6">
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Steps</h3>
-          <ol className="space-y-4 border-l border-[#1f2933] pl-2">
-            {state.steps.map((step) => (
-              <Step
-                key={step.stepN}
-                step={step}
-                tools={state.tools}
-                open={open}
-                flash={flash}
-                onToggle={toggle}
-                finishedHere={Boolean(final?.finishStatus) && step.stepN === final.stepN - 1}
-                approvalFor={approvalFor}
-              />
-            ))}
-          </ol>
-        </div>
-      ) : null}
-
-      {state.errors.map((e) => (
-        <p key={e.seq} className="mb-4 rounded-lg border border-[#7f1d1d] bg-[#450a0a]/40 p-3 text-sm text-[#fca5a5]">{e.message}</p>
-      ))}
-
-      {final ? (
-        <div className="rounded-xl border border-[#1f2933] bg-[#0a0e14] p-4">
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Result</h3>
-          {final.summary ? <p className="whitespace-pre-wrap text-sm text-[#f3f4f6]">{final.summary}</p> : null}
-          {final.error ? <p className="mt-2 text-sm text-[#fca5a5]">{final.error}</p> : null}
-          {final.evidence?.length ? (
-            <div className="mt-3">
-              <p className="text-xs text-[#6b7280]">Evidence</p>
-              <ul className="mt-1 space-y-1">
-                {final.evidence.map((ev, i) => {
-                  const known = Boolean(state.tools[ev.tool_result_id]);
-                  return (
-                    <li key={`${ev.tool_result_id}-${i}`} className="text-sm text-[#d1d5db]">
-                      {known ? (
-                        <button type="button" onClick={() => jumpTo(ev.tool_result_id)} className="mr-2 font-mono text-xs text-[#22d3ee] underline-offset-2 hover:underline">
-                          {ev.tool_result_id}
-                        </button>
-                      ) : (
-                        <span className="mr-2 font-mono text-xs text-[#fcd34d]" title="No tool result has this id">{ev.tool_result_id} (not found)</span>
-                      )}
-                      {ev.claim}
-                    </li>
-                  );
-                })}
+      {tab === 'trace' ? (
+        <TraceView runId={runId} refreshKey={`${status}-${state.lastSeq}`} />
+      ) : (
+        <>
+          {state.plan ? (
+            <div className="mb-6">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Plan</h3>
+              <ul className="space-y-1">
+                {state.plan.steps.map((s) => (
+                  <li key={s.id} className="flex gap-2 text-sm text-[#d1d5db]">
+                    <span className={finished ? 'text-[#4ade80]' : 'text-[#4b5563]'} aria-hidden="true">{finished ? '☑' : '☐'}</span>
+                    <span>
+                      {s.action}
+                      <span className="block text-xs text-[#6b7280]">Expect: {s.expected}</span>
+                    </span>
+                  </li>
+                ))}
               </ul>
+              {state.plan.done_when?.length ? (
+                <p className="mt-2 text-xs text-[#6b7280]">Done when: {state.plan.done_when.join('; ')}</p>
+              ) : null}
+            </div>
+          ) : status === 'planning' || status === 'queued' ? (
+            <p className="mb-6 text-sm text-[#9ca3af]">{status === 'queued' ? 'Waiting for the model to be free...' : 'Making a plan...'}</p>
+          ) : null}
+
+          <SandboxLine prepare={state.sandbox.prepare} />
+
+          {state.steps.length ? (
+            <div className="mb-6">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Steps</h3>
+              <ol className="space-y-4 border-l border-[#1f2933] pl-2">
+                {state.steps.map((step) => (
+                  <Step
+                    key={step.stepN}
+                    step={step}
+                    tools={state.tools}
+                    open={open}
+                    flash={flash}
+                    onToggle={toggle}
+                    finishedHere={Boolean(final?.finishStatus) && step.stepN === final.stepN - 1}
+                    approvalFor={approvalFor}
+                  />
+                ))}
+              </ol>
             </div>
           ) : null}
-          {final.changedFiles?.length ? (
-            <p className="mt-3 text-xs text-[#9ca3af]">
-              Changed files: <span className="font-mono text-[#e5e7eb]">{final.changedFiles.join(', ')}</span>
-            </p>
+
+          {state.errors.map((e) => (
+            <p key={e.seq} className="mb-4 rounded-lg border border-[#7f1d1d] bg-[#450a0a]/40 p-3 text-sm text-[#fca5a5]">{e.message}</p>
+          ))}
+
+          {final ? (
+            <div className="rounded-xl border border-[#1f2933] bg-[#0a0e14] p-4">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Result</h3>
+              {final.summary ? <p className="whitespace-pre-wrap text-sm text-[#f3f4f6]">{final.summary}</p> : null}
+              {final.error ? <p className="mt-2 text-sm text-[#fca5a5]">{final.error}</p> : null}
+              {final.evidence?.length ? (
+                <div className="mt-3">
+                  <p className="text-xs text-[#6b7280]">Evidence</p>
+                  <ul className="mt-1 space-y-1">
+                    {final.evidence.map((ev, i) => {
+                      const known = Boolean(state.tools[ev.tool_result_id]);
+                      return (
+                        <li key={`${ev.tool_result_id}-${i}`} className="text-sm text-[#d1d5db]">
+                          {known ? (
+                            <button type="button" onClick={() => jumpTo(ev.tool_result_id)} className="mr-2 font-mono text-xs text-[#22d3ee] underline-offset-2 hover:underline">
+                              {ev.tool_result_id}
+                            </button>
+                          ) : (
+                            <span className="mr-2 font-mono text-xs text-[#fcd34d]" title="No tool result has this id">{ev.tool_result_id} (not found)</span>
+                          )}
+                          {ev.claim}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+              {final.changedFiles?.length ? (
+                <p className="mt-3 text-xs text-[#9ca3af]">
+                  Changed files: <span className="font-mono text-[#e5e7eb]">{final.changedFiles.join(', ')}</span>
+                </p>
+              ) : null}
+              {(final.claimedChangedFiles ?? []).filter((f) => !(final.changedFiles ?? []).includes(f)).length ? (
+                <p className="mt-1 text-xs text-[#fcd34d]">
+                  The agent also listed {final.claimedChangedFiles.filter((f) => !(final.changedFiles ?? []).includes(f)).join(', ')} as changed, but no write to it happened.
+                </p>
+              ) : null}
+              <VerifiedLine verified={final.verified} />
+              {final.verification ? <p className="mt-1 text-xs text-[#9ca3af]">The agent&apos;s own words on checking: {final.verification}</p> : null}
+              {final.nextSteps?.length ? <p className="mt-1 text-xs text-[#9ca3af]">Next: {final.nextSteps.join('; ')}</p> : null}
+              <DeliverBox runId={runId} final={final} delivered={state.sandbox.deliver} />
+            </div>
           ) : null}
-          {(final.claimedChangedFiles ?? []).filter((f) => !(final.changedFiles ?? []).includes(f)).length ? (
-            <p className="mt-1 text-xs text-[#fcd34d]">
-              The agent also listed {final.claimedChangedFiles.filter((f) => !(final.changedFiles ?? []).includes(f)).join(', ')} as changed, but no write to it happened.
-            </p>
-          ) : null}
-          <VerifiedLine verified={final.verified} />
-          {final.verification ? <p className="mt-1 text-xs text-[#9ca3af]">The agent&apos;s own words on checking: {final.verification}</p> : null}
-          {final.nextSteps?.length ? <p className="mt-1 text-xs text-[#9ca3af]">Next: {final.nextSteps.join('; ')}</p> : null}
-          <DeliverBox runId={runId} final={final} delivered={state.sandbox.deliver} />
-        </div>
-      ) : null}
+        </>
+      )}
     </section>
   );
 }

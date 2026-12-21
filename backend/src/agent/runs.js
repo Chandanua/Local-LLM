@@ -10,6 +10,7 @@ import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/pol
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
 import { verifyChanges } from './reflect.js';
+import { buildTrace } from './trace.js';
 
 const now = () => new Date().toISOString();
 export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
@@ -325,6 +326,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
 
     // The "What did it do" view: every decision, in order (book 8.4.4).
     audit: (id) => (store.get('SELECT id FROM runs WHERE id = ?', id) ? audit.forRun(id) : null),
+
+    // P4.6: everything about one run in one answer (times, tokens, decisions, clipped results).
+    trace(id) {
+      const run = store.get('SELECT * FROM runs WHERE id = ?', id);
+      return run ? buildTrace(run, store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id), audit.forRun(id)) : null;
+    },
 
     // P3.8, your click: the run's branch goes into your repository (never merged). null = no such run;
     // { ok: false, code, message } or { ok: true, branch, commit, stat }.

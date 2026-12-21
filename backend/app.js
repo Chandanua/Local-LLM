@@ -1448,6 +1448,13 @@ export function createApp(config, deps = {}) {
     return res.json({ audit: rows.map((r) => ({ ...r, args: JSON.parse(r.args_json), args_json: undefined })) });
   });
 
+  // P4.6: the trace of a run, for the waterfall.
+  app.get('/api/runs/:id/trace', (req, res) => {
+    const trace = isUuid(req.params.id) ? runs.trace(req.params.id) : null;
+    if (!trace) return sendError(res, 404, 'NOT_FOUND', 'No such run');
+    return res.json(trace);
+  });
+
   app.get('/api/runs', (req, res) => {
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
