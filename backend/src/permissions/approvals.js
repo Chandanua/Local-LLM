@@ -12,7 +12,7 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
 
   return {
     // Resolves to { approvalId, decision: allow|allow_run|deny|timeout, note, resolvedBy: user|timeout }.
-    request({ runId, stepN, toolCallId, tool, args, preview, ruleId, timeoutSec }, { signal } = {}) {
+    request({ runId, stepN, toolCallId, tool, args, preview, ruleId, timeoutSec, once = false }, { signal } = {}) {
       const approvalId = randomUUID();
       const createdAt = now();
       const expiresAt = createdAt + timeoutSec * 1000;
@@ -36,7 +36,7 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
           return true;
         };
         pending.set(approvalId, { runId, settle });
-        onRequest({ approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt) });
+        onRequest({ approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt), ...(once ? { once } : {}) });
         timer = setTimeout(() => settle('timeout', 'no answer in time', 'timeout'), Math.max(0, expiresAt - now()));
         timer.unref?.();
         if (signal) {

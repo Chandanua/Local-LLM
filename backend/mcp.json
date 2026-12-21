@@ -1,0 +1,17 @@
+{
+  "servers": {
+    "playwright": {
+      "enabled": true,
+      "prefix": "browser_",
+      "command": "node",
+      "args": ["node_modules/@playwright/mcp/cli.js", "--browser", "msedge", "--isolated", "--headless"]
+    },
+    "filesystem": {
+      "enabled": true,
+      "prefix": "fs_",
+      "command": "node",
+      "args": ["node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"],
+      "tools": ["read_text_file", "list_directory", "get_file_info"]
+    }
+  }
+}

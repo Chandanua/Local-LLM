@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { z } from 'zod';
 import { locateInWorkspace } from '../tools/workspace.js';
+import { checkWebUrl } from '../browser/web-address.js';
 
 const DECISION = z.enum(['allow', 'ask', 'deny']);
 const regexString = z.string().refine((s) => { try { new RegExp(s); return true; } catch { return false; } }, 'not a valid regular expression');
@@ -16,6 +17,7 @@ const ruleShape = z.object({
   tools: z.array(z.string().min(1)).min(1),
   pathGlobs: z.array(z.string().min(1)).optional(),
   commandRegex: regexString.optional(),
+  url: z.literal('not_public').optional(), // P4.5: matches a url argument that is not a public web address
   decision: DECISION,
   reason: z.string().optional(),
 }).strict();
@@ -72,9 +74,10 @@ export function globToRegex(glob) {
 
 function ruleMatches(rule, call, located) {
   if (!rule.tools.some((t) => nameMatches(t, call.name))) return false;
-  if (!rule.pathGlobs && !rule.commandRegex) return true;
+  if (!rule.pathGlobs && !rule.commandRegex && !rule.url) return true;
   if (rule.pathGlobs && located.some(({ rel }) => rule.pathGlobs.some((g) => globToRegex(g).test(rel)))) return true;
   if (rule.commandRegex && typeof call.args?.command === 'string' && new RegExp(rule.commandRegex).test(call.args.command)) return true;
+  if (rule.url && call.args?.url !== undefined && !checkWebUrl(call.args.url).ok) return true;
   return false;
 }
 
@@ -112,9 +115,9 @@ export function deniedBefore(denials, call, located) {
   });
 }
 
-// call: { name, args }. run: { workspace, mode, startedAt (ms) }. opts: { pathArgsOf(name), runRules, now (ms) }.
+// call: { name, args }. run: { workspace, mode, startedAt (ms) }. opts: { pathArgsOf(name), alwaysAsk(name), runRules, now (ms) }.
 // Returns { decision: 'allow'|'ask'|'deny', ruleId, reason, resolvedBy: 'policy'|'auto_mode'|'user'|null, located }.
-export function decide(policy, call, run, { pathArgsOf = () => ['path'], runRules = [], now = Date.now() } = {}) {
+export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysAsk = () => false, runRules = [], now = Date.now() } = {}) {
   const verdict = (decision, ruleId, reason, resolvedBy = decision === 'ask' ? null : 'policy', located = []) => ({
     decision, ruleId, reason, resolvedBy, located,
   });
@@ -139,6 +142,8 @@ export function decide(policy, call, run, { pathArgsOf = () => ['path'], runRule
   const decision = winner?.decision ?? policy.defaults.unmatched;
   const ruleId = winner?.id ?? null;
   const reason = winner?.reason ?? (winner ? null : 'no rule matched');
+  // P4.5: a browser action is asked every time; nothing below or in policy.json turns it into an allow.
+  if (decision !== 'deny' && alwaysAsk(call.name)) return verdict('ask', ruleId, reason, null, located);
   if (decision !== 'ask') return verdict(decision, ruleId, reason, 'policy', located);
 
   if (runRules.some((scope) => scopeMatches(scope, call, located))) return verdict('allow', ruleId, 'allowed for this run', 'user', located);

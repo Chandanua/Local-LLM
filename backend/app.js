@@ -36,6 +36,8 @@ import { prefixFor } from './src/rag/prefix.js';
 import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/extract.js';
 import { openDb } from './src/db/index.js';
 import { createRegistry } from './src/tools/registry.js';
+import { createMcpManager, readMcpConfig } from './src/tools/mcpClient.js';
+import { createAgentBrowser } from './src/browser/agent-browser.js';
 import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
 import { runShell } from './src/tools/shell.js';
@@ -241,16 +243,26 @@ export function createApp(config, deps = {}) {
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
+  const registry = createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+    search: (...a) => memoryService.search(...a),
+    remember: (...a) => memoryService.remember(...a),
+  })], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
+  const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
+    servers: readMcpConfig(config.mcpFile),
+    registry,
+    baseDir: path.dirname(config.mcpFile),
+    extraArgs: { filesystem: config.workspaces },
+    adapters: { playwright: createAgentBrowser() },
+  }) : null);
   const runs = createRunService({
     store: db,
     foreground,
+    mcp,
     // P3.7: write_file and apply_patch exist in act and auto mode only (the policy's plan list leaves them out).
     // P3.8: so does run_shell; it runs only in the agent sandbox.
     // P4.2: memory_search (read) and memory_remember (creates a pending fact; the policy asks first).
-    registry: createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
-      search: (...a) => memoryService.search(...a),
-      remember: (...a) => memoryService.remember(...a),
-    })], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] }),
+    registry,
     // P4.2 (owner's idea): confirmed lessons go into every run; each finished run leaves an episode and a lesson.
     lessonsFor: (goal) => memoryService.lessonsFor(goal),
     onFinished: (info) => memoryService.recordRun(info),
@@ -772,7 +784,7 @@ export function createApp(config, deps = {}) {
 
   // P1.3: a dependency being down is reported in the body, never as a 5xx.
   app.get('/api/health', asyncRoute(async (req, res) => {
-    res.json(await getHealth(config));
+    res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [] });
   }));
 
   app.get('/api/profile', (req, res) => {
@@ -1513,6 +1525,7 @@ export function createApp(config, deps = {}) {
     await memoryService.idle().catch(() => {});
     await ocr.shutdown();
     await runs.shutdown(); // every run writes its final row before the db closes
+    await mcp?.stop();
     policy.close();
     db.close();
   };

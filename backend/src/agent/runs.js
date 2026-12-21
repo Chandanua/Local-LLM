@@ -25,6 +25,7 @@ export function summarizeResult(tool, result) {
   if (tool === 'list_dir') return `${result.entries?.length ?? 0} of ${result.total ?? 0} entries in ${result.path}`;
   if (tool === 'read_file') return `${result.path} lines ${result.startLine}-${result.endLine} of ${result.totalLines}`;
   if (tool === 'grep') return `${result.results?.length ?? 0} matches in ${result.filesScanned ?? 0} files`;
+  if (tool.startsWith('browser_') && result?.url) return `${result.title || 'page'} (${result.url})${result.matches === undefined ? '' : `: ${result.matches} matches`}`.slice(0, 300);
   if (result?.summary) return String(result.summary);
   return 'done';
 }
@@ -79,7 +80,7 @@ export function runNotes(store, runId) {
   return notes;
 }
 
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground, mcp }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
@@ -143,7 +144,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const rules = runRules.get(run.id) ?? [];
       let d;
       try {
-        d = decide(pol, call, run, { pathArgsOf: registry.pathArgsOf, runRules: rules });
+        d = decide(pol, call, run, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk, runRules: rules });
       } catch (err) {
         d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
       }
@@ -183,11 +184,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const preview = await registry.preview(call.name, call.args, { workspace: run.workspace }).catch((err) => `preview failed: ${err.message}`);
       const answer = await approvals.request({
         runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId,
-        timeoutSec: pol.defaults.approvalTimeoutSec,
+        timeoutSec: pol.defaults.approvalTimeoutSec, once: registry.alwaysAsk(call.name),
       }, { signal });
       const id = audit.record({ ...base, decision: 'ask', resolution: answer.decision, resolvedBy: answer.resolvedBy, note: answer.note });
       if (answer.decision === 'allow' || answer.decision === 'allow_run') {
-        if (answer.decision === 'allow_run') runRules.set(run.id, [...rules, scopeRule(call, d.located)]);
+        if (answer.decision === 'allow_run' && !registry.alwaysAsk(call.name)) runRules.set(run.id, [...rules, scopeRule(call, d.located)]);
         return allowed(id, answer.decision === 'allow_run' ? 'approved for this run' : 'approved');
       }
       const timedOut = answer.decision === 'timeout';
@@ -293,6 +294,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace, sandbox, signal })
             .catch((err) => ({ passed: null, checks: [], note: `Verification could not run: ${err.message}` })) : undefined;
+          if (mode !== 'plan') await mcp?.ensureStarted(); // P4.5: tools of MCP servers (browser, filesystem)
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
           await runAgent(run, {
             llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
@@ -301,6 +303,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         } catch (err) {
           await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
+          await mcp?.runEnded();
           controllers.delete(id);
           release();
         }

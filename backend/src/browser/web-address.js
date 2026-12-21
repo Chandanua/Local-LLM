@@ -1,0 +1,86 @@
+// P4.5: what the agent's browser may reach: public web pages only. Two checks use this file: the URL check (before a
+// navigation and on the page that is open after every action) and the proxy (every address every request goes to).
+import net from 'node:net';
+import os from 'node:os';
+
+// IPv4 ranges that are not the public internet (IANA special-purpose registry).
+const NOT_PUBLIC_V4 = new net.BlockList();
+for (const [address, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
+  ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+]) NOT_PUBLIC_V4.addSubnet(address, prefix, 'ipv4');
+
+// IPv6: only global unicast (2000::/3) counts as public, minus the ranges inside it that are documentation or carry an
+// IPv4 address (Teredo, 6to4). Loopback, ULA, link-local, multicast, IPv4-mapped and NAT64 are outside 2000::/3.
+const GLOBAL_V6 = new net.BlockList();
+GLOBAL_V6.addSubnet('2000::', 3, 'ipv6');
+const NOT_PUBLIC_V6 = new net.BlockList();
+for (const [address, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]]) {
+  NOT_PUBLIC_V6.addSubnet(address, prefix, 'ipv6');
+}
+
+// This PC's own addresses and its home network: with IPv6 the devices at home have global addresses too. One list per
+// family, and only a global IPv6 address is widened to its /64: "::1/64" would cover every IPv4-mapped address.
+function inOwnNetwork(address, family, interfaces) {
+  const own = new net.BlockList();
+  for (const list of Object.values(interfaces)) {
+    for (const i of list ?? []) {
+      const mine = i.address.split('%')[0];
+      const type = net.isIP(mine) === 6 ? 'ipv6' : 'ipv4';
+      if (type !== family) continue;
+      own.addAddress(mine, type);
+      const prefix = Number(String(i.cidr ?? '').split('/')[1]);
+      if (type === 'ipv6' && GLOBAL_V6.check(mine, 'ipv6')) own.addSubnet(mine, Math.min(prefix || 64, 64), type);
+      else if (type === 'ipv4' && prefix >= 8) own.addSubnet(mine, prefix, type);
+    }
+  }
+  return own.check(address, family);
+}
+
+export function isPublicAddress(ip, { interfaces = os.networkInterfaces() } = {}) {
+  const address = String(ip).split('%')[0];
+  const family = net.isIP(address);
+  if (family === 4) return !NOT_PUBLIC_V4.check(address, 'ipv4') && !inOwnNetwork(address, 'ipv4', interfaces);
+  if (family === 6) {
+    return GLOBAL_V6.check(address, 'ipv6') && !NOT_PUBLIC_V6.check(address, 'ipv6') && !inOwnNetwork(address, 'ipv6', interfaces);
+  }
+  return false;
+}
+
+const LOCAL_SUFFIXES = ['localhost', 'local', 'internal', 'lan', 'home', 'corp', 'intranet', 'localdomain', 'home.arpa', 'test', 'invalid'];
+
+// A host name as a URL or a CONNECT request gives it -> null when it may be looked up, else why not.
+export function hostProblem(hostname, options) {
+  const host = String(hostname).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return 'the address has no host';
+  if (net.isIP(host)) return isPublicAddress(host, options) ? null : `${host} is a local or private network address`;
+  if (!host.includes('.') || LOCAL_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) return `${host} is a name on this PC or the local network`;
+  return null;
+}
+
+// -> { ok: true, url: URL } or { ok: false, reason }. No DNS here: the name's addresses are checked by resolvePublic.
+export function checkWebUrl(raw, options) {
+  const text = String(raw ?? '').trim();
+  if (text.length > 2000) return { ok: false, reason: 'the address is longer than 2,000 characters' };
+  let url;
+  try { url = new URL(text); } catch { return { ok: false, reason: 'not a full web address (it must start with https:// or http://)' }; }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, reason: `${url.protocol}// addresses are not allowed, only https:// and http://` };
+  if (url.username || url.password) return { ok: false, reason: 'the address contains a user name or password' };
+  const problem = hostProblem(url.hostname, options);
+  return problem ? { ok: false, reason: problem } : { ok: true, url };
+}
+
+// Looks a host up once and returns the addresses to connect to; throws when any of them is not public. The caller
+// connects to these addresses, not to the name, so a second lookup cannot give a different answer (DNS rebinding).
+export async function resolvePublic(hostname, { lookup, interfaces } = {}) {
+  const problem = hostProblem(hostname, interfaces ? { interfaces } : undefined);
+  if (problem) throw Object.assign(new Error(problem), { code: 'BLOCKED_ADDRESS' });
+  const host = String(hostname).replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) return [host];
+  const found = (await lookup(host, { all: true, verbatim: false })).map((a) => a.address);
+  const bad = found.find((a) => !isPublicAddress(a, interfaces ? { interfaces } : undefined));
+  if (bad) throw Object.assign(new Error(`${host} points to ${bad}, a local or private network address`), { code: 'BLOCKED_ADDRESS' });
+  if (!found.length) throw Object.assign(new Error(`${host} has no address`), { code: 'ENOTFOUND' });
+  return found;
+}

@@ -1,0 +1,108 @@
+// P4.5: the only way out for the agent's browser. Edge is started with this proxy for everything (local addresses
+// included), so each request - first page, redirect, script, image, pop-up, web socket - is checked here, and the
+// connection goes to the address that was checked. Nothing on this PC or the home network can be reached. When the
+// backend stops, the proxy is gone and the browser has no network at all.
+import http from 'node:http';
+import net from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { resolvePublic } from './web-address.js';
+
+const CONNECT_TIMEOUT_MS = 15000;
+// Edge's own background calls (start page, ads, Office, and SmartScreen, which sends the addresses you visit to
+// Microsoft). The agent's browser does not need them; they are refused without a note.
+const EDGE_HOUSEKEEPING = /(^|\.)(edge\.microsoft\.com|smartscreen\.microsoft\.com|arc\.msn\.com|ntp\.msn\.com|substrate\.office\.com|mss\.office\.com|config\.edge\.skype\.com)$/i;
+const HOP_BY_HOP = ['proxy-connection', 'proxy-authorization', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade'];
+
+// resolve(hostname) -> addresses, or throws { code: 'BLOCKED_ADDRESS' }. Tests give their own.
+export function createWebProxy({ resolve = (host) => resolvePublic(host, { lookup: dnsLookup }), keep = 50 } = {}) {
+  let blocked = [];
+  const sockets = new Set();
+  const track = (s) => { sockets.add(s); s.once('close', () => sockets.delete(s)); };
+  const note = (target, reason) => { blocked = [...blocked.slice(-(keep - 1)), { target, reason }]; };
+
+  // Tries the checked addresses in order; only a connect that worked is returned.
+  async function connectTo(host, port) {
+    if (EDGE_HOUSEKEEPING.test(host)) throw new Error('browser housekeeping');
+    const addresses = await resolve(host);
+    let last;
+    for (const address of addresses.slice(0, 4)) {
+      try {
+        return await new Promise((ok, fail) => {
+          const socket = net.connect({ host: address, port });
+          track(socket);
+          socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy(new Error('connect timeout')));
+          socket.once('connect', () => { socket.setTimeout(0); socket.off('error', fail); ok(socket); });
+          socket.once('error', fail);
+        });
+      } catch (err) { last = err; }
+    }
+    throw last ?? new Error('no address');
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const refuse = (status, text) => { res.writeHead(status, { 'content-type': 'text/plain', connection: 'close' }); res.end(text); };
+    let url;
+    try { url = new URL(req.url); } catch { return refuse(400, 'This is a proxy.'); }
+    if (url.protocol !== 'http:') return refuse(400, 'Only http here; https uses CONNECT.');
+    const port = Number(url.port || 80);
+    let socket;
+    try {
+      socket = await connectTo(url.hostname, port);
+    } catch (err) {
+      if (err.code === 'BLOCKED_ADDRESS') { note(`${url.hostname}:${port}`, err.message); return refuse(403, 'Blocked: not a public web address.'); }
+      return refuse(502, 'The site could not be reached.');
+    }
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP_BY_HOP.includes(k)));
+    headers.host = url.host; // the checked host, whatever the request says
+    const upstream = http.request({ method: req.method, path: `${url.pathname}${url.search}`, headers, createConnection: () => socket });
+    upstream.on('response', (r) => {
+      const out = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !HOP_BY_HOP.includes(k)));
+      res.writeHead(r.statusCode, out);
+      r.pipe(res);
+    });
+    upstream.on('error', () => { if (!res.headersSent) refuse(502, 'The site could not be reached.'); else res.destroy(); });
+    res.on('close', () => socket.destroy());
+    req.pipe(upstream);
+    return undefined;
+  });
+
+  server.on('connect', async (req, client, head) => {
+    track(client);
+    client.on('error', () => client.destroy());
+    const match = /^(\[[0-9a-f:.]+\]|[^:[\]]+):(\d{1,5})$/i.exec(req.url ?? '');
+    const port = Number(match?.[2]);
+    if (!match || port < 1 || port > 65535) { client.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
+    try {
+      const socket = await connectTo(match[1], port);
+      if (client.destroyed) { socket.destroy(); return; }
+      socket.on('error', () => client.destroy());
+      client.on('close', () => socket.destroy());
+      socket.on('close', () => client.destroy());
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head?.length) socket.write(head);
+      socket.pipe(client);
+      client.pipe(socket);
+    } catch (err) {
+      const blockedHere = err.code === 'BLOCKED_ADDRESS';
+      if (blockedHere) note(req.url, err.message);
+      client.end(`HTTP/1.1 ${blockedHere ? '403 Forbidden' : '502 Bad Gateway'}\r\nContent-Length: 0\r\n\r\n`);
+    }
+  });
+  server.on('upgrade', (req, socket) => socket.destroy()); // plain ws:// through the proxy comes as CONNECT
+  server.on('clientError', (err, socket) => socket.destroy());
+  server.on('connection', track);
+
+  return {
+    start: () => new Promise((ok, fail) => {
+      server.once('error', fail);
+      server.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${server.address().port}`));
+    }),
+    // What was refused since the last call, each target once.
+    takeBlocked() {
+      const seen = [...new Map(blocked.map((b) => [b.target, b])).values()];
+      blocked = [];
+      return seen;
+    },
+    stop: () => new Promise((ok) => { for (const s of sockets) s.destroy(); server.close(() => ok()); }),
+  };
+}

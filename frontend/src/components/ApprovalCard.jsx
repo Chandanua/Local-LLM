@@ -73,11 +73,12 @@ export default function ApprovalCard({ runId, approval, now }) {
           className="rounded-lg bg-[#166534] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#15803d] disabled:opacity-50">
           Allow
         </button>
-        <button type="button" disabled={busy} onClick={() => answer('allow_run')}
+        {/* P4.5: a browser action is asked every time, so there is nothing to allow for the whole run. */}
+        {approval.once ? null : <button type="button" disabled={busy} onClick={() => answer('allow_run')}
           title="Also allow this tool on the same file (or the same command) for the rest of this run"
           className="rounded-lg border border-[#166534] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:bg-[#052e16] disabled:opacity-50">
           Allow for this run
-        </button>
+        </button>}
         <button type="button" disabled={busy} onClick={() => answer('deny')}
           className="rounded-lg border border-[#7f1d1d] px-3 py-1.5 text-xs font-semibold text-[#fca5a5] hover:bg-[#450a0a] disabled:opacity-50">
           Deny

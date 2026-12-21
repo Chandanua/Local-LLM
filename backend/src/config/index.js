@@ -3,6 +3,7 @@ import { fileURLToPath } from 'url';
 
 // backend/policy.json (P3.6), next to package.json.
 const DEFAULT_POLICY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'policy.json');
+const DEFAULT_MCP_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'mcp.json'); // P4.5
 const DEFAULT_REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..'); // this repository
 
 // One place that reads and validates every setting (audit M29, M30, L26; H1 for HOST).
@@ -155,6 +156,9 @@ export function loadConfig(env = process.env) {
     workspaceDebounceMs: int(env, 'WORKSPACE_DEBOUNCE_MS', 5000, { min: 100, max: 600000 }),
     // P3.6: the permission policy (book 8.4.1). Re-read on change; a bad edit keeps the previous policy.
     policyFile: path.resolve(str(env, 'POLICY_FILE', DEFAULT_POLICY_FILE)),
+    // P4.5: tool servers (browser, filesystem), see src/tools/mcpClient.js. MCP=false: none is ever started.
+    mcp: bool(env, 'MCP', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
+    mcpFile: path.resolve(str(env, 'MCP_FILE', DEFAULT_MCP_FILE)),
     // P3.8: the agent sandbox (tools/agent-sandbox/). A workspace at \\wsl.localhost\<WSL_DISTRO>\... runs its shell
     // commands and checks there as WSL_USER; its branches come from and go back to AGENT_SOURCE_REPO.
     wslDistro: str(env, 'WSL_DISTRO', 'LocalLLM-Agent'),

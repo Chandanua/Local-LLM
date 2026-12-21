@@ -11,11 +11,12 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 
 // preview(args, ctx) is optional (P3.6): the text an approval card shows, e.g. a unified diff for a write.
 // precheck(args, ctx) is optional (P3.7): an error result when the call cannot work, so nobody is asked for nothing.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', execute, preview, precheck }) {
+// alwaysAsk (P4.5): every single call needs your OK; no policy rule, auto mode or "Allow for this run" skips it.
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, execute, preview, precheck }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, execute, preview, precheck });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, execute, preview, precheck });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -79,6 +80,13 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
     names: () => [...byName.keys()],
     isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
     pathArgsOf: (name) => byName.get(name)?.pathArgs ?? [],
+    alwaysAsk: (name) => byName.get(name)?.alwaysAsk ?? false,
+    // P4.5: tools of MCP servers come and go with their server.
+    register(tool) {
+      if (byName.has(tool.name)) throw new Error(`there is already a tool ${tool.name}`);
+      byName.set(tool.name, tool);
+    },
+    unregister: (names) => names.forEach((n) => byName.delete(n)),
     // Ollama tool definitions for a mode: { type: 'function', function: { name, description, parameters } }.
     schemas: (mode = 'plan') => exposed(mode).map((t) => ({
       type: 'function',
