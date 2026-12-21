@@ -5,6 +5,30 @@
 
 ## Current step
 
+### P4.5 MCP client, browser and filesystem tools (2026-12-21): IN PROGRESS
+- Checkpoint committed; tests 405/405 (71 new), lint 0 errors, npm audit 0. Still open: live hostile-site check x3, the card's own
+  live check (docs.ollama.com question), multi-agent security review.
+- New packages, exact versions: @playwright/mcp 0.0.88 (Apache-2.0), @modelcontextprotocol/sdk 1.32.2 (MIT),
+  @modelcontextprotocol/server-filesystem 2.2.0 (MIT / Apache-2.0). No install scripts, no browser download (uses the installed Edge).
+  server-filesystem 2.2.0 runs on our Node 22 (started and listed its tools), but its maker supports only Node 24 and up. The older
+  release for Node 22 (2026.1.14) has 3 moderate npm audit warnings, so it was not used.
+- Built: backend/mcp.json (servers), src/tools/mcpClient.js (start with the first act/auto run, register tools, restart with growing
+  pauses, give up after 5, results cut to 8,000 characters with a note on what is missing), src/browser/ (web-address.js, proxy.js,
+  page-text.js, agent-browser.js), GET /api/health lists the servers.
+- Browser rules, enforced in our code (the server's own origin flags are no security boundary):
+  - Read and click only: open a page, back, read again, find a word, click. Nothing can type, upload, run scripts or take
+    screenshots, so no password or login form can be filled in.
+  - Every action asks, also in auto mode, with a loosened policy.json, or after "Allow for this run" (button hidden for it).
+  - Edge's only way out is our own proxy: it looks each address up itself, refuses this PC, private networks and our own network,
+    and connects to the address it checked. That covers redirects, scripts, frames, pop-ups and web sockets.
+  - URL rules: only http/https, no user name or password in the address, no local names. Checked before asking you and again on the
+    open page after every action; a page anywhere else is closed and nothing of it is returned.
+  - Edge runs with --isolated (no saved profile, cookies or logins), headless, downloads off, closed after every run.
+- Deviation, stricter than the card: the app's own ports are blocked too. Through port 5173 the browser could press its own Allow button.
+- Filesystem tools are read-only (read_text_file, list_directory, get_file_info), inside the workspace, same secret-file rules.
+- Bugs found and fixed on the way: every IPv6 address of this PC was widened to its /64 network, and for the loopback ::1 that covers
+  all IPv4 addresses, so every public site was refused; a page could save a file to disk without asking (downloads are now off).
+
 ### P4.4 workspace indexer (2026-12-20): DONE
 - Commit ca0dd0d + the closing commit (test fixture, eval results, this section). Tests 334/334 (22 new), lint 0 errors. New dependency: ignore 5.3.2 (MIT, pinned; it was already installed through eslint).
 - Built: backend/src/workspace/scan.js (what is indexed), indexer.js (incremental pass), watcher.js (fs.watch recursive, 5 s
