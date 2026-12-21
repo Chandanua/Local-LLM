@@ -11,6 +11,7 @@ import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { cleanTranscript, createStt, SttError } from '../src/voice/stt.js';
 import { makeWav, parseWav } from '../src/voice/wav.js';
+import { encodeWav16k } from '../../frontend/src/lib/wav.js';
 import { startStubOllama } from './stubOllama.js';
 
 const tone = (ms, rate = 16000) => makeWav(Array.from({ length: Math.round((ms / 1000) * rate) }, (_, i) => Math.sin(i / 20) * 8000), rate);
@@ -33,6 +34,18 @@ describe('WAV rules', () => {
   it('reads a header that states a data size larger than the file (a streamed recording)', () => {
     const w = tone(1000); w.writeUInt32LE(0xffffffff, 40);
     expect(parseWav(w)).toMatchObject({ ok: true, durationMs: 1000 });
+  });
+});
+
+describe('the browser encoder makes what /api/stt accepts', () => {
+  it('16 kHz, 16-bit, mono, the right length, clipped samples stay in range', () => {
+    const samples = new Float32Array(24000).map((_, i) => Math.sin(i / 10) * 1.5); // 1.5 s, too loud on purpose
+    const wav = Buffer.from(encodeWav16k(samples));
+    expect(parseWav(wav)).toMatchObject({ ok: true, rate: 16000, bits: 16, channels: 1, durationMs: 1500 });
+    const peak = Math.max(...Array.from({ length: samples.length }, (_, i) => Math.abs(wav.readInt16LE(44 + i * 2))));
+    expect(peak).toBeLessThanOrEqual(32768);
+    expect(peak).toBeGreaterThan(32000);
+    expect(wav.readInt16LE(44 + 2 * 15700 * 0)).toBe(0); // first sample is sin(0)
   });
 });
 

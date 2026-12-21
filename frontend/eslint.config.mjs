@@ -13,7 +13,7 @@ const browser = readonly([
 const node = readonly(['process', 'module', 'require', '__dirname', 'console']);
 
 export default [
-  { ignores: ['dist/**', 'node_modules/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'public/vad/**'] },
   js.configs.recommended,
   react.configs.flat.recommended,
   react.configs.flat['jsx-runtime'],

@@ -259,6 +259,7 @@ function App() {
     const attachments = Array.isArray(extras.attachments) ? extras.attachments.filter((a) => a?.fileId) : [];
     const askFiles = extras.askFiles === true;
     const workspace = typeof extras.workspace === 'string' ? extras.workspace : '';
+    const voice = extras.voice && Number.isFinite(extras.voice.audioMs) && Number.isFinite(extras.voice.sttMs) ? { audioMs: extras.voice.audioMs, sttMs: extras.voice.sttMs } : null;
 
     updateMessages(key, (messages) => [
       ...messages,
@@ -310,6 +311,7 @@ function App() {
           ...(attachments.length ? { attachments: attachments.map((a) => a.fileId) } : {}),
           ...(askFiles ? { askFiles: true } : {}),
           ...(workspace ? { workspace } : {}),
+          ...(voice ? { voice } : {}),
         },
         signal: controller.signal,
         onEvent: (name, data) => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
+import { useVoice } from '../lib/useVoice.js';
 
 // Words shown on an attachment chip after the upload.
 // P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
@@ -28,7 +29,6 @@ export default function ChatInput({
   const [isLocked, setIsLocked] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -46,7 +46,7 @@ export default function ChatInput({
   };
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
-  const recognitionRef = useRef(null);
+  const voiceMetaRef = useRef(null); // what the microphone path measured for the text now in the composer
 
   // which workspace folders are indexed (looked up again each time the menu opens, after an index finished)
   useEffect(() => {
@@ -133,8 +133,8 @@ export default function ChatInput({
     }
   };
 
-  const handleSend = async () => {
-    const trimmed = value.trim();
+  const handleSend = async (override, voiceMeta) => {
+    const trimmed = (typeof override === 'string' ? override : value).trim();
     if (!trimmed || disabled || isLocked) return;
     setIsLocked(true);
     setUploadError('');
@@ -152,7 +152,9 @@ export default function ChatInput({
     }
 
     // P2.7: files travel as data next to the message, never pasted into its text.
-    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace });
+    const voice = voiceMeta ?? voiceMetaRef.current;
+    voiceMetaRef.current = null;
+    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace, ...(voice ? { voice } : {}) });
     setValue('');
     setAttachments([]);
     if (textareaRef.current) {
@@ -162,6 +164,28 @@ export default function ChatInput({
       setIsLocked(false);
     }, 400);
   };
+
+  // P5.1: words from the microphone. Push-to-talk puts them in the composer (Enter sends); hands-free sends them.
+  const voice = useVoice({
+    enabled: !disabled && !isLocked && !isGenerating,
+    onTranscript: (text, meta, { handsFree }) => {
+      if (handsFree) { handleSend(text, meta); return; }
+      setValue((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+      voiceMetaRef.current = meta;
+      setTimeout(autoResizeTextarea, 0);
+    },
+  });
+  const { pressStart: voiceStart, pressEnd: voiceEnd } = voice;
+
+  // Hold Space, while no field has the focus, to talk.
+  useEffect(() => {
+    const free = (e) => { const t = e.target; return !t?.closest || !(t.closest('input, textarea, select, button, [contenteditable="true"]')); };
+    const down = (e) => { if (e.code === 'Space' && !e.repeat && free(e)) { e.preventDefault(); voiceStart(); } };
+    const up = (e) => { if (e.code === 'Space') voiceEnd(); };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [voiceStart, voiceEnd]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
@@ -294,84 +318,17 @@ export default function ChatInput({
     }
   };
 
-  const handleMicClick = () => {
-    if (disabled || isLocked) return;
-
-    const trimmed = value.trim();
-
-    // If there's already text, keep the existing behavior: send on click.
-    if (trimmed) {
-      handleSend();
-      return;
-    }
-
-    const SpeechRecognition =
-      typeof window !== 'undefined'
-        ? window.SpeechRecognition || window.webkitSpeechRecognition
-        : null;
-
-    if (!SpeechRecognition) {
-      // Fallback: behave like the old button (attempt to send).
-      handleSend();
-      return;
-    }
-
-    if (!recognitionRef.current) {
-      const recognition = new SpeechRecognition();
-      recognition.lang = 'en-US';
-      recognition.interimResults = false;
-      recognition.continuous = false;
-
-      recognition.onresult = (event) => {
-        const transcript = Array.from(event.results)
-          .map((r) => r[0]?.transcript || '')
-          .join(' ')
-          .trim();
-
-        if (transcript) {
-          setValue((prev) => {
-            const next = prev ? `${prev} ${transcript}` : transcript;
-            // Defer resizing until after React updates the DOM.
-            setTimeout(autoResizeTextarea, 0);
-            return next;
-          });
-        }
-        setIsRecording(false);
-      };
-
-      recognition.onerror = () => {
-        setIsRecording(false);
-      };
-
-      recognition.onend = () => {
-        setIsRecording(false);
-      };
-
-      recognitionRef.current = recognition;
-    }
-
-    const recognition = recognitionRef.current;
-
-    if (isRecording) {
-      try {
-        recognition.stop();
-      } catch (err) {
-        // ignore stop errors
-      }
-      return;
-    }
-
-    try {
-      setIsRecording(true);
-      recognition.start();
-    } catch (err) {
-      setIsRecording(false);
-    }
-  };
-
   return (
     <div className="flex justify-center">
       <div className="w-full max-w-2xl flex flex-col gap-1">
+        {(voice.state !== 'idle' || voice.error) && (
+          <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-[11px] ${voice.error ? 'text-[#fca5a5]' : 'text-[#67e8f9]'}`}>
+            {voice.error
+              ? voice.error
+              : voice.state === 'listening' ? (voice.handsFree ? 'Listening... just talk' : 'Listening... let go when you are done')
+                : 'Transcribing...'}
+          </p>
+        )}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 text-[11px] text-[#e5e7eb] animate-fadeIn">
             {attachments.map((att) => {
@@ -574,17 +531,46 @@ export default function ChatInput({
               <span className="h-2.5 w-2.5 rounded-sm bg-[#fecaca]" />
             </button>
           ) : (
+          <>
+          {value.trim() ? (
+            <button
+              type="button"
+              onClick={() => handleSend()}
+              disabled={disabled || isLocked}
+              aria-label="Send message"
+              title="Send (Enter)"
+              className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-sm font-medium text-white shadow-cyan transition-all duration-300 hover:scale-110 active:scale-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              ➤
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={handleMicClick}
-            disabled={disabled || isLocked}
-            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-sm font-medium text-white shadow-cyan transition-all duration-300 hover:shadow-cyan hover:scale-110 active:scale-90 ${isRecording
+            onClick={voice.toggleHandsFree}
+            aria-pressed={voice.handsFree}
+            aria-label="Hands-free voice"
+            title={voice.handsFree ? 'Hands-free is on: it sends each sentence. Click to turn off.' : 'Hands-free: talk without holding a button (use a headset)'}
+            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${voice.handsFree ? 'border-[#22d3ee] bg-[#164e63] text-white' : 'border-[#374151] text-[#9ca3af] hover:text-white'}`}
+          >
+            ∞
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); voice.pressStart(); }}
+            onPointerUp={voice.pressEnd}
+            onPointerCancel={voice.pressEnd}
+            onContextMenu={(e) => e.preventDefault()}
+            disabled={disabled || isLocked || voice.handsFree}
+            aria-label="Hold to talk"
+            title="Hold to talk (or hold Space)"
+            className={`inline-flex h-8 w-8 flex-shrink-0 touch-none select-none items-center justify-center rounded-full bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-sm font-medium text-white shadow-cyan transition-all duration-300 hover:shadow-cyan hover:scale-110 active:scale-90 ${voice.state === 'listening' && !voice.handsFree
               ? 'bg-gradient-to-br from-[#dc2626] to-[#b91c1c] shadow-[0_0_20px_rgba(220,38,38,0.8)] animate-pulse scale-110'
               : 'disabled:opacity-50 disabled:cursor-not-allowed'
               }`}
           >
             🎤
           </button>
+          </>
           )}
         </div>
       </div>

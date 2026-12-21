@@ -5,18 +5,26 @@
 
 ## Current step
 
-### MASTER G step 2, P5.1a + P5.1 (voice in): PARTLY DONE, stopped here because the usage limit was reached (2026-12-21)
+### MASTER G step 2, P5.1a + P5.1 (voice in): BUILT, live 3-run check PENDING (2026-12-21)
 - P5.1a DONE: whisper.cpp build b5907 (CPU x64, MIT; the v1.9.6 tag has no binaries) in D:\whisper\Release (sha256 matches GitHub), ggml-base.en.bin (hash matches Hugging Face) in D:\whisper\models.
-  10 fixtures (System.Speech, 16 kHz mono) in backend/eval/fixtures/voice with transcripts.json. Measured by hand, 3 runs each: all 10 transcribed correctly
+  10 fixtures (System.Speech, 16 kHz mono) in backend/eval/fixtures/voice with transcripts.json. By hand, 3 runs each: all 10 transcribed correctly
   (only "back end" / "9" differ), 510-700 ms each, a 5 s clip in 0.58 s, server RAM 207-257 MB. Target 1.5 s: PROVEN on these fixtures, so small.en is not needed.
-  Real microphone speech is harder: OWNER CHECK later.
-- P5.1 backend DONE (uncommitted before this note; tests 492, lint 0 errors, 4 mutations caught by the new tests): src/voice/wav.js (16 kHz 16-bit mono, 60 s, 5 MB),
-  src/voice/stt.js (starts whisper-server on 127.0.0.1 with the first request, stops it after STT_IDLE_MINUTES, uses a server that already answers and never stops it),
-  POST /api/stt -> { text, ms, audioMs }, 503 STT_DOWN, stt in /api/health, STT_URL must be loopback, chat accepts voice { audioMs, sttMs } stored in the message meta.
-  Config: STT_URL, STT_BIN, STT_MODEL, STT_THREADS, STT_IDLE_MINUTES, STT_AUTOSTART.
-- NOT DONE for P5.1: frontend (vad-web, push-to-talk and hands-free, WAV encoding, remove SpeechRecognition, state indicator), a live test of /api/stt through the backend
-  with the fixtures (3 runs, gates first), RAM record of the backend-managed server, STATUS card report. Then P5.2, P5.4, P5.3, P5.5, P5.6 and the exit report.
-- Next session: start from here; frontend part of P5.1 first.
+  Real microphone speech is harder: OWNER CHECK.
+- P5.1 backend: src/voice/wav.js (16 kHz 16-bit mono, 60 s, 5 MB), src/voice/stt.js (starts whisper-server on 127.0.0.1 with the first request, stops it after
+  STT_IDLE_MINUTES, uses a server that already answers and never stops it), POST /api/stt -> { text, ms, audioMs }, 503 STT_DOWN, stt in /api/health, STT_URL must be loopback,
+  chat accepts voice { audioMs, sttMs } stored in the message meta. Config: STT_URL, STT_BIN, STT_MODEL, STT_THREADS, STT_IDLE_MINUTES, STT_AUTOSTART.
+  Tests 493 (17 new; 4 deliberate breakages each caught), lint 0 errors.
+- P5.1 frontend: @ricky0123/vad-web 0.0.31 (ISC) + onnxruntime-web 1.22.0 (MIT), pinned; files copied to public/vad by scripts/copy-vad.mjs (not committed) and served
+  raw by a Vite middleware (Vite refuses .mjs from public/); hold-to-talk button and Space (composer not focused), hands-free toggle (400 ms silence ends a segment, sends by itself),
+  state line Listening / Transcribing, WAV made in the browser, old SpeechRecognition code removed, a send button appears when the composer has text. Lint 0 errors, build OK.
+- Live evidence so far (headless Edge, fake microphone playing the fixtures, real backend, real whisper), SINGLE runs only: hold-to-talk put "What time zone am I in?" in the
+  composer; hands-free sent the sentence by itself, message meta { audioMs 4864, sttMs 398 }; no request to any host except localhost; whisper-server started by the first request,
+  gone after the backend stopped; /api/stt 642 ms. Gates for the 3-run check (written before): composer text within 1.5 s of release; hands-free sends and stores audio+STT ms;
+  only localhost requests; whisper not running before, running after, gone after stop; no page errors.
+- PENDING: the 3-run version of that check. NOT TESTED because free RAM stayed at 1.7-1.9 GB (under the 2 GB rule; the WSL VM holds 4.9 GB, stopping the Ollama container gave nothing back;
+  one background run was also stopped by Claude Code for low memory). Script: %TEMP%\spike\p51-ui-3.ps1 (starts only if free RAM >= 2 GB). Run it when RAM allows.
+- OWNER CHECKS (P5.1): real microphone with your voice; "unplug Wi-Fi and test" (exit criterion 1); first-use prompt for microphone permission in Edge.
+- Known limits: if the backend is killed hard, whisper-server (a child process) may stay running; the next backend start finds it answering and reuses it. The page has no favicon (404, older).
 
 ### MASTER G step 1: assistant-only words and made-up stories no longer become facts about you (2026-12-21): DONE
 - Step 0: book files for P5-P7 and Demos M4-M6 committed (58e830e).

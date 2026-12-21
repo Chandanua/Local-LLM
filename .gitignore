@@ -26,3 +26,6 @@ backend/eval/results/*.tmp
 *.db
 *.db-wal
 *.db-shm
+
+# P5.1: copied from node_modules by scripts/copy-vad.mjs
+frontend/public/vad/

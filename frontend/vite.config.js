@@ -1,5 +1,24 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react-swc';
+import { createReadStream, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// P5.1: the voice detector imports its WebAssembly loader (.mjs) from /vad. Vite refuses to serve a module from public/ through
+// import(), so /vad is served as plain files before Vite looks at it (dev server only; copy-vad.mjs fills the folder).
+const TYPES = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream' };
+const serveVad = () => ({
+  name: 'serve-vad',
+  configureServer(server) {
+    const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public', 'vad');
+    server.middlewares.use('/vad', (req, res, next) => {
+      const file = path.join(dir, path.basename(decodeURIComponent((req.url || '').split('?')[0])));
+      if (!existsSync(file)) return next();
+      res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
+      return createReadStream(file).pipe(res);
+    });
+  },
+});
 
 // P1.1: the backend only accepts /api requests that carry the secret token.
 // The token is read from ../backend/.env here, on the dev server, and added by the proxy,
@@ -8,7 +27,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '../backend', '');
   const port = env.PORT || '3001';
   return {
-    plugins: [react()],
+    plugins: [react(), serveVad()],
     server: {
       proxy: {
         '/api': {
