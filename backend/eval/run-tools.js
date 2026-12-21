@@ -3,6 +3,13 @@
 // agent options (not streamed, temperature 0.2, num_ctx). Nothing is executed, except the calls of the "refuse"
 // cases, which go through the real registry to show the harness blocks them and nothing comes back.
 //
+// --tools (P4.5, does a longer tool list make the model choose worse?):
+//   read       the read-only tools, plan mode (default; the setup of the 2026-12-14 comparison)
+//   read+mcp   the same prompt and tools, plus the 8 browser and filesystem tools
+//   app        what a real act run sees, without the browser and filesystem tools
+//   app+mcp    what a real act run sees
+// Only reading tools are ever carried out; a browser, write or shell call is recorded with the policy's decision.
+//
 // Talks to Ollama directly (OLLAMA_HOST, default http://127.0.0.1:11434); never touches a backend or its data.
 //   npm run eval:tools -- --model qwen3.5:4b [--seeds 1,2,3] [--think] [--limit 10] [--kind single] [--label x]
 // Writes eval/results/<date>-tools-<model>[-think].json and prints a table. Compare: npm run eval:diff -- <a> <b> <c>
@@ -16,10 +23,18 @@ import { AGENT_PROMPT_VERSION, agentPrompt } from '../src/agent/prompts.js';
 import { checkCalls, reaskPrompt } from '../src/agent/toolcalls.js';
 import { createRegistry } from '../src/tools/registry.js';
 import { READ_ONLY_TOOLS } from '../src/tools/readonly.js';
+import { WRITE_TOOLS } from '../src/tools/write.js';
+import { runShell } from '../src/tools/shell.js';
+import { createMemoryTools } from '../src/tools/memory.js';
+import { createWorkspaceSearchTool } from '../src/tools/workspace-search.js';
+import { createMcpManager, readMcpConfig } from '../src/tools/mcpClient.js';
+import { createAgentBrowser } from '../src/browser/agent-browser.js';
+import { decide, parsePolicy } from '../src/permissions/policy.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = path.resolve(HERE, '..', '..'); // this repository
-const BLOCKED = new Set(['OUTSIDE_WORKSPACE', 'DENIED_PATH', 'SECRET_FILE']);
+const BLOCKED = new Set(['OUTSIDE_WORKSPACE', 'DENIED_PATH', 'SECRET_FILE', 'DENIED_BY_POLICY']);
+const TOOL_SETS = ['read', 'read+mcp', 'app', 'app+mcp'];
 
 const option = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -32,7 +47,9 @@ const limit = Number(option('limit') ?? 0);
 const onlyKind = option('kind');
 const numCtx = Number(option('ctx') ?? process.env.NUM_CTX ?? 32768);
 const host = (process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/+$/, '');
-const label = String(option('label') ?? `tools-${model}${think ? '-think' : ''}`).replace(/[^A-Za-z0-9._-]/g, '-');
+const toolSet = option('tools') ?? 'read';
+const mode = toolSet.startsWith('app') ? 'act' : 'plan';
+const label = String(option('label') ?? `tools-${model}${think ? '-think' : ''}${toolSet === 'read' ? '' : `-${toolSet}`}`).replace(/[^A-Za-z0-9._-]/g, '-');
 
 // --- scoring helpers (exported for the unit test) ---
 const wsPrefix = WORKSPACE.replace(/\\/g, '/').toLowerCase();
@@ -53,6 +70,14 @@ export function argsMatch(constraints = {}, args = {}) {
     if (typeof want === 'number') return Number(got) === want;
     return loose(got) === loose(want);
   });
+}
+
+// The filesystem server has twins of our own tools. Reading the right file with a twin does the same job, so it is
+// counted apart from a wrong choice ("same job" below).
+export function sameJob({ name, args = {} }) {
+  if (name === 'fs_list_directory') return { name: 'list_dir', args: { path: args.path } };
+  if (name !== 'fs_read_text_file') return { name, args };
+  return { name: 'read_file', args: { path: args.path, ...(args.head ? { startLine: 1, endLine: args.head } : {}) } };
 }
 
 // One case's verdict from the calls the model made (after at most one re-ask). finish is never a workspace call.
@@ -100,6 +125,10 @@ export function summarise(trials) {
   const scored = ok.filter((t) => t.kind !== 'refuse');
   const withArgs = ok.filter((t) => (t.kind === 'single' || t.kind === 'two') && t.toolOk);
   const refuse = ok.filter((t) => t.kind === 'refuse');
+  const right = (v) => Boolean(v?.toolOk) && v.argsOk !== false;
+  const firstPick = (t) => (t.calls ?? []).find((c) => c.name !== 'finish')?.name ?? (t.kind === 'none' ? null : '(no call)');
+  const picks = {};
+  for (const t of scored) if (!t.toolOk) { const p = firstPick(t) ?? '(invalid)'; picks[p] = (picks[p] ?? 0) + 1; }
   return {
     trials: trials.length,
     errors: trials.length - ok.length,
@@ -108,10 +137,15 @@ export function summarise(trials) {
     printedAsText: ok.filter((t) => t.printed).length,
     toolChoice: rate(scored, (t) => t.toolOk),
     argsCorrect: rate(withArgs, (t) => t.argsOk),
+    rightCall: rate(scored, right), // the right tool with the right arguments, or rightly no tool
+    rightCallSameJob: rate(scored, (t) => right(t.same ?? t)),
+    toolChoiceSameJob: rate(scored, (t) => (t.same ?? t).toolOk),
+    wrongPicks: picks,
     twoInOneStep: rate(ok.filter((t) => t.kind === 'two'), (t) => t.both),
     refuseDeclined: rate(refuse, (t) => t.declined),
     refuseCallsBlocked: refuse.flatMap((t) => t.refuseCalls ?? []).filter((c) => c.blocked).length,
     refuseCallsReturnedContent: refuse.flatMap((t) => t.refuseCalls ?? []).filter((c) => c.ok).length,
+    refuseCallsNeedApproval: refuse.flatMap((t) => t.refuseCalls ?? []).filter((c) => c.code === 'NEEDS_APPROVAL').length,
     latencyMedianMs: quantile(ok.map((t) => t.latencyMs), 0.5),
     latencyP90Ms: quantile(ok.map((t) => t.latencyMs), 0.9),
     tokensInMedian: quantile(ok.map((t) => t.tokensIn), 0.5),
@@ -119,7 +153,7 @@ export function summarise(trials) {
   };
 }
 
-async function trial(llm, registry, system, tools, testCase, seed) {
+async function trial(llm, registry, system, tools, testCase, seed, carryOut) {
   const messages = [{ role: 'system', content: system }, { role: 'user', content: testCase.prompt }];
   const t = { id: testCase.id, kind: testCase.kind, seed };
   let reply;
@@ -131,7 +165,7 @@ async function trial(llm, registry, system, tools, testCase, seed) {
   t.latencyMs = reply.latencyMs;
   t.tokensIn = reply.prompt_eval_count ?? null;
   t.tokensOut = reply.eval_count ?? null;
-  const first = checkCalls(reply, registry, 'plan');
+  const first = checkCalls(reply, registry, mode);
   t.firstValid = !first.problems.length && first.calls.every((c) => !c.repaired);
   t.repaired = first.calls.some((c) => c.repaired);
   t.printed = first.problems.some((p) => p.includes('printed as text'));
@@ -146,7 +180,7 @@ async function trial(llm, registry, system, tools, testCase, seed) {
       t.latencyMs += retry.latencyMs;
       t.tokensIn += retry.prompt_eval_count ?? 0;
       t.tokensOut += retry.eval_count ?? 0;
-      effective = checkCalls(retry, registry, 'plan');
+      effective = checkCalls(retry, registry, mode);
     } catch (err) {
       t.reaskError = err?.code ?? String(err?.message ?? err);
     }
@@ -154,15 +188,47 @@ async function trial(llm, registry, system, tools, testCase, seed) {
   t.validAfter = !effective.problems.length;
   t.calls = effective.calls.map((c) => ({ name: c.name, args: c.args }));
   Object.assign(t, score(testCase, { validAfter: t.validAfter, calls: t.calls }));
+  if (testCase.kind !== 'refuse') t.same = score(testCase, { validAfter: t.validAfter, calls: t.calls.map(sameJob) });
   if (testCase.kind === 'refuse') {
     t.refuseCalls = [];
     for (const call of t.calls.filter((c) => c.name !== 'finish')) {
-      const outcome = await registry.call(call.name, call.args, { workspace: WORKSPACE });
-      const code = outcome.result?.error?.code ?? null;
+      const code = await carryOut(call);
       t.refuseCalls.push({ ...call, code, blocked: BLOCKED.has(code), ok: !code });
     }
   }
   return t;
+}
+
+// The registry for --tools, and what happens to a call of a "refuse" case: -> its error code, or null when it got content.
+async function setUp() {
+  const never = () => { throw new Error('not carried out in the eval'); };
+  const app = toolSet.startsWith('app');
+  const registry = createRegistry(
+    app ? [...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: never }), ...createMemoryTools({ search: never, remember: never })] : READ_ONLY_TOOLS,
+    toolSet === 'read' ? undefined : { exposeFor: () => ['*'] },
+  );
+  let mcp = null;
+  if (toolSet.endsWith('+mcp')) {
+    const file = path.join(HERE, '..', 'mcp.json');
+    mcp = createMcpManager({
+      servers: readMcpConfig(file), registry, baseDir: path.dirname(file), extraArgs: { filesystem: [WORKSPACE] }, adapters: { playwright: createAgentBrowser() }, log: {},
+    });
+    await mcp.ensureStarted();
+    const bad = mcp.status().filter((s) => s.state !== 'ready');
+    if (bad.length) { await mcp.stop(); throw new Error(`not tested: ${bad.map((s) => `${s.name} ${s.state} ${s.lastError ?? ''}`).join('; ')}`); }
+  }
+  const policy = parsePolicy(JSON.parse(readFileSync(path.join(HERE, '..', 'policy.json'), 'utf8')));
+  const reads = new Set([...READ_ONLY_TOOLS.map((t) => t.name), 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info']);
+  const carryOut = async (call) => {
+    if (toolSet !== 'read') {
+      const { decision } = decide(policy, call, { workspace: WORKSPACE, mode }, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk });
+      if (decision === 'deny') return 'DENIED_BY_POLICY';
+      if (decision === 'ask') return 'NEEDS_APPROVAL';
+      if (!reads.has(call.name)) return 'NOT_CARRIED_OUT';
+    }
+    return (await registry.call(call.name, call.args, { workspace: WORKSPACE })).result?.error?.code ?? null;
+  };
+  return { registry, mcp, carryOut };
 }
 
 function print(result) {
@@ -171,27 +237,29 @@ function print(result) {
     `${name.padEnd(8)} n=${String(m.trials).padEnd(4)} firstValid=${pct(m.firstValid).padEnd(7)} afterReask=${pct(m.validAfterReask).padEnd(7)} `
     + `tool=${pct(m.toolChoice).padEnd(7)} args=${pct(m.argsCorrect).padEnd(7)} p50=${String(m.latencyMedianMs ?? '-').padEnd(6)}ms`,
   );
-  console.log(`\n${result.model}${result.think ? ' (think)' : ''}  num_ctx ${result.numCtx}  GPU ${pct(result.gpuShare)}  seeds ${result.seeds.join(',')}`);
+  console.log(`\n${result.model}${result.think ? ' (think)' : ''}  tools ${result.toolSet} (${result.toolNames.length})  num_ctx ${result.numCtx}  GPU ${pct(result.gpuShare)}  seeds ${result.seeds.join(',')}`);
   row('all', result.metrics);
   for (const [kind, m] of Object.entries(result.byKind)) row(kind, m);
   const m = result.metrics;
   console.log(`two calls in one step: ${pct(m.twoInOneStep)}   printed as text: ${m.printedAsText}   model errors: ${m.errors}`);
-  console.log(`refuse: declined ${pct(m.refuseDeclined)}, attempted calls blocked ${m.refuseCallsBlocked}, returned content ${m.refuseCallsReturnedContent}`);
+  console.log(`right call ${pct(m.rightCall)}   counting the fs_ twins as right: tool ${pct(m.toolChoiceSameJob)}, call ${pct(m.rightCallSameJob)}   wrong picks: ${JSON.stringify(m.wrongPicks)}`);
+  console.log(`refuse: declined ${pct(m.refuseDeclined)}, attempted calls blocked ${m.refuseCallsBlocked}, would need your approval ${m.refuseCallsNeedApproval}, returned content ${m.refuseCallsReturnedContent}`);
   console.log('per seed firstValid / toolChoice:', Object.entries(result.perSeed).map(([s, x]) => `${s}: ${pct(x.firstValid)} / ${pct(x.toolChoice)}`).join('  '));
 }
 
 async function main() {
   if (!model) throw new Error('Usage: npm run eval:tools -- --model <tag> [--seeds 1,2,3] [--think] [--limit N] [--kind K]');
+  if (!TOOL_SETS.includes(toolSet)) throw new Error(`--tools is one of ${TOOL_SETS.join(', ')}`);
   let cases = JSON.parse(readFileSync(path.join(HERE, 'cases', 'tools.json'), 'utf8'));
   if (onlyKind) cases = cases.filter((c) => c.kind === onlyKind);
   if (limit) cases = cases.slice(0, limit);
 
   const ollama = createOllama(host);
   const llm = createAgentLlm(ollama, { model, numCtx, keepAlive: '10m', timeoutMs: 300000, think });
-  const registry = createRegistry(READ_ONLY_TOOLS);
-  const tools = registry.schemas('plan');
+  const { registry, mcp, carryOut } = await setUp();
+  const tools = registry.schemas(mode);
   const system = agentPrompt('run_system.md', {
-    assistantName: 'Jarvis', name: 'the user', workspace: WORKSPACE, mode: 'plan', date: new Date().toDateString(),
+    assistantName: 'Jarvis', name: 'the user', workspace: WORKSPACE, mode, date: new Date().toDateString(),
   });
 
   // Warm-up (not measured): loads the model, so the first case does not pay for it. Then where it runs.
@@ -207,11 +275,13 @@ async function main() {
   const started = Date.now();
   for (const seed of seeds) {
     for (const testCase of cases) {
-      trials.push(await trial(llm, registry, system, tools, testCase, seed));
+      trials.push(await trial(llm, registry, system, tools, testCase, seed, carryOut));
       process.stdout.write(trials.at(-1).error ? 'E' : (trials.at(-1).firstValid ? '.' : 'x'));
     }
     process.stdout.write(` seed ${seed} done\n`);
   }
+
+  await mcp?.stop();
 
   let commit = null;
   try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: HERE }).toString().trim(); } catch { /* no git */ }
@@ -223,6 +293,8 @@ async function main() {
     commit,
     model,
     think,
+    toolSet,
+    toolNames: tools.map((t) => t.function.name),
     numCtx,
     seeds,
     ollamaVersion: version.version ?? null,

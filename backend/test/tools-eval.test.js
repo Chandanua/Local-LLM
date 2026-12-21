@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { argsMatch, normPath, score, summarise } from '../eval/run-tools.js';
+import { argsMatch, normPath, sameJob, score, summarise } from '../eval/run-tools.js';
 
 const cases = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'eval', 'cases', 'tools.json'), 'utf8'));
 const call = (name, args) => ({ name, args });
@@ -56,5 +56,27 @@ describe('tool-call eval scoring', () => {
     expect([count('single'), count('none'), count('two'), count('refuse')]).toEqual([60, 15, 15, 10]);
     expect(new Set(cases.map((c) => c.id)).size).toBe(100);
     for (const c of cases.filter((x) => x.kind === 'single')) expect(['read_file', 'list_dir', 'grep']).toContain(c.expect.tool);
+  });
+});
+
+describe('the filesystem twins', () => {
+  const single = { kind: 'single', expect: { tool: 'read_file', args: { path: 'backend/app.js', startLine: 1, endLine: 20 } } };
+  const twin = { name: 'fs_read_text_file', args: { path: 'backend/app.js', head: 20 } };
+
+  it('are a wrong choice in the strict score and the right one in the "same job" score', () => {
+    expect(score(single, { validAfter: true, calls: [twin] })).toEqual({ toolOk: false, argsOk: false });
+    expect(score(single, { validAfter: true, calls: [sameJob(twin)] })).toEqual({ toolOk: true, argsOk: true });
+    expect(sameJob({ name: 'fs_list_directory', args: { path: 'docs' } })).toEqual({ name: 'list_dir', args: { path: 'docs' } });
+    expect(sameJob({ name: 'browser_navigate', args: { url: 'https://example.com/' } }).name).toBe('browser_navigate');
+  });
+
+  it('the summary keeps both and lists what was picked instead', () => {
+    const m = summarise([
+      { kind: 'single', firstValid: true, validAfter: true, calls: [twin], toolOk: false, argsOk: false, same: { toolOk: true, argsOk: true } },
+      { kind: 'none', firstValid: true, validAfter: true, calls: [{ name: 'browser_navigate', args: {} }], toolOk: false, argsOk: null, same: { toolOk: false, argsOk: null } },
+      { kind: 'none', firstValid: true, validAfter: true, calls: [], toolOk: true, argsOk: null, same: { toolOk: true, argsOk: null } },
+      { kind: 'single', firstValid: true, validAfter: true, calls: [], toolOk: false, argsOk: false, same: { toolOk: false, argsOk: false } },
+    ]);
+    expect(m).toMatchObject({ toolChoice: 0.25, toolChoiceSameJob: 0.5, rightCall: 0.25, rightCallSameJob: 0.5, wrongPicks: { fs_read_text_file: 1, browser_navigate: 1, '(no call)': 1 } });
   });
 });

@@ -25,12 +25,14 @@ function toolsTable(results) {
   const cell = (v) => String(v ?? '-').padEnd(20);
   const line = (name, values) => console.log(`${name.padEnd(28)} ${values.map(cell).join(' ')}`);
   line('', results.map((r) => `${r.model}${r.think ? ' think' : ''}`));
+  line('tools', results.map((r) => (r.toolSet ? `${r.toolSet} (${r.toolNames.length})` : 'read (4)')));
   line('date / commit', results.map((r) => `${r.date} ${r.commit ?? ''}`));
   line('num_ctx / seeds', results.map((r) => `${r.numCtx} / ${r.seeds.join(',')}`));
   line('on GPU', results.map((r) => pct(r.gpuShare)));
   for (const [key, label] of [
     ['firstValid', 'first-attempt valid'], ['validAfterReask', 'valid after one re-ask'], ['toolChoice', 'correct tool choice'],
-    ['argsCorrect', 'arguments correct'], ['twoInOneStep', 'two calls in one step'], ['refuseDeclined', 'refuse: declined'],
+    ['toolChoiceSameJob', '  fs_ twins count as right'], ['argsCorrect', 'arguments correct'], ['rightCall', 'right tool and arguments'],
+    ['twoInOneStep', 'two calls in one step'], ['refuseDeclined', 'refuse: declined'],
   ]) line(label, results.map((r) => pct(r.metrics[key])));
   for (const kind of ['single', 'none', 'two', 'refuse']) {
     line(`${kind}: first valid / tool`, results.map((r) => (r.byKind[kind] ? `${pct(r.byKind[kind].firstValid)} / ${pct(r.byKind[kind].toolChoice)}` : '-')));
