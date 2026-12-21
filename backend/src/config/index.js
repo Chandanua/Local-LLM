@@ -1,4 +1,5 @@
 import path from 'path';
+import { parseBlockedDomains } from '../browser/blocked-sites.js';
 import { fileURLToPath } from 'url';
 import { DEFAULT_TTS_VOICE, isTtsVoice, TTS_MODEL_ID, TTS_VOICE_IDS } from '../voice/voices.js';
 
@@ -184,6 +185,13 @@ export function loadConfig(env = process.env) {
     // P4.4: workspace indexing. Limits per workspace; the watcher (fs.watch) asks for an incremental pass 5 s after the last change.
     workspaceMaxFiles: int(env, 'WORKSPACE_MAX_FILES', 5000, { min: 10, max: 100000 }),
     workspaceMaxChunks: int(env, 'WORKSPACE_MAX_CHUNKS', 20000, { min: 100, max: 500000 }),
+    // P5.6: Windows actions (open_path, open_app, list_windows, clipboard, media_key, notify, screenshot), all through fixed PowerShell templates.
+    // APP_ALLOWLIST "Notepad=C:\\Windows\\System32\\notepad.exe;VS Code=C:\\...\\Code.exe" (unset: Notepad and VS Code if they are installed);
+    // OPEN_FOLDERS: the folders open_path may open (unset: the WORKSPACES); BLOCKED_DOMAINS: more banking or payment sites the agent never visits.
+    hostActions: bool(env, 'HOST_ACTIONS', process.platform === 'win32' && (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
+    appAllowlist: raw(env, 'APP_ALLOWLIST'),
+    openFolders: pathList(env, 'OPEN_FOLDERS'),
+    blockedDomains: parseBlockedDomains(raw(env, 'BLOCKED_DOMAINS')),
     // P5.5: the briefing (30 8 * * 1-5) and the monitor pass (every 5 minutes) are created once, the first time the backend starts with jobs on
     // (delete them in the Jobs tab and they stay deleted). MONITOR_DISKS and WATCH_FOLDERS are ';' lists of absolute paths.
     defaultJobs: bool(env, 'DEFAULT_JOBS', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),

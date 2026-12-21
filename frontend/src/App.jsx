@@ -375,6 +375,10 @@ function App() {
                 )
               );
             }
+          } else if (name === 'approval') {
+            stream.setApproval(key, data); // P5.6: the card ("Should I look at your screen?") shows in place of the answer until you click
+          } else if (name === 'approval_done') {
+            stream.setApproval(key, null);
           } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
             speech.handle(name, data);
           } else if (name === 'done') {

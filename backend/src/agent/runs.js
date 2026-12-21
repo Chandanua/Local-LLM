@@ -5,7 +5,7 @@
 // approval card (approval_request / approval_resolved events) and the run waits for your answer.
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { runAgent } from './loop.js';
+import { runAgent, takeImages } from './loop.js';
 import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/policy.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
@@ -27,6 +27,15 @@ export function summarizeResult(tool, result) {
   if (tool === 'read_file') return `${result.path} lines ${result.startLine}-${result.endLine} of ${result.totalLines}`;
   if (tool === 'grep') return `${result.results?.length ?? 0} matches in ${result.filesScanned ?? 0} files`;
   if (tool.startsWith('browser_') && result?.url) return `${result.title || 'page'} (${result.url})${result.matches === undefined ? '' : `: ${result.matches} matches`}`.slice(0, 300);
+  // P5.6: the Windows actions (never the picture or the clipboard text itself: those stay out of the timeline)
+  if (tool === 'screenshot') return `picture of monitor ${result.monitor ?? 0}, ${result.width}x${result.height} px${result.text !== undefined ? ', text read with OCR' : ''}`;
+  if (tool === 'open_path') return `opened ${String(result.opened ?? '').slice(0, 150)}`;
+  if (tool === 'open_app') return `started ${result.opened}`;
+  if (tool === 'list_windows') return `${result.count ?? 0} windows`;
+  if (tool === 'clipboard_read') return `read ${result.length ?? 0} characters from the clipboard`;
+  if (tool === 'clipboard_write') return `wrote ${result.written ?? 0} characters to the clipboard`;
+  if (tool === 'media_key') return `pressed ${result.sent}`;
+  if (tool === 'notify') return 'notification shown';
   if (result?.summary) return String(result.summary);
   return 'done';
 }
@@ -81,13 +90,14 @@ export function runNotes(store, runId) {
   return notes;
 }
 
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground, mcp }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground, mcp, blockedDomains = [] }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
   const runDenials = new Map(); // runId -> what you said no to in this run (never asked again)
   const audit = createAudit(store);
   let queue = Promise.resolve();
+  const toolRuns = new Set(); // single tool calls (runTool) that are still running
 
   // A run that was queued or running when the server stopped can never finish: close it with a named reason.
   for (const { id } of store.all(`SELECT id FROM runs WHERE status IN ('queued', 'planning', 'running', 'waiting')`)) {
@@ -145,7 +155,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const rules = runRules.get(run.id) ?? [];
       let d;
       try {
-        d = decide(pol, call, run, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk, runRules: rules });
+        d = decide(pol, call, run, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk, runRules: rules, blockedDomains });
       } catch (err) {
         d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
       }
@@ -256,7 +266,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
         // P4.2: an episode and a lesson for memory, after the run has ended (never holds the run up).
-        if (onFinished) {
+        if (onFinished && !run.skipMemory) {
           Promise.resolve()
             .then(() => onFinished({ run, status, final, notes: runNotes(store, run.id) }))
             .catch((err) => console.warn(`[memory] run ${run.id}: no episode: ${err?.message ?? err}`));
@@ -315,6 +325,51 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         }
       });
       return { runId: id, status: 'queued' };
+    },
+
+    // P5.6: ONE tool call through the same gate as an agent's call (policy, approval card, audit row, run row), with no model deciding it.
+    // Used for the chat question "what is on my screen?": the tool is the screenshot, the person is asked once, and the picture comes back
+    // here (never stored). onEvent(name, data) gets the run's events (approval_request ...), so the chat can show the card.
+    // -> { runId, ok, decision, result, images }
+    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent }) {
+      const id = randomUUID();
+      store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
+        VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'running', ?)`, id, chatId, String(goal).slice(0, 4000), mode, model, promptVersion, policy.get().version, now());
+      const controller = new AbortController();
+      controllers.set(id, controller);
+      const sig = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+      if (onEvent) emitterOf(id).on('event', onEvent);
+      let released;
+      const inFlight = new Promise((resolve) => { released = resolve; });
+      toolRuns.add(inFlight);
+      const run = { id, goal, workspace: '', mode, seed: 0, startedAt: Date.now(), skipMemory: true };
+      const trace = traceFor(run);
+      const call = { name, args };
+      try {
+        const gate = await gateFor(run, sig)({ step: 1, toolCallId: 't1.1', call });
+        let outcome;
+        if (gate.allowed) {
+          const started = Date.now();
+          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id });
+          gate.executed?.(outcome, Date.now() - started);
+        } else {
+          outcome = { ok: false, args, result: gate.result };
+        }
+        const images = takeImages(outcome.result);
+        trace.tool(1, 't1.1', call, outcome, gate.decision);
+        const ok = outcome.ok && !outcome.result?.error;
+        await trace.final(sig.aborted ? 'cancelled' : ok ? 'finished' : gate.allowed ? 'provider_error' : 'blocked', {
+          summary: ok ? summarizeResult(name, outcome.result) : '', error: ok ? undefined : summarizeResult(name, outcome.result), tokens: 0,
+        });
+        return { runId: id, ok, decision: gate.decision, result: outcome.result, images };
+      } catch (err) {
+        await trace.final(sig.aborted ? 'cancelled' : 'provider_error', { error: err?.message ?? String(err), tokens: 0 });
+        throw err;
+      } finally {
+        controllers.delete(id);
+        toolRuns.delete(inFlight);
+        released();
+      }
     },
 
     get(id) {
@@ -400,7 +455,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // Cancels everything and waits until each run has written its final row (before the db closes).
     shutdown() {
       for (const controller of controllers.values()) controller.abort();
-      return queue;
+      return Promise.allSettled([queue, ...toolRuns]);
     },
   };
 }

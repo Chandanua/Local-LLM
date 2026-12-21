@@ -49,7 +49,8 @@ export function createMemoryService({
 
   // User and assistant messages after what the last extraction read (pos > upto_pos).
   const newMessages = (chatId) => store.all(
-    "SELECT id, role, content, pos, created_at FROM messages WHERE chat_id = ? AND pos > ? AND role IN ('user', 'assistant') ORDER BY pos",
+    // a reply that describes the user's screen (meta.screen) is never read into long-term memory
+    "SELECT id, role, content, pos, created_at FROM messages WHERE chat_id = ? AND pos > ? AND role IN ('user', 'assistant') AND (meta IS NULL OR meta NOT LIKE '%\"screen\":%') ORDER BY pos",
     chatId, memory.progress(chatId),
   );
 
@@ -121,7 +122,7 @@ export function createMemoryService({
     // runs that ended in the last few days without an episode (the backend stopped before the lesson was made)
     const since = new Date(now() - RUN_CATCHUP_DAYS * 86400000).toISOString();
     const missed = store.all(`SELECT id, goal, mode, status FROM runs r WHERE r.ended_at >= ? AND r.status NOT IN (${ACTIVE_RUN.map(() => '?').join(', ')})
-      AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.run_id = r.id) ORDER BY r.ended_at`, since, ...ACTIVE_RUN);
+      AND r.goal NOT LIKE 'Look at the screen:%' AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.run_id = r.id) ORDER BY r.ended_at`, since, ...ACTIVE_RUN);
     for (const r of missed) {
       let final = {};
       try { final = JSON.parse(store.get("SELECT result_json FROM steps WHERE run_id = ? AND kind = 'final' ORDER BY id DESC LIMIT 1", r.id)?.result_json ?? '{}'); } catch { /* no final row */ }

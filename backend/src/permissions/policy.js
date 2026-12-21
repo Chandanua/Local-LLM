@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { locateInWorkspace } from '../tools/workspace.js';
 import { checkWebUrl } from '../browser/web-address.js';
+import { blockedReason } from '../browser/blocked-sites.js';
 
 const DECISION = z.enum(['allow', 'ask', 'deny']);
 const regexString = z.string().refine((s) => { try { new RegExp(s); return true; } catch { return false; } }, 'not a valid regular expression');
@@ -17,7 +18,7 @@ const ruleShape = z.object({
   tools: z.array(z.string().min(1)).min(1),
   pathGlobs: z.array(z.string().min(1)).optional(),
   commandRegex: regexString.optional(),
-  url: z.literal('not_public').optional(), // P4.5: matches a url argument that is not a public web address
+  url: z.enum(['not_public', 'blocked']).optional(), // P4.5 not_public: a url argument that is not a public web address. P5.6 blocked: a banking or payment site, or a file download (backend/src/browser/blocked-sites.js)
   decision: DECISION,
   reason: z.string().optional(),
 }).strict();
@@ -72,12 +73,18 @@ export function globToRegex(glob) {
   return compiled;
 }
 
-function ruleMatches(rule, call, located) {
+const AUTO_CAN_ALLOW = Object.freeze(['write_file', 'apply_patch']);
+
+// The web address a call is about: a browser tool's url, or the https:// target of open_path (P5.6).
+const addressesOf = (call) => [call.args?.url, typeof call.args?.target === 'string' && /^https?:\/\//i.test(call.args.target.trim()) ? call.args.target : undefined].filter((a) => a !== undefined);
+
+function ruleMatches(rule, call, located, extra = {}) {
   if (!rule.tools.some((t) => nameMatches(t, call.name))) return false;
   if (!rule.pathGlobs && !rule.commandRegex && !rule.url) return true;
   if (rule.pathGlobs && located.some(({ rel }) => rule.pathGlobs.some((g) => globToRegex(g).test(rel)))) return true;
   if (rule.commandRegex && typeof call.args?.command === 'string' && new RegExp(rule.commandRegex).test(call.args.command)) return true;
-  if (rule.url && call.args?.url !== undefined && !checkWebUrl(call.args.url).ok) return true;
+  if (rule.url === 'not_public' && call.args?.url !== undefined && !checkWebUrl(call.args.url).ok) return true;
+  if (rule.url === 'blocked' && addressesOf(call).some((address) => blockedReason(address, extra.blockedDomains ?? []))) return true;
   return false;
 }
 
@@ -86,6 +93,7 @@ export function scopeRule(call, located) {
   if (typeof call.args?.command === 'string') {
     return { tool: call.name, commandPrefix: call.args.command.trim().split(/\s+/).slice(0, 2).join(' ') };
   }
+  if (!located.length) return { tool: call.name, args: JSON.stringify(call.args ?? {}) }; // P5.6: a tool with no path (open_app Notepad): the same call again
   return { tool: call.name, paths: located.map((l) => l.rel) };
 }
 function scopeMatches(scope, call, located) {
@@ -94,6 +102,7 @@ function scopeMatches(scope, call, located) {
     const words = String(call.args?.command ?? '').trim().split(/\s+/);
     return words.slice(0, 2).join(' ') === scope.commandPrefix;
   }
+  if (scope.args !== undefined) return scope.args === JSON.stringify(call.args ?? {});
   return located.length > 0 && located.every((l) => scope.paths.includes(l.rel));
 }
 
@@ -120,7 +129,7 @@ export function deniedBefore(denials, call, located, owns = []) {
 
 // call: { name, args }. run: { workspace, mode, startedAt (ms) }. opts: { pathArgsOf(name), alwaysAsk(name), runRules, now (ms) }.
 // Returns { decision: 'allow'|'ask'|'deny', ruleId, reason, resolvedBy: 'policy'|'auto_mode'|'user'|null, located }.
-export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysAsk = () => false, runRules = [], now = Date.now() } = {}) {
+export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysAsk = () => false, runRules = [], now = Date.now(), blockedDomains = [] } = {}) {
   const verdict = (decision, ruleId, reason, resolvedBy = decision === 'ask' ? null : 'policy', located = []) => ({
     decision, ruleId, reason, resolvedBy, located,
   });
@@ -139,7 +148,7 @@ export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysA
     }
   }
 
-  const matched = policy.rules.filter((r) => ruleMatches(r, call, located));
+  const matched = policy.rules.filter((r) => ruleMatches(r, call, located, { blockedDomains }));
   const first = (d) => matched.find((r) => r.decision === d);
   const winner = first('deny') ?? first('ask') ?? first('allow');
   const decision = winner?.decision ?? policy.defaults.unmatched;
@@ -151,7 +160,8 @@ export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysA
 
   if (runRules.some((scope) => scopeMatches(scope, call, located))) return verdict('allow', ruleId, 'allowed for this run', 'user', located);
   const auto = policy.modes.auto;
-  if (run.mode === 'auto' && auto.askBecomesAllowFor.some((t) => nameMatches(t, call.name))
+  // Auto mode only ever turns file writes into allows, whatever the list in policy.json says (it never reaches apps, the clipboard, the screen or the web).
+  if (run.mode === 'auto' && AUTO_CAN_ALLOW.includes(call.name) && auto.askBecomesAllowFor.some((t) => nameMatches(t, call.name))
     && now - run.startedAt < auto.maxMinutes * 60000) {
     return verdict('allow', ruleId, 'auto mode', 'auto_mode', located);
   }

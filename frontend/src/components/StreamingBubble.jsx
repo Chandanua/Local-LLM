@@ -1,15 +1,19 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import ApprovalCard from './ApprovalCard.jsx';
 
 // The answer while it is being written. Tokens arrive in the stream store; this re-renders at most once per
 // animation frame. The finished message is added to the chat by App.
 export default function StreamingBubble({ stream, streamKey, onGrow }) {
   const [text, setText] = useState(() => stream.text(streamKey));
+  const [approval, setApproval] = useState(() => stream.approval?.(streamKey) ?? null);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let frame = 0;
     const paint = () => {
       frame = 0;
       setText(stream.text(streamKey));
+      setApproval(stream.approval?.(streamKey) ?? null);
     };
     const unsubscribe = stream.subscribe((key) => {
       if (key === streamKey && !frame) frame = requestAnimationFrame(paint);
@@ -20,6 +24,12 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
       cancelAnimationFrame(frame);
     };
   }, [stream, streamKey]);
+
+  useEffect(() => {
+    if (!approval) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1000); // the card counts down
+    return () => clearInterval(timer);
+  }, [approval]);
 
   // Runs after the new text is on screen, so the parent can keep the end in view.
   useLayoutEffect(() => {
@@ -33,7 +43,9 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
           AI
         </div>
         {/* Plain text while it is being written; the finished message is shown as Markdown. */}
-        {text ? (
+        {approval ? (
+          <div className="min-w-0 flex-1" data-testid="stream-approval"><ApprovalCard runId={approval.runId} approval={approval} now={now} /></div>
+        ) : text ? (
           <div data-testid="streaming-text" className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
             {text}
           </div>

@@ -62,6 +62,10 @@ import { API_TYPES, createHandlers } from './src/jobs/handlers.js';
 import { createNotifier } from './src/jobs/notify.js';
 import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
+import os from 'node:os';
+import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
+import { createHostTools } from './src/tools/host.js';
+import { isScreenQuestion, SCREEN_SYSTEM } from './src/screen/intent.js';
 import { gatherFacts } from './src/briefing/facts.js';
 import { createMonitors } from './src/briefing/monitors.js';
 import { DEFAULT_QUIET, isQuiet, normalizeQuiet } from './src/briefing/quiet.js';
@@ -263,10 +267,19 @@ export function createApp(config, deps = {}) {
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
+  // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
+  const host = deps.host ?? (config.hostActions ? createHost({
+    apps: config.appAllowlist !== undefined ? parseAppAllowlist(config.appAllowlist) : defaultApps(),
+    openFolders: config.openFolders.length ? config.openFolders : config.workspaces,
+    blockedDomains: config.blockedDomains,
+    tempDir: path.join(os.tmpdir(), 'jarvis-screens'),
+    notify: (n) => notify(n), // (defined below; called only later)
+    ocr,
+  }) : null);
   const registry = createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  })], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -296,6 +309,7 @@ export function createApp(config, deps = {}) {
     llmFor: () => createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS }),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
+    blockedDomains: config.blockedDomains,
   });
   const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
@@ -1350,6 +1364,54 @@ export function createApp(config, deps = {}) {
       sse.send('token', { t: reply });
       const saved = chatStore.addReply(chatId, turn.messageId, reply, { prompt_version: PROMPT_VERSION, mode: chatMode, ...(job ? { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } } : {}) });
       sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(job ? { reminderJobId: job.id } : {}) });
+      if (speak && saved?.replyId) {
+        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
+        speaker.push(reply);
+        const speech = await speaker.finish();
+        chatStore.mergeMeta(chatId, saved.replyId, { speech });
+        sse.send('speech_done', speech);
+      }
+      sse.close();
+      return undefined;
+    }
+
+    // P5.6 card item 3: "what is on my screen?" asks once (a card in the chat, also spoken in voice mode), takes ONE picture of the primary screen through
+    // the same policy and audit as an agent's tool call, and lets the local model describe it. The picture is shown to the model and never stored.
+    if (turn && registry.get('screenshot') && isScreenQuestion(message)) {
+      const sse = openSse(res);
+      sse.send('meta', { chatId, userMessageId: turn.messageId, model: CHAT_MODEL, mode: chatMode, sources: [], chat: turn.chat });
+      let reply;
+      let meta = { prompt_version: PROMPT_VERSION, mode: chatMode };
+      try {
+        const shot = await runs.runTool({
+          goal: `Look at the screen: ${message.slice(0, 200)}`, name: 'screenshot', args: {}, chatId, signal: stopped.signal,
+          onEvent: (event, data) => {
+            if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
+            else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
+          },
+        });
+        meta = { ...meta, screen: { runId: shot.runId, decision: shot.decision, width: shot.result?.width ?? null, height: shot.result?.height ?? null } };
+        if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return undefined; }
+        if (shot.ok && shot.images.length) {
+          const res2 = await ollama.chat({
+            model: CHAT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE,
+            messages: [{ role: 'system', content: SCREEN_SYSTEM }, { role: 'user', content: message, images: shot.images }],
+            options: { num_ctx: NUM_CTX, num_predict: 500, temperature: 0.2 },
+          }, { signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]) });
+          if (!res2.ok) throw new Error(`the model could not look at the picture (HTTP ${res2.status})`);
+          reply = String((await res2.json()).message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim() || 'I took the picture but could not make out anything in it.';
+        } else if (shot.decision === 'timeout') reply = 'I did not get an answer in time, so I did not look at your screen.';
+        else if (shot.decision === 'rejected') reply = 'Okay, I did not look at your screen.';
+        else if (shot.decision === 'deny') reply = 'The permission rules do not allow me to look at the screen.';
+        else reply = `I could not take the picture: ${shot.result?.error?.message ?? shot.result?.error ?? 'unknown error'}.`;
+      } catch (err) {
+        if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return undefined; }
+        logFailure(err);
+        reply = `I could not look at your screen: ${String(err?.message ?? err).slice(0, 160)}`;
+      }
+      sse.send('token', { t: reply });
+      const saved = chatStore.addReply(chatId, turn.messageId, reply, meta);
+      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(meta.screen ? { screenRunId: meta.screen.runId } : {}) });
       if (speak && saved?.replyId) {
         const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
         speaker.push(reply);

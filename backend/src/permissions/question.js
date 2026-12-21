@@ -12,6 +12,11 @@ export function approvalQuestion(tool, args = {}) {
     case 'apply_patch': return `Should I change the file ${clean(args.path, 90) || 'you named'}?`;
     case 'run_shell': return `Should I run the command ${clean(args.command, 80) || 'shown on screen'}${args.cwd ? ` in ${clean(args.cwd, 40)}` : ''}?`;
     case 'memory_remember': return 'Should I remember that?';
+    case 'screenshot': return 'Should I look at your screen?';
+    case 'open_app': return `Should I open ${clean(args.name, 40) || 'that app'}?`;
+    case 'open_path': return `Should I open ${clean(args.target, 90) || 'that'}?`;
+    case 'clipboard_read': return 'Should I read your clipboard?';
+    case 'clipboard_write': return 'Should I put that text on your clipboard?';
     default:
       if (/^browser_/.test(String(tool))) return `Should I use the browser to ${clean(String(tool).slice(8).replace(/_/g, ' '), 40)}?`;
       return `Should I use the tool ${clean(String(tool).replace(/_/g, ' '), 50)}?`;

@@ -1,0 +1,254 @@
+// P5.6 (book 8.5.3): the host PowerShell allowlist. Eight actions on the Windows desktop. Each one is a FIXED script text (a constant in this
+// file); what a model or a person supplies reaches the script only as an environment variable (JARVIS_*), after it was checked here, so
+// nothing anybody writes can ever become part of a script. powershell.exe is started by its full path, without a shell, with
+// -NoProfile -NonInteractive. This file never builds a script from parts and never evals anything.
+//
+// What never runs here (book 8.5.3): arbitrary shell text from a model, Invoke-Expression, installs, anything that downloads and runs,
+// registry writes, scheduled tasks, services, mouse or keyboard automation. media_key sends one of six fixed media keys, nothing else.
+import { execFile as nodeExecFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkWebUrl } from '../browser/web-address.js';
+import { blockedReason } from '../browser/blocked-sites.js';
+
+export const MEDIA_KEYS = Object.freeze({ play: 179, pause: 179, next: 176, previous: 177, volume_up: 175, volume_down: 174, mute: 173 }); // VK_MEDIA_PLAY_PAUSE (play and pause are the same toggle key), VK_MEDIA_NEXT_TRACK ...
+export const CLIPBOARD_MAX = 10000;
+export const SCREEN_MAX_WIDTH = 1280;
+export const NOTIFY_MAX = 200;
+// Files open_path may open (by their extension). Programs, scripts, shortcuts, installers and anything that could run code are not on it.
+export const OPEN_EXTENSIONS = Object.freeze(['txt', 'md', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'csv', 'json', 'log', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'mp3', 'wav', 'flac', 'm4a', 'mp4', 'mkv', 'webm', 'mov']);
+
+// ---- the fixed scripts. Values come in as $env:JARVIS_*; nothing here is ever concatenated with them.
+const HEAD = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8";
+export const TEMPLATES = Object.freeze({
+  open_path: [HEAD, 'Start-Process -FilePath $env:JARVIS_TARGET', "@{ opened = $true } | ConvertTo-Json -Compress"].join('\n'),
+  open_app: [HEAD, 'Start-Process -FilePath $env:JARVIS_EXE', "@{ opened = $true } | ConvertTo-Json -Compress"].join('\n'),
+  list_windows: [
+    HEAD,
+    '$w = @(Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object -First 60 | ForEach-Object { @{ app = $_.ProcessName; title = $_.MainWindowTitle } })',
+    '@{ windows = $w } | ConvertTo-Json -Compress -Depth 4',
+  ].join('\n'),
+  clipboard_read: [HEAD, '$t = Get-Clipboard -Raw', 'if ($null -eq $t) { $t = "" }', '@{ text = [string]$t } | ConvertTo-Json -Compress'].join('\n'),
+  clipboard_write: [HEAD, 'Set-Clipboard -Value $env:JARVIS_TEXT', "@{ written = $true } | ConvertTo-Json -Compress"].join('\n'),
+  media_key: [
+    HEAD,
+    "Add-Type -Namespace Jarvis -Name Key -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);'",
+    '$vk = [byte][int]$env:JARVIS_VK',
+    '[Jarvis.Key]::keybd_event($vk, 0, 1, [UIntPtr]::Zero); [Jarvis.Key]::keybd_event($vk, 0, 3, [UIntPtr]::Zero)',
+    "@{ sent = $true } | ConvertTo-Json -Compress",
+  ].join('\n'),
+  // A picture of one monitor, shrunk to at most 1280 pixels wide and saved as a JPEG at $env:JARVIS_OUT (a file name this program chose).
+  // With JARVIS_FULL set, the full-size picture is also saved as a PNG there (for reading text out of it with OCR).
+  screenshot: [
+    HEAD,
+    'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
+    "Add-Type -Namespace Jarvis -Name Dpi -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'",
+    '[void][Jarvis.Dpi]::SetProcessDPIAware()',
+    '$screens = [System.Windows.Forms.Screen]::AllScreens; $i = [int]$env:JARVIS_MONITOR',
+    "if ($i -lt 0 -or $i -ge $screens.Count) { throw 'there is no such monitor' }",
+    '$b = $screens[$i].Bounds',
+    '$full = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
+    '$g = [System.Drawing.Graphics]::FromImage($full); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $g.Dispose()',
+    '$w = [Math]::Min([int]$env:JARVIS_MAXW, $b.Width); $h = [Math]::Max(1, [int][Math]::Round($b.Height * $w / $b.Width))',
+    '$small = New-Object System.Drawing.Bitmap $w, $h',
+    '$g2 = [System.Drawing.Graphics]::FromImage($small); $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; $g2.DrawImage($full, 0, 0, $w, $h); $g2.Dispose()',
+    "$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }",
+    '$ep = New-Object System.Drawing.Imaging.EncoderParameters 1',
+    '$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 80L',
+    '$small.Save($env:JARVIS_OUT, $codec, $ep)',
+    'if ($env:JARVIS_FULL) { $full.Save($env:JARVIS_FULL, [System.Drawing.Imaging.ImageFormat]::Png) }',
+    '@{ width = $w; height = $h; monitors = $screens.Count } | ConvertTo-Json -Compress',
+  ].join('\n'),
+});
+
+export class HostError extends Error {
+  constructor(code, message) { super(message); this.name = 'HostError'; this.code = code; }
+}
+
+const POWERSHELL = () => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const isWindows = () => process.platform === 'win32';
+
+// The child gets only what Windows and PowerShell need, never the backend's own environment (API token, keys): apps it starts would inherit it.
+const ENV_KEEP = ['SystemRoot', 'windir', 'SystemDrive', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'APPDATA', 'LOCALAPPDATA', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'ComSpec', 'PSModulePath', 'HOMEDRIVE', 'HOMEPATH', 'COMPUTERNAME', 'OS', 'PROCESSOR_ARCHITECTURE'];
+const childEnv = () => Object.fromEntries(ENV_KEEP.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+
+// Runs one fixed template with its values in the environment. -> the parsed JSON the script printed.
+function defaultRun(script, env, { timeoutMs = 20000, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script];
+    nodeExecFile(POWERSHELL(), args, { env: { ...childEnv(), ...env }, windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, signal, encoding: 'utf8' }, (err, stdout, stderr) => {
+      if (err) return reject(new HostError('HOST_FAILED', (String(stderr).trim() || err.message).split(/\r?\n/)[0].slice(0, 300)));
+      const text = String(stdout).trim();
+      if (!text) return resolve({});
+      try { return resolve(JSON.parse(text.split(/\r?\n/).at(-1))); } catch { return reject(new HostError('HOST_FAILED', `unreadable answer: ${text.slice(0, 120)}`)); }
+    });
+  });
+}
+
+const within = (parent, child) => {
+  const rel = path.relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
+const realOrNull = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+const oneLine = (v, max) => [...String(v ?? '')].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('').replace(/\s+/g, ' ').trim().slice(0, max);
+const canonical = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// The apps open_app may start: { 'Notepad': 'C:\\Windows\\System32\\notepad.exe', ... }. Every path must be absolute, end in .exe and not be a UNC path.
+export function parseAppAllowlist(text) {
+  const apps = {};
+  for (const part of String(text ?? '').split(';').map((p) => p.trim()).filter(Boolean)) {
+    const at = part.indexOf('=');
+    const name = part.slice(0, at).trim();
+    const exe = part.slice(at + 1).trim();
+    if (at < 1 || !name || !/^[\w .+-]{1,40}$/.test(name)) throw new Error(`APP_ALLOWLIST: "${part}" is not name=C:\\path\\app.exe`);
+    if (!path.win32.isAbsolute(exe) || exe.startsWith('\\\\') || !/\.exe$/i.test(exe)) throw new Error(`APP_ALLOWLIST: ${name} must be an absolute path to an .exe on a local drive`);
+    apps[name] = exe;
+  }
+  return apps;
+}
+
+// The default allowlist (card: Notepad and VS Code, if installed, only).
+export function defaultApps({ exists = fs.existsSync, env = process.env } = {}) {
+  const root = env.SystemRoot ?? 'C:\\Windows';
+  const candidates = [
+    ['Notepad', path.win32.join(root, 'System32', 'notepad.exe')],
+    ['VS Code', path.win32.join(env.LOCALAPPDATA ?? '', 'Programs', 'Microsoft VS Code', 'Code.exe')],
+    ['VS Code', path.win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'Microsoft VS Code', 'Code.exe')],
+  ];
+  const apps = {};
+  for (const [name, exe] of candidates) if (!apps[name] && path.win32.isAbsolute(exe) && exists(exe)) apps[name] = exe;
+  return apps;
+}
+
+export function createHost({ apps = {}, openFolders = [], blockedDomains = [], tempDir, run = defaultRun, notify, ocr, platform = isWindows, now = () => Date.now() } = {}) {
+  const winOnly = () => { if (!platform()) throw new HostError('UNSUPPORTED_PLATFORM', 'Windows actions need Windows'); };
+  const folders = openFolders.map((f) => realOrNull(f) ?? path.resolve(f));
+  // Pictures are deleted right after use; if the backend was killed in between, whatever is left in the temporary folder goes at the next start.
+  if (tempDir) { try { for (const f of fs.readdirSync(tempDir)) if (/^shot-/.test(f)) fs.rmSync(path.join(tempDir, f), { force: true }); } catch { /* no folder yet */ } }
+
+  // ---- checks (pure of side effects; used by the tools' precheck and preview too)
+  // -> { kind: 'url', href } | { kind: 'path', path } or throws HostError. A path must exist inside an allowed folder (symlinks and junctions
+  // resolved first), be a folder or a document type from OPEN_EXTENSIONS, and not be a UNC path or an alternate data stream.
+  function checkTarget(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.length > 2000) throw new HostError('BAD_TARGET', 'target must be a folder, a file or an https address of at most 2,000 characters');
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || /^(mailto|javascript|data|file|ms-[a-z]+):/i.test(text)) {
+      let url;
+      try { url = new URL(text); } catch { throw new HostError('BAD_TARGET', 'not a valid address'); }
+      if (url.protocol !== 'https:') throw new HostError('BAD_TARGET', 'only https:// addresses can be opened');
+      const web = checkWebUrl(text);
+      if (!web.ok) throw new HostError('BAD_TARGET', web.reason);
+      const blocked = blockedReason(web.url.href, blockedDomains);
+      if (blocked) throw new HostError('BLOCKED_SITE', blocked);
+      return { kind: 'url', href: web.url.href };
+    }
+    if (text.startsWith('\\\\') || text.startsWith('//')) throw new HostError('BAD_TARGET', 'network paths are not allowed');
+    if (!path.win32.isAbsolute(text) && !path.isAbsolute(text)) throw new HostError('BAD_TARGET', 'a path must be absolute (for example C:\\Users\\you\\Documents\\notes.txt)');
+    if (/:/.test(text.replace(/^[a-z]:/i, ''))) throw new HostError('BAD_TARGET', 'the path contains a colon after the drive (a hidden data stream?)');
+    const real = realOrNull(text);
+    if (!real) throw new HostError('NOT_FOUND', 'that file or folder does not exist');
+    if (!folders.length || !folders.some((f) => within(f, real))) throw new HostError('OUTSIDE_ALLOWED_FOLDERS', 'that path is outside the folders Jarvis may open (OPEN_FOLDERS)');
+    const stat = fs.statSync(real);
+    if (!stat.isDirectory()) {
+      const ext = path.extname(real).slice(1).toLowerCase();
+      if (!OPEN_EXTENSIONS.includes(ext)) throw new HostError('FILE_TYPE_NOT_ALLOWED', `${ext ? `.${ext}` : 'that'} files are not opened (programs and scripts never are); allowed: ${OPEN_EXTENSIONS.join(', ')}`);
+    }
+    return { kind: 'path', path: real };
+  }
+
+  function checkApp(name) {
+    const want = canonical(name);
+    const found = Object.keys(apps).find((k) => canonical(k) === want);
+    if (!want || !found) throw new HostError('APP_NOT_ALLOWED', `"${oneLine(name, 40)}" is not on the app list. Allowed: ${Object.keys(apps).join(', ') || '(none)'}`);
+    const exe = apps[found];
+    if (!fs.existsSync(exe)) throw new HostError('NOT_FOUND', `${found} is not installed at ${exe}`);
+    return { name: found, exe };
+  }
+
+  const checkMonitor = (monitor) => {
+    if (monitor === undefined || monitor === null) return 0;
+    if (!Number.isInteger(monitor) || monitor < 0 || monitor > 7) throw new HostError('BAD_MONITOR', 'monitor must be a number from 0 (the primary screen) to 7');
+    return monitor;
+  };
+
+  // ---- the actions
+  return {
+    appNames: () => Object.keys(apps),
+    openFolders: () => [...folders],
+    checkTarget,
+    checkApp,
+    checkMonitor,
+
+    async openPath({ target }, opts) {
+      winOnly();
+      const t = checkTarget(target);
+      await run(TEMPLATES.open_path, { JARVIS_TARGET: t.kind === 'url' ? t.href : t.path }, opts);
+      return { opened: t.kind === 'url' ? t.href : t.path, kind: t.kind };
+    },
+    async openApp({ name }, opts) {
+      winOnly();
+      const app = checkApp(name);
+      await run(TEMPLATES.open_app, { JARVIS_EXE: app.exe }, opts);
+      return { opened: app.name };
+    },
+    async listWindows(opts) {
+      winOnly();
+      const out = await run(TEMPLATES.list_windows, {}, opts);
+      const windows = (Array.isArray(out.windows) ? out.windows : []).map((w) => ({ app: oneLine(w.app, 40), title: oneLine(w.title, 120) })).filter((w) => w.title);
+      return { windows, count: windows.length };
+    },
+    async clipboardRead(opts) {
+      winOnly();
+      const out = await run(TEMPLATES.clipboard_read, {}, opts);
+      const text = String(out.text ?? '');
+      const cap = 4000; // a tool result is at most 8,000 characters in all
+      return { text: text.slice(0, cap), length: text.length, truncated: text.length > cap };
+    },
+    async clipboardWrite({ text }, opts) {
+      winOnly();
+      if (typeof text !== 'string' || text.length > CLIPBOARD_MAX) throw new HostError('BAD_TEXT', `text must be at most ${CLIPBOARD_MAX} characters`);
+      if (text.includes('\0')) throw new HostError('BAD_TEXT', 'text must not contain a NUL character');
+      await run(TEMPLATES.clipboard_write, { JARVIS_TEXT: text }, opts);
+      return { written: text.length };
+    },
+    async mediaKey({ key }, opts) {
+      winOnly();
+      if (!Object.hasOwn(MEDIA_KEYS, key)) throw new HostError('BAD_KEY', `key must be one of ${Object.keys(MEDIA_KEYS).join(', ')}`);
+      await run(TEMPLATES.media_key, { JARVIS_VK: String(MEDIA_KEYS[key]) }, opts);
+      return { sent: key, note: key === 'play' || key === 'pause' ? 'Windows has one play/pause key: it toggles' : undefined };
+    },
+    async notify({ title, body }) {
+      const t = oneLine(title, NOTIFY_MAX) || 'Jarvis';
+      const b = oneLine(body, NOTIFY_MAX);
+      if (!b) throw new HostError('BAD_TEXT', 'body must have text');
+      const r = await notify({ title: t, body: b });
+      if (r?.ok === false) throw new HostError('HOST_FAILED', r.error ?? 'the notification could not be shown');
+      return { shown: true, method: r?.method ?? 'desktop' };
+    },
+    // -> { base64 (JPEG), width, height, bytes, monitors, text? }. The file is made in tempDir and deleted at once.
+    async screenshot({ monitor, ocr: wantOcr = false } = {}, opts) {
+      winOnly();
+      const index = checkMonitor(monitor);
+      if (!tempDir) throw new HostError('HOST_FAILED', 'no temporary folder is set up');
+      fs.mkdirSync(tempDir, { recursive: true });
+      const stem = path.join(tempDir, `shot-${now()}-${crypto.randomBytes(6).toString('hex')}`);
+      const out = `${stem}.jpg`;
+      const full = wantOcr ? `${stem}.png` : '';
+      try {
+        const info = await run(TEMPLATES.screenshot, { JARVIS_OUT: out, JARVIS_FULL: full, JARVIS_MONITOR: String(index), JARVIS_MAXW: String(SCREEN_MAX_WIDTH) }, { timeoutMs: 30000, ...opts });
+        const jpg = fs.readFileSync(out);
+        let text;
+        if (wantOcr) {
+          try { text = String(await ocr.recognize(fs.readFileSync(full))).trim().slice(0, 3000); } catch (err) { text = `(OCR failed: ${oneLine(err.message, 100)})`; }
+        }
+        return { base64: jpg.toString('base64'), width: info.width, height: info.height, monitors: info.monitors, bytes: jpg.length, ...(wantOcr ? { text } : {}) };
+      } finally {
+        for (const f of [out, full]) {
+          if (!f) continue;
+          try { fs.rmSync(f, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the sweep at the next start removes it */ }
+        }
+      }
+    },
+  };
+}

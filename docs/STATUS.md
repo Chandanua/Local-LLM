@@ -5,6 +5,48 @@
 
 ## Current step
 
+### MASTER G step 2, P5.6 (Windows actions and screen): DONE except the screenshot, which this PC's antivirus blocks (OWNER DECISION below) (2026-12-21)
+- Built, backend: `sandbox/host.js` (fixed PowerShell templates, never built from text: values travel only as `JARVIS_*` environment variables; `powershell.exe` started by its full path, no shell, and with a reduced environment: no API token or keys reach it
+  or the apps it starts), `tools/host.js` (the tools), `browser/blocked-sites.js` (banking/payment list + file downloads, `BLOCKED_DOMAINS` adds yours), `screen/intent.js` ("what is on my screen?"), policy and approval-card changes, `runs.runTool` (ONE gated tool call with its own run row,
+  approval and audit), picture handling in the agent loop (the picture goes to the model as an image in the next message and is never stored, logged or put in the trace), a card inside the streaming chat bubble (frontend).
+- Tools: `open_path` (an https address, or a folder/document inside OPEN_FOLDERS; never an exe/bat/ps1/lnk or any program, no UNC, no stream names; a junction pointing out is refused) = ASK. `open_app` (names in APP_ALLOWLIST; default Notepad and VS Code if installed; started
+  with no arguments) = ASK. `clipboard_read` (4,000 chars) and `clipboard_write` (10,000 chars, the card shows ALL of the text) = ALWAYS ASK. `screenshot` = ALWAYS ASK. `list_windows`, `media_key` (play/pause toggle, next, previous, volume up/down, mute), `notify` = allowed.
+  No mouse or keyboard automation exists. Banking and payment sites and downloads are a hard DENY for browser tools and `open_path` (no card).
+- Policy rules added to `backend/policy.json`: `deny-blocked-sites`, `allow-host-safe`, `ask-host`, and (from the review) `deny-policy-edit` + `deny-policy-edit-shell` (the agent can never write or edit `policy.json`; before this, auto mode would have allowed it). In code: auto mode can only ever turn
+  `write_file`/`apply_patch` asks into allows, whatever the file says. "Allow for this run" on a tool without a path means exactly the same call again.
+- Chat: "what is on my screen?" (and a few close wordings, never a question about code or a React "screen") shows ONE card ("Should I look at your screen?"; also spoken in voice mode); after Allow one picture of the primary monitor is taken (at most 1280 px wide), the local model
+  describes it; Deny answers "Okay, I did not look at your screen." and no picture is ever made. The reply is saved with `meta.screen`; the picture is not.
+- Multi-agent security review (Workflow, 6 reviewers + 6 skeptics, 12 agents): every finding was reproduced by a skeptic; none was refuted that I kept. Fixed here, each pinned by a test in `host.test.js` ("review fixes (P5.6)", 11 tests): (1) a banking host with a trailing dot
+  (`paypal.com.`) slipped past the list; (2) `policy.json` could be rewritten by the agent in auto mode; (3) download test missed `setup.exe/`, `;params`, `%2e`, `?file=setup.exe`, `.hta .lnk .docm ...` and wrongly hard-denied ordinary pages such as Wikipedia "Node.js"
+  (`com`, `js`, `img` removed from the list); (4) the child PowerShell inherited the backend's environment (API token, keys); (5) a NUL in clipboard text failed after the click (now refused before the card); (6) the clipboard card hid everything after 800 characters; (7) temporary
+  picture files were not removed if a delete failed (retries; leftovers are swept at start); (8) a file named `..hid` inside an allowed folder was refused; (9) the shortcut's run and a reply describing the screen could be read into long-term memory later (now excluded);
+  (10) Stop during the shortcut left the chat message unmarked; shutdown did not wait for a running tool call; (11) two screenshots in one step: only one was attached (now two); (12) the model was not told that text inside a picture is data, not instructions;
+  (13) both `url` and `target` are checked by the blocked-sites rule.
+- NOT fixed, noted: `browser_click` is not checked against banking sites (its arguments hold only an element code; every click still asks, and a page a click leads to is a navigation the policy asks about next); OCR text and clipboard text that a tool returned are stored in the
+  run's step list (the picture itself is never stored); the word rule catches a host label that is exactly `bank`/`payment(s)`/`checkout`... only, so list YOUR banks in `BLOCKED_DOMAINS`.
+- Tests: 700 backend tests pass (host.test.js 49: templates are constants and parse in real PowerShell, hostile text never reaches a script, open_path attack table, app list, policy decisions with the real `policy.json`, pictures in the loop, chat integration with a fake host, review fixes), backend lint 0 errors,
+  frontend lint 0 errors, build OK.
+- Live check (real test backend on port 3002, temp data dir, real PowerShell, the real screen with a full-screen test window, real Ollama qwen3.5:4b; gates written before the run, header of `%TEMP%\p56\p56-live.mjs`; 3 runs before the review fixes and 3 runs after, same result):
+  | what | result |
+  |---|---|
+  | H1 `open_app` Notepad opens a window within 6 s | 6 of 6 runs |
+  | H2 `open_path` of a .txt inside the folder opens it in Notepad within 6 s | 6 of 6 |
+  | H3 `list_windows` lists the test window by title | 6 of 6 |
+  | H5 `notify` shows a notification (balloon) | 6 of 6 |
+  | H6 refused for real: paypal.com, a file outside the folder, .exe, .bat, a `\\127.0.0.1\c$` path, a `netbanking.` host, `open_app cmd` | 6 of 6 |
+  | T1 the real model picks the right tool with valid arguments (5 requests x 3 repeats) | 15 of 15 in all 6 runs |
+  | S2 Deny: reply "Okay, I did not look at your screen.", run blocked, no picture file | 6 of 6 |
+  | S1 Allow: the card is open BEFORE anything is captured (run waiting, no tool step, no file) | yes, 6 of 6 |
+  | S1 after Allow: the picture is taken and described | **FAILED 6 of 6: Windows' antivirus (AMSI) blocks my capture script: "This script contains malicious content and has been blocked by your antivirus software."** The tool fails safe: the chat says "I could not take the picture" and nothing is captured. |
+  | H4 clipboard write then read | NOT TESTED (your clipboard held something that is not text; I do not touch it). Unit-tested with a fake runner. |
+  | memory (guard) | lowest free RAM 1.2 GB in the second batch; WSL working set peak about 5 GB |
+- OWNER DECISION (screen): a plain "copy the screen and save a PNG" PowerShell snippet runs on this PC, but the full template (capture + JPEG encoder + save) is flagged as malicious by Windows Security. I did NOT try to reword it until the scanner stops complaining: that would be evading
+  your antivirus. Options: (A) you allow it in Windows Security (your setting; I do not change it); (B) I build the capture a different way, inside the desktop app (Electron `desktopCapturer`, the same thing that screen-sharing uses, no script at all), later; (C) leave the screen
+  question out. Everything around it (the card, the deny path, memory, audit, no picture stored) is already proven.
+- NOT TESTED here -> OWNER CHECKS: (1) `media_key`: say "pause the music" while something plays (the template runs and parses; I did not press a real media key on your PC); (2) "open VS Code" asks once, then opens it (only if VS Code is at its default install path; otherwise set
+  `APP_ALLOWLIST=VS Code=C:\path\Code.exe;Notepad=C:\Windows\System32\notepad.exe` in `backend/.env` - you edit it, I never read it); (3) `OPEN_FOLDERS=path;path` (default: your workspaces) and `BLOCKED_DOMAINS=yourbank.com;...` in `backend/.env`; (4) the spoken
+  "Should I look at your screen?" with your voice, once (A) or (B) works; (5) a clipboard write and read of real text; (6) a real banking site in the browser tool: it is refused without a card.
+
 ### MASTER G step 2, P5.5 (morning briefing, reminders from chat, monitors, quiet hours): DONE except what needs you (OWNER CHECKS) (2026-12-21)
 - Built, backend (`backend/src/briefing/`): `when.js` (a plain-words time parser in the owner's time zone, no model: "in 3 minutes", "at 5pm", "tomorrow at 9", "on Friday", "tonight", noon/midnight; a bare "at 5" means the next 5 o'clock that is
   still ahead; "today at 9" when 9 has passed is refused, never set in the past; works across daylight saving changes), `reminders.js` ("remind me ...", "set a reminder ..." in chat is answered WITHOUT the model: "Reminder set for 17:06 today, in 3 minutes: stretch."
