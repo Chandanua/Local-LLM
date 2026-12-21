@@ -233,8 +233,9 @@ describe('backend manager', () => {
   });
   it('finds node on PATH', () => {
     const exe = process.platform === 'win32' ? 'node.exe' : 'node';
-    const exists = (f) => f === path.join('C:\\tools', exe);
-    expect(findNode(['C:\\x', 'C:\\tools'].join(path.delimiter), exists)).toBe(path.join('C:\\tools', exe));
+    const exists = (f) => f === path.join('tools', exe); // (names without drive letters: the PATH separator differs between Windows and Linux)
+    expect(findNode(['bin', 'tools'].join(path.delimiter), exists)).toBe(path.join('tools', exe));
+    expect(findNode(['bin', '', `"tools"`].join(path.delimiter), exists)).toBe(path.join('tools', exe)); // empty entries and quotes are skipped / removed
     expect(findNode('', exists)).toBeNull();
   });
 });
