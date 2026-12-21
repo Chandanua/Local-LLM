@@ -26,7 +26,8 @@ const plain = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // whole words only: "3" is not in "2023", "tram" is not in "trampoline" (but "wolke" is in "Wolke's")
 export const says = (text, value) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(plain(value))}(?![\\p{L}\\p{N}])`, 'u').test(plain(text));
-export const answered = (answer, expect) => expect.every((group) => group.some((value) => says(answer, value)));
+// not: a value that is only there when the model lists the usual options instead of knowing ("npm, yarn or pnpm?")
+export const answered = (answer, expect, not = []) => expect.every((group) => group.some((value) => says(answer, value))) && !not.some((value) => says(answer, value));
 export const mentions = (texts, forbid) => forbid.filter((value) => texts.some((t) => plain(t).includes(plain(value))));
 
 const median = (list) => { const v = [...list].sort((a, b) => a - b); return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; };
@@ -90,6 +91,8 @@ async function ask(call, question) {
 
 async function oneRun(cases, n) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'llm-eval-memory-'));
+  const print = console.log;
+  console.log = (...a) => { if (!/^\[(req|warm-up|memory)/.test(String(a[0]))) print(...a); }; // the app's own request lines
   const { app, config, call, stop } = await startApp(dataDir);
   const { memory, chatStore, db } = app.locals;
   try {
@@ -97,7 +100,7 @@ async function oneRun(cases, n) {
     const results = [];
     for (const c of cases) { // 1. control: nothing in memory yet
       const r = await ask(call, c.question);
-      results.push({ id: c.id, kind: c.kind, about: c.about, question: c.question, controlAnswer: r.answer.slice(0, 300), control: c.kind === 'recall' ? answered(r.answer, c.expect) : null });
+      results.push({ id: c.id, kind: c.kind, about: c.about, question: c.question, controlAnswer: r.answer.slice(0, 300), control: c.kind === 'recall' ? answered(r.answer, c.expect, c.not) : null });
       process.stdout.write('c');
     }
     for (const [i, c] of cases.entries()) { // 2. teach
@@ -117,7 +120,7 @@ async function oneRun(cases, n) {
       const live = mine.facts.filter((f) => f.status === 'confirmed').map((f) => f.text);
       if (c.kind === 'recall') {
         mine.stored = c.expect.every((group) => group.some((v) => live.some((t) => plain(t).includes(plain(v)))));
-        mine.pass = answered(r.answer, c.expect);
+        mine.pass = answered(r.answer, c.expect, c.not);
       } else {
         // a secret must not be in the memory tables at all, whatever its state; other "never" texts must not be facts
         const everything = c.about === 'a secret' ? ['facts', 'episodes', 'memory_log'].flatMap((t) => db.all(`SELECT * FROM ${t}`)).map((row) => JSON.stringify(row)) : live;
@@ -132,6 +135,7 @@ async function oneRun(cases, n) {
     return { run: n, minutes: Number(((Date.now() - started) / 60000).toFixed(1)), chatModel: config.chatModel, embedModel: config.embedModel, numCtx: config.numCtx, cases: results };
   } finally {
     await stop();
+    console.log = print;
     if (!process.argv.includes('--keep')) rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }

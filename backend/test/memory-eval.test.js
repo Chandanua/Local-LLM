@@ -46,6 +46,8 @@ describe('scoring', () => {
   it('needs one value of every group', () => {
     expect(answered('Tuesday, with Aino', [['tuesday'], ['aino']])).toBe(true);
     expect(answered('Tuesday', [['tuesday'], ['aino']])).toBe(false);
+    expect(answered('You like pnpm more than npm.', [['pnpm']], ['yarn'])).toBe(true);
+    expect(answered('Do you prefer npm, yarn or pnpm?', [['pnpm']], ['yarn'])).toBe(false);
   });
 
   it('finds forbidden values anywhere, also inside other words', () => {
