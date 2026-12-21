@@ -1,5 +1,6 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { DEFAULT_TTS_VOICE, isTtsVoice, TTS_MODEL_ID, TTS_VOICE_IDS } from '../voice/voices.js';
 
 // backend/policy.json (P3.6), next to package.json.
 const DEFAULT_POLICY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'policy.json');
@@ -78,6 +79,12 @@ function loopbackUrl(env, name, fallback) {
   return v;
 }
 
+function ttsVoice(env) {
+  const v = str(env, 'TTS_VOICE', DEFAULT_TTS_VOICE);
+  if (!isTtsVoice(v)) throw bad('TTS_VOICE', v, `must be one of: ${TTS_VOICE_IDS.join(', ')}`);
+  return v;
+}
+
 function httpUrl(env, name, fallback) {
   const v = str(env, name, fallback);
   if (!/^https?:\/\/\S+$/i.test(v)) throw bad(name, v, 'must start with http:// or https://');
@@ -85,6 +92,7 @@ function httpUrl(env, name, fallback) {
 }
 
 export function loadConfig(env = process.env) {
+  const ttsCacheDir = path.resolve(str(env, 'TTS_CACHE_DIR', 'D:\\kokoro'));
   const host = str(env, 'HOST', '127.0.0.1');
   if (!LOOPBACK_HOSTS.includes(host.toLowerCase())) {
     throw bad('HOST', host, `must be one of ${LOOPBACK_HOSTS.join(', ')} (the API must never listen on the network)`);
@@ -165,6 +173,14 @@ export function loadConfig(env = process.env) {
     sttThreads: int(env, 'STT_THREADS', 8, { max: 64 }),
     sttIdleMinutes: int(env, 'STT_IDLE_MINUTES', 10, { max: 1440 }),
     sttAutostart: bool(env, 'STT_AUTOSTART', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
+    // P5.2 voice out (Kokoro-82M, q8, CPU, worker thread). The model is read from ttsCacheDir only; `npm run tts:fetch` puts it there once.
+    tts: bool(env, 'TTS', true),
+    ttsVoice: ttsVoice(env),
+    ttsSpeed: fraction(env, 'TTS_SPEED', 1, { min: 0.5, max: 2 }),
+    ttsThreads: int(env, 'TTS_THREADS', 4, { max: 64 }), // measured: 2 to 4 beat the default of every core by about 20% on this laptop
+    ttsCacheDir,
+    ttsModelFile: path.join(ttsCacheDir, ...TTS_MODEL_ID.split('/'), 'onnx', 'model_quantized.onnx'),
+    ttsIdleMinutes: int(env, 'TTS_IDLE_MINUTES', 10, { max: 1440 }),
     // P4.4: workspace indexing. Limits per workspace; the watcher (fs.watch) asks for an incremental pass 5 s after the last change.
     workspaceMaxFiles: int(env, 'WORKSPACE_MAX_FILES', 5000, { min: 10, max: 100000 }),
     workspaceMaxChunks: int(env, 'WORKSPACE_MAX_CHUNKS', 20000, { min: 100, max: 500000 }),

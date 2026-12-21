@@ -19,6 +19,7 @@
     "eval:rag": "node eval/run-rag.js",
     "eval:tools": "node eval/run-tools.js",
     "eval:memory": "node eval/run-memory.js",
+    "tts:fetch": "node --env-file-if-exists=.env scripts/fetch-tts-model.mjs",
     "db:backup": "node --env-file-if-exists=.env scripts/db-backup.mjs",
     "db:import": "node --env-file-if-exists=.env scripts/db-import.mjs",
     "eval:diff": "node eval/diff.js"
@@ -33,6 +34,7 @@
     "express": "^4.18.3",
     "ignore": "5.3.2",
     "jsonrepair": "3.15.0",
+    "kokoro-js": "1.2.1",
     "mammoth": "1.13.1",
     "multer": "^1.4.5-lts.1",
     "pdf-parse": "^1.1.1",

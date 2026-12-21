@@ -1,6 +1,7 @@
 // A tiny stand-in for Ollama on a random port, so route tests need no model.
 import http from 'node:http';
 
+export const TIPS_REPLY = 'First, write a short summary line that says what the change does. Second, explain why the change was needed, not just what it does. Third, keep each line short so that it is easy to read in a terminal. Finally, use the present tense, as if you were giving an order to the code.';
 const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_count: 2, eval_duration: 1e8 };
 
 // P3.3 agent runs: a plan request (format with "steps") gets state.plan; a request with tools takes the next
@@ -69,6 +70,18 @@ function streamAnswer(json, entry, res) {
   }
   if (last.includes('SLOW')) {
     const timer = setInterval(() => line({ message: { content: 'tick ' }, done: false }), 20);
+    res.on('close', () => { clearInterval(timer); entry.aborted = true; });
+    return undefined;
+  }
+  if (last.includes('TIPS')) { // P5.2: a slow, multi-sentence reply (about 14 words a second), like a real model
+    const words = TIPS_REPLY.split(' ');
+    let i = 0;
+    const timer = setInterval(() => {
+      if (i < words.length) { line({ message: { content: `${words[i]}${i < words.length - 1 ? ' ' : ''}` }, done: false }); i += 1; return; }
+      clearInterval(timer);
+      line({ message: { content: '' }, ...FINAL });
+      res.end();
+    }, 70);
     res.on('close', () => { clearInterval(timer); entry.aborted = true; });
     return undefined;
   }

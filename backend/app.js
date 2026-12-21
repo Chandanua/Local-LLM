@@ -13,6 +13,10 @@ import { importJsonChats } from './src/db/import-json-chats.js';
 import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
 import { createStt, SttError } from './src/voice/stt.js';
 import { MAX_AUDIO_BYTES, parseWav } from './src/voice/wav.js';
+import { createTts, TtsError } from './src/voice/tts.js';
+import { createSpeaker } from './src/voice/speaker.js';
+import { cleanForSpeech } from './src/voice/sentences.js';
+import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
 import {
@@ -241,6 +245,11 @@ export function createApp(config, deps = {}) {
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
   // P5.1: local speech to text (whisper.cpp). Started by the first voice request, stopped when idle.
   const stt = deps.stt ?? createStt({ url: config.sttUrl, bin: config.sttBin, model: config.sttModel, threads: config.sttThreads, idleMs: config.sttIdleMinutes * 60000, autostart: config.sttAutostart });
+  // P5.2: local text to speech (Kokoro, CPU, worker thread). Loaded by the first spoken reply, stopped when idle; never downloads.
+  const tts = deps.tts ?? createTts({
+    enabled: config.tts, cacheDir: config.ttsCacheDir, modelFile: config.ttsModelFile, voice: config.ttsVoice, speed: config.ttsSpeed, threads: config.ttsThreads,
+    idleMs: config.ttsIdleMinutes * 60000, log: (m) => console.log(m),
+  });
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
   const AGENT_MODEL = config.agentModel;
@@ -811,7 +820,7 @@ export function createApp(config, deps = {}) {
 
   // P1.3: a dependency being down is reported in the body, never as a 5xx.
   app.get('/api/health', asyncRoute(async (req, res) => {
-    res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [], stt: await stt.status() });
+    res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [], stt: await stt.status(), tts: tts.status() });
   }));
 
   // --- P5.1 speech to text: one WAV (16 kHz, 16-bit, mono, up to 60 s, 5 MB) in field "audio" -> { text, ms, audioMs }.
@@ -831,6 +840,28 @@ export function createApp(config, deps = {}) {
       return res.json({ text: out.text, ms: out.ms, audioMs: wav.durationMs });
     } catch (err) {
       if (err instanceof SttError) return sendError(res, err.code === 'STT_DOWN' ? 503 : 502, err.code, err.message);
+      if (controller.signal.aborted) return undefined;
+      throw err;
+    }
+  }));
+
+  // --- P5.2 text to speech. POST /api/tts { text, voice?, speed? } -> audio/wav (24 kHz, 16-bit, mono); for tests and for notifications.
+  app.get('/api/tts/voices', (req, res) => res.json({ voices: listTtsVoices(), current: config.ttsVoice, tts: tts.status() }));
+  app.post('/api/tts', asyncRoute(async (req, res) => {
+    const { text, voice, speed } = req.body ?? {};
+    if (typeof text !== 'string' || !text.trim() || text.length > 2000) return sendError(res, 400, 'BAD_REQUEST', 'text must be 1 to 2000 characters');
+    if (voice !== undefined && !isTtsVoice(voice)) return sendError(res, 400, 'BAD_REQUEST', 'voice must be one of the ids from GET /api/tts/voices');
+    if (speed !== undefined && !(Number.isFinite(speed) && speed >= 0.5 && speed <= 2)) return sendError(res, 400, 'BAD_REQUEST', 'speed must be a number from 0.5 to 2');
+    const spoken = cleanForSpeech(text);
+    if (!spoken) return sendError(res, 400, 'BAD_REQUEST', 'There is nothing to say in that text');
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    try {
+      const out = await tts.synthesize(spoken, { voice: voice ?? config.ttsVoice, speed: speed ?? config.ttsSpeed, signal: controller.signal });
+      res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'X-Tts-Ms': String(out.ms), 'X-Audio-Ms': String(out.audioMs) });
+      return res.send(out.wav);
+    } catch (err) {
+      if (err instanceof TtsError) return sendError(res, err.status, err.code, err.message);
       if (controller.signal.aborted) return undefined;
       throw err;
     }
@@ -1085,7 +1116,7 @@ export function createApp(config, deps = {}) {
     const startedAt = Date.now();
     // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
     res.on('close', foreground.enter());
-    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice } = req.body ?? {};
+    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, ttsVoice: rawTtsVoice } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -1120,6 +1151,10 @@ export function createApp(config, deps = {}) {
       if (typeof rawVoice !== 'object' || !ok(rawVoice.audioMs) || !ok(rawVoice.sttMs)) return sendError(res, 400, 'BAD_REQUEST', 'voice must be { audioMs, sttMs } in milliseconds');
       voiceMeta = { audioMs: Math.round(rawVoice.audioMs), sttMs: Math.round(rawVoice.sttMs) };
     }
+
+    // P5.2: speak the reply (audio events next to the tokens). `speak` is not `voice`: voice describes what was heard, speak asks for sound back.
+    if (speak !== undefined && typeof speak !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'speak must be true or false');
+    if (rawTtsVoice !== undefined && !isTtsVoice(rawTtsVoice)) return sendError(res, 400, 'BAD_REQUEST', 'ttsVoice must be one of the ids from GET /api/tts/voices');
 
     // P4.4: a workspace chosen in the composer is searched in addition to the chat's own files.
     let chatWorkspace = null;
@@ -1178,8 +1213,15 @@ export function createApp(config, deps = {}) {
       const sse = openSse(res);
       sse.send('meta', { chatId, userMessageId: turn.messageId, model: 'memory', mode: chatMode, sources: [], chat: turn.chat });
       sse.send('token', { t: forgot.reply });
+      let speech = null;
+      if (speak) {
+        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
+        speaker.push(forgot.reply);
+        speech = await speaker.finish();
+      }
       const saved = chatStore.addReply(chatId, turn.messageId, forgot.reply, {
         prompt_version: PROMPT_VERSION, mode: chatMode,
+        ...(speech ? { speech } : {}),
         memoryForgot: forgot.fact ? { id: forgot.fact.id, predicate: forgot.fact.predicate, object: forgot.fact.object } : null,
       });
       sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, memoryForgot: forgot.fact?.id ?? null });
@@ -1259,10 +1301,17 @@ export function createApp(config, deps = {}) {
 
     let reply = '';
     let ttftMs = null;
+    // P5.2: with speak: true every finished sentence is synthesised in order and sent as an `audio` event. A failure ends the sound only.
+    const speaker = speak ? createSpeaker({
+      tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal,
+      send: (a) => sse.send('audio', a),
+      onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }),
+    }) : null;
     const addToken = (text) => {
       ttftMs ??= Date.now() - startedAt;
       reply += text;
       sse.send('token', { t: text });
+      speaker?.push(text);
     };
 
     const seed = turn ? seedFor(turn.messageId) : undefined;
@@ -1325,6 +1374,7 @@ export function createApp(config, deps = {}) {
         if (final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
       }
 
+      const speech = speaker ? await speaker.finish() : null;
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
       if (turn) {
@@ -1336,6 +1386,7 @@ export function createApp(config, deps = {}) {
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
           ...(memoryBlock.used.length ? { memoryUsed: memoryBlock.used } : {}),
           ...(usage ? { usage, seed } : {}),
+          ...(speech ? { speech } : {}),
           ...(Object.keys(flags).length ? { flags } : {}),
         };
         const saved = chatStore.addReply(chatId, turn.messageId, reply, stored);
@@ -1346,8 +1397,9 @@ export function createApp(config, deps = {}) {
         messageId = saved.replyId;
         if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
-      sse.send('done', { messageId, usage, flags, ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      sse.send('done', { messageId, usage, flags, ...(speech ? { speech } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
     } catch (err) {
+      speaker?.cancel(); // nothing more is said after a stop or a failure
       if (stopped.signal.aborted) {
         // Keep what was already written. With nothing written, the message can simply be retried.
         if (!reply) {
@@ -1590,6 +1642,7 @@ export function createApp(config, deps = {}) {
     await memoryService.idle().catch(() => {});
     await ocr.shutdown();
     stt.stop();
+    tts.stop();
     await runs.shutdown(); // every run writes its final row before the db closes
     await mcp?.stop();
     policy.close();

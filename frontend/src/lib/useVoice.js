@@ -32,19 +32,24 @@ export function useVoice({ onTranscript, enabled = true }) {
     }
   }, []);
 
+  const held = useRef(false); // the button or key is still down
   const pressStart = useCallback(async () => {
-    if (talk.current || vad.current || !enabledRef.current) return;
+    if (talk.current || vad.current || held.current || !enabledRef.current) return;
+    held.current = true;
     setError('');
     try {
       const t = await startPushToTalk();
+      if (!held.current) { t.cancel(); return; } // let go before the microphone was open: nothing to keep, and nothing left recording
       talk.current = t;
       setState('listening');
     } catch (err) {
+      held.current = false;
       setError(err?.name === 'NotAllowedError' ? 'The microphone is blocked for this page.' : 'No microphone found.');
     }
   }, []);
 
   const pressEnd = useCallback(async () => {
+    held.current = false;
     const t = talk.current;
     if (!t) return;
     talk.current = null;

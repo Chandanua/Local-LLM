@@ -5,6 +5,8 @@ import HealthBanner from './components/HealthBanner.jsx';
 import RunsView from './components/RunsView.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
 import JobsPanel from './components/JobsPanel.jsx';
+import SettingsPanel from './components/SettingsPanel.jsx';
+import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
 import { streamChat } from './lib/streamChat.js';
@@ -22,6 +24,7 @@ const newDraft = () => {
 };
 
 function App() {
+  const speech = useSpeech(); // P5.2: spoken replies
   const [chats, setChats] = useState([]);
   const [activeChatId, setActiveChatId] = useState(null);
   const [draftChat, setDraftChat] = useState(null);
@@ -302,6 +305,7 @@ function App() {
     let failure = null;
     try {
       const chatId = await creating;
+      if (speech.on) speech.begin(); // a new reply cuts off the last one and starts numbering again
       const result = await streamChat({
         url: '/api/chat',
         body: {
@@ -312,6 +316,7 @@ function App() {
           ...(askFiles ? { askFiles: true } : {}),
           ...(workspace ? { workspace } : {}),
           ...(voice ? { voice } : {}),
+          ...(speech.on ? { speak: true, ...(speech.voice ? { ttsVoice: speech.voice } : {}) } : {}),
         },
         signal: controller.signal,
         onEvent: (name, data) => {
@@ -328,6 +333,8 @@ function App() {
                 )
               );
             }
+          } else if (name === 'audio' || name === 'speech_error') {
+            speech.handle(name, data);
           } else if (name === 'done') {
             done = data;
           } else if (name === 'error') {
@@ -378,7 +385,7 @@ function App() {
     await sendMessage(activeChat, content.trim(), knownChatId, extras);
   };
 
-  const handleStop = () => controllersRef.current.get(activeKey)?.abort();
+  const handleStop = () => { speech.stop(); controllersRef.current.get(activeKey)?.abort(); };
 
   const handleRetry = (message) => {
     if (!activeChat || !message) return;
@@ -402,7 +409,7 @@ function App() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <HealthBanner />
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs']].map(([value, label]) => (
+          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['settings', 'Settings']].map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -423,6 +430,9 @@ function App() {
         </div>
         <div className={view === 'jobs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <JobsPanel visible={view === 'jobs'} />
+        </div>
+        <div className={view === 'settings' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <SettingsPanel visible={view === 'settings'} />
         </div>
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow

@@ -5,25 +5,67 @@
 
 ## Current step
 
-### MASTER G step 2, P5.1a + P5.1 (voice in): BUILT, live 3-run check PENDING (2026-12-21)
-- P5.1a DONE: whisper.cpp build b5907 (CPU x64, MIT; the v1.9.6 tag has no binaries) in D:\whisper\Release (sha256 matches GitHub), ggml-base.en.bin (hash matches Hugging Face) in D:\whisper\models.
+### MASTER G step 2, P5.2 (voice out): DONE except the real-model chat check (2026-12-21)
+- Built: backend/src/voice/tts.js (queue in front of a worker thread; model loads at the first request, worker stops after TTS_IDLE_MINUTES, default 10; one piece at a time;
+  long text cut at 350 characters), tts-worker.js (kokoro-js 1.2.1, Kokoro-82M q8, CPU, 4 ONNX threads), tts-env.js (offline rule), voices.js (28 English voices),
+  sentences.js (Markdown cleaner + chunker: first piece after 24+ characters or at a comma, later pieces 40+, newline, 1.2 s idle; code is never read, a fence still arriving
+  is held back), speaker.js (ordered `audio` events). Routes: POST /api/tts { text, voice?, speed? } -> audio/wav (headers X-Tts-Ms, X-Audio-Ms), GET /api/tts/voices,
+  /api/health has `tts`, POST /api/chat accepts `speak: true` and `ttsVoice` (NOT `voice`: that stays the measured microphone numbers). Events: `audio { seq, mime, b64, text,
+  audioMs, ms }`, one `speech_error` if sound fails (the text carries on), `done.speech` and message meta `speech { voice, sentences, audioMs, synthMs, firstAudioMs, loadMs }`.
+  Config: TTS (default on), TTS_VOICE (default af_heart), TTS_SPEED, TTS_THREADS (4), TTS_CACHE_DIR (D:\kokoro), TTS_IDLE_MINUTES. `npm run tts:fetch` is the ONLY thing that downloads
+  (88 MB model, Apache-2.0, now in D:\kokoro); the worker has remote models off.
+- Frontend: lib/audioQueue.js (Web Audio, seq order, back to back), lib/SpeechContext.jsx, speaker button in the composer (turns into Stop while it talks), Settings tab
+  (voice list, Test voice, model-not-installed hint). Stop button also stops the sound. New: composer shows "Spoken replies: <error>" when sound fails.
+- Tests: 533 passed in total (40 new: chunker, cleaner, splitLong, TTS queue / idle / crash / offline env, speaker order / failure / cancel, routes, audio queue with a fake Web Audio
+  clock). Three deliberate breakages (worker may download, sentences out of order, code read aloud) were each caught, then restored. Lint 0 errors.
+- Found by the live check, not by the fake-worker tests: transformers.js refuses to start with local AND remote models both off -> offline is now "local on, path = model folder, remote off".
+- Live numbers (real Kokoro, backend on 3002, 8-core CPU, 4 threads unless noted):
+  | measure | result | gate (written first) | verdict |
+  |---|---|---|---|
+  | cold: model load + first 4 s sentence | 3.1-3.9 s (load 0.75 s) | <= 8 s | proven |
+  | warm speed, real-time factor, 9 runs | median 0.52 (0.51-0.55); with the library default of 8+ threads 0.67 | <= 0.5 | NOT MET by 0.02 (still about 2x faster than speaking) |
+  | thread count (3 repeats each) | default 0.65, 2: 0.54, 3: 0.52, 4: 0.51, 6: 0.54 | pick best if 10% better | 4 chosen (proven) |
+  | CPU while speaking | 2.6 cores busy (default threads: 6.6) | reported | - |
+  | memory arena off | RTF 0.70 vs 0.52, memory 298 vs 387 MB | <= 70% memory, speed within 10% | DISPROVEN, arena stays on |
+  | RAM, backend process | 108 MB idle -> 476 MB after first use (840 MB after one 340-char piece) -> 87 MB after the idle unload | unload frees >= half | proven |
+  | speech with a stub chat model, 3 runs x 7 gates (headless Edge) | 21/21 | all | proven: sound starts before the text ends, 4 chunks back to back (0 bad joins), Stop silences it, speaker off = no sound, only localhost requests, no page errors |
+  | first audio after Enter (stub reply, slow tokens) | 3.30-3.33 s; that is about 2.2 s after the first sentence ended | <= 2 s after the first sentence | NOT MET (about 10% over); the only lever left is a shorter first piece |
+  | backend connections to any non-local address while speaking | 0 | 0 | proven |
+- NOT TESTED: the same check with the real qwen3.5:4b model. Two attempts: the first was stopped by Claude Code for low memory (the WSL VM holds 4.4 GB after a model load and does
+  not give it back; free RAM 1.7-2.3 GB), the second was not started for the same reason. The speech path itself does not depend on the model. OWNER CHECK below.
+- Not done from the card: item 6 asks for the time until the first audio is PLAYED; the server stores the time until it is READY (message meta `speech.firstAudioMs`); the
+  browser check measured the played time (3.3 s) but it is not stored.
+- Known limits: dependency advisories: `npm audit --omit=dev` now shows 4 high (sharp via transformers, tar via onnxruntime-node; "no fix available"). We never give transformers
+  an image and tar only runs at install time; owner decides if that is acceptable. English voices only. A sound chunk that cannot be decoded becomes silence.
+- OWNER CHECKS (P5.2): (1) listen: Settings -> Test voice, and a spoken reply with a pair of speakers; try 2-3 voices (af_heart, bf_emma, am_michael) and say which you like; (2) ask
+  "give me three tips for writing good commit messages" with the speaker on and see whether talking starts while text is still coming; (3) unplug Wi-Fi and repeat; (4) if sound
+  starts too late for you, tell me: the next steps are a shorter first piece or the Piper voice (lower quality, faster).
+
+### MASTER G step 2, P5.1a + P5.1 (voice in): DONE (2026-12-21)
+- P5.1a: whisper.cpp build b5907 (CPU x64, MIT; the v1.9.6 tag has no binaries) in D:\whisper\Release (sha256 matches GitHub), ggml-base.en.bin (hash matches Hugging Face) in D:\whisper\models.
   10 fixtures (System.Speech, 16 kHz mono) in backend/eval/fixtures/voice with transcripts.json. By hand, 3 runs each: all 10 transcribed correctly
   (only "back end" / "9" differ), 510-700 ms each, a 5 s clip in 0.58 s, server RAM 207-257 MB. Target 1.5 s: PROVEN on these fixtures, so small.en is not needed.
   Real microphone speech is harder: OWNER CHECK.
-- P5.1 backend: src/voice/wav.js (16 kHz 16-bit mono, 60 s, 5 MB), src/voice/stt.js (starts whisper-server on 127.0.0.1 with the first request, stops it after
-  STT_IDLE_MINUTES, uses a server that already answers and never stops it), POST /api/stt -> { text, ms, audioMs }, 503 STT_DOWN, stt in /api/health, STT_URL must be loopback,
-  chat accepts voice { audioMs, sttMs } stored in the message meta. Config: STT_URL, STT_BIN, STT_MODEL, STT_THREADS, STT_IDLE_MINUTES, STT_AUTOSTART.
-  Tests 493 (17 new; 4 deliberate breakages each caught), lint 0 errors.
-- P5.1 frontend: @ricky0123/vad-web 0.0.31 (ISC) + onnxruntime-web 1.22.0 (MIT), pinned; files copied to public/vad by scripts/copy-vad.mjs (not committed) and served
-  raw by a Vite middleware (Vite refuses .mjs from public/); hold-to-talk button and Space (composer not focused), hands-free toggle (400 ms silence ends a segment, sends by itself),
-  state line Listening / Transcribing, WAV made in the browser, old SpeechRecognition code removed, a send button appears when the composer has text. Lint 0 errors, build OK.
-- Live evidence so far (headless Edge, fake microphone playing the fixtures, real backend, real whisper), SINGLE runs only: hold-to-talk put "What time zone am I in?" in the
-  composer; hands-free sent the sentence by itself, message meta { audioMs 4864, sttMs 398 }; no request to any host except localhost; whisper-server started by the first request,
-  gone after the backend stopped; /api/stt 642 ms. Gates for the 3-run check (written before): composer text within 1.5 s of release; hands-free sends and stores audio+STT ms;
-  only localhost requests; whisper not running before, running after, gone after stop; no page errors.
-- PENDING: the 3-run version of that check. NOT TESTED because free RAM stayed at 1.7-1.9 GB (under the 2 GB rule; the WSL VM holds 4.9 GB, stopping the Ollama container gave nothing back;
-  one background run was also stopped by Claude Code for low memory). Script: %TEMP%\spike\p51-ui-3.ps1 (starts only if free RAM >= 2 GB). Run it when RAM allows.
-- OWNER CHECKS (P5.1): real microphone with your voice; "unplug Wi-Fi and test" (exit criterion 1); first-use prompt for microphone permission in Edge.
+- Backend: src/voice/wav.js (16 kHz 16-bit mono, 60 s, 5 MB), src/voice/stt.js (starts whisper-server on 127.0.0.1 with the first request, stops it after STT_IDLE_MINUTES,
+  uses a server that already answers and never stops it), POST /api/stt -> { text, ms, audioMs }, 503 STT_DOWN, `stt` in /api/health, STT_URL must be loopback, chat accepts
+  `voice { audioMs, sttMs }` stored in the message meta. Config: STT_URL, STT_BIN, STT_MODEL, STT_THREADS, STT_IDLE_MINUTES, STT_AUTOSTART.
+- Frontend: @ricky0123/vad-web 0.0.31 (ISC) + onnxruntime-web 1.22.0 (MIT), pinned; files copied to public/vad by scripts/copy-vad.mjs (not committed) and served raw by a Vite
+  middleware (Vite refuses .mjs from public/); hold-to-talk button and Space (composer not focused), hands-free toggle (400 ms silence ends a segment, sends by itself), state line
+  Listening / Transcribing, WAV made in the browser, old SpeechRecognition code removed, a send button appears when the composer has text.
+- Live evidence (headless Edge, fake microphone playing the fixtures, real backend, real whisper), gates written first:
+  | check | result | verdict |
+  |---|---|---|
+  | 3 runs x 8 gates (hold-to-talk <= 1.5 s after release, hands-free sends by itself and stores audioMs/sttMs, only localhost requests, whisper not running before / running after / gone after stop, no page errors) | runs 1 and 2: 8/8. Run 3: 7/8, the text was "Time zone, am I in?" (first word lost) | 2 of 3 |
+  | hold-to-talk to words in the composer | 695 / 707 / 761 ms | proven (< 1.5 s) |
+  | speech to text on the server | 398-417 ms for 4.9 s of audio | proven |
+  | 10 presses with the page settled, default settings | 10/10 full sentence; recorder started 0 ms after the microphone opened; speech starts 740 ms into the recording | proven |
+  | same with echo cancel / noise suppression / auto gain off | 10/10 | no difference, nothing to change |
+  | quick tap (let go before the microphone opened) | no recorder left running, "Listening" gone | proven (fix) |
+- Bug found by reading the code, fixed with the check above (NOT reproduced before the fix): a quick tap used to leave the recording running for ever.
+- The one lost first word (run 3): measured in an earlier session as the recorder starting 220-360 ms after the microphone opened when pressing right after the page loaded.
+  Unproven as the cause of that run; with the page settled it did not happen in 20 of 20.
+- OWNER CHECKS (P5.1): real microphone with your voice; "unplug Wi-Fi and test" (exit criterion 1); first-use prompt for microphone permission in Edge; hands-free is for a headset (speakers
+  can feed the assistant's own voice back in; P5.3 adds the echo guard).
 - Known limits: if the backend is killed hard, whisper-server (a child process) may stay running; the next backend start finds it answering and reuses it. The page has no favicon (404, older).
 
 ### MASTER G step 1: assistant-only words and made-up stories no longer become facts about you (2026-12-21): DONE

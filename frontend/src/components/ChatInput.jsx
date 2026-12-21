@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
 import { useVoice } from '../lib/useVoice.js';
+import { useSpeech } from '../lib/SpeechContext.jsx';
 
 // Words shown on an attachment chip after the upload.
 // P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
@@ -176,6 +177,7 @@ export default function ChatInput({
     },
   });
   const { pressStart: voiceStart, pressEnd: voiceEnd } = voice;
+  const speech = useSpeech(); // P5.2: read replies aloud
 
   // Hold Space, while no field has the focus, to talk.
   useEffect(() => {
@@ -321,10 +323,11 @@ export default function ChatInput({
   return (
     <div className="flex justify-center">
       <div className="w-full max-w-2xl flex flex-col gap-1">
-        {(voice.state !== 'idle' || voice.error) && (
-          <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-[11px] ${voice.error ? 'text-[#fca5a5]' : 'text-[#67e8f9]'}`}>
+        {(voice.state !== 'idle' || voice.error || speech.error) && (
+          <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-[11px] ${voice.error || (speech.error && voice.state === 'idle') ? 'text-[#fca5a5]' : 'text-[#67e8f9]'}`}>
             {voice.error
               ? voice.error
+              : voice.state === 'idle' ? `Spoken replies: ${speech.error}`
               : voice.state === 'listening' ? (voice.handsFree ? 'Listening... just talk' : 'Listening... let go when you are done')
                 : 'Transcribing...'}
           </p>
@@ -544,6 +547,16 @@ export default function ChatInput({
               ➤
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => (speech.speaking ? speech.stop() : speech.setOn(!speech.on))}
+            aria-pressed={speech.on}
+            aria-label={speech.speaking ? 'Stop speaking' : 'Read replies aloud'}
+            title={speech.speaking ? 'Stop speaking' : speech.on ? 'Replies are read aloud. Click to turn off.' : 'Read replies aloud (a voice that runs on this laptop)'}
+            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${speech.speaking ? 'animate-pulse border-[#22d3ee] bg-[#164e63] text-white' : speech.on ? 'border-[#22d3ee] bg-[#164e63] text-white' : 'border-[#374151] text-[#9ca3af] hover:text-white'}`}
+          >
+            {speech.speaking ? '■' : speech.on ? '🔊' : '🔈'}
+          </button>
           <button
             type="button"
             onClick={voice.toggleHandsFree}
