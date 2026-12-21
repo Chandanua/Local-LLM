@@ -1,0 +1,42 @@
+﻿[
+    {
+        "id":  "v01",
+        "text":  "What time zone am I in?"
+    },
+    {
+        "id":  "v02",
+        "text":  "Give me three tips for writing good commit messages."
+    },
+    {
+        "id":  "v03",
+        "text":  "Which file defines the health route in the backend?"
+    },
+    {
+        "id":  "v04",
+        "text":  "Remind me to call the dentist tomorrow at nine in the morning."
+    },
+    {
+        "id":  "v05",
+        "text":  "Stop."
+    },
+    {
+        "id":  "v06",
+        "text":  "Yes."
+    },
+    {
+        "id":  "v07",
+        "text":  "No, do not write the file."
+    },
+    {
+        "id":  "v08",
+        "text":  "Open notepad and write a short shopping list with milk, eggs and bread."
+    },
+    {
+        "id":  "v09",
+        "text":  "Explain in two sentences how a binary search works and why it needs a sorted list."
+    },
+    {
+        "id":  "v10",
+        "text":  "Stop, make it shorter."
+    }
+]

@@ -70,6 +70,14 @@ function bool(env, name, fallback) {
   throw bad(name, v, 'expected 1, true, 0 or false');
 }
 
+// Like httpUrl, but only for a service on this PC: audio and other private input must never be sent elsewhere.
+function loopbackUrl(env, name, fallback) {
+  const v = httpUrl(env, name, fallback);
+  const host = new URL(v).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!LOOPBACK_HOSTS.includes(host)) throw bad(name, v, `must be on this PC (${LOOPBACK_HOSTS.join(', ')}); voice audio never leaves the laptop`);
+  return v;
+}
+
 function httpUrl(env, name, fallback) {
   const v = str(env, name, fallback);
   if (!/^https?:\/\/\S+$/i.test(v)) throw bad(name, v, 'must start with http:// or https://');
@@ -149,6 +157,14 @@ export function loadConfig(env = process.env) {
     jobs: bool(env, 'JOBS', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
     jobsPollSeconds: int(env, 'JOBS_POLL_SECONDS', 30),
     evalPort: int(env, 'EVAL_PORT', 3003),
+    // P5.1: speech to text (whisper.cpp server on the CPU). The backend starts it with the first voice request and stops it after
+    // STT_IDLE_MINUTES. Setting STT_URL to a server you started yourself is fine; it is then never stopped by us.
+    sttUrl: loopbackUrl(env, 'STT_URL', 'http://127.0.0.1:8080'),
+    sttBin: str(env, 'STT_BIN', 'D:\\whisper\\Release\\whisper-server.exe'),
+    sttModel: str(env, 'STT_MODEL', 'D:\\whisper\\models\\ggml-base.en.bin'),
+    sttThreads: int(env, 'STT_THREADS', 8, { max: 64 }),
+    sttIdleMinutes: int(env, 'STT_IDLE_MINUTES', 10, { max: 1440 }),
+    sttAutostart: bool(env, 'STT_AUTOSTART', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
     // P4.4: workspace indexing. Limits per workspace; the watcher (fs.watch) asks for an incremental pass 5 s after the last change.
     workspaceMaxFiles: int(env, 'WORKSPACE_MAX_FILES', 5000, { min: 10, max: 100000 }),
     workspaceMaxChunks: int(env, 'WORKSPACE_MAX_CHUNKS', 20000, { min: 100, max: 500000 }),

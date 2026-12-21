@@ -11,6 +11,8 @@ import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from './src/ollama-
 import { createSqlChatStore } from './src/chat/sql-store.js';
 import { importJsonChats } from './src/db/import-json-chats.js';
 import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
+import { createStt, SttError } from './src/voice/stt.js';
+import { MAX_AUDIO_BYTES, parseWav } from './src/voice/wav.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
 import {
@@ -237,6 +239,8 @@ export function createApp(config, deps = {}) {
   }
   for (const chatId of indexStore.orphans()) indexStore.remove(chatId); // documents of a chat that no longer exists
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
+  // P5.1: local speech to text (whisper.cpp). Started by the first voice request, stopped when idle.
+  const stt = deps.stt ?? createStt({ url: config.sttUrl, bin: config.sttBin, model: config.sttModel, threads: config.sttThreads, idleMs: config.sttIdleMinutes * 60000, autostart: config.sttAutostart });
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
   const AGENT_MODEL = config.agentModel;
@@ -807,7 +811,29 @@ export function createApp(config, deps = {}) {
 
   // P1.3: a dependency being down is reported in the body, never as a 5xx.
   app.get('/api/health', asyncRoute(async (req, res) => {
-    res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [] });
+    res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [], stt: await stt.status() });
+  }));
+
+  // --- P5.1 speech to text: one WAV (16 kHz, 16-bit, mono, up to 60 s, 5 MB) in field "audio" -> { text, ms, audioMs }.
+  // The audio is only held in memory while it is transcribed; nothing is stored.
+  const sttUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AUDIO_BYTES, files: 1, fields: 4 } }).single('audio');
+  app.post('/api/stt', (req, res, next) => sttUpload(req, res, (err) => {
+    if (err) return sendError(res, err.code === 'LIMIT_FILE_SIZE' ? 413 : 400, err.code === 'LIMIT_FILE_SIZE' ? 'TOO_LARGE' : 'BAD_REQUEST', err.code === 'LIMIT_FILE_SIZE' ? 'Audio is larger than 5 MB' : 'Send one WAV file in the field "audio"');
+    return next();
+  }), asyncRoute(async (req, res) => {
+    if (!req.file) return sendError(res, 400, 'BAD_REQUEST', 'Send one WAV file in the field "audio"');
+    const wav = parseWav(req.file.buffer);
+    if (!wav.ok) return sendError(res, 400, 'BAD_REQUEST', wav.error);
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    try {
+      const out = await stt.transcribe(req.file.buffer, { signal: controller.signal });
+      return res.json({ text: out.text, ms: out.ms, audioMs: wav.durationMs });
+    } catch (err) {
+      if (err instanceof SttError) return sendError(res, err.code === 'STT_DOWN' ? 503 : 502, err.code, err.message);
+      if (controller.signal.aborted) return undefined;
+      throw err;
+    }
   }));
 
   app.get('/api/profile', (req, res) => {
@@ -1059,7 +1085,7 @@ export function createApp(config, deps = {}) {
     const startedAt = Date.now();
     // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
     res.on('close', foreground.enter());
-    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace } = req.body ?? {};
+    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -1087,6 +1113,14 @@ export function createApp(config, deps = {}) {
       return sendError(res, 400, 'BAD_REQUEST', 'askFiles must be true or false');
     }
 
+    // P5.1: what the microphone path measured for this message (stored in the message meta for the latency evaluation).
+    let voiceMeta = null;
+    if (rawVoice !== undefined && rawVoice !== null) {
+      const ok = (v) => Number.isFinite(v) && v >= 0 && v <= 600000;
+      if (typeof rawVoice !== 'object' || !ok(rawVoice.audioMs) || !ok(rawVoice.sttMs)) return sendError(res, 400, 'BAD_REQUEST', 'voice must be { audioMs, sttMs } in milliseconds');
+      voiceMeta = { audioMs: Math.round(rawVoice.audioMs), sttMs: Math.round(rawVoice.sttMs) };
+    }
+
     // P4.4: a workspace chosen in the composer is searched in addition to the chat's own files.
     let chatWorkspace = null;
     if (rawWorkspace !== undefined && rawWorkspace !== null && rawWorkspace !== '') {
@@ -1110,7 +1144,8 @@ export function createApp(config, deps = {}) {
     // chat is never recreated (audit M16).
     let turn = null;
     if (chatId) {
-      turn = chatStore.addUserMessage(chatId, message, attached.length ? { attachments: attached } : undefined);
+      const userMeta = { ...(attached.length ? { attachments: attached } : {}), ...(voiceMeta ? { voice: voiceMeta } : {}) };
+      turn = chatStore.addUserMessage(chatId, message, Object.keys(userMeta).length ? userMeta : undefined);
       if (!turn) {
         return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
       }
@@ -1554,6 +1589,7 @@ export function createApp(config, deps = {}) {
     memoryService.stop();
     await memoryService.idle().catch(() => {});
     await ocr.shutdown();
+    stt.stop();
     await runs.shutdown(); // every run writes its final row before the db closes
     await mcp?.stop();
     policy.close();

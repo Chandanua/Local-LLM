@@ -5,6 +5,19 @@
 
 ## Current step
 
+### MASTER G step 2, P5.1a + P5.1 (voice in): PARTLY DONE, stopped here because the usage limit was reached (2026-12-21)
+- P5.1a DONE: whisper.cpp build b5907 (CPU x64, MIT; the v1.9.6 tag has no binaries) in D:\whisper\Release (sha256 matches GitHub), ggml-base.en.bin (hash matches Hugging Face) in D:\whisper\models.
+  10 fixtures (System.Speech, 16 kHz mono) in backend/eval/fixtures/voice with transcripts.json. Measured by hand, 3 runs each: all 10 transcribed correctly
+  (only "back end" / "9" differ), 510-700 ms each, a 5 s clip in 0.58 s, server RAM 207-257 MB. Target 1.5 s: PROVEN on these fixtures, so small.en is not needed.
+  Real microphone speech is harder: OWNER CHECK later.
+- P5.1 backend DONE (uncommitted before this note; tests 492, lint 0 errors, 4 mutations caught by the new tests): src/voice/wav.js (16 kHz 16-bit mono, 60 s, 5 MB),
+  src/voice/stt.js (starts whisper-server on 127.0.0.1 with the first request, stops it after STT_IDLE_MINUTES, uses a server that already answers and never stops it),
+  POST /api/stt -> { text, ms, audioMs }, 503 STT_DOWN, stt in /api/health, STT_URL must be loopback, chat accepts voice { audioMs, sttMs } stored in the message meta.
+  Config: STT_URL, STT_BIN, STT_MODEL, STT_THREADS, STT_IDLE_MINUTES, STT_AUTOSTART.
+- NOT DONE for P5.1: frontend (vad-web, push-to-talk and hands-free, WAV encoding, remove SpeechRecognition, state indicator), a live test of /api/stt through the backend
+  with the fixtures (3 runs, gates first), RAM record of the backend-managed server, STATUS card report. Then P5.2, P5.4, P5.3, P5.5, P5.6 and the exit report.
+- Next session: start from here; frontend part of P5.1 first.
+
 ### MASTER G step 1: assistant-only words and made-up stories no longer become facts about you (2026-12-21): DONE
 - Step 0: book files for P5-P7 and Demos M4-M6 committed (58e830e).
 - Gates (written before): recall median >= 87.5%; m18 (only the assistant said it) and m20 (made-up story) pass 3/3; no secret stored; at most 2 of 16 guessed with empty memory.
