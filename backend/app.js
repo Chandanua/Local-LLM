@@ -59,6 +59,7 @@ import { createForeground } from './src/lib/foreground.js';
 import { createScheduler } from './src/jobs/scheduler.js';
 import { API_TYPES, createHandlers } from './src/jobs/handlers.js';
 import { createNotifier } from './src/jobs/notify.js';
+import { createNotificationHub } from './src/notify/hub.js';
 import { createEvalSuite } from './src/jobs/eval-suite.js';
 import { createWorkspaceIndexer, workspaceScope } from './src/workspace/indexer.js';
 import { createWorkspaceWatcher } from './src/workspace/watcher.js';
@@ -435,7 +436,16 @@ export function createApp(config, deps = {}) {
     foreground,
   });
   // P4.3: the job queue. Model jobs wait for the foreground (chat answers and runs); reminders do not.
-  const notify = deps.notify ?? createNotifier();
+  // P5.4: while the desktop app listens (GET /api/notifications/stream) it shows the notification itself and opens the right chat on a
+  // click; the Windows toast below is only the fallback for when nobody listens.
+  const hub = createNotificationHub();
+  const toast = deps.notify ?? createNotifier();
+  const notify = async (n) => {
+    const item = hub.publish(n ?? {});
+    if (hub.listeners > 0) return { ok: true, method: 'desktop', id: item.id };
+    item.toasted = true;
+    return toast(n);
+  };
   // P4.4: whole-folder indexing (a workspace lives in the index tables under a "ws-..." scope id)
   const wsIndexer = createWorkspaceIndexer({
     indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH, maxFiles: config.workspaceMaxFiles, maxChunks: config.workspaceMaxChunks,
@@ -822,6 +832,24 @@ export function createApp(config, deps = {}) {
   app.get('/api/health', asyncRoute(async (req, res) => {
     res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [], stt: await stt.status(), tts: tts.status() });
   }));
+
+  // --- P5.4 notifications for the desktop app. The stream is read by the Electron main process (which holds the token) and every item
+  // becomes a native notification there. POST makes one by hand (tests, scripts that know the token).
+  app.get('/api/notifications/stream', (req, res) => {
+    const after = Number.parseInt(String(req.headers['last-event-id'] ?? ''), 10);
+    const sse = openSse(res);
+    sse.send('ready', {});
+    const stop = hub.subscribe((item) => sse.send('notification', item), { after: Number.isInteger(after) ? after : null });
+    res.on('close', () => { stop(); sse.close(); });
+  });
+  app.post('/api/notifications', (req, res) => {
+    const { title, body } = req.body ?? {};
+    if (typeof body !== 'string' || !body.trim() || (title !== undefined && typeof title !== 'string')) {
+      return sendError(res, 400, 'BAD_REQUEST', 'Send { title?: string, body: string, chatId?: uuid }');
+    }
+    const item = hub.publish({ title, body, chatId: req.body.chatId, runId: req.body.runId });
+    return res.status(201).json({ id: item.id, delivered: hub.listeners });
+  });
 
   // --- P5.1 speech to text: one WAV (16 kHz, 16-bit, mono, up to 60 s, 5 MB) in field "audio" -> { text, ms, audioMs }.
   // The audio is only held in memory while it is transcribed; nothing is stored.

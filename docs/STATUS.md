@@ -5,6 +5,67 @@
 
 ## Current step
 
+### MASTER G step 2, P5.4 (desktop app): DONE except the real hotkey press and the tray (OWNER CHECKS) (2026-12-21)
+- Built: desktop/ (Electron 45.8.2 MIT, electron-builder 26.18.0 MIT; both pinned; node_modules and dist are git-ignored). `desktop/src/main.mjs` = the main process;
+  `preload.cjs` = two functions; `src/lib/*.mjs` = the small, tested helpers (env, files, proxy, security, notify, sse, settings, backend). Scripts (run in desktop/):
+  `npm run desktop:dev` (Electron on the Vite dev server), `npm run desktop:pack` (unpacked app in dist/win-unpacked, nothing installed), `npm run desktop:build` (frontend build + installer).
+  Installer: `desktop/dist/Jarvis Setup 0.1.0.exe`, 119.7 MB, per user (no admin), built and NOT run. Unpacked app 372 MB.
+- How it works: the app starts the backend itself (`node --env-file-if-exists=<backend>\.env server.js`, or reuses one that already answers), waits for /api/health, shows the built frontend
+  from the custom address app://jarvis (a secure page, so the microphone works) and passes the page's /api/ calls to the backend, adding the token in the main process.
+  Tray menu: Open, Quick ask (hotkey), Voice mode (hands-free on), Pause jobs, Start at login, Developer tools, Quit. Closing the window hides it to the tray. Alt+Space opens the quick-ask
+  window (frameless, always on top, fresh chat, cursor in the box, Esc or click away hides it); if Alt+Space is taken it uses Ctrl+Alt+Space; `desktop.json` in the app data folder can set
+  another `hotkey`. `Jarvis.exe --quick` toggles the quick-ask window too (a shortcut file can use it). Single instance: a second launch brings the app forward.
+- Notifications: new backend feed `GET /api/notifications/stream` (SSE) and `POST /api/notifications`. The desktop app listens; every reminder or approval request from the jobs becomes a native
+  notification, and a click opens the chat (or the Runs tab). While the desktop app listens the old Windows toast is skipped; with nobody listening the toast is used as before.
+  The page can also call `window.desktop.notify` (cleaned, 5 per 10 s). With the window hidden a finished answer gives "Answer ready - Open Jarvis to read it" (no answer text: the lock screen).
+- Security (every point checked live, see numbers): token read only in the main process; page gets app://jarvis only; strict CSP (no inline script, no eval, connect only to itself); contextIsolation
+  on, nodeIntegration off, sandbox on, no webview; navigation, redirects and new windows locked to our own pages (web links open in the normal browser, only http/https); only the microphone may be
+  asked for (never camera or screen); IPC messages are accepted only from our own pages and are cleaned; start at login OFF and changeable only from the tray menu (the page cannot reach it);
+  Electron fuses set in the installer build: RunAsNode off, NODE_OPTIONS off, load only from the app archive, file-protocol extras off. The token is probed for: it is sent only to a port that first
+  answers the backend's own 401 (UNAUTHORIZED) when asked WITHOUT the token.
+- Backend side: `backend/src/notify/hub.js` (ids start at the start time so a restarted backend never looks "old"; replay only what no toast covered), notification routes, `server.js` stops cleanly when its
+  stdin closes (Windows delivers no SIGTERM; only when the desktop app asks: env JARVIS_PARENT_STDIN=1), approval notifications now carry the run id. Frontend: `lib/desktop.js` (strict hash reader),
+  App.jsx (hash commands only inside the desktop shell, a click that arrives while the chats load wins, quick mode = no sidebar or tabs), ChatInput (voice-mode event), useVoice (a second hands-free start
+  while the first loads is ignored).
+- Tests: 577 backend tests pass (new: desktop.test.js 25, notifications.test.js 7, desktop-ui.test.js 3, streamchat 4), backend lint 0 errors, frontend lint 0 errors, build OK. CI: see commit.
+- Live checks on the REAL Electron app (playwright-core drives it; backend started by the app from a TEST env file with a random TEST token; stub chat model; gates written before the runs). Result
+  3 runs of the dev layout (28 gates each) and 3 runs of the unpacked packaged build (29 gates each): all pass, no flaky gate.
+  | gate | result |
+  |---|---|
+  | the app starts its own backend and shows the page | 1.2-1.5 s (first cold start of the packaged build 3.0 s; once 10.6 s right after the build, antivirus scan) |
+  | token in the built frontend files / in the whole packaged build (81 files, 372 MB incl. the app archive) | 0 hits / 0 hits |
+  | token in any page text, storage, loaded file, response header or body, or either log file | none |
+  | page sends a wrong token of its own | still 200 (the main process replaces it); the page cannot reach the backend directly (CSP blocks it) |
+  | window.desktop | exactly {notify, openSettings}, frozen; no require, no process; page is a secure context on app://jarvis |
+  | window flags (both windows) | contextIsolation on, nodeIntegration off, sandbox on, webSecurity on, no webview |
+  | script navigates away / opens a window / camera / location / web notifications | all blocked (denied) |
+  | chat through app:// streams | 32 distinct growth steps; no console or CSP errors while loading and chatting |
+  | backend notification, page notification (500 chars cut to 240), click -> that chat opens, reminder job | all show as native notifications; the click shows the chat |
+  | global shortcut registered (Alt+Space) | yes (Ctrl+Alt+Space would be the fallback) |
+  | quick-ask window opened by `Jarvis.exe --quick` (the same code as the hotkey), 3 times per run | 3/3 every run; 150-670 ms including the start of a second Electron process; composer focused, no tabs; Esc handler hides it |
+  | start at login | off; nothing in the Run key |
+  | quit | backend stops at once (the app asks it to leave cleanly, then kills only if it does not within 5 s); no backend process left; no write-ahead log left behind (indicative: no control run with a hard kill) |
+  | second launch with the same data folder | exits at once |
+- Multi-agent review (4 reviewers by lens + 4 verifiers, 8 agents): 30 findings, 22 confirmed by the verifiers, 3 refuted, 5 uncertain. Fixed (all with tests or live gates): the token probe;
+  startup races (a second launch, tray or hotkey while the backend starts created duplicate windows; quitting during start); backend dying after start (restart up to 3 times in 10 min, with a notification);
+  hard kill at quit (now a clean stop first); notifications dropped by the rate limit after the backend skipped its toast; stale ids after a backend restart and double toast on replay; a notification
+  click lost while the chats load; hands-free started twice; `.env` versus environment variable mismatch (PORT, API_TOKEN: the environment wins, as for the backend child); answer text on the lock screen;
+  hash commands from any web link; missing Electron fuses; `nosniff` and no cookies on proxied answers; unhandled start errors; log growth.
+  Not changed, on purpose: a `backendDir` in desktop.json can point anywhere (anyone who can write your app data folder can already run code as you; refuted); the openExternal rate (refuted); the tray
+  "Developer tools" entry (kept: it is how you check the token claim yourself).
+- Known limits / open: (1) EnableNodeCliInspectArguments stays on in the installer so the live tests can attach; it matters only to someone who can already start programs as you. (2) "Pause jobs" pauses the
+  jobs that are queued at the moment you click and remembers them in memory only: a job made later, a running job, or an app restart is not covered (a real global pause belongs in the backend: later).
+  (3) A shutdown or log-off of Windows does not run the clean stop (Windows ends the programs; the next start recovers). (4) The packaged app needs Node 22+ on PATH (or JARVIS_NODE) and finds the backend folder
+  through desktop.json or a folder dialog at the first start; a self-contained installer with the backend inside is a P6 item. (5) The notification of a run waiting for approval opens the Runs tab, not
+  that run (the Runs view has no "select a run" input yet). (6) npm audit in desktop/: production dependencies 0 findings; the build tools (electron-builder chain) show 12 moderate and 1 high, build-time only, nothing of it ships in the app.
+- NOT TESTED here, because the test session cannot inject real keystrokes (even a plain Ctrl+Alt+F11 registered by a probe app got no event): the physical Alt+Space press, the tray icon and its menu, a real
+  notification pop-up on screen, the microphone prompt. -> OWNER CHECKS below.
+- OWNER CHECKS (P5.4): (1) run `cd E:\Projects\Local-LLM\desktop` then `npm run desktop:pack` (or double-click `dist\win-unpacked\Jarvis.exe` after it) - do NOT install the installer yet; start it with Docker/Ollama
+  running and your real backend .env; (2) press Alt+Space from another app (Notepad): the quick-ask box should open with the cursor in it, Esc closes it; tell me if Alt+Space does nothing (another program owns it) -
+  then the app tells you in its tooltip which key it took; (3) look at the tray (icon near the clock, maybe under the ^): right-click it, try Open, Quick ask, Voice mode; (4) ask for a reminder in 1 minute in
+  Jobs and close the window: a Windows notification should appear and clicking it should open the app; (5) devtools check from the card: tray -> Developer tools -> Sources: the token must not be in any file.
+  (6) Start at login stays off unless you tick it in the tray menu of the INSTALLED app.
+
 ### MASTER G step 2, P5.2 (voice out): DONE, with two measured limits (2026-12-21)
 - Built: backend/src/voice/tts.js (queue in front of a worker thread; model loads at the first request, worker stops after TTS_IDLE_MINUTES, default 10; one piece at a time;
   long text cut at 350 characters), tts-worker.js (kokoro-js 1.2.1, Kokoro-82M q8, CPU, 4 ONNX threads), tts-env.js (offline rule), voices.js (28 English voices),

@@ -179,6 +179,15 @@ export default function ChatInput({
   const { pressStart: voiceStart, pressEnd: voiceEnd } = voice;
   const speech = useSpeech(); // P5.2: read replies aloud
 
+  // P5.4: the desktop tray's "Voice mode" turns hands-free on (it never turns it off: that is the button's job).
+  const voiceApi = useRef(voice);
+  voiceApi.current = voice;
+  useEffect(() => {
+    const on = () => { if (!voiceApi.current.handsFree) voiceApi.current.toggleHandsFree(); };
+    window.addEventListener('jarvis:voice-mode', on);
+    return () => window.removeEventListener('jarvis:voice-mode', on);
+  }, []);
+
   // Hold Space, while no field has the focus, to talk.
   useEffect(() => {
     const free = (e) => { const t = e.target; return !t?.closest || !(t.closest('input, textarea, select, button, [contenteditable="true"]')); };

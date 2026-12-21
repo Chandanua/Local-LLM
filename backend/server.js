@@ -25,10 +25,13 @@ app.listen(port, host, () => {
 });
 
 // Stop the OCR worker thread before leaving.
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
-    app.locals.shutdown()
-      .catch((err) => console.error('[shutdown] failed:', err))
-      .finally(() => process.exit(0));
-  });
+const leave = () => app.locals.shutdown()
+  .catch((err) => console.error('[shutdown] failed:', err))
+  .finally(() => process.exit(0));
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, leave);
+// P5.4: Windows delivers no SIGTERM, so the desktop app starts this process with a pipe on stdin and closes it to say "stop": the same clean
+// shutdown (jobs re-queued, workers and the database closed) instead of a hard kill. Off unless the desktop app asks for it.
+if (process.env.JARVIS_PARENT_STDIN === '1') {
+  process.stdin.once('end', leave);
+  process.stdin.resume();
 }

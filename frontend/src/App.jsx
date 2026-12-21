@@ -1,3 +1,4 @@
+/* global Event */
 import { useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
@@ -10,6 +11,7 @@ import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
 import { streamChat } from './lib/streamChat.js';
+import { desktopBridge, isQuick, parseHash } from './lib/desktop.js';
 import { createStreamStore } from './lib/streamStore.js';
 
 // A chat keeps one stable key in this browser session, even when a new chat gets its server id.
@@ -25,6 +27,7 @@ const newDraft = () => {
 
 function App() {
   const speech = useSpeech(); // P5.2: spoken replies
+  const quick = isQuick(); // P5.4: the small quick-ask window of the desktop app
   const [chats, setChats] = useState([]);
   const [activeChatId, setActiveChatId] = useState(null);
   const [draftChat, setDraftChat] = useState(null);
@@ -79,9 +82,12 @@ function App() {
       }
 
       if (cancelled) return;
-      await resetServerMemory();
-      setActiveChatId(null);
-      setDraftChat(newDraft());
+      if (!navigatedRef.current) { // (a notification click or tray command that arrived while the chats were loading wins over the empty start)
+        await resetServerMemory();
+        setActiveChatId(null);
+        setDraftChat(newDraft());
+      }
+      commandRef.current?.();
     };
 
     loadChatsAndStartNew();
@@ -102,6 +108,37 @@ function App() {
       window.removeEventListener('focus', again);
     };
   }, [activeChatId, view]);
+
+  // P5.4: the desktop shell asks for a page by setting a short hash (#chat=<id>, #view=runs, #voice=1); it is read, applied, then cleared
+  // so the same click twice still counts. Always the latest closure, because it uses the current state setters and handlers.
+  const commandRef = useRef(null);
+  const navigatedRef = useRef(false);
+  commandRef.current = () => {
+    if (!desktopBridge()) return; // only the desktop shell gives commands; a link with a hash in a plain browser does nothing
+    const cmd = parseHash(window.location.hash);
+    if (!Object.keys(cmd).length) return;
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    navigatedRef.current = true;
+    if (cmd.chat) { handleSelectChat(cmd.chat); refreshPending(cmd.chat); } else if (cmd.view) setView(cmd.view);
+    if (cmd.voice) { setView('chat'); window.dispatchEvent(new Event('jarvis:voice-mode')); }
+  };
+  useEffect(() => {
+    const onHash = () => commandRef.current?.();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // Quick-ask: each time the window opens it starts a fresh chat (unless a reply is still being written) and puts the cursor in the box.
+  const quickOpenRef = useRef(null);
+  quickOpenRef.current = () => {
+    if (!busyKeys.length) handleNewChat();
+    setTimeout(() => [...document.querySelectorAll('textarea')].find((t) => t.offsetParent !== null && !t.disabled)?.focus(), 60); // the composer (other text boxes may be hidden)
+  };
+  useEffect(() => {
+    if (!quick) return undefined;
+    const onOpen = () => quickOpenRef.current?.();
+    window.addEventListener('jarvis:quick-open', onOpen);
+    return () => window.removeEventListener('jarvis:quick-open', onOpen);
+  }, [quick]);
 
   const handleNewChat = async () => {
     setView('chat');
@@ -362,6 +399,9 @@ function App() {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
         addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed } });
+        // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
+        // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
+        if (document.hidden) desktopBridge()?.notify({ title: 'Answer ready', body: 'Open Jarvis to read it.', chatId });
       } else {
         markFailed({ code: 'UPSTREAM', message: 'The answer broke off before it was finished' });
       }
@@ -398,6 +438,7 @@ function App() {
 
   return (
     <div className="flex h-screen bg-black text-[#f3f4f6] text-[15px] leading-relaxed">
+      {!quick && (
       <Sidebar
         chats={chats}
         activeChatId={activeChatId}
@@ -408,8 +449,10 @@ function App() {
         isOpen={isSidebarOpen}
         onToggle={() => setIsSidebarOpen((prev) => !prev)}
       />
+      )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <HealthBanner />
+        {!quick && <HealthBanner />}
+        {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
           {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['settings', 'Settings']].map(([value, label]) => (
             <button
@@ -423,7 +466,9 @@ function App() {
             </button>
           ))}
         </nav>
+        )}
         {/* Both views stay mounted, so a typed message or a live run survives switching back and forth. */}
+        {!quick && (<>
         <div className={view === 'runs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <RunsView />
         </div>
@@ -436,6 +481,7 @@ function App() {
         <div className={view === 'settings' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <SettingsPanel visible={view === 'settings'} />
         </div>
+        </>)}
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow
           chat={activeChat}

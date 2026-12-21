@@ -38,6 +38,11 @@ Installed packages directly listed in `backend/package.json` and `frontend/packa
 | postcss             | 8.5.6         | MIT      | frontend (dev) |
 | tailwindcss         | 3.4.19        | MIT      | frontend (dev) |
 | vite                | 4.5.14        | MIT      | frontend (dev) |
+## Desktop app (desktop/, P5.4)
+
+- Electron 45.8.2 (MIT): the desktop shell. The installer contains the Electron runtime, which includes Chromium and Node.js under their own licences (the licence files are inside the built app folder, `LICENSES.chromium.html`).
+- electron-builder 26.18.0 (MIT): builds the Windows installer. Development-only; downloads the NSIS packaging tools when it runs.
+
 ## Development-only tools
 
 Not shipped with the app and not needed to run it.

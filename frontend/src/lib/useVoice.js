@@ -8,6 +8,7 @@ export function useVoice({ onTranscript, enabled = true }) {
   const [handsFree, setHandsFree] = useState(false);
   const [error, setError] = useState('');
   const talk = useRef(null);
+  const starting = useRef(false);
   const vad = useRef(null);
   const handler = useRef(onTranscript);
   handler.current = onTranscript;
@@ -58,7 +59,8 @@ export function useVoice({ onTranscript, enabled = true }) {
 
   const toggleHandsFree = useCallback(async () => {
     if (vad.current) { const v = vad.current; vad.current = null; setHandsFree(false); setState('idle'); await v.stop(); return; }
-    if (talk.current) return;
+    if (talk.current || starting.current) return; // (a second request while the detector is still loading would open a second microphone)
+    starting.current = true;
     setError('');
     try {
       setState('transcribing'); // loading the detector
@@ -73,6 +75,8 @@ export function useVoice({ onTranscript, enabled = true }) {
       vad.current = null;
       setError(err?.name === 'NotAllowedError' ? 'The microphone is blocked for this page.' : `Hands-free could not start: ${err.message || err}`);
       setState('idle');
+    } finally {
+      starting.current = false;
     }
   }, [run]);
 

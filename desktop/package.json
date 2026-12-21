@@ -1,0 +1,34 @@
+{
+  "name": "jarvis-desktop",
+  "productName": "Jarvis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop shell for the local assistant: tray, global hotkey, quick-ask window",
+  "license": "MIT",
+  "author": "Chandan",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "desktop:dev": "electron . --dev",
+    "desktop:build": "node scripts/build.mjs",
+    "desktop:pack": "node scripts/build.mjs --dir",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "local.jarvis.desktop",
+    "productName": "Jarvis",
+    "copyright": "MIT",
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "files": ["src/**/*", "assets/icon.png", "package.json"],
+    "extraResources": [{ "from": "../frontend/dist", "to": "frontend" }],
+    "asar": true,
+    "electronFuses": { "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "onlyLoadAppFromAsar": true, "grantFileProtocolExtraPrivileges": false },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "assets/icon.png", "signAndEditExecutable": false },
+    "nsis": { "oneClick": true, "perMachine": false, "allowElevation": false, "runAfterFinish": false, "deleteAppDataOnUninstall": false }
+  }
+}

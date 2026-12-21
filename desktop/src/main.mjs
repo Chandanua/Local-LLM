@@ -1,0 +1,385 @@
+// P5.4: the desktop shell. Tray, global hotkey, quick-ask window, native notifications, the backend as a child process.
+//
+// Security (book 8.4 / owner rules):
+//  - The API token is read from the backend's .env here in the main process and used only here: to start/check the backend, to read
+//    the notification stream, and to add the Authorization header to what the page asks of /api/ through the app:// protocol. The page
+//    never sees it (it is in no file the page loads, no header the page sends, no answer the page gets) and the preload cannot reach it.
+//  - Windows: contextIsolation on, nodeIntegration off, sandbox on, a preload with two functions, a strict Content-Security-Policy,
+//    navigation and new windows locked to our own pages (web links go to the normal browser), only the microphone may be asked for.
+//  - Start at login is OFF and changes only from the tray menu (the page cannot reach it).
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron';
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { createBackendManager, findNode } from './lib/backend.mjs';
+import { readBackendSettings } from './lib/env.mjs';
+import { mimeOf, resolveStatic } from './lib/files.mjs';
+import { cleanNotification, createRateLimiter, hashFor } from './lib/notify.mjs';
+import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './lib/proxy.mjs';
+import { allowPermission, isOwnUrl, safeExternalUrl, validHotkey } from './lib/security.mjs';
+import { loadSettings, saveSettings } from './lib/settings.mjs';
+import { createSseParser } from './lib/sse.mjs';
+
+const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEV = process.argv.includes('--dev');
+const DEV_URL = process.env.JARVIS_DEV_URL || 'http://localhost:5173';
+const DEV_ORIGIN = DEV ? new URL(DEV_URL).origin : null;
+const ICON = path.join(appDir, 'assets', 'icon.png');
+const DEFAULT_HOTKEY = 'Alt+Space';
+const FALLBACK_HOTKEY = 'Ctrl+Alt+Space';
+
+if (process.env.JARVIS_USER_DATA) app.setPath('userData', process.env.JARVIS_USER_DATA); // tests: a separate settings folder and instance lock
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
+
+let token = null; // the API token; never leaves this file
+let port = 3001;
+let frontendRoot = null;
+let win = null;
+let quickWin = null;
+let tray = null;
+let activeHotkey = null;
+let quitting = false;
+let mainReady = false;
+let started = false; // the backend answers and both windows exist; until then tray, hotkey and second launches only remember what was asked
+let pendingOpen = null;
+let startOpts = null;
+const restarts = [];
+let streamDown = false;
+let quickShownAt = 0;
+let pausedJobs = null; // ids of the jobs the tray's "Pause jobs" paused, so "Resume" touches only those
+const pendingHashes = [];
+const shownNotes = new Set();
+const sseAbort = new AbortController();
+const rate = createRateLimiter({ max: 5, windowMs: 10000 });
+
+// --- log (userData/desktop.log, backend output in backend.log). Nothing secret is ever written: the token is not passed to log().
+let logFile = null;
+const log = (line) => {
+  if (!logFile) return;
+  try { fs.appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`); } catch { /* the log is a convenience */ }
+};
+const backendLog = (line) => {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'backend.log'), `${line}\n`); } catch { /* same */ }
+};
+
+const killTree = (child) => {
+  if (process.platform === 'win32' && child?.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  else child?.kill();
+};
+const backend = createBackendManager({ spawn, kill: killTree, log: backendLog, onExit: (code) => backendDied(code) });
+
+const pageUrl = (extra = '') => (DEV ? `${DEV_URL}/${extra}` : `app://jarvis/${extra}`);
+const WEB_PREFS = {
+  preload: path.join(appDir, 'src', 'preload.cjs'),
+  contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
+  allowRunningInsecureContent: false, spellcheck: false, webviewTag: false,
+};
+
+// --- the app:// protocol: the built frontend, and /api/ passed on to the backend with the token added.
+async function handleAppRequest(request) {
+  const u = new URL(request.url);
+  if (u.host !== 'jarvis') return new Response('Not found', { status: 404 });
+  if (u.pathname === '/api' || u.pathname.startsWith('/api/')) return proxyToBackend(request, u);
+  return serveStatic(u.pathname);
+}
+
+async function proxyToBackend(request, u) {
+  if (!FORWARD_METHODS.has(request.method)) return new Response('Method not allowed', { status: 405 });
+  if (!isApiPath(u.pathname)) return new Response('Not found', { status: 404 });
+  const init = { method: request.method, headers: forwardHeaders(request.headers, token), signal: request.signal, redirect: 'manual', bypassCustomProtocolHandlers: true };
+  if (request.method !== 'GET' && request.body) { init.body = request.body; init.duplex = 'half'; }
+  try {
+    const res = await net.fetch(proxyTarget(port, u.pathname, u.search), init);
+    const headers = new Headers(res.headers);
+    headers.set('x-content-type-options', 'nosniff'); // an answer of the backend is data, never a page or a script
+    headers.delete('set-cookie');
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  } catch (err) {
+    if (request.signal?.aborted) return new Response(null, { status: 499 });
+    return new Response(JSON.stringify({ error: { code: 'BACKEND_DOWN', message: 'The backend is not answering' } }), { status: 502, headers: { 'content-type': 'application/json' } });
+  }
+}
+
+async function serveStatic(pathname) {
+  let file = resolveStatic(frontendRoot, pathname);
+  if (!file) return new Response('Bad path', { status: 400 });
+  let stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat?.isFile()) {
+    if (path.extname(pathname)) return new Response('Not found', { status: 404 });
+    file = path.join(frontendRoot, 'index.html'); // a page address without a file ending: the app itself
+    stat = await fs.promises.stat(file).catch(() => null);
+    if (!stat?.isFile()) return new Response('The frontend is not built: run npm run build in frontend/', { status: 404 });
+  }
+  return new Response(Readable.toWeb(fs.createReadStream(file)), {
+    status: 200,
+    headers: { 'content-type': mimeOf(file), 'content-length': String(stat.size), 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' },
+  });
+}
+
+// --- windows
+function makeWindow(options) {
+  const w = new BrowserWindow({ icon: ICON, backgroundColor: '#000000', show: false, autoHideMenuBar: true, ...options, webPreferences: WEB_PREFS });
+  return w;
+}
+
+function createMainWindow() {
+  win = makeWindow({ width: 1280, height: 860, minWidth: 720, minHeight: 520, title: 'Jarvis' });
+  win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-finish-load', () => {
+    mainReady = true;
+    while (pendingHashes.length) setHash(pendingHashes.shift());
+  });
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } }); // closing the window leaves the tray icon and the hotkey running
+  win.loadURL(pageUrl());
+}
+
+// Sets the address hash the page understands. `hash` comes from hashFor(), which only builds it from checked ids and fixed words.
+function setHash(hash) {
+  win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(String(hash))}`).catch(() => {});
+}
+function showMain(hash = null) {
+  if (!started) { pendingOpen ??= 'main'; return; }
+  if (!win || win.isDestroyed()) createMainWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (hash) { if (mainReady) setHash(hash); else pendingHashes.push(hash); }
+}
+
+function createQuickWindow() {
+  quickWin = makeWindow({ width: 640, height: 480, minWidth: 420, minHeight: 300, frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: true, title: 'Jarvis quick ask' });
+  quickWin.setAlwaysOnTop(true, 'floating');
+  quickWin.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') { event.preventDefault(); quickWin.hide(); }
+  });
+  quickWin.on('blur', () => { if (Date.now() - quickShownAt > 600) quickWin.hide(); }); // click elsewhere = away (not in the first moments: focus can arrive late)
+  quickWin.on('close', (e) => { if (!quitting) { e.preventDefault(); quickWin.hide(); } });
+  quickWin.loadURL(pageUrl('?quick=1'));
+}
+
+function toggleQuick() {
+  if (!started) { pendingOpen = 'quick'; return; }
+  if (!quickWin || quickWin.isDestroyed()) createQuickWindow();
+  if (quickWin.isVisible() && quickWin.isFocused()) { quickWin.hide(); return; }
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const { x, y, width, height } = display.workArea;
+  const [w, h] = quickWin.getSize();
+  quickWin.setPosition(Math.round(x + (width - w) / 2), Math.round(y + height * 0.18));
+  quickShownAt = Date.now();
+  quickWin.show();
+  quickWin.focus();
+  // a fixed command, no data in it: the page starts a fresh chat and focuses the composer
+  quickWin.webContents.executeJavaScript("window.dispatchEvent(new Event('jarvis:quick-open'))").catch(() => {});
+}
+
+// --- notifications: from the backend's stream and from the page's window.desktop.notify
+// fromPage: the page's own window.desktop.notify is rate limited (a loop in a page must not flood the screen); the backend's stream is not (its items are
+// few, and every one that is dropped is a lost reminder: the backend skipped its Windows toast because this app was listening).
+function showNotification(input, { fromPage = false } = {}) {
+  const n = cleanNotification(input);
+  if (!n || (fromPage && !rate()) || !Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.body, icon: ICON });
+  shownNotes.add(note); // keep it alive until it is closed
+  note.on('click', () => showMain(hashFor(n)));
+  note.on('close', () => shownNotes.delete(note));
+  note.show();
+}
+
+async function listenForNotifications() {
+  const decoder = new TextDecoder();
+  let lastId = null;
+  let wait = 1000;
+  while (!sseAbort.signal.aborted) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/notifications/stream`, {
+        headers: { authorization: `Bearer ${token}`, accept: 'text/event-stream', ...(lastId === null ? {} : { 'last-event-id': String(lastId) }) },
+        signal: sseAbort.signal,
+      });
+      if (!res.ok || !res.body) throw new Error(`stream answered ${res.status}`);
+      wait = 1000;
+      if (streamDown) log('notification stream: back');
+      streamDown = false;
+      const parser = createSseParser((name, data) => {
+        if (name !== 'notification') return;
+        if (Number.isInteger(data?.id)) lastId = data.id;
+        showNotification(data);
+      });
+      for await (const chunk of res.body) parser.push(decoder.decode(chunk, { stream: true }));
+    } catch (err) {
+      if (sseAbort.signal.aborted) return;
+      if (!streamDown) log(`notification stream: ${err.message}`); // one line per outage, not one per retry
+      streamDown = true;
+    }
+    await new Promise((r) => setTimeout(r, wait));
+    wait = Math.min(wait * 2, 15000);
+  }
+}
+
+// --- tray
+async function backendApi(method, route) {
+  const res = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+  return res.ok ? res.json().catch(() => ({})) : null;
+}
+async function setJobsPaused(pause) {
+  try {
+    if (pause) {
+      const list = await backendApi('GET', '/api/jobs');
+      if (!list) { showNotification({ title: 'Jarvis', body: 'The jobs could not be paused: the backend did not answer.' }); buildTrayMenu(); return; }
+      pausedJobs = new Set();
+      for (const job of list?.jobs ?? []) {
+        if (job.status === 'queued' && (await backendApi('POST', `/api/jobs/${encodeURIComponent(job.id)}/pause`))) pausedJobs.add(job.id);
+      }
+    } else {
+      for (const id of pausedJobs ?? []) await backendApi('POST', `/api/jobs/${encodeURIComponent(id)}/resume`);
+      pausedJobs = null;
+    }
+  } catch (err) {
+    log(`pause jobs: ${err.message}`);
+  }
+  buildTrayMenu();
+}
+
+function buildTrayMenu() {
+  const canAutoStart = app.isPackaged;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Jarvis', click: () => showMain() },
+    { label: `Quick ask${activeHotkey ? `  (${activeHotkey})` : ''}`, click: toggleQuick },
+    { label: 'Voice mode', click: () => showMain('#voice=1') },
+    { label: 'Pause jobs', type: 'checkbox', checked: pausedJobs !== null, click: (item) => { setJobsPaused(item.checked); } },
+    { type: 'separator' },
+    { label: canAutoStart ? 'Start at login' : 'Start at login (installed app only)', type: 'checkbox', enabled: canAutoStart, checked: canAutoStart && app.getLoginItemSettings().openAtLogin,
+      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
+    { label: 'Developer tools', click: () => { showMain(); win.webContents.openDevTools({ mode: 'detach' }); } },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.setToolTip(`Jarvis${activeHotkey ? ` - ${activeHotkey} = quick ask` : ''}`);
+}
+
+function registerHotkey(settings) {
+  const wanted = validHotkey(process.env.JARVIS_HOTKEY) ? process.env.JARVIS_HOTKEY : (settings.hotkey ?? DEFAULT_HOTKEY);
+  for (const key of [...new Set([wanted, FALLBACK_HOTKEY])]) {
+    let ok = false;
+    try { ok = globalShortcut.register(key, toggleQuick); } catch { ok = false; }
+    if (ok) { activeHotkey = key; log(`hotkey ${key}${key === wanted ? '' : ` (${wanted} was not available)`}`); return; }
+  }
+  activeHotkey = null;
+  log('no hotkey could be registered');
+}
+
+// --- startup
+async function chooseBackendDir(settings, settingsFile) {
+  if (process.env.JARVIS_BACKEND_DIR) return process.env.JARVIS_BACKEND_DIR;
+  const candidates = [settings.backendDir, app.isPackaged ? null : path.join(appDir, '..', 'backend')].filter(Boolean);
+  for (const dir of candidates) if (fs.existsSync(path.join(dir, 'server.js'))) return dir;
+  const picked = await dialog.showOpenDialog({ title: 'Where is the Jarvis backend folder (it contains server.js)?', properties: ['openDirectory'] });
+  const dir = picked.filePaths?.[0];
+  if (!dir || !fs.existsSync(path.join(dir, 'server.js'))) return null;
+  saveSettings(settingsFile, { ...settings, backendDir: dir });
+  return dir;
+}
+
+function fail(message) {
+  if (quitting) return; // the person already chose to quit: nothing to report
+  dialog.showErrorBox('Jarvis cannot start', message);
+  quitting = true;
+  app.quit();
+}
+
+// The backend this app started has stopped by itself. Start it again (at most 3 times in 10 minutes), and say so either way.
+async function backendDied(code) {
+  if (quitting || !startOpts) return;
+  log(`backend stopped by itself (${code})`);
+  const now = Date.now();
+  while (restarts.length && now - restarts[0] > 600000) restarts.shift();
+  if (restarts.length >= 3) { showNotification({ title: 'Jarvis', body: 'The backend keeps stopping. Open the tray menu and choose Quit, then start Jarvis again. See backend.log.' }); return; }
+  restarts.push(now);
+  const again = await backend.start(startOpts);
+  if (again.ok) showNotification({ title: 'Jarvis', body: 'The backend stopped and was started again.' });
+  else if (!again.closing) showNotification({ title: 'Jarvis', body: `The backend stopped and could not be started: ${again.error}` });
+}
+
+function installSecurity() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) => callback(allowPermission(permission, details, DEV_ORIGIN)));
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) => allowPermission(permission, {
+    requestingUrl: details?.requestingUrl ?? origin,
+    mediaTypes: details?.mediaType && details.mediaType !== 'unknown' ? [details.mediaType] : ['audio'],
+  }, DEV_ORIGIN));
+  app.on('web-contents-created', (_event, contents) => {
+    const outside = (url) => { const ext = safeExternalUrl(url); if (ext) shell.openExternal(ext); };
+    contents.on('will-navigate', (e, url) => { if (!isOwnUrl(url, DEV_ORIGIN)) { e.preventDefault(); outside(url); } });
+    contents.on('will-redirect', (e, url) => { if (!isOwnUrl(url, DEV_ORIGIN)) { e.preventDefault(); outside(url); } });
+    contents.on('will-attach-webview', (e) => e.preventDefault());
+    contents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
+  });
+  const fromOurPage = (event) => isOwnUrl(event.senderFrame?.url ?? '', DEV_ORIGIN);
+  ipcMain.on('desktop:notify', (event, payload) => { if (fromOurPage(event)) showNotification(payload, { fromPage: true }); });
+  ipcMain.on('desktop:open-settings', (event) => { if (fromOurPage(event)) showMain('#view=settings'); });
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  // A second launch hands over to this instance: `Jarvis.exe --quick` toggles the quick-ask window (a shortcut file or a macro key can use it),
+  // anything else just brings the main window forward.
+  app.on('second-instance', (_event, argv) => { if (argv.includes('--quick')) toggleQuick(); else showMain(); });
+  app.on('window-all-closed', () => { /* the tray keeps the app running */ });
+  // Quit asks the backend to stop cleanly first (running jobs are put back in the queue, its workers and the database are closed), then leaves.
+  let stopped = false;
+  app.on('before-quit', (event) => {
+    quitting = true;
+    sseAbort.abort();
+    if (stopped) return;
+    event.preventDefault();
+    backend.stop().catch(() => {}).finally(() => { stopped = true; app.quit(); });
+  });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+
+  app.whenReady().then(async () => {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    logFile = path.join(app.getPath('userData'), 'desktop.log');
+    try { if (fs.statSync(logFile).size > 1048576) fs.writeFileSync(logFile, ''); } catch { /* no log yet */ }
+    try { fs.writeFileSync(path.join(app.getPath('userData'), 'backend.log'), ''); } catch { /* first run: the folder is made by the log */ }
+    const settingsFile = path.join(app.getPath('userData'), 'desktop.json');
+    const settings = loadSettings(settingsFile);
+    log(`start (electron ${process.versions.electron}, ${DEV ? 'dev' : 'built'} frontend)`);
+
+    const backendDir = await chooseBackendDir(settings, settingsFile);
+    if (!backendDir) return fail('The backend folder was not found. Start again and pick the folder that contains server.js.');
+    const envFile = process.env.JARVIS_ENV_FILE || path.join(backendDir, '.env');
+    let envText;
+    try { envText = fs.readFileSync(envFile, 'utf8'); } catch { return fail(`The backend settings file was not found:\n${envFile}`); }
+    const cfg = readBackendSettings(envText, process.env);
+    if (cfg.error) return fail(cfg.error);
+    token = cfg.token;
+    port = cfg.port;
+    envText = null;
+
+    frontendRoot = process.env.JARVIS_FRONTEND_DIR || (app.isPackaged ? path.join(process.resourcesPath, 'frontend') : path.join(appDir, '..', 'frontend', 'dist'));
+    if (!DEV && !fs.existsSync(path.join(frontendRoot, 'index.html'))) return fail(`The built frontend was not found:\n${frontendRoot}\nRun npm run build in the frontend folder.`);
+
+    protocol.handle('app', handleAppRequest);
+    installSecurity();
+
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+    tray.on('click', () => showMain());
+    registerHotkey(settings);
+    buildTrayMenu();
+
+    startOpts = { nodePath: process.env.JARVIS_NODE || findNode(process.env.PATH, fs.existsSync), backendDir, envFile, port, token };
+    const result = await backend.start(startOpts);
+    if (quitting) return; // Quit was chosen while the backend was starting
+    if (!result.ok) return fail(result.error);
+    log(result.reused ? 'backend reused' : 'backend started');
+
+    createMainWindow();
+    createQuickWindow();
+    started = true;
+    if (pendingOpen === 'quick') toggleQuick(); // asked for while starting (hotkey, tray or a second launch)
+    pendingOpen = null;
+    listenForNotifications();
+  }).catch((err) => fail(`Unexpected error while starting: ${err?.message ?? err}`));
+}
