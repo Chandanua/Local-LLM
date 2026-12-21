@@ -1,0 +1,156 @@
+{
+ "date": "2026-12-21",
+ "what": "P5 exit: one spoken turn on the real services (whisper.cpp base.en, qwen3.5:4b, Kokoro-82M q8 on CPU), 10 fixture utterances through POST /api/stt then POST /api/chat speak+voiceMode; end of speech = the moment the clip is sent (the voice detector adds a fixed 400 ms of silence before that)",
+ "machine": "RTX 4050 6 GB, 16 GB RAM, CPU TTS and STT, free RAM 2.4 GB at start (lowest 0.7 GB during the run)",
+ "warmUpTurnNotCounted": "first turn loads whisper, the chat model and Kokoro: first audio 15.5 s after end of speech",
+ "speechToTextMs": {
+  "median": 786,
+  "min": 760,
+  "max": 869
+ },
+ "firstTokenAfterTranscriptMs": {
+  "median": 502,
+  "min": 353,
+  "max": 908
+ },
+ "endOfSpeechToFirstAudioReadyMs": {
+  "median": 3436,
+  "min": 3150,
+  "max": 4194
+ },
+ "asHeardMedianMs": 3836,
+ "goals": {
+  "bookTranscript5s": 1500,
+  "bookFirstToken": 1000,
+  "demoM5RoundTripMedian": 2000,
+  "demoM5NoTurnOver": 5000
+ },
+ "verdict": {
+  "transcript": "met",
+  "firstToken": "met",
+  "roundTripUnder2s": "NOT MET (median 3.4 s, max 4.2 s: no turn over 5 s)",
+  "remoteConnections": 0
+ },
+ "turns": [
+  {
+   "n": 1,
+   "text": "What time zone am I in?",
+   "sttMs": 766.8852000000006,
+   "serverSttMs": 762,
+   "audioMs": 2290,
+   "ttftMs": 523.3712000000014,
+   "firstAudioMs": 3841.1198000000004,
+   "doneMs": 2431.6513000000014,
+   "chunks": 4,
+   "replyChars": 215
+  },
+  {
+   "n": 2,
+   "text": "Give me three tips for writing good commit messages.",
+   "sttMs": 761.4071999999978,
+   "serverSttMs": 757,
+   "audioMs": 3580,
+   "ttftMs": 623.0355999999992,
+   "firstAudioMs": 4194.470699999998,
+   "doneMs": 2980.3698000000004,
+   "chunks": 3,
+   "replyChars": 298
+  },
+  {
+   "n": 3,
+   "text": "which file defines the health route in the back end.",
+   "sttMs": 803.7552999999971,
+   "serverSttMs": 800,
+   "audioMs": 3275,
+   "ttftMs": 439.0662999999986,
+   "firstAudioMs": 3404.177100000001,
+   "doneMs": 1819.061999999998,
+   "chunks": 3,
+   "replyChars": 134
+  },
+  {
+   "n": 4,
+   "text": "Remind me to call the dentist tomorrow at 9 in the morning.",
+   "sttMs": 801.8357000000033,
+   "serverSttMs": 797,
+   "audioMs": 3835,
+   "ttftMs": 467.87919999999576,
+   "firstAudioMs": 3292.8473999999987,
+   "doneMs": 1865.8977000000014,
+   "chunks": 3,
+   "replyChars": 129
+  },
+  {
+   "n": 5,
+   "text": "Stop.",
+   "sttMs": 771.4981000000043,
+   "serverSttMs": 767,
+   "audioMs": 1390,
+   "ttftMs": 417.56029999999737,
+   "firstAudioMs": 3149.7067000000025,
+   "doneMs": 1513.6022000000012,
+   "chunks": 2,
+   "replyChars": 50
+  },
+  {
+   "n": 6,
+   "text": "Yes.",
+   "sttMs": 760.1768000000011,
+   "serverSttMs": 757,
+   "audioMs": 1275,
+   "ttftMs": 352.84130000000005,
+   "firstAudioMs": 3251.0174000000043,
+   "doneMs": 1773.8679000000047,
+   "chunks": 2,
+   "replyChars": 107
+  },
+  {
+   "n": 7,
+   "text": "No, do not write the file.",
+   "sttMs": 786.7872999999963,
+   "serverSttMs": 781,
+   "audioMs": 2755,
+   "ttftMs": 482.8654000000024,
+   "firstAudioMs": 3467.5866000000024,
+   "doneMs": 2273.1619999999966,
+   "chunks": 5,
+   "replyChars": 262
+  },
+  {
+   "n": 8,
+   "text": "Open notepad and write a short shopping list with milk, eggs and bread.",
+   "sttMs": 868.5035999999964,
+   "serverSttMs": 863,
+   "audioMs": 4985,
+   "ttftMs": 907.6690999999992,
+   "firstAudioMs": 4178.117399999988,
+   "doneMs": 3034.0859999999957,
+   "chunks": 3,
+   "replyChars": 226
+  },
+  {
+   "n": 9,
+   "text": "Explain in two sentences how a binary search works and why it needs a sorted list.",
+   "sttMs": 822.3506000000052,
+   "serverSttMs": 819,
+   "audioMs": 5415,
+   "ttftMs": 521.5368000000017,
+   "firstAudioMs": 3545.3985000000102,
+   "doneMs": 2327.309500000003,
+   "chunks": 5,
+   "replyChars": 276
+  },
+  {
+   "n": 10,
+   "text": "Stop. Make it shorter.",
+   "sttMs": 785.6057999999903,
+   "serverSttMs": 782,
+   "audioMs": 2625,
+   "ttftMs": 560.347099999999,
+   "firstAudioMs": 3277.9525999999896,
+   "doneMs": 1674.4746999999916,
+   "chunks": 2,
+   "replyChars": 50
+  }
+ ]
+}
