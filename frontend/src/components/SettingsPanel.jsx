@@ -1,10 +1,64 @@
 // P5.2: the first settings. Spoken replies: the voice (the backend default is TTS_VOICE in backend/.env) and a test button.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { playWav } from '../lib/audioQueue.js';
 import { readApiError } from '../lib/apiError.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// The banks and payment sites the agent must never visit. The built-in list always applies; here you add your own, one per line.
+function BlockedSites({ visible }) {
+  const [data, setData] = useState(null);
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+  const [problem, setProblem] = useState('');
+  const typed = useRef(false); // text that is not saved yet is never replaced by the saved list
+  const [unsaved, setUnsaved] = useState(false);
+  const mark = (v) => { typed.current = v; setUnsaved(v); };
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    let alive = true;
+    fetch('/api/settings/blocked-sites')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => { if (!alive) return; setData(d); if (typed.current) return; setText(d.own.join('\n')); setProblem(''); setNote(''); })
+      .catch((err) => { if (alive) setProblem(`Blocked sites could not be read: ${err.message}`); });
+    return () => { alive = false; };
+  }, [visible]);
+
+  const save = async () => {
+    setNote(''); setProblem('');
+    try {
+      const domains = text.split(/[\s,;]+/).filter(Boolean);
+      const res = await fetch('/api/settings/blocked-sites', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domains }) });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+      setData(body); setText(body.own.join('\n')); mark(false); setNote('Saved. In force now.');
+    } catch (err) { setProblem(`Not saved: ${err.message}`); }
+  };
+
+  if (!data) return problem ? <p role="alert" className="mt-6 max-w-xl text-xs text-[#fca5a5]">{problem}</p> : null;
+  return (
+    <section className="mt-8 max-w-xl">
+      <h2 className="mb-1 text-base font-semibold text-[#22d3ee]">Blocked sites</h2>
+      <p className="mb-3 text-xs text-[#9ca3af]">
+        Jarvis never opens these sites and never clicks a link to them. {data.builtIn.length} banks and payment services are built in. Add your own banks here, one per line, like mybank.com (all its subdomains count too).
+      </p>
+      <textarea value={text} onChange={(e) => { setText(e.target.value); mark(true); setNote(''); }} rows={5} spellCheck={false} aria-label="Your blocked sites, one per line" placeholder="mybank.com" className="w-full rounded-lg border border-[#374151] bg-[#0b1120] px-3 py-2 font-mono text-sm" />
+      <div className="mt-2 flex items-center gap-3">
+        <button type="button" onClick={save} className="rounded-lg bg-[#0891b2] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#0e7490]">Save</button>
+        {note && <span role="status" className="text-xs text-[#86efac]">{note}</span>}
+        {unsaved && !problem && <span className="text-xs text-[#fbbf24]">Not saved yet</span>}
+        {problem && <span role="alert" className="text-xs text-[#fca5a5]">{problem}</span>}
+      </div>
+      <details className="mt-3 text-xs text-[#9ca3af]">
+        <summary className="cursor-pointer">Show the built-in list</summary>
+        <p className="mt-1 break-words">{data.builtIn.join(', ')}</p>
+        {data.fromEnv.length > 0 && <p className="mt-1 break-words">From backend/.env: {data.fromEnv.join(', ')}</p>}
+      </details>
+    </section>
+  );
+}
 
 // P5.5: quiet hours. Between the two times notifications are not shown; they are collected and read in the next morning briefing.
 function QuietHours({ visible }) {
@@ -119,6 +173,7 @@ export default function SettingsPanel({ visible }) {
       {tts?.modelInstalled && <p className="max-w-xl text-xs text-[#9ca3af]">{tts.running ? 'The voice model is loaded.' : 'The voice model loads when it is first needed and is unloaded after a few idle minutes.'}</p>}
       {(problem || speech.error) && <p role="alert" className="mt-3 max-w-xl text-xs text-[#fca5a5]">{problem || speech.error}</p>}
       <QuietHours visible={visible} />
+      <BlockedSites visible={visible} />
     </div>
   );
 }

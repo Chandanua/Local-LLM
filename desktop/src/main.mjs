@@ -7,7 +7,7 @@
 //  - Windows: contextIsolation on, nodeIntegration off, sandbox on, a preload with two functions, a strict Content-Security-Policy,
 //    navigation and new windows locked to our own pages (web links go to the normal browser), only the microphone may be asked for.
 //  - Start at login is OFF and changes only from the tray menu (the page cannot reach it).
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, net, powerMonitor, protocol, screen, session, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +21,7 @@ import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './
 import { allowPermission, isOwnUrl, safeExternalUrl, validHotkey } from './lib/security.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
 import { createSseParser } from './lib/sse.mjs';
+import { DESKTOP_HEADER, cleanRequest, fitPng, orderDisplays, physicalSize, sourceFor } from './lib/capture.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEV = process.argv.includes('--dev');
@@ -217,6 +218,58 @@ async function listenForNotifications() {
   }
 }
 
+// --- screen capture for "what is on my screen?" (backend/src/screen/bridge.js). The backend asks over this stream ONLY after you pressed Allow on
+// the card; the picture is made here in the main process (desktopCapturer), sent straight back from memory, and never written to disk. The page
+// cannot reach /api/desktop/ (proxy.mjs refuses it), so no web page can ask for, or fake, a capture.
+let captureChain = Promise.resolve(); // one capture at a time
+async function takePicture(req) {
+  if (powerMonitor.getSystemIdleState(60) === 'locked') return { ok: false, message: 'the PC is locked, and Windows shows nothing then. Unlock it and ask again' };
+  const displays = orderDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id);
+  const display = displays[req.monitor];
+  if (!display) return { ok: false, message: `there is no monitor ${req.monitor}` };
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: physicalSize(display) });
+  const source = sourceFor(sources, display, displays.length);
+  if (!source || source.thumbnail.isEmpty()) return { ok: false, message: 'Windows gave no picture of that monitor (is the screen off or locked?)' };
+  const full = source.thumbnail;
+  const { width: fullWidth } = full.getSize();
+  const small = fullWidth > req.maxWidth ? full.resize({ width: req.maxWidth, quality: 'best' }) : full;
+  const { width, height } = small.getSize();
+  return { ok: true, jpeg: small.toJPEG(80).toString('base64'), png: req.ocr ? fitPng(full)?.toString('base64') ?? null : null, width, height, monitors: displays.length };
+}
+async function answerCapture(req) {
+  let body;
+  try { body = await takePicture(req); } catch (err) { body = { ok: false, message: String(err?.message ?? err).slice(0, 160) }; }
+  const send = (data) => fetch(`http://127.0.0.1:${port}/api/desktop/capture/${encodeURIComponent(req.id)}`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...DESKTOP_HEADER }, body: JSON.stringify(data), signal: AbortSignal.timeout(20000),
+  });
+  try {
+    const res = await send(body);
+    if (res.status === 413) await send({ ok: false, message: 'the picture is too large' }); // so the question ends now, with the reason
+    else if (!res.ok) log(`capture answer: HTTP ${res.status}`);
+  } catch (err) { log(`capture answer: ${err.message}`); }
+}
+async function listenForCaptures() {
+  const decoder = new TextDecoder();
+  let wait = 1000;
+  while (!sseAbort.signal.aborted) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/desktop/capture/stream`, { headers: { authorization: `Bearer ${token}`, accept: 'text/event-stream', ...DESKTOP_HEADER }, signal: sseAbort.signal });
+      if (!res.ok || !res.body) throw new Error(`stream answered ${res.status}`);
+      wait = 1000;
+      const parser = createSseParser((name, data) => {
+        if (name !== 'capture') return;
+        const req = cleanRequest(data);
+        if (req) captureChain = captureChain.then(() => answerCapture(req));
+      });
+      for await (const chunk of res.body) parser.push(decoder.decode(chunk, { stream: true }));
+    } catch (err) {
+      if (sseAbort.signal.aborted) return;
+    }
+    await new Promise((r) => setTimeout(r, wait));
+    wait = Math.min(wait * 2, 15000);
+  }
+}
+
 // --- tray
 async function backendApi(method, route) {
   const res = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
@@ -381,5 +434,6 @@ if (!app.requestSingleInstanceLock()) {
     if (pendingOpen === 'quick') toggleQuick(); // asked for while starting (hotkey, tray or a second launch)
     pendingOpen = null;
     listenForNotifications();
+    listenForCaptures();
   }).catch((err) => fail(`Unexpected error while starting: ${err?.message ?? err}`));
 }

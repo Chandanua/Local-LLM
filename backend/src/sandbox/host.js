@@ -6,7 +6,6 @@
 // What never runs here (book 8.5.3): arbitrary shell text from a model, Invoke-Expression, installs, anything that downloads and runs,
 // registry writes, scheduled tasks, services, mouse or keyboard automation. media_key sends one of six fixed media keys, nothing else.
 import { execFile as nodeExecFile } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkWebUrl } from '../browser/web-address.js';
@@ -37,28 +36,6 @@ export const TEMPLATES = Object.freeze({
     '$vk = [byte][int]$env:JARVIS_VK',
     '[Jarvis.Key]::keybd_event($vk, 0, 1, [UIntPtr]::Zero); [Jarvis.Key]::keybd_event($vk, 0, 3, [UIntPtr]::Zero)',
     "@{ sent = $true } | ConvertTo-Json -Compress",
-  ].join('\n'),
-  // A picture of one monitor, shrunk to at most 1280 pixels wide and saved as a JPEG at $env:JARVIS_OUT (a file name this program chose).
-  // With JARVIS_FULL set, the full-size picture is also saved as a PNG there (for reading text out of it with OCR).
-  screenshot: [
-    HEAD,
-    'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
-    "Add-Type -Namespace Jarvis -Name Dpi -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'",
-    '[void][Jarvis.Dpi]::SetProcessDPIAware()',
-    '$screens = [System.Windows.Forms.Screen]::AllScreens; $i = [int]$env:JARVIS_MONITOR',
-    "if ($i -lt 0 -or $i -ge $screens.Count) { throw 'there is no such monitor' }",
-    '$b = $screens[$i].Bounds',
-    '$full = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
-    '$g = [System.Drawing.Graphics]::FromImage($full); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $g.Dispose()',
-    '$w = [Math]::Min([int]$env:JARVIS_MAXW, $b.Width); $h = [Math]::Max(1, [int][Math]::Round($b.Height * $w / $b.Width))',
-    '$small = New-Object System.Drawing.Bitmap $w, $h',
-    '$g2 = [System.Drawing.Graphics]::FromImage($small); $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; $g2.DrawImage($full, 0, 0, $w, $h); $g2.Dispose()',
-    "$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }",
-    '$ep = New-Object System.Drawing.Imaging.EncoderParameters 1',
-    '$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 80L',
-    '$small.Save($env:JARVIS_OUT, $codec, $ep)',
-    'if ($env:JARVIS_FULL) { $full.Save($env:JARVIS_FULL, [System.Drawing.Imaging.ImageFormat]::Png) }',
-    '@{ width = $w; height = $h; monitors = $screens.Count } | ConvertTo-Json -Compress',
   ].join('\n'),
 });
 
@@ -121,11 +98,9 @@ export function defaultApps({ exists = fs.existsSync, env = process.env } = {}) 
   return apps;
 }
 
-export function createHost({ apps = {}, openFolders = [], blockedDomains = [], tempDir, run = defaultRun, notify, ocr, platform = isWindows, now = () => Date.now() } = {}) {
+export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = defaultRun, notify, ocr, platform = isWindows } = {}) {
   const winOnly = () => { if (!platform()) throw new HostError('UNSUPPORTED_PLATFORM', 'Windows actions need Windows'); };
   const folders = openFolders.map((f) => realOrNull(f) ?? path.resolve(f));
-  // Pictures are deleted right after use; if the backend was killed in between, whatever is left in the temporary folder goes at the next start.
-  if (tempDir) { try { for (const f of fs.readdirSync(tempDir)) if (/^shot-/.test(f)) fs.rmSync(path.join(tempDir, f), { force: true }); } catch { /* no folder yet */ } }
 
   // ---- checks (pure of side effects; used by the tools' precheck and preview too)
   // -> { kind: 'url', href } | { kind: 'path', path } or throws HostError. A path must exist inside an allowed folder (symlinks and junctions
@@ -179,6 +154,7 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], t
     checkTarget,
     checkApp,
     checkMonitor,
+    screenAvailable: () => Boolean(capture?.available()),
 
     async openPath({ target }, opts) {
       winOnly();
@@ -226,29 +202,23 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], t
       if (r?.ok === false) throw new HostError('HOST_FAILED', r.error ?? 'the notification could not be shown');
       return { shown: true, method: r?.method ?? 'desktop' };
     },
-    // -> { base64 (JPEG), width, height, bytes, monitors, text? }. The file is made in tempDir and deleted at once.
+    // -> { base64 (JPEG), width, height, bytes, monitors, text? }. The picture is made by the desktop app (Electron desktopCapturer, see
+    // screen/bridge.js), comes back in memory and is never written to disk.
     async screenshot({ monitor, ocr: wantOcr = false } = {}, opts) {
-      winOnly();
       const index = checkMonitor(monitor);
-      if (!tempDir) throw new HostError('HOST_FAILED', 'no temporary folder is set up');
-      fs.mkdirSync(tempDir, { recursive: true });
-      const stem = path.join(tempDir, `shot-${now()}-${crypto.randomBytes(6).toString('hex')}`);
-      const out = `${stem}.jpg`;
-      const full = wantOcr ? `${stem}.png` : '';
+      if (!capture?.available()) throw new HostError('NEEDS_DESKTOP_APP', 'Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.');
+      let shot;
       try {
-        const info = await run(TEMPLATES.screenshot, { JARVIS_OUT: out, JARVIS_FULL: full, JARVIS_MONITOR: String(index), JARVIS_MAXW: String(SCREEN_MAX_WIDTH) }, { timeoutMs: 30000, ...opts });
-        const jpg = fs.readFileSync(out);
-        let text;
-        if (wantOcr) {
-          try { text = String(await ocr.recognize(fs.readFileSync(full))).trim().slice(0, 3000); } catch (err) { text = `(OCR failed: ${oneLine(err.message, 100)})`; }
-        }
-        return { base64: jpg.toString('base64'), width: info.width, height: info.height, monitors: info.monitors, bytes: jpg.length, ...(wantOcr ? { text } : {}) };
-      } finally {
-        for (const f of [out, full]) {
-          if (!f) continue;
-          try { fs.rmSync(f, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the sweep at the next start removes it */ }
-        }
+        shot = await capture.request({ monitor: index, ocr: wantOcr, maxWidth: SCREEN_MAX_WIDTH }, { signal: opts?.signal });
+      } catch (err) {
+        if (err.code === 'NO_DESKTOP') throw new HostError('NEEDS_DESKTOP_APP', 'Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.');
+        throw new HostError('HOST_FAILED', `the picture could not be taken: ${oneLine(err.message, 160)}`);
       }
+      let text;
+      if (wantOcr) {
+        try { text = String(await ocr.recognize(shot.png ?? shot.jpeg)).trim().slice(0, 3000); } catch (err) { text = `(OCR failed: ${oneLine(err.message, 100)})`; }
+      }
+      return { base64: shot.jpeg.toString('base64'), width: shot.width, height: shot.height, monitors: shot.monitors, bytes: shot.jpeg.length, ...(wantOcr ? { text } : {}) };
     },
   };
 }

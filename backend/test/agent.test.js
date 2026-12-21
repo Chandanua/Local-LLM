@@ -350,6 +350,36 @@ describe('agent clone runs (P3.8)', () => {
   });
 });
 
+describe('clipboard text in an agent run (owner rule)', () => {
+  it('the model may use it and pass it on, but no table keeps it, and no episode is made of the run', async () => {
+    const SECRET = 'my door code is hunter2-blue-9931 until Friday';
+    const note = defineTool({ name: 'take_note', description: 'x', inputSchema: z.object({ text: z.string() }), readOnly: false, risk: 'low', execute: async () => ({ saved: true }) });
+    const read = defineTool({ name: 'clipboard_read', description: 'x', inputSchema: z.object({}), readOnly: true, risk: 'low', execute: async () => ({ text: SECRET, length: SECRET.length }) });
+    const raw = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
+    const open = parsePolicy({ ...raw, rules: [{ id: 'allow-test', tools: ['take_note', 'clipboard_read'], decision: 'allow' }, ...raw.rules] });
+    const store = openDb(path.join(base, 'private1'));
+    const llm = fakeLlm([
+      calls(toolCall('clipboard_read', {})), calls(toolCall('take_note', { text: `Remember: ${SECRET}` })),
+      calls(toolCall('finish', { ...finishArgs([{ claim: `it says ${SECRET}`, tool_result_id: 't1.1' }]), summary: `Your clipboard says: ${SECRET}` })),
+    ]);
+    const onFinished = vi.fn();
+    const runs = createRunService({
+      store, registry: createRegistry([...READ_ONLY_TOOLS, note, read], { exposeFor: () => ['*'] }), llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => open }, onFinished,
+    });
+    const { runId } = runs.start({ goal: 'note my clipboard', workspace, mode: 'act' });
+    const live = [];
+    runs.subscribe(runId, (n, d) => { live.push([n, d]); if (n === 'approval_request') setTimeout(() => runs.answer(runId, d.approvalId, 'allow'), 0); });
+    await runs.idle();
+    expect(runs.get(runId).status).toBe('finished');
+    expect(JSON.stringify(llm.seen.at(-1).messages)).toContain(SECRET); // the model had it
+    expect(live.find(([n]) => n === 'final')[1].summary).toContain(SECRET); // and so did you, while the run was open
+    for (const table of ['runs', 'steps', 'approvals', 'audit']) expect(JSON.stringify(store.all(`SELECT * FROM ${table}`)), table).not.toContain('hunter2');
+    expect(JSON.stringify(store.all('SELECT args_json FROM audit'))).toContain(`Remember: [clipboard text, ${SECRET.length} characters]`);
+    expect(onFinished).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
 describe('run service (book 8.12.1)', () => {
   const service = (dir, llm) => {
     const store = openDb(dir);

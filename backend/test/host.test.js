@@ -34,7 +34,7 @@ function recorder(over = {}) {
 
 describe('the fixed templates', () => {
   it('are constants, use only JARVIS_* variables, and hold nothing that runs text or downloads', () => {
-    expect(Object.keys(TEMPLATES).sort()).toEqual(['clipboard_read', 'clipboard_write', 'list_windows', 'media_key', 'open_app', 'open_path', 'screenshot']);
+    expect(Object.keys(TEMPLATES).sort()).toEqual(['clipboard_read', 'clipboard_write', 'list_windows', 'media_key', 'open_app', 'open_path']);
     expect(Object.isFrozen(TEMPLATES)).toBe(true);
     for (const [name, script] of Object.entries(TEMPLATES)) {
       expect(typeof script, name).toBe('string');
@@ -55,7 +55,7 @@ describe('the fixed templates', () => {
       '$t = Get-Content -Raw -LiteralPath $env:JARVIS_FILE | ConvertFrom-Json; foreach ($p in $t.PSObject.Properties) { $e = $null; $tok = $null; [void][System.Management.Automation.Language.Parser]::ParseInput([string]$p.Value, [ref]$tok, [ref]$e); "$($p.Name):$($e.Count)" }'],
     { env: { ...process.env, JARVIS_FILE: file }, encoding: 'utf8', windowsHide: true });
     const lines = out.trim().split(/\r?\n/);
-    expect(lines).toHaveLength(7);
+    expect(lines).toHaveLength(6);
     for (const l of lines) expect(l).toMatch(/:0$/);
   });
 
@@ -189,37 +189,39 @@ describe('the other actions', () => {
     const r = recorder();
     const host = createHost({ run: r.run, platform: () => false });
     await expect(host.listWindows()).rejects.toMatchObject({ code: 'UNSUPPORTED_PLATFORM' });
-    await expect(host.screenshot()).rejects.toMatchObject({ code: 'UNSUPPORTED_PLATFORM' });
     expect(r.calls).toEqual([]);
   });
 });
 
-describe('screenshot', () => {
+describe('screenshot (the desktop app takes the picture)', () => {
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
-  it('takes one picture of one monitor, returns it as base64 and leaves no file behind', async () => {
-    const dir = tmp('p56-shots-');
-    const seen = [];
-    const host = createHost({
-      tempDir: dir, platform: () => true,
-      run: async (script, env) => { seen.push({ script, env }); fs.writeFileSync(env.JARVIS_OUT, jpeg); if (env.JARVIS_FULL) fs.writeFileSync(env.JARVIS_FULL, 'png'); return { width: 1280, height: 720, monitors: 2 }; },
-      ocr: { recognize: async (buf) => `text from ${buf.length} bytes` },
-    });
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  const fakeCapture = (over = {}) => {
+    const asked = [];
+    return { asked, available: () => true, request: async (req, opts) => { asked.push({ req, opts }); return { jpeg, png: req.ocr ? png : undefined, width: 1280, height: 720, monitors: 2, ...over }; } };
+  };
+  it('asks the desktop app for one monitor, returns the picture as base64 and writes nothing to disk', async () => {
+    const capture = fakeCapture();
+    const host = createHost({ capture, platform: () => true, run: async () => { throw new Error('no PowerShell for the screen'); }, ocr: { recognize: async (buf) => `text from ${buf.length} bytes` } });
     const shot = await host.screenshot({ monitor: 1 });
-    expect(seen[0].script).toBe(TEMPLATES.screenshot);
-    expect(seen[0].env).toMatchObject({ JARVIS_MONITOR: '1', JARVIS_MAXW: '1280', JARVIS_FULL: '' });
-    expect(path.dirname(seen[0].env.JARVIS_OUT)).toBe(dir);
+    expect(capture.asked[0].req).toEqual({ monitor: 1, ocr: false, maxWidth: 1280 });
     expect(shot).toMatchObject({ width: 1280, height: 720, monitors: 2, bytes: jpeg.length, base64: jpeg.toString('base64') });
     expect(shot).not.toHaveProperty('text');
-    const withText = await host.screenshot({ ocr: true });
-    expect(withText.text).toBe('text from 3 bytes');
-    expect(fs.readdirSync(dir)).toEqual([]);
+    expect((await host.screenshot({ ocr: true })).text).toBe(`text from ${png.length} bytes`);
     for (const bad of [-1, 8, 1.5, '0']) await expect(host.screenshot({ monitor: bad }), String(bad)).rejects.toMatchObject({ code: 'BAD_MONITOR' });
   });
-  it('a failed capture still cleans up and says why', async () => {
-    const dir = tmp('p56-shots-fail-');
-    const host = createHost({ tempDir: dir, platform: () => true, run: async (_s, env) => { fs.writeFileSync(env.JARVIS_OUT, 'half'); throw new HostError('HOST_FAILED', 'there is no such monitor'); } });
-    await expect(host.screenshot({ monitor: 3 })).rejects.toMatchObject({ message: 'there is no such monitor' });
-    expect(fs.readdirSync(dir)).toEqual([]);
+  it('in a plain browser (nobody listens) it says that screen questions need the desktop app, and takes nothing', async () => {
+    const host = createHost({ capture: { available: () => false, request: async () => { throw new Error('must not be asked'); } }, platform: () => true });
+    expect(host.screenAvailable()).toBe(false);
+    await expect(host.screenshot({})).rejects.toMatchObject({ code: 'NEEDS_DESKTOP_APP', message: expect.stringMatching(/need the desktop app/) });
+    expect(createHost({ platform: () => true }).screenAvailable()).toBe(false);
+  });
+  it('a failed or late capture says why and still returns nothing', async () => {
+    const host = createHost({ platform: () => true, capture: { available: () => true, request: async () => { throw Object.assign(new Error('Windows gave no picture of that monitor'), { code: 'CAPTURE_FAILED' }); } } });
+    await expect(host.screenshot({ monitor: 3 })).rejects.toMatchObject({ code: 'HOST_FAILED', message: expect.stringMatching(/no picture of that monitor/) });
+  });
+  it('the PowerShell scripts hold no screen capture any more', () => {
+    for (const script of Object.values(TEMPLATES)) expect(script).not.toMatch(/CopyFromScreen|System\.Drawing/);
   });
 });
 
@@ -511,13 +513,6 @@ describe('review fixes (P5.6)', () => {
     expect(code).toContain('...childEnv()');
     expect(code).not.toMatch(/\.\.\.process\.env/);
     seen.push(code);
-  });
-  it('leftover pictures in the temporary folder are removed when the host starts; a failing delete does not hide the picture error', () => {
-    const dir = tmp('p56-left-');
-    fs.writeFileSync(path.join(dir, 'shot-1-aa.jpg'), 'x');
-    fs.writeFileSync(path.join(dir, 'keep.txt'), 'y');
-    createHost({ tempDir: dir, run: async () => ({}), platform: () => true });
-    expect(fs.readdirSync(dir)).toEqual(['keep.txt']);
   });
   it('the shortcut run is not read into memory later, and neither is a reply that describes the screen', () => {
     const memory = fs.readFileSync(new URL('../src/memory/service.js', import.meta.url), 'utf8');

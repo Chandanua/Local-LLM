@@ -15,15 +15,19 @@ const EDGE_HOUSEKEEPING = /(^|\.)(edge\.microsoft\.com|smartscreen\.microsoft\.c
 const HOP_BY_HOP = ['proxy-connection', 'proxy-authorization', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade'];
 
 // resolve(hostname) -> addresses, or throws { code: 'BLOCKED_ADDRESS' }. Tests give their own.
-export function createWebProxy({ resolve = (host) => resolvePublic(host, { lookup: dnsLookup }), keep = 50 } = {}) {
+// barred(hostname) -> a reason when nothing of that site may load (banks, payment sites), else null; asked for every connection.
+export function createWebProxy({ resolve = (host) => resolvePublic(host, { lookup: dnsLookup }), keep = 50, barred = () => null } = {}) {
   let blocked = [];
   const sockets = new Set();
   const track = (s) => { sockets.add(s); s.once('close', () => sockets.delete(s)); };
-  const note = (target, reason) => { blocked = [...blocked.slice(-(keep - 1)), { target, reason }]; };
+  const note = (target, reason, code) => { blocked = [...blocked.slice(-(keep - 1)), { target, reason, code }]; };
+  const REFUSED = ['BLOCKED_ADDRESS', 'BLOCKED_SITE'];
 
   // Tries the checked addresses in order; only a connect that worked is returned.
   async function connectTo(host, port) {
     if (EDGE_HOUSEKEEPING.test(host)) throw new Error('browser housekeeping');
+    const reason = barred(host);
+    if (reason) throw Object.assign(new Error(reason), { code: 'BLOCKED_SITE' });
     const addresses = await resolve(host);
     let last;
     for (const address of addresses.slice(0, 4)) {
@@ -50,7 +54,7 @@ export function createWebProxy({ resolve = (host) => resolvePublic(host, { looku
     try {
       socket = await connectTo(url.hostname, port);
     } catch (err) {
-      if (err.code === 'BLOCKED_ADDRESS') { note(`${url.hostname}:${port}`, err.message); return refuse(403, 'Blocked: not a public web address.'); }
+      if (REFUSED.includes(err.code)) { note(`${url.hostname}:${port}`, err.message, err.code); return refuse(403, err.code === 'BLOCKED_SITE' ? 'Blocked: a banking or payment site.' : 'Blocked: not a public web address.'); }
       return refuse(502, 'The site could not be reached.');
     }
     if (res.destroyed) { socket.destroy(); return undefined; } // the browser gave up while we connected
@@ -94,8 +98,8 @@ export function createWebProxy({ resolve = (host) => resolvePublic(host, { looku
       socket.pipe(client);
       client.pipe(socket);
     } catch (err) {
-      const blockedHere = err.code === 'BLOCKED_ADDRESS';
-      if (blockedHere) note(req.url, err.message);
+      const blockedHere = REFUSED.includes(err.code);
+      if (blockedHere) note(req.url, err.message, err.code);
       client.end(`HTTP/1.1 ${blockedHere ? '403 Forbidden' : '502 Bad Gateway'}\r\nContent-Length: 0\r\n\r\n`);
     }
   });

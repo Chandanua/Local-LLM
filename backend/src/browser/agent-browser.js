@@ -48,7 +48,10 @@ export function destination(href) {
   return verdict.ok ? { text: `${verdict.url.host}  ${verdict.url.href}` } : { refused: verdict.reason };
 }
 
-export function createAgentBrowser({ proxy = createWebProxy(), checkUrl = checkWebUrl, tempRoot = os.tmpdir() } = {}) {
+// blocked(address) -> a reason when the address is a banking or payment site or a file download (P5.6, blocked-sites.js), else null.
+// It is asked about every link before a click AND about every page that is open after an action, so a redirect or a script cannot get around it.
+// The proxy asks as well, for every connection the browser makes: an embedded payment page or a page that is only passed through does not load either.
+export function createAgentBrowser({ blocked = () => null, proxy = createWebProxy({ barred: (host) => blocked(`https://${host}/`) }), checkUrl = checkWebUrl, tempRoot = os.tmpdir() } = {}) {
   let proxyUrl = null;
   let dir = null;
   let page = null; // what is open: { url, title, lines, refs }
@@ -74,6 +77,8 @@ export function createAgentBrowser({ proxy = createWebProxy(), checkUrl = checkW
     throw new Error('the page keeps opening dialogs');
   }
 
+  const refusal = ({ reason, code }) => (code === 'BLOCKED_SITE' ? errorResult('BLOCKED_SITE', `Blocked: ${reason}.`) : errorResult('BLOCKED_ADDRESS', `Blocked: ${reason}. Only public web pages can be opened.`));
+
   // The page after an action -> the tool's result, or an error with nothing of the page in it.
   async function report(call, options, { asked, notes = [] } = {}) {
     page = null; // if reading fails, no later card may show the page before
@@ -81,13 +86,18 @@ export function createAgentBrowser({ proxy = createWebProxy(), checkUrl = checkW
     const refused = proxy.takeBlocked();
     const url = seen.url;
     if (!url || EMPTY.includes(url)) {
-      if (refused.length) return errorResult('BLOCKED_ADDRESS', `Blocked: ${refused[0].reason}. Only public web pages can be opened.`);
+      if (refused.length) return refusal(refused[0]);
       return errorResult('NO_PAGE', 'The page could not be opened.');
     }
     const verdict = checkUrl(url);
     if (!verdict.ok) {
       await call('browser_close', {}, options).catch(() => {});
       return errorResult('BLOCKED_ADDRESS', `The page went to an address that is not allowed and was closed: ${verdict.reason}.`);
+    }
+    const barred = blocked(url);
+    if (barred) {
+      await call('browser_close', {}, options).catch(() => {});
+      return errorResult('BLOCKED_SITE', `The page went to a site that is not allowed and was closed: ${barred}.`);
     }
     const { lines, refs } = readSnapshot(seen.snapshot);
     page = { url, title: seen.title, lines, refs };
@@ -151,7 +161,7 @@ export function createAgentBrowser({ proxy = createWebProxy(), checkUrl = checkW
           if (problem) {
             page = null;
             const refused = proxy.takeBlocked();
-            return refused.length ? errorResult('BLOCKED_ADDRESS', `Blocked: ${refused[0].reason}. Only public web pages can be opened.`) : problem;
+            return refused.length ? refusal(refused[0]) : problem;
           }
           return report(call, { signal }, { asked: verdict.url.href, notes: downloads(result) });
         },
@@ -191,7 +201,13 @@ export function createAgentBrowser({ proxy = createWebProxy(), checkUrl = checkW
           const element = page.refs.get(target);
           if (!element) return errorResult('UNKNOWN_TARGET', `There is no link or button [${target}] on the open page. Use a code from the last page text.`);
           const refused = destination(element.href)?.refused;
-          return refused ? errorResult('BLOCKED_ADDRESS', `This link cannot be opened: ${refused}`) : null;
+          if (refused) return errorResult('BLOCKED_ADDRESS', `This link cannot be opened: ${refused}`);
+          // Inside an embedded page, that page's own address counts, and its short links are relative to it.
+          const embedded = element.frame ? checkUrl(element.frame) : null;
+          let goes = null;
+          try { goes = element.href ? new URL(element.href, embedded?.ok ? element.frame : page.url).href : null; } catch { goes = null; }
+          const barred = (embedded?.ok ? blocked(element.frame) : null) ?? (goes ? blocked(goes) : null);
+          return barred ? errorResult('BLOCKED_SITE', `This link cannot be opened: ${barred}.`) : null;
         },
         preview({ target }) {
           const element = page?.refs.get(target);

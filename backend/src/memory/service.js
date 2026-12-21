@@ -11,6 +11,7 @@ import { forgetRequest, matchFact, sentence } from './forget.js';
 import { SYSTEM_PREDICATES } from './profile-view.js';
 import { createForeground } from '../lib/foreground.js';
 import { runNotes } from '../agent/runs.js';
+import { PRIVATE_TOOLS } from '../agent/private-text.js';
 
 const RUN_CATCHUP_DAYS = 3;
 const ACTIVE_RUN = ['queued', 'planning', 'running', 'waiting'];
@@ -122,7 +123,8 @@ export function createMemoryService({
     // runs that ended in the last few days without an episode (the backend stopped before the lesson was made)
     const since = new Date(now() - RUN_CATCHUP_DAYS * 86400000).toISOString();
     const missed = store.all(`SELECT id, goal, mode, status FROM runs r WHERE r.ended_at >= ? AND r.status NOT IN (${ACTIVE_RUN.map(() => '?').join(', ')})
-      AND r.goal NOT LIKE 'Look at the screen:%' AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.run_id = r.id) ORDER BY r.ended_at`, since, ...ACTIVE_RUN);
+      AND r.goal NOT LIKE 'Look at the screen:%' AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.run_id = r.id)
+      AND NOT EXISTS (SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.tool IN (${PRIVATE_TOOLS.map(() => '?').join(', ')})) ORDER BY r.ended_at`, since, ...ACTIVE_RUN, ...PRIVATE_TOOLS);
     for (const r of missed) {
       let final = {};
       try { final = JSON.parse(store.get("SELECT result_json FROM steps WHERE run_id = ? AND kind = 'final' ORDER BY id DESC LIMIT 1", r.id)?.result_json ?? '{}'); } catch { /* no final row */ }

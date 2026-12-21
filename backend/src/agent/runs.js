@@ -11,6 +11,7 @@ import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
 import { verifyChanges } from './reflect.js';
 import { buildTrace } from './trace.js';
+import { createRedactor, privateTextOf, scrubRun } from './private-text.js';
 
 const now = () => new Date().toISOString();
 export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
@@ -104,6 +105,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     const { n } = store.get('SELECT COALESCE(MAX(n), 0) AS n FROM steps WHERE run_id = ?', id);
     store.run(`INSERT INTO steps (run_id, n, kind, result_json, error, created_at) VALUES (?, ?, 'error', ?, ?, ?)`,
       id, n + 1, JSON.stringify({ code: 'SERVER_STOPPED' }), 'the server stopped while this run was active', now());
+    scrubRun(store, id);
     store.run(`UPDATE runs SET status = 'cancelled', ended_at = ? WHERE id = ?`, now(), id);
   }
   store.run(`UPDATE approvals SET status = 'expired', decision = 'deny', note = 'the server stopped', resolved_at = ?
@@ -114,6 +116,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     return emitters.get(id);
   };
   const emit = (id, event, data) => emitterOf(id).emit('event', event, data);
+
+  // Text from the clipboard or read off the screen stays in a run only while it works (private-text.js). While it does, the texts are kept here, so
+  // that the append-only audit log never gets them, whatever tool they are passed on to.
+  const privateTexts = new Map(); // runId -> [{ text, label }]
+  const keepPrivate = (runId, found) => { if (found) privateTexts.set(runId, [...(privateTexts.get(runId) ?? []), found]); };
 
   const insertStep = (runId, n, fields) => {
     const row = {
@@ -159,7 +166,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       } catch (err) {
         d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
       }
-      const auditArgs = { ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) };
+      if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
+      const redact = createRedactor(privateTexts.get(run.id) ?? []);
+      const auditArgs = redact({ ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) });
       const base = { runId: run.id, stepN: step, toolCallId, tool: call.name, args: auditArgs, mode: run.mode, ruleId: d.ruleId };
       const allowed = (auditId, decision) => ({
         allowed: true,
@@ -189,7 +198,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       // P3.7: a call that cannot work (a patch that does not apply) fails here, before you are asked.
       const blocked = await registry.precheck(call.name, call.args, { workspace: run.workspace });
       if (blocked) {
-        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: `not asked: ${blocked.error?.message ?? 'the call cannot work'}` });
+        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: redact(`not asked: ${blocked.error?.message ?? 'the call cannot work'}`) });
         return { allowed: false, decision: 'not asked', result: blocked };
       }
       const preview = await registry.preview(call.name, call.args, { workspace: run.workspace }).catch((err) => `preview failed: ${err.message}`);
@@ -234,6 +243,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       },
       tool: (step, toolCallId, call, outcome, decision = 'allow') => {
         const summary = summarizeResult(call.name, outcome.result);
+        keepPrivate(run.id, privateTextOf(call.name, call.args, outcome.result));
         insertStep(run.id, step, { kind: 'tool', tool: call.name, args: call.args, decision, result: { toolCallId, ok: outcome.ok && !outcome.result?.error, summary, result: outcome.result } });
       },
       reflect: (step, check) => insertStep(run.id, step, { kind: 'reflect', result: { passed: check.passed, checks: check.checks, note: check.note } }),
@@ -261,12 +271,15 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           tokens: details.tokens,
         };
         insertStep(run.id, lastStep + 1, { kind: 'final', result: final });
+        const usedPrivate = scrubRun(store, run.id, privateTexts.get(run.id)); // (whoever is watching live has just got the full answer)
+        privateTexts.delete(run.id);
         store.run('UPDATE runs SET status = ?, ended_at = ? WHERE id = ?', status, now(), run.id);
         emit(run.id, 'status', { runId: run.id, status });
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
         // P4.2: an episode and a lesson for memory, after the run has ended (never holds the run up).
-        if (onFinished && !run.skipMemory) {
+        // Not for a run that used the clipboard or the screen: its summary may retell that text, and memory would keep it.
+        if (onFinished && !run.skipMemory && !usedPrivate) {
           Promise.resolve()
             .then(() => onFinished({ run, status, final, notes: runNotes(store, run.id) }))
             .catch((err) => console.warn(`[memory] run ${run.id}: no episode: ${err?.message ?? err}`));

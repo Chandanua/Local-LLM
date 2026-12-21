@@ -43,7 +43,9 @@ import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/ext
 import { openDb } from './src/db/index.js';
 import { createRegistry } from './src/tools/registry.js';
 import { createMcpManager, readMcpConfig } from './src/tools/mcpClient.js';
+import { createCaptureBridge, MAX_PICTURE_BYTES } from './src/screen/bridge.js';
 import { createAgentBrowser } from './src/browser/agent-browser.js';
+import { BUILT_IN_BLOCKED, blockedReason, parseBlockedDomains } from './src/browser/blocked-sites.js';
 import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
 import { runShell } from './src/tools/shell.js';
@@ -62,7 +64,6 @@ import { API_TYPES, createHandlers } from './src/jobs/handlers.js';
 import { createNotifier } from './src/jobs/notify.js';
 import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
-import os from 'node:os';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
 import { isScreenQuestion, SCREEN_SYSTEM } from './src/screen/intent.js';
@@ -222,7 +223,9 @@ export function createApp(config, deps = {}) {
     }
     return next();
   });
-  app.use(express.json({ limit: '2mb' }));
+  const jsonBody = express.json({ limit: '2mb' });
+  // the desktop app's picture answer is bigger than any other request: its route has its own parser and limit
+  app.use((req, res, next) => (req.method === 'POST' && /^\/api\/desktop\/capture\//.test(req.path) ? next() : jsonBody(req, res, next)));
 
   const CHATS_ROOT = path.join(DATA_DIR, 'chats');
   const INDEX_ROOT = path.join(DATA_DIR, 'index');
@@ -267,12 +270,20 @@ export function createApp(config, deps = {}) {
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
+  // The sites the agent never visits (banking, payment): BLOCKED_DOMAINS in .env plus the ones you add in Settings. One live list: the policy, the
+  // Windows actions and the browser all read this same array, and a change in Settings is in force at once.
+  const blockedList = [];
+  const ownBlocked = () => { try { const r = db.get("SELECT value FROM app_settings WHERE key = 'blocked_domains'"); const v = r ? JSON.parse(r.value) : []; return Array.isArray(v) ? v.filter((d) => typeof d === 'string') : []; } catch { return []; } };
+  const applyBlocked = () => blockedList.splice(0, blockedList.length, ...new Set([...config.blockedDomains, ...ownBlocked()]));
+  applyBlocked();
+  // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
+  const captureBridge = deps.captureBridge ?? createCaptureBridge();
   // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
   const host = deps.host ?? (config.hostActions ? createHost({
     apps: config.appAllowlist !== undefined ? parseAppAllowlist(config.appAllowlist) : defaultApps(),
     openFolders: config.openFolders.length ? config.openFolders : config.workspaces,
-    blockedDomains: config.blockedDomains,
-    tempDir: path.join(os.tmpdir(), 'jarvis-screens'),
+    blockedDomains: blockedList,
+    capture: captureBridge,
     notify: (n) => notify(n), // (defined below; called only later)
     ocr,
   }) : null);
@@ -286,7 +297,7 @@ export function createApp(config, deps = {}) {
     registry,
     baseDir: path.dirname(config.mcpFile),
     extraArgs: { filesystem: config.workspaces },
-    adapters: { playwright: createAgentBrowser() },
+    adapters: { playwright: createAgentBrowser({ blocked: (address) => blockedReason(address, blockedList) }) },
   }) : null);
   const runs = createRunService({
     store: db,
@@ -309,7 +320,7 @@ export function createApp(config, deps = {}) {
     llmFor: () => createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS }),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
-    blockedDomains: config.blockedDomains,
+    blockedDomains: blockedList,
   });
   const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
@@ -921,6 +932,33 @@ export function createApp(config, deps = {}) {
     return res.status(204).end();
   });
 
+  // --- The desktop app's screen capture (see src/screen/bridge.js). Only the main process of the desktop app may use these two routes: it sends a header
+  // of its own and nothing a browser adds. A page cannot leave out Sec-Fetch-Site, so neither our own page (through either proxy) nor another
+  // website that tries http://localhost:5173/api/... can hold the stream or answer a capture.
+  app.use('/api/desktop', (req, res, next) => (req.headers['x-jarvis-desktop'] === '1' && !req.headers.origin && !req.headers['sec-fetch-site'] && !req.headers.referer
+    ? next() : sendError(res, 403, 'FORBIDDEN', 'Only the desktop app may use this')));
+  app.get('/api/desktop/capture/stream', (req, res) => {
+    const sse = openSse(res);
+    const detach = captureBridge.attach(sse);
+    res.on('close', () => { detach(); sse.close(); });
+  });
+  app.post('/api/desktop/capture/:id', express.json({ limit: `${Math.ceil(MAX_PICTURE_BYTES * 1.4)}b` }), (req, res) => {
+    const known = captureBridge.answer(String(req.params.id), req.body);
+    return known ? res.status(204).end() : sendError(res, 404, 'NOT_FOUND', 'Nobody waits for this capture');
+  });
+
+  // --- Settings > Blocked sites: the banks and payment sites you add (one domain per line). The built-in list and BLOCKED_DOMAINS from .env are shown, not editable here.
+  app.get('/api/settings/blocked-sites', (req, res) => res.set('Cache-Control', 'no-store').json({ builtIn: BUILT_IN_BLOCKED, fromEnv: config.blockedDomains, own: ownBlocked() }));
+  app.put('/api/settings/blocked-sites', (req, res) => {
+    const list = req.body?.domains;
+    if (!Array.isArray(list) || list.length > 200 || list.some((d) => typeof d !== 'string' || d.length > 100)) return sendError(res, 400, 'BAD_REQUEST', 'domains must be a list of at most 200 domain names');
+    let own;
+    try { own = [...new Set(parseBlockedDomains(list.join(';')))]; } catch (err) { return sendError(res, 400, 'BAD_REQUEST', err.message); }
+    db.run("INSERT INTO app_settings (key, value) VALUES ('blocked_domains', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(own));
+    applyBlocked();
+    return res.json({ builtIn: BUILT_IN_BLOCKED, fromEnv: config.blockedDomains, own });
+  });
+
   // --- P5.1 speech to text: one WAV (16 kHz, 16-bit, mono, up to 60 s, 5 MB) in field "audio" -> { text, ms, audioMs }.
   // The audio is only held in memory while it is transcribed; nothing is stored.
   const sttUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AUDIO_BYTES, files: 1, fields: 4 } }).single('audio');
@@ -1383,6 +1421,8 @@ export function createApp(config, deps = {}) {
       let reply;
       let meta = { prompt_version: PROMPT_VERSION, mode: chatMode };
       try {
+        // in a plain browser nobody can take the picture: say so at once, without a card
+        if (host?.screenAvailable && !host.screenAvailable()) throw Object.assign(new Error('Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.'), { screenNote: true });
         const shot = await runs.runTool({
           goal: `Look at the screen: ${message.slice(0, 200)}`, name: 'screenshot', args: {}, chatId, signal: stopped.signal,
           onEvent: (event, data) => {
@@ -1406,8 +1446,11 @@ export function createApp(config, deps = {}) {
         else reply = `I could not take the picture: ${shot.result?.error?.message ?? shot.result?.error ?? 'unknown error'}.`;
       } catch (err) {
         if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return undefined; }
-        logFailure(err);
-        reply = `I could not look at your screen: ${String(err?.message ?? err).slice(0, 160)}`;
+        if (err.screenNote) reply = err.message;
+        else {
+          logFailure(err);
+          reply = `I could not look at your screen: ${String(err?.message ?? err).slice(0, 160)}`;
+        }
       }
       sse.send('token', { t: reply });
       const saved = chatStore.addReply(chatId, turn.messageId, reply, meta);

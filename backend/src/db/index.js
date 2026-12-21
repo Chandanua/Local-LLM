@@ -34,6 +34,7 @@ export function openDb(dataDir, { file = DB_FILE, migrationsDir = MIGRATIONS } =
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
+    db.pragma('secure_delete = ON'); // removed text (clipboard, screen, deleted chats) is overwritten in the file, not only unlinked
     pending = migrate(db, migrationsDir);
   } catch (err) {
     db.close(); // a failed migration rolls back its transaction; nothing is left half-applied

@@ -1,0 +1,109 @@
+{
+ "date": "2026-12-21",
+ "what": "P5 decision 1: shorter first spoken piece (12-28 characters) against the shipped one (24-48); 3 runs each, alternating, 10 spoken turns per run, real whisper.cpp + qwen3.5:4b + Kokoro",
+ "gatesWrittenBefore": "adopt only if first audio is at least 10% sooner AND the share of joins with a silent gap is at most 5 points higher AND silence per turn is at most 50% higher",
+ "baseline": {
+  "medianOfRunMediansMs": 7797,
+  "joinsWithGapShare": 0.731,
+  "silencePerTurnMs": 5692
+ },
+ "variant": {
+  "medianOfRunMediansMs": 5272,
+  "joinsWithGapShare": 0.792,
+  "silencePerTurnMs": 9185
+ },
+ "verdict": "variant starts sooner but fails both choppiness gates: the shipped 24-48 stays",
+ "runs": [
+  {
+   "run": 1,
+   "arm": "baseline 24/48",
+   "turnsComplete": 10,
+   "endOfSpeechToFirstAudioMs": {
+    "median": 7958,
+    "min": 5215,
+    "max": 8994
+   },
+   "firstTokenMedianMs": 439,
+   "sttMedianMs": 804,
+   "joins": 19,
+   "silentGapsOver50ms": 17,
+   "silenceMsTotal": 76303
+  },
+  {
+   "run": 2,
+   "arm": "variant 12/28",
+   "turnsComplete": 10,
+   "endOfSpeechToFirstAudioMs": {
+    "median": 5142,
+    "min": 2658,
+    "max": 6271
+   },
+   "firstTokenMedianMs": 493,
+   "sttMedianMs": 832,
+   "joins": 28,
+   "silentGapsOver50ms": 13,
+   "silenceMsTotal": 45261
+  },
+  {
+   "run": 3,
+   "arm": "baseline 24/48",
+   "turnsComplete": 10,
+   "endOfSpeechToFirstAudioMs": {
+    "median": 3159,
+    "min": 2576,
+    "max": 7868
+   },
+   "firstTokenMedianMs": 445,
+   "sttMedianMs": 857,
+   "joins": 14,
+   "silentGapsOver50ms": 6,
+   "silenceMsTotal": 26754
+  },
+  {
+   "run": 4,
+   "arm": "variant 12/28",
+   "turnsComplete": 10,
+   "endOfSpeechToFirstAudioMs": {
+    "median": 5469,
+    "min": 4035,
+    "max": 6213
+   },
+   "firstTokenMedianMs": 481,
+   "sttMedianMs": 782,
+   "joins": 32,
+   "silentGapsOver50ms": 30,
+   "silenceMsTotal": 117086
+  },
+  {
+   "run": 5,
+   "arm": "baseline 24/48",
+   "turnsComplete": 10,
+   "endOfSpeechToFirstAudioMs": {
+    "median": 7797,
+    "min": 6037,
+    "max": 8511
+   },
+   "firstTokenMedianMs": 1075,
+   "sttMedianMs": 779,
+   "joins": 19,
+   "silentGapsOver50ms": 15,
+   "silenceMsTotal": 67708
+  },
+  {
+   "run": 6,
+   "arm": "variant 12/28",
+   "turnsComplete": 10,
+   "endOfSpeechToFirstAudioMs": {
+    "median": 5272,
+    "min": 4628,
+    "max": 6129
+   },
+   "firstTokenMedianMs": 516,
+   "sttMedianMs": 887,
+   "joins": 36,
+   "silentGapsOver50ms": 33,
+   "silenceMsTotal": 113196
+  }
+ ],
+ "limits": "The PC was slower than in the exit measurement the same day (3,436 ms): baseline runs gave 7,958 / 3,159 / 7,797 ms with free RAM falling to about 0.5-1 GB. Run 1 (and maybe run 2) overlapped with my light file work; run 5 did not. The cause of the slow runs is unproven. With small pairs the chunker can also stall (review finding), which may be part of the variant gaps."
+}

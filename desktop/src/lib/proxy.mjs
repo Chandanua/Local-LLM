@@ -4,7 +4,10 @@ export const APP_ORIGIN = 'app://jarvis';
 
 // Only these methods and only paths under /api/ (exact lower case; the backend router is case-blind, so a looser test could hide a path).
 export const FORWARD_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-export const isApiPath = (pathname) => typeof pathname === 'string' && pathname.startsWith('/api/') && !pathname.includes('\0') && !/(^|\/)\.\.(\/|$)/.test(pathname);
+// /api/desktop/ is the backend's line to this app (the screen capture): the page may never use it, in any spelling.
+const decoded = (p) => { try { return decodeURIComponent(p); } catch { return p; } };
+const isDesktopOnly = (p) => [p, decoded(p), decoded(decoded(p))].some((v) => /^\/+api\/+desktop(\/|$)/i.test(v));
+export const isApiPath = (pathname) => typeof pathname === 'string' && pathname.startsWith('/api/') && !pathname.includes('\0') && !/(^|\/)\.\.(\/|$)/.test(pathname) && !isDesktopOnly(pathname);
 
 export const proxyTarget = (port, pathname, search = '') => `http://127.0.0.1:${port}${pathname}${search}`;
 
