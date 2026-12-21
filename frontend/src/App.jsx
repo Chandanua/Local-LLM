@@ -305,7 +305,7 @@ function App() {
     let failure = null;
     try {
       const chatId = await creating;
-      if (speech.on) speech.begin(); // a new reply cuts off the last one and starts numbering again
+      speech.begin(); // a new reply cuts off the last one's sound and starts numbering again
       const result = await streamChat({
         url: '/api/chat',
         body: {
@@ -319,6 +319,7 @@ function App() {
           ...(speech.on ? { speak: true, ...(speech.voice ? { ttsVoice: speech.voice } : {}) } : {}),
         },
         signal: controller.signal,
+        detachOnDone: speech.on, // the text is final at `done`; the audio keeps arriving without holding the chat
         onEvent: (name, data) => {
           if (name === 'token') {
             stream.append(key, data.t);
@@ -367,6 +368,7 @@ function App() {
     } catch (err) {
       markFailed(err?.code ? { code: err.code, message: err.message } : { code: 'NETWORK', message: 'Could not reach the backend' });
     } finally {
+      if (speech.on && done) speech.attach(controller); // so Stop can still end the sound
       if (controllersRef.current.get(key) === controller) {
         controllersRef.current.delete(key);
         setBusy(key, false);

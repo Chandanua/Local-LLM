@@ -72,6 +72,19 @@ describe('audio queue', () => {
     expect(starts.at(-1).duration).toBe(1);
     expect(starts.length).toBe(3);
   });
+  it('after stop(), chunks of the stopped reply are ignored (also one still being decoded) until the next reply begins', async () => {
+    const q = createAudioQueue();
+    decodeDelay = () => 30;
+    const late = q.enqueue(chunk(1, 10)); // being decoded...
+    q.stop(); // ...when the person presses Stop
+    await late;
+    await q.enqueue(chunk(2, 10));
+    expect(starts).toEqual([]);
+    q.begin();
+    decodeDelay = () => 0;
+    await q.enqueue(chunk(1, 10));
+    expect(starts.length).toBe(1);
+  });
   it('goes idle only when the last chunk has finished playing', async () => {
     const states = [];
     const q = createAudioQueue({ onState: (s) => states.push(s) });

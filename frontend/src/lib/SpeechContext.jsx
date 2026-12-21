@@ -14,6 +14,7 @@ export function SpeechProvider({ children }) {
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState('');
   const queue = useRef(null);
+  const stream = useRef(null); // the request that is still delivering sound after its text was finished
   if (!queue.current) queue.current = createAudioQueue({ onState: (s) => setSpeaking(s === 'speaking') });
   useEffect(() => () => queue.current?.stop(), []);
 
@@ -26,10 +27,12 @@ export function SpeechProvider({ children }) {
   }, []);
   const setVoice = useCallback((v) => { setVoiceState(v); write(KEY_VOICE, v); }, []);
 
+  const endStream = () => { stream.current?.abort(); stream.current = null; };
   const value = useMemo(() => ({
     on, setOn, voice, setVoice, speaking, error,
-    stop: () => queue.current.stop(),
-    begin: () => { setError(''); queue.current.begin(); },
+    stop: () => { endStream(); queue.current.stop(); }, // silence now, and tell the server to stop making more
+    begin: () => { endStream(); setError(''); queue.current.begin(); },
+    attach: (controller) => { stream.current = controller; },
     handle: (name, data) => {
       if (name === 'audio') queue.current.enqueue(data);
       else if (name === 'speech_error') setError(data?.message || 'Speech failed');

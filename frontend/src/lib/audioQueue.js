@@ -7,6 +7,7 @@ export function createAudioQueue({ onState = () => {} } = {}) {
   let nextAt = 0; // audio-clock time at which the next chunk may start
   let expected = 1;
   let playing = 0;
+  let muted = false; // after stop(): events of the reply that was stopped are ignored until begin()
   const waiting = new Map();
   const sources = new Set();
   const marks = { firstScheduledAt: null, firstStartedAtPerf: null };
@@ -45,8 +46,9 @@ export function createAudioQueue({ onState = () => {} } = {}) {
     // Call from a click or key press: browsers only let a page make sound after the person has done something on it.
     unlock() { context(); },
     // A new reply starts: whatever is still playing from the last one is cut off, numbering starts again.
-    begin() { this.stop(); expected = 1; nextAt = 0; marks.firstStartedAtPerf = null; },
+    begin() { this.stop(); muted = false; expected = 1; nextAt = 0; marks.firstStartedAtPerf = null; },
     async enqueue({ seq, b64 }) {
+      if (muted) return;
       const c = context();
       try {
         const bytes = toBytes(b64);
@@ -54,7 +56,7 @@ export function createAudioQueue({ onState = () => {} } = {}) {
       } catch {
         waiting.set(seq, c.createBuffer(1, 1, c.sampleRate)); // an unreadable chunk becomes silence, so the ones after it still play
       }
-      playReady();
+      if (!muted) playReady(); // (stop() may have been called while this chunk was being decoded)
     },
     stop() {
       for (const s of sources) { s.onended = null; try { s.stop(); } catch { /* already finished */ } }
@@ -62,6 +64,7 @@ export function createAudioQueue({ onState = () => {} } = {}) {
       waiting.clear();
       playing = 0;
       nextAt = 0;
+      muted = true;
       onState('idle');
     },
     get firstStartedAt() { return marks.firstStartedAtPerf; },

@@ -189,6 +189,17 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
     });
   }
 
+  // Adds keys to the meta of a stored message (P5.2: the spoken numbers are known only after the audio is finished). False when it is gone.
+  function mergeMeta(id, messageId, patch) {
+    checkId(id);
+    return store.tx(() => {
+      const row = store.get('SELECT meta FROM messages WHERE chat_id = ? AND id = ?', id, messageId);
+      if (!row) return false;
+      setMeta(id, messageId, { ...parse(row.meta), ...patch });
+      return true;
+    });
+  }
+
   // Stands in for the messages up to uptoMessageId once they no longer fit into the prompt (P2.3).
   function setSummary(id, summary) {
     checkId(id);
@@ -198,5 +209,5 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
     });
   }
 
-  return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply, setSummary };
+  return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply, mergeMeta, setSummary };
 }

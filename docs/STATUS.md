@@ -5,41 +5,49 @@
 
 ## Current step
 
-### MASTER G step 2, P5.2 (voice out): DONE except the real-model chat check (2026-12-21)
+### MASTER G step 2, P5.2 (voice out): DONE, with two measured limits (2026-12-21)
 - Built: backend/src/voice/tts.js (queue in front of a worker thread; model loads at the first request, worker stops after TTS_IDLE_MINUTES, default 10; one piece at a time;
   long text cut at 350 characters), tts-worker.js (kokoro-js 1.2.1, Kokoro-82M q8, CPU, 4 ONNX threads), tts-env.js (offline rule), voices.js (28 English voices),
-  sentences.js (Markdown cleaner + chunker: first piece after 24+ characters or at a comma, later pieces 40+, newline, 1.2 s idle; code is never read, a fence still arriving
-  is held back), speaker.js (ordered `audio` events). Routes: POST /api/tts { text, voice?, speed? } -> audio/wav (headers X-Tts-Ms, X-Audio-Ms), GET /api/tts/voices,
-  /api/health has `tts`, POST /api/chat accepts `speak: true` and `ttsVoice` (NOT `voice`: that stays the measured microphone numbers). Events: `audio { seq, mime, b64, text,
-  audioMs, ms }`, one `speech_error` if sound fails (the text carries on), `done.speech` and message meta `speech { voice, sentences, audioMs, synthMs, firstAudioMs, loadMs }`.
+  sentences.js (Markdown cleaner + chunker), speaker.js (ordered `audio` events). Routes: POST /api/tts { text, voice?, speed? } -> audio/wav (headers X-Tts-Ms, X-Audio-Ms),
+  GET /api/tts/voices, `tts` in /api/health, POST /api/chat accepts `speak: true` and `ttsVoice` (NOT `voice`: that stays the measured microphone numbers).
+  Order of events: tokens, then `done` the moment the text is saved (the chat is never held back by the voice), then `audio { seq, mime, b64, text, audioMs, ms }` per piece, then
+  `speech_done { voice, sentences, audioMs, synthMs, firstAudioMs, loadMs }` (also merged into the stored message meta as `speech`). If sound fails: one `speech_error`, the text is untouched.
   Config: TTS (default on), TTS_VOICE (default af_heart), TTS_SPEED, TTS_THREADS (4), TTS_CACHE_DIR (D:\kokoro), TTS_IDLE_MINUTES. `npm run tts:fetch` is the ONLY thing that downloads
   (88 MB model, Apache-2.0, now in D:\kokoro); the worker has remote models off.
-- Frontend: lib/audioQueue.js (Web Audio, seq order, back to back), lib/SpeechContext.jsx, speaker button in the composer (turns into Stop while it talks), Settings tab
-  (voice list, Test voice, model-not-installed hint). Stop button also stops the sound. New: composer shows "Spoken replies: <error>" when sound fails.
-- Tests: 533 passed in total (40 new: chunker, cleaner, splitLong, TTS queue / idle / crash / offline env, speaker order / failure / cancel, routes, audio queue with a fake Web Audio
-  clock). Three deliberate breakages (worker may download, sentences out of order, code read aloud) were each caught, then restored. Lint 0 errors.
-- Found by the live check, not by the fake-worker tests: transformers.js refuses to start with local AND remote models both off -> offline is now "local on, path = model folder, remote off".
-- Live numbers (real Kokoro, backend on 3002, 8-core CPU, 4 threads unless noted):
-  | measure | result | gate (written first) | verdict |
+- Chunker rules (all measured, see below): the first piece ends at a sentence end or a comma after 24+ characters and is at most 48 characters (cut at the last clause end, else the last
+  space); every later piece is at most 1.4x as long as the one before (max 220), otherwise it ends at a sentence end after 40+ characters, a newline, or 1.2 s without text. Code is
+  never read ("Code block omitted."), no cut falls inside a link, an address or inline code that is still arriving.
+- Frontend: lib/audioQueue.js (Web Audio, seq order, back to back; chunks of a stopped reply are ignored), lib/SpeechContext.jsx, lib/streamChat.js (`detachOnDone`: the call returns at `done`,
+  the audio keeps arriving), speaker button in the composer (turns into Stop while it talks; Stop also ends the server stream), Settings tab (voice list, Test voice, model-not-installed hint),
+  the composer shows "Spoken replies: <error>" when sound fails.
+- Tests: 541 passed in total (about 48 new for P5.2: chunker, cleaner, splitLong, TTS queue / idle / crash / offline env, speaker order / failure / cancel, routes, event order, streamChat detach,
+  audio queue with a fake Web Audio clock). Three deliberate breakages (worker may download, sentences out of order, code read aloud) were each caught, then restored. Lint 0 errors.
+- Found by live checks, not by the fake-worker tests (each fixed, then re-measured): (1) transformers.js refuses to start with local AND remote models both off -> offline is now "local on,
+  path = model folder, remote off"; (2) the server waited for all speech before sending `done` (36 s after the text with a real model) -> `done` first, audio after; (3) a cut inside an unfinished
+  Markdown link would have read junk -> never cut inside markup.
+- Live numbers (real Kokoro, backend on port 3002, 8-core CPU). Gates were written before each run.
+  | measure | result | gate | verdict |
   |---|---|---|---|
   | cold: model load + first 4 s sentence | 3.1-3.9 s (load 0.75 s) | <= 8 s | proven |
-  | warm speed, real-time factor, 9 runs | median 0.52 (0.51-0.55); with the library default of 8+ threads 0.67 | <= 0.5 | NOT MET by 0.02 (still about 2x faster than speaking) |
-  | thread count (3 repeats each) | default 0.65, 2: 0.54, 3: 0.52, 4: 0.51, 6: 0.54 | pick best if 10% better | 4 chosen (proven) |
-  | CPU while speaking | 2.6 cores busy (default threads: 6.6) | reported | - |
-  | memory arena off | RTF 0.70 vs 0.52, memory 298 vs 387 MB | <= 70% memory, speed within 10% | DISPROVEN, arena stays on |
-  | RAM, backend process | 108 MB idle -> 476 MB after first use (840 MB after one 340-char piece) -> 87 MB after the idle unload | unload frees >= half | proven |
-  | speech with a stub chat model, 3 runs x 7 gates (headless Edge) | 21/21 | all | proven: sound starts before the text ends, 4 chunks back to back (0 bad joins), Stop silences it, speaker off = no sound, only localhost requests, no page errors |
-  | first audio after Enter (stub reply, slow tokens) | 3.30-3.33 s; that is about 2.2 s after the first sentence ended | <= 2 s after the first sentence | NOT MET (about 10% over); the only lever left is a shorter first piece |
-  | backend connections to any non-local address while speaking | 0 | 0 | proven |
-- NOT TESTED: the same check with the real qwen3.5:4b model. Two attempts: the first was stopped by Claude Code for low memory (the WSL VM holds 4.4 GB after a model load and does
-  not give it back; free RAM 1.7-2.3 GB), the second was not started for the same reason. The speech path itself does not depend on the model. OWNER CHECK below.
-- Not done from the card: item 6 asks for the time until the first audio is PLAYED; the server stores the time until it is READY (message meta `speech.firstAudioMs`); the
-  browser check measured the played time (3.3 s) but it is not stored.
-- Known limits: dependency advisories: `npm audit --omit=dev` now shows 4 high (sharp via transformers, tar via onnxruntime-node; "no fix available"). We never give transformers
-  an image and tar only runs at install time; owner decides if that is acceptable. English voices only. A sound chunk that cannot be decoded becomes silence.
-- OWNER CHECKS (P5.2): (1) listen: Settings -> Test voice, and a spoken reply with a pair of speakers; try 2-3 voices (af_heart, bf_emma, am_michael) and say which you like; (2) ask
-  "give me three tips for writing good commit messages" with the speaker on and see whether talking starts while text is still coming; (3) unplug Wi-Fi and repeat; (4) if sound
-  starts too late for you, tell me: the next steps are a shorter first piece or the Piper voice (lower quality, faster).
+  | warm speed (real-time factor), 9 runs | median 0.52 (0.51-0.55); library default of all cores: 0.67 | <= 0.5 | NOT MET by 0.02 (still about 2x faster than speaking); under load next to the chat model it was about 0.65-0.7 |
+  | ONNX threads (3 repeats each) | default 0.65, 2: 0.54, 3: 0.52, 4: 0.51, 6: 0.54 | best, if 10% better | 4 chosen (proven); CPU 2.6 cores busy instead of 6.6 |
+  | memory arena off | RTF 0.70 vs 0.52, memory 298 vs 387 MB | memory <= 70%, speed within 10% | DISPROVEN, arena stays on |
+  | RAM of the backend process | 108 MB idle -> 476 MB after first use (840 MB after one 340-char piece) -> 87 MB after the idle unload | unload frees >= half | proven |
+  | connections from the backend to any non-local address, while speaking | 0 (real model and stub runs) | 0 | proven |
+  | browser check, stub chat model, 3 runs x 8 gates (headless Edge, real Kokoro) | 24/24: Settings lists 28 voices and Test voice sounds; speaker off = no sound; sound starts before the text ends; chat free (no "Stop generating") while it still talks; chunks back to back (0 bad joins); Stop silences at once and nothing more starts; only localhost requests; no page errors | all | proven. Caveat: on that stub the text takes 3.0 s, so "sound before the text ends" passed by only 6-9 ms |
+  | real qwen3.5:4b, 3 replies, final settings | message final 20-22 ms after the last token (3/3); first audio 2.3-2.9 s after the first token (3/3, gate 4 s); sound starts before the text ends 2/3 (reply 2: the whole text took 3.0 s, shorter than one first sentence needs); end of first piece to audio ready 2.1-2.7 s | <= 2 s | NOT MET (2.1-2.7 s); gaps in the sound: 2 of 32 joins (before the ramp change: 2 of 26) | NOT MET: audio never runs dry |
+- Why the two gates stay open: with a model that writes 50+ tokens a second the whole text is finished in 3-7 s, while one 48-character piece takes about 1.3-1.9 s to make when idle and
+  2.1-2.7 s next to the running chat model. So "starts before the text ends" cannot hold for short replies, and a gap of unknown length (not measured) remains at about 1 join in 16.
+  Levers not tried: a shorter first piece, the Piper voice (lower quality, faster), q4 model; the choice depends on how it SOUNDS, which only you can judge (OWNER CHECK 4).
+- Earlier attempts of the real-model check were killed by Claude Code for low memory (twice) or refused by my own 2 GB guard (twice). Cause, corrected: the chat model and the embedder stayed
+  loaded after a run (keep-alive 30 min) and held the memory; after unloading, free RAM went from 1.4 GB to 4.7 GB. Always unload and wait for 4 GB before a run with the chat model.
+- Not done from the card: item 6 asks for the time until the first audio is PLAYED; the server stores the time until it is READY (message meta `speech.firstAudioMs`); the browser
+  checks measured the played time (3.05-3.22 s after Enter with the stub) but it is not stored.
+- Known limits: `npm audit --omit=dev` now shows 4 high (sharp via transformers, tar via onnxruntime-node; "no fix available"). We never give transformers an image and tar only runs at install
+  time; owner decides if that is acceptable. English voices only. A sound chunk that cannot be decoded becomes silence. The voice model needs about 0.4-0.8 GB of RAM while loaded.
+- OWNER CHECKS (P5.2): (1) listen: Settings -> Test voice, and a spoken reply with speakers; try 2-3 voices (af_heart, bf_emma, am_michael) and say which you like; (2) ask "give me three
+  tips for writing good commit messages" with the speaker on: does talking start soon enough, and is the cut between pieces ("...writing good / commit messages") bearable? (3) unplug Wi-Fi and
+  repeat; (4) if the start feels late or choppy, tell me which one hurts more: the next step is a shorter first piece or the Piper voice.
 
 ### MASTER G step 2, P5.1a + P5.1 (voice in): DONE (2026-12-21)
 - P5.1a: whisper.cpp build b5907 (CPU x64, MIT; the v1.9.6 tag has no binaries) in D:\whisper\Release (sha256 matches GitHub), ggml-base.en.bin (hash matches Hugging Face) in D:\whisper\models.

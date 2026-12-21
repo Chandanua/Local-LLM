@@ -188,7 +188,7 @@ describe('the speaker', () => {
   it('sends one numbered audio event per sentence, in order, even when an early sentence is slower', async () => {
     const sent = [];
     const calls = [];
-    const sp = createSpeaker({ tts: fakeTts(calls, { delayFor: (t) => (t.startsWith('First') ? 40 : 0) }), voice: 'af_heart', speed: 1, send: (e) => sent.push(e) });
+    const sp = createSpeaker({ tts: fakeTts(calls, { delayFor: (t) => (t.startsWith('First') ? 40 : 0) }), voice: 'af_heart', speed: 1, send: (e) => sent.push(e), chunker: { firstMaxChars: 1000 } });
     feed(sp, 'First, write what changed and why it matters here. Second, keep the subject line under fifty characters. Third, use the imperative mood');
     const summary = await sp.finish();
     expect(sent.map((e) => e.seq)).toEqual([1, 2, 3]);
@@ -233,8 +233,8 @@ describe('the speaker', () => {
 describe('POST /api/tts, GET /api/tts/voices and spoken chat replies', () => {
   const TOKEN = 't'.repeat(40);
   const HOST = '127.0.0.1:3996';
-  let stub; let dataDir; let app; let behaviour; const said = [];
-  const fake = { synthesize: async (text, opts) => { said.push({ text, ...opts }); if (behaviour instanceof Error) throw behaviour; return { wav: makeFakeWav(), audioMs: 800, genMs: 40, ms: 45, loadMs: null }; }, status: () => ({ enabled: true, modelInstalled: true, running: false }), stop() {} };
+  let stub; let dataDir; let app; let behaviour; let delay = 0; const said = [];
+  const fake = { synthesize: async (text, opts) => { said.push({ text, ...opts }); if (delay) await new Promise((r) => setTimeout(r, delay)); if (behaviour instanceof Error) throw behaviour; return { wav: makeFakeWav(), audioMs: 800, genMs: 40, ms: 45, loadMs: null }; }, status: () => ({ enabled: true, modelInstalled: true, running: false }), stop() {} };
   function makeFakeWav() { const b = Buffer.alloc(44 + 200); b.write('RIFF', 0); b.write('WAVE', 8); b.writeUInt32LE(24000, 24); b.writeUInt16LE(16, 34); b.writeUInt32LE(200, 40); return b; }
   beforeAll(async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -277,21 +277,24 @@ describe('POST /api/tts, GET /api/tts/voices and spoken chat replies', () => {
     expect(res.body.voices[0]).toMatchObject({ id: 'af_heart', name: 'Heart', accent: 'American' });
     expect((await as(request(app).get('/api/health'))).body.tts).toMatchObject({ enabled: true });
   });
-  it('a chat with speak: true sends audio events before done, stores the speech numbers, and leaves the text alone', async () => {
+  it('a chat with speak: true finishes the text first (done), then streams the audio, then speech_done; the numbers are merged into the stored reply', async () => {
+    delay = 120; // synthesis is slower than the text, like the real thing
     const chat = (await as(request(app).post('/api/chats')).send({})).body;
     const res = await as(request(app).post('/api/chat')).send({ chatId: chat.id, message: 'hello', speak: true, ttsVoice: 'am_adam' });
+    delay = 0;
     const ev = events(res.text);
     const names = ev.map((e) => e.event);
     expect(names.filter((n) => n === 'audio').length).toBe(1);
-    expect(names.indexOf('audio')).toBeLessThan(names.indexOf('done'));
+    expect(names.indexOf('done')).toBeLessThan(names.indexOf('audio')); // the message is not held back by the voice
+    expect(names.at(-1)).toBe('speech_done');
     expect(ev.find((e) => e.event === 'audio').data).toMatchObject({ seq: 1, mime: 'audio/wav', text: 'stub reply', audioMs: 800 });
     expect(said.at(-1)).toMatchObject({ text: 'stub reply', voice: 'am_adam' });
     expect(ev.filter((e) => e.event === 'token').map((e) => e.data.t).join('')).toBe('stub reply');
-    const done = ev.find((e) => e.event === 'done').data;
-    expect(done.speech).toMatchObject({ voice: 'am_adam', sentences: 1, audioMs: 800 });
+    expect(ev.find((e) => e.event === 'done').data.speech).toBeUndefined();
+    expect(ev.find((e) => e.event === 'speech_done').data).toMatchObject({ voice: 'am_adam', sentences: 1, audioMs: 800 });
     const stored = (await as(request(app).get(`/api/chats/${chat.id}`))).body.messages.find((m) => m.role === 'assistant');
     expect(stored.content).toBe('stub reply');
-    expect(stored.meta.speech).toMatchObject({ sentences: 1 });
+    expect(stored.meta.speech).toMatchObject({ voice: 'am_adam', sentences: 1, audioMs: 800 });
   });
   it('without speak there is no sound; with a broken voice the text still arrives and one speech_error is sent', async () => {
     const plain = events((await as(request(app).post('/api/chat')).send({ message: 'hello' })).text).map((e) => e.event);

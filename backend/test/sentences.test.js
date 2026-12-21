@@ -30,14 +30,14 @@ describe('createSentenceChunker', () => {
   const feed = (c, text, step = 7) => { for (let i = 0; i < text.length; i += step) c.push(text.slice(i, i + step)); };
 
   it('emits a sentence as soon as it is finished and the next one has begun, at least 40 characters long', () => {
-    const { c, out } = make();
+    const { c, out } = make({ firstMaxChars: 1000 }); // (the early-start rules have their own tests)
     feed(c, 'First, remember that a commit message should say why. Second, keep the first line under fifty characters. Third');
     expect(out).toEqual(['First, remember that a commit message should say why.', 'Second, keep the first line under fifty characters.']);
     c.end();
     expect(out.at(-1)).toBe('Third');
   });
   it('joins short sentences until there are 40 characters; abbreviations in numbers do not split', () => {
-    const { c, out } = make({ firstMinChars: 0 });
+    const { c, out } = make({ firstMinChars: 0, firstMaxChars: 1000 });
     feed(c, 'Yes. It is 3.5 times faster than before, which is nice. Done');
     c.end();
     expect(out).toEqual(['Yes. It is 3.5 times faster than before, which is nice.', 'Done']);
@@ -49,9 +49,29 @@ describe('createSentenceChunker', () => {
     expect(out).toEqual(['Well, I think that this is a good idea,', 'and more follows in a moment, as it happens.']);
     c.end();
     expect(out[2]).toBe('Next');
-    const none = make({ firstMinChars: 0 });
+    const none = make({ firstMinChars: 0, firstMaxChars: 1000 }); // both early-start rules off
     feed(none.c, 'Well, I think that this is a good idea, and more follows in a moment, as it happens. Next');
     expect(none.out).toEqual(['Well, I think that this is a good idea, and more follows in a moment, as it happens.']);
+  });
+  it('a long first sentence is cut at a clause or a space so sound can start (first piece: 48 characters at most)', () => {
+    const { c, out } = make();
+    const text = 'The sky appears blue because shorter wavelengths of sunlight scatter more effectively than longer wavelengths when they hit nitrogen and oxygen molecules in the atmosphere, a process called Rayleigh scattering. Next';
+    feed(c, text);
+    c.end();
+    expect(out[0].length).toBeLessThanOrEqual(48);
+    expect(out[0].length).toBeGreaterThanOrEqual(24);
+    expect(out.join(' ')).toBe(text); // nothing lost, nothing added, no word cut in half
+    for (const piece of out) expect(text.includes(piece)).toBe(true);
+  });
+  it('each piece is at most 1.4 times as long as the one before (a short piece is never followed by one that takes longer to make than the first takes to play)', () => {
+    const { c, out } = make();
+    const sentence = 'This is a rather long sentence without any commas that keeps going on and on for the sake of the test and then some more words follow it. ';
+    feed(c, sentence.repeat(6) + 'End');
+    c.end();
+    expect(out.length).toBeGreaterThan(4);
+    for (let i = 1; i < out.length - 1; i++) expect(out[i].length, `piece ${i}`).toBeLessThanOrEqual(Math.max(48, Math.round(out[i - 1].length * 1.4)) + 1);
+    expect(out[0].length).toBeLessThanOrEqual(48);
+    expect(out.join(' ').replace(/\s+/g, ' ')).toBe((sentence.repeat(6) + 'End').replace(/\s+/g, ' ').trim());
   });
   it('a newline ends a long enough line', () => {
     const { c, out } = make();
@@ -75,6 +95,14 @@ describe('createSentenceChunker', () => {
     c.end();
     expect(out).toEqual(['Here is the function you asked me about today.', 'Code block omitted.', 'It adds two numbers and returns the sum of them.']);
     expect(out.join(' ')).not.toMatch(/return a \+ b/);
+  });
+  it('a forced cut never lands inside a link, an address or inline code that is still arriving', () => {
+    const { c, out } = make();
+    feed(c, 'Please read the [full documentation for this particular feature](https://example.com/docs/feature) and `npm run build --some-flag` before you start. Next', 3);
+    c.end();
+    for (const piece of out) { expect(piece).not.toMatch(/[[\]`]|https?:/); }
+    expect(out.join(' ')).toContain('full documentation for this particular feature');
+    expect(out.join(' ')).toContain('npm run build --some-flag');
   });
   it('a code block that never closes is not read at the end', () => {
     const { c, out } = make();

@@ -23,6 +23,9 @@ export function cleanForSpeech(md) {
   return t.replace(/\s+/g, ' ').trim();
 }
 
+// True when the text ends inside Markdown that has not been closed yet: an odd number of backticks, `[label` or `](address` without its end.
+const openMarkup = (t) => (t.match(/`/g)?.length ?? 0) % 2 === 1 || /\[[^\]]*$/.test(t) || /\]\([^)]*$/.test(t);
+
 // Text -> pieces of at most `max` characters, cut at a sentence end if possible, else at a comma, else at a space (never inside a word).
 export function splitLong(text, max = 350) {
   const out = [];
@@ -41,12 +44,17 @@ export function splitLong(text, max = 350) {
 }
 
 // firstMinChars: the first spoken piece may end earlier (at a comma too, after 24+ characters) so that sound starts sooner; 0 turns this off.
-export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24, idleMs = 1200, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+// Sizes: speech is made at about half the speed it is played (measured: real-time factor 0.52), so a piece must not be much longer than the one
+// before it, or the sound runs dry while it is being made. The first piece is at most firstMaxChars; every later piece at most `ramp` times the
+// one before (never under firstMaxChars, never over maxChars). A longer sentence is cut at its last clause end, else its last space.
+export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24, firstMaxChars = 48, maxChars = 220, ramp = 1.4, idleMs = 1200, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let buf = '';
   let spoken = false; // has anything been emitted for this reply yet
+  let lastLen = 0; // length of the piece before
   let inCode = false;
   let timer = null;
-  const say = (raw) => { const t = cleanForSpeech(raw); if (t) { spoken = true; emit(t); } };
+  const say = (raw) => { const t = cleanForSpeech(raw); if (t) { spoken = true; lastLen = t.length; emit(t); } };
+  const limit = () => (spoken ? Math.min(maxChars, Math.max(firstMaxChars, Math.round(lastLen * ramp))) : firstMaxChars);
   const SENT = /[.!?]["')\]]*\s(?=\S)/g; // a finished sentence, followed by more text
   const FIRST = /[.!?,;:]["')\]]*\s(?=\S)/g; // for the first piece a clause end counts as well
 
@@ -65,7 +73,23 @@ export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24,
       if (best >= 0 && i + 1 >= best) break;
       if (cleanForSpeech(text.slice(0, i)).length >= min) { best = i + 1; break; }
     }
-    return best;
+    const lim = limit();
+    const len = (end) => cleanForSpeech(text.slice(0, end)).length;
+    if (best >= 0 && len(best) <= lim) return best;
+    if (len(text.length) <= lim) return -1; // short enough: wait for the sentence to finish
+    if (openMarkup(text) && text.length < lim * 4) return -1; // a link or code is still arriving: its length is not known yet
+    // Too long: cut at the last clause end (if it is at least half way) or the last space that still fits.
+    const soft = Math.min(min, 24);
+    let space = -1;
+    let clause = -1;
+    for (let m = /[ ,;:](?=\S)/g.exec(text), re = /[ ,;:](?=\S)/g; m; m = re.exec(text)) {
+      const end = m.index + 1;
+      const l = len(end);
+      if (l > lim) break;
+      if (openMarkup(text.slice(0, end))) continue; // never cut inside a link, an address or inline code that is still arriving
+      if (l >= soft) { space = end; if (m[0] !== ' ') clause = end; }
+    }
+    return clause >= 0 && len(clause) >= lim / 2 ? clause : space;
   };
 
   const run = () => {
@@ -112,12 +136,14 @@ export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24,
       buf = '';
       inCode = false;
       spoken = false;
+      lastLen = 0;
     },
     cancel() { // barge-in: drop whatever has not been spoken yet
       stopTimer();
       buf = '';
       inCode = false;
       spoken = false;
+      lastLen = 0;
     },
   };
 }

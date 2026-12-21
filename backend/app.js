@@ -1213,18 +1213,18 @@ export function createApp(config, deps = {}) {
       const sse = openSse(res);
       sse.send('meta', { chatId, userMessageId: turn.messageId, model: 'memory', mode: chatMode, sources: [], chat: turn.chat });
       sse.send('token', { t: forgot.reply });
-      let speech = null;
-      if (speak) {
-        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
-        speaker.push(forgot.reply);
-        speech = await speaker.finish();
-      }
       const saved = chatStore.addReply(chatId, turn.messageId, forgot.reply, {
         prompt_version: PROMPT_VERSION, mode: chatMode,
-        ...(speech ? { speech } : {}),
         memoryForgot: forgot.fact ? { id: forgot.fact.id, predicate: forgot.fact.predicate, object: forgot.fact.object } : null,
       });
       sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, memoryForgot: forgot.fact?.id ?? null });
+      if (speak && saved?.replyId) { // the text is final; the sentence is spoken after it
+        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
+        speaker.push(forgot.reply);
+        const speech = await speaker.finish();
+        chatStore.mergeMeta(chatId, saved.replyId, { speech });
+        sse.send('speech_done', speech);
+      }
       sse.close();
       return undefined;
     }
@@ -1374,7 +1374,6 @@ export function createApp(config, deps = {}) {
         if (final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
       }
 
-      const speech = speaker ? await speaker.finish() : null;
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
       if (turn) {
@@ -1386,7 +1385,6 @@ export function createApp(config, deps = {}) {
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
           ...(memoryBlock.used.length ? { memoryUsed: memoryBlock.used } : {}),
           ...(usage ? { usage, seed } : {}),
-          ...(speech ? { speech } : {}),
           ...(Object.keys(flags).length ? { flags } : {}),
         };
         const saved = chatStore.addReply(chatId, turn.messageId, reply, stored);
@@ -1397,7 +1395,17 @@ export function createApp(config, deps = {}) {
         messageId = saved.replyId;
         if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
-      sse.send('done', { messageId, usage, flags, ...(speech ? { speech } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      sse.send('done', { messageId, usage, flags, ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      // The text is final and saved. The sound may still be being made: it follows, then the numbers are stored with the reply (P5.2).
+      if (speaker) {
+        try {
+          const speech = await speaker.finish();
+          if (messageId) chatStore.mergeMeta(chatId, messageId, { speech });
+          sse.send('speech_done', speech);
+        } catch (speechErr) {
+          console.error(`[chat ${res.locals.requestId}] speech tail failed`, speechErr);
+        }
+      }
     } catch (err) {
       speaker?.cancel(); // nothing more is said after a stop or a failure
       if (stopped.signal.aborted) {
