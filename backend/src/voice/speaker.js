@@ -3,11 +3,16 @@
 // touched. If speech fails (model missing, worker crash), onError is called once and the rest of the reply stays text only.
 import { createSentenceChunker } from './sentences.js';
 
+// The voice-mode prompt (book 9.11) puts code after a line that says CODE:. That line and everything after it is shown, never spoken.
+const CODE_MARK = /(?:^|\n)[ \t]*CODE:/i;
+
 export function createSpeaker({ tts, voice, speed, send, onError = () => {}, signal, chunker = {}, now = Date.now }) {
   let seq = 0;
   let chain = Promise.resolve();
   let cancelled = false;
   let failed = false;
+  let codeSeen = false;
+  let pending = ''; // the last few characters, in case "CODE:" is split across two pushes
   const st = { sentences: 0, audioMs: 0, synthMs: 0, firstSentenceAt: null, firstAudioAt: null, loadMs: null };
   const stopped = () => cancelled || failed || signal?.aborted === true;
 
@@ -46,8 +51,23 @@ export function createSpeaker({ tts, voice, speed, send, onError = () => {}, sig
   });
 
   return {
-    push(text) { if (!stopped()) chunk.push(text); },
-    async finish() { chunk.end(); await chain; return summary(); },
+    push(text) {
+      if (stopped() || codeSeen) return;
+      const all = pending + text;
+      const m = CODE_MARK.exec(all);
+      if (m) { // speak what came before the marker, nothing after it
+        codeSeen = true;
+        pending = '';
+        if (m.index > 0) chunk.push(all.slice(0, m.index));
+        return;
+      }
+      // hold back a tail that could still turn into the marker (a newline, spaces and part of "CODE:")
+      const keep = /(?:\n[ \t]*(?:C(?:O(?:D(?:E)?)?)?)?)$/i.exec(all);
+      const cut = keep ? keep.index : all.length;
+      if (cut > 0) chunk.push(all.slice(0, cut));
+      pending = all.slice(cut);
+    },
+    async finish() { if (!codeSeen && pending && !stopped()) chunk.push(pending); pending = ''; chunk.end(); await chain; return summary(); },
     cancel() { cancelled = true; chunk.cancel(); },
     summary,
   };

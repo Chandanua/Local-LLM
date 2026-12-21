@@ -54,6 +54,8 @@ export async function startPushToTalk() {
 }
 
 // Hands-free: speech starts a segment, 400 ms of silence ends it. -> { stop() }
+// P5.3: the returned setThresholds({ positiveSpeechThreshold, negativeSpeechThreshold }) makes the detector harder or easier to trigger while the
+// speaker plays (echo guard).
 export async function startHandsFree({ onSpeechStart, onSegment, onMisfire }) {
   const { MicVAD } = await import('@ricky0123/vad-web');
   const vad = await MicVAD.new({
@@ -67,5 +69,5 @@ export async function startHandsFree({ onSpeechStart, onSegment, onMisfire }) {
     onVADMisfire: onMisfire,
   });
   await vad.start();
-  return { stop: () => vad.destroy() };
+  return { stop: () => vad.destroy(), setThresholds: (t) => vad.setOptions(t) };
 }

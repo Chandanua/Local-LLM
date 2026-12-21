@@ -35,6 +35,7 @@ function App() {
   const [busyKeys, setBusyKeys] = useState([]);
   const [stream] = useState(createStreamStore);
   const controllersRef = useRef(new Map());
+  const interruptedRef = useRef(new Set()); // P5.3: chats whose running reply was talked over: the saved reply gets interrupted: true
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
   const [view, setView] = useState('chat');
@@ -340,6 +341,7 @@ function App() {
     let meta = null;
     let done = null;
     let failure = null;
+    const talking = speech.on || extras.conversation === true; // P5.3: in a voice conversation the reply is always spoken
     try {
       const chatId = await creating;
       speech.begin(); // a new reply cuts off the last one's sound and starts numbering again
@@ -353,10 +355,10 @@ function App() {
           ...(askFiles ? { askFiles: true } : {}),
           ...(workspace ? { workspace } : {}),
           ...(voice ? { voice } : {}),
-          ...(speech.on ? { speak: true, ...(speech.voice ? { ttsVoice: speech.voice } : {}) } : {}),
+          ...(talking ? { speak: true, voiceMode: true, ...(speech.voice ? { ttsVoice: speech.voice } : {}) } : {}),
         },
         signal: controller.signal,
-        detachOnDone: speech.on, // the text is final at `done`; the audio keeps arriving without holding the chat
+        detachOnDone: talking, // the text is final at `done`; the audio keeps arriving without holding the chat
         onEvent: (name, data) => {
           if (name === 'token') {
             stream.append(key, data.t);
@@ -371,7 +373,7 @@ function App() {
                 )
               );
             }
-          } else if (name === 'audio' || name === 'speech_error') {
+          } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
             speech.handle(name, data);
           } else if (name === 'done') {
             done = data;
@@ -393,7 +395,7 @@ function App() {
       const content = stream.text(key);
       const sources = meta?.sources?.length ? meta.sources : undefined;
       if (result.aborted) {
-        if (content) addReply({ content, sources, meta: { flags: { stopped: true } } });
+        if (content) addReply({ content, sources, meta: { flags: { stopped: true, ...(interruptedRef.current.delete(key) ? { interrupted: true } : {}) } } });
         else markFailed({ code: 'STOPPED', message: 'Stopped before an answer' });
       } else if (done) {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
@@ -408,7 +410,7 @@ function App() {
     } catch (err) {
       markFailed(err?.code ? { code: err.code, message: err.message } : { code: 'NETWORK', message: 'Could not reach the backend' });
     } finally {
-      if (speech.on && done) speech.attach(controller); // so Stop can still end the sound
+      if (talking && done) speech.attach(controller); // so Stop can still end the sound
       if (controllersRef.current.get(key) === controller) {
         controllersRef.current.delete(key);
         setBusy(key, false);
@@ -428,6 +430,20 @@ function App() {
   };
 
   const handleStop = () => { speech.stop(); controllersRef.current.get(activeKey)?.abort(); };
+
+  // P5.3: you talked over the assistant. Same stop as the button; the reply is marked interrupted (in the chat, and on the server when it was stored already).
+  const handleBarge = ({ mark = true } = {}) => {
+    const key = activeKey;
+    const writing = controllersRef.current.has(key);
+    if (writing) interruptedRef.current.add(key); // the stopped reply is saved with interrupted: true when it arrives
+    speech.stop();
+    controllersRef.current.get(key)?.abort();
+    if (writing || !mark) return;
+    const last = [...(Array.isArray(activeChat?.messages) ? activeChat.messages : [])].reverse().find((m) => m.role === 'assistant' && m.id && !m.meta?.failed);
+    if (!last || !persistedActiveChat) return;
+    updateMessages(key, (messages) => messages.map((m) => (m.id === last.id ? { ...m, meta: { ...m.meta, flags: { ...m.meta?.flags, interrupted: true } } } : m)));
+    fetch(`/api/chats/${encodeURIComponent(persistedActiveChat.id)}/messages/${encodeURIComponent(last.id)}/interrupted`, { method: 'POST' }).catch(() => {});
+  };
 
   const handleRetry = (message) => {
     if (!activeChat || !message) return;
@@ -492,6 +508,7 @@ function App() {
           isBusy={Boolean(activeKey) && busyKeys.includes(activeKey)}
           stream={stream}
           onStop={handleStop}
+          onBarge={handleBarge}
           mode={modeByChat[activeKey] ?? 'dev_buddy'}
           pendingFacts={activeChatId ? pendingByChat[activeChatId] : undefined}
           onMemoryChanged={() => activeChatId && refreshPending(activeChatId)}

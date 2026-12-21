@@ -566,6 +566,19 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     store.close();
   });
 
+  it('pendingApprovals lists what waits right now (for the voice overlay) and is empty again once the run is cancelled', async () => {
+    const { store, runs } = setup('perm5b', [calls(toolCall('poke', { path: 'a.txt' }))]);
+    expect(runs.pendingApprovals()).toEqual([]);
+    const { runId } = runs.start({ goal: 'poke', workspace, mode: 'act' });
+    const events = follow(runs, runId);
+    await until(() => pending(events));
+    expect(runs.pendingApprovals()).toEqual([expect.objectContaining({ runId, tool: 'poke', args: { path: 'a.txt' }, approvalId: expect.any(String), expiresAt: expect.any(String) })]);
+    runs.cancel(runId);
+    await runs.idle();
+    expect(runs.pendingApprovals()).toEqual([]);
+    store.close();
+  });
+
   it('cancel while an approval waits ends the run cancelled and closes the approval', async () => {
     const { store, runs } = setup('perm5', [calls(toolCall('poke', { path: 'a.txt' }))]);
     const { runId } = runs.start({ goal: 'poke', workspace, mode: 'act' });

@@ -15,6 +15,16 @@ export class SttError extends Error {
 }
 
 // whisper writes "[BLANK_AUDIO]", "(music)", "[ Silence ]" for sound without speech: that is no transcript.
+// { confidence, noSpeechProb } from whisper.cpp's verbose_json: confidence = e^(mean avg_logprob) in 0..1 (1 = certain), noSpeechProb = the largest
+// no-speech probability of any segment. Both null when the server sent no segments (then nothing may rely on them).
+export function confidenceOf(data) {
+  const segs = Array.isArray(data?.segments) ? data.segments.filter((s) => Number.isFinite(s?.avg_logprob)) : [];
+  if (!segs.length) return { confidence: null, noSpeechProb: null };
+  const mean = segs.reduce((n, s) => n + s.avg_logprob, 0) / segs.length;
+  const nsp = Math.max(...segs.map((s) => (Number.isFinite(s.no_speech_prob) ? s.no_speech_prob : 0)));
+  return { confidence: Math.round(Math.exp(mean) * 100) / 100, noSpeechProb: Math.round(nsp * 100) / 100 };
+}
+
 export const cleanTranscript = (text) => String(text ?? '').replace(/\[[^\]]{0,40}\]|\([^)]{0,40}\)/g, ' ').replace(/\s+/g, ' ').trim();
 
 const portFree = (port) => new Promise((resolve) => {
@@ -83,7 +93,7 @@ export function createStt({
     await ensure();
     const form = new FormData();
     form.append('file', new Blob([wav], { type: 'audio/wav' }), 'audio.wav');
-    form.append('response_format', 'json');
+    form.append('response_format', 'verbose_json'); // segments carry avg_logprob and no_speech_prob: the confidence of a spoken yes/no (P5.3)
     form.append('temperature', '0.0');
     const t0 = Date.now();
     let res;
@@ -99,7 +109,7 @@ export function createStt({
     if (!res.ok) throw new SttError('STT_FAILED', `Speech to text answered HTTP ${res.status}`);
     const data = await res.json().catch(() => null);
     if (typeof data?.text !== 'string') throw new SttError('STT_FAILED', 'Speech to text sent no text');
-    return { text: cleanTranscript(data.text), ms: Date.now() - t0 };
+    return { text: cleanTranscript(data.text), ms: Date.now() - t0, ...confidenceOf(data) };
   }
 
   // For /api/health: never starts anything.

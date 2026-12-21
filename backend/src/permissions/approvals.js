@@ -35,7 +35,7 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
           resolve(outcome);
           return true;
         };
-        pending.set(approvalId, { runId, settle });
+        pending.set(approvalId, { runId, settle, info: { approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt), ...(once ? { once } : {}) } });
         onRequest({ approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt), ...(once ? { once } : {}) });
         timer = setTimeout(() => settle('timeout', 'no answer in time', 'timeout'), Math.max(0, expiresAt - now()));
         timer.unref?.();
@@ -59,5 +59,7 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
     },
 
     pendingCount: () => pending.size,
+    // P5.3: what is waiting for an answer right now (oldest first), for the voice overlay and a spoken question.
+    listPending: () => [...pending.values()].map((e) => e.info),
   };
 }

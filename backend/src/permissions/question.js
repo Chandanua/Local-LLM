@@ -1,0 +1,19 @@
+// P5.3: the sentence the assistant says out loud when a run needs your OK ("Should I write the file backend/test/x.test.js?").
+// Built here from the tool name and its checked arguments, never by the model, so a run cannot put its own words into a question
+// you are about to answer "yes" to. Short, plain, no Markdown (it goes to the voice and to the overlay).
+const clean = (value, max) => {
+  const text = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[`*_#<>[\]{}|\\]/g, '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}...` : text;
+};
+
+export function approvalQuestion(tool, args = {}) {
+  switch (tool) {
+    case 'write_file': return `Should I write the file ${clean(args.path, 90) || 'you named'}?`;
+    case 'apply_patch': return `Should I change the file ${clean(args.path, 90) || 'you named'}?`;
+    case 'run_shell': return `Should I run the command ${clean(args.command, 80) || 'shown on screen'}${args.cwd ? ` in ${clean(args.cwd, 40)}` : ''}?`;
+    case 'memory_remember': return 'Should I remember that?';
+    default:
+      if (/^browser_/.test(String(tool))) return `Should I use the browser to ${clean(String(tool).slice(8).replace(/_/g, ' '), 40)}?`;
+      return `Should I use the tool ${clean(String(tool).replace(/_/g, ' '), 50)}?`;
+  }
+}

@@ -54,6 +54,7 @@ import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
 import { USER_DECISIONS } from './src/permissions/approvals.js';
+import { approvalQuestion } from './src/permissions/question.js';
 import { fileURLToPath } from 'node:url';
 import { createForeground } from './src/lib/foreground.js';
 import { createScheduler } from './src/jobs/scheduler.js';
@@ -865,7 +866,7 @@ export function createApp(config, deps = {}) {
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
     try {
       const out = await stt.transcribe(req.file.buffer, { signal: controller.signal });
-      return res.json({ text: out.text, ms: out.ms, audioMs: wav.durationMs });
+      return res.json({ text: out.text, ms: out.ms, audioMs: wav.durationMs, confidence: out.confidence ?? null, noSpeechProb: out.noSpeechProb ?? null });
     } catch (err) {
       if (err instanceof SttError) return sendError(res, err.code === 'STT_DOWN' ? 503 : 502, err.code, err.message);
       if (controller.signal.aborted) return undefined;
@@ -981,6 +982,16 @@ export function createApp(config, deps = {}) {
 
   app.post('/api/chats', (req, res) => {
     res.status(201).json(chatStore.create());
+  });
+
+  // P5.3: you talked over a reply that was already finished (or being spoken): the stored answer gets interrupted: true. The text is kept.
+  app.post('/api/chats/:id/messages/:messageId/interrupted', (req, res) => {
+    const { id, messageId } = req.params;
+    if (!isUuid(id) || !isUuid(messageId)) return sendError(res, 400, 'BAD_REQUEST', 'Invalid id');
+    const msg = chatStore.load(id)?.messages?.find((m) => m.id === messageId);
+    if (!msg || msg.role !== 'assistant') return sendError(res, 404, 'NOT_FOUND', 'No such answer');
+    chatStore.mergeMeta(id, messageId, { flags: { ...(msg.meta?.flags ?? {}), interrupted: true } });
+    return res.json({ messageId, interrupted: true });
   });
 
   app.patch('/api/chats/:id', (req, res) => {
@@ -1144,7 +1155,7 @@ export function createApp(config, deps = {}) {
     const startedAt = Date.now();
     // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
     res.on('close', foreground.enter());
-    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, ttsVoice: rawTtsVoice } = req.body ?? {};
+    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, voiceMode, ttsVoice: rawTtsVoice } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -1183,6 +1194,9 @@ export function createApp(config, deps = {}) {
     // P5.2: speak the reply (audio events next to the tokens). `speak` is not `voice`: voice describes what was heard, speak asks for sound back.
     if (speak !== undefined && typeof speak !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'speak must be true or false');
     if (rawTtsVoice !== undefined && !isTtsVoice(rawTtsVoice)) return sendError(res, 400, 'BAD_REQUEST', 'ttsVoice must be one of the ids from GET /api/tts/voices');
+    // P5.3: a voice conversation. The model gets the voice-mode rules (short sentences, no Markdown, code after CODE:, ask before acting).
+    if (voiceMode !== undefined && typeof voiceMode !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'voiceMode must be true or false');
+    const voiceReply = voiceMode === true || speak === true; // a reply that will be spoken gets the voice-mode prompt
 
     // P4.4: a workspace chosen in the composer is searched in addition to the chat's own files.
     let chatWorkspace = null;
@@ -1285,7 +1299,7 @@ export function createApp(config, deps = {}) {
     });
     const injects = decision === 'cite' || decision === 'background';
 
-    const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL });
+    const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL }, new Date(), { voice: voiceReply });
     // P4.2 (book 8.6.4): the memory block, inside its own fixed budget, counted like the system prompt.
     const memoryBlock = await memoryService.blockFor(message);
     const ratio = ratioByModel.get(CHAT_MODEL);
@@ -1408,6 +1422,7 @@ export function createApp(config, deps = {}) {
         const stored = {
           prompt_version: PROMPT_VERSION,
           mode: chatMode,
+          ...(voiceReply ? { voiceMode: true } : {}),
           // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
@@ -1445,6 +1460,7 @@ export function createApp(config, deps = {}) {
             chatStore.addReply(chatId, turn.messageId, reply, {
               prompt_version: PROMPT_VERSION,
               mode: chatMode,
+              ...(voiceReply ? { voiceMode: true } : {}),
               ...(sources.length ? { sources } : {}),
               flags: { stopped: true },
               usage: { in: null, out: null, finishReason: 'stopped', ttftMs, tokPerSec: null },
@@ -1565,6 +1581,9 @@ export function createApp(config, deps = {}) {
       policy: { version: pol.version, approvalTimeoutSec: pol.defaults.approvalTimeoutSec, autoMaxMinutes: pol.modes.auto.maxMinutes, error: policy.lastError() },
     });
   });
+
+  // P5.3: every approval that waits right now, with the question to say out loud. The overlay shows the card and asks; the click always works.
+  app.get('/api/approvals/pending', (req, res) => res.set('Cache-Control', 'no-store').json({ approvals: runs.pendingApprovals().map((a) => ({ ...a, question: approvalQuestion(a.tool, a.args) })) }));
 
   // P3.6 (book 8.4.3): your answer to an approval card: allow, allow_run (this tool and path or command for the rest
   // of the run) or deny, with an optional note the model sees.

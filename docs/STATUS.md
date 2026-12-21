@@ -5,6 +5,37 @@
 
 ## Current step
 
+### MASTER G step 2, P5.3 (voice conversation, barge-in, spoken approvals): DONE except real-room checks (OWNER CHECKS) (2026-12-21)
+- Built, backend: `voice_mode.md` (book 9.11) is added to the system prompt whenever the reply is spoken (`speak: true` or `voiceMode: true` in /api/chat; stored as `meta.voiceMode`); the speaker never speaks anything
+  after a line `CODE:` (also when the marker is split across stream pieces); /api/stt now returns `confidence` (e^mean avg_logprob of whisper's segments) and `noSpeechProb`; `GET /api/approvals/pending` lists the
+  approvals that wait right now, each with a spoken `question` ("Should I write the file backend/test/x.test.js?") built by the server from the checked tool arguments (`permissions/question.js`), never by the model;
+  `POST /api/chats/:id/messages/:messageId/interrupted` marks a stored reply interrupted (text kept).
+- Built, frontend: `lib/conversation.js` (pure rules: states listening / thinking / speaking, barge-in decision, echo guard, what "stop", "yes", "no" mean), `components/VoiceOverlay.jsx` (state ring, what you said, what is being
+  said, code that is shown not read, the approval card with its question, Stop and Leave buttons, headset hint), `lib/useVoiceApprovals.js` (looks every 1.5 s while voice mode is on, says each question once, answers via /approve).
+  Voice mode = the hands-free button; replies are then always spoken. Talking over the assistant: sound stops, the reply is aborted through the same controller as the Stop button and marked `interrupted`; while sound plays the
+  detector is stricter (0.75/0.6 instead of 0.3/0.25) and the first 200 ms of playback are ignored (a segment that began then is dropped, never transcribed).
+- Spoken words: "stop" / "cancel" / "never mind" etc. cancel the reply (and, if an approval waits, deny it and cancel its run); "Stop, make it shorter" (also without the comma whisper often leaves out) stops and sends "make it shorter";
+  "stop the docker container" is a normal request. With an approval waiting, a yes or no counts only when the transcript confidence is >= 0.6 and no-speech < 0.5; otherwise nothing happens and the assistant says to click
+  (the card is always there). A "yes" with nothing waiting is just a message.
+- Tests: 609 backend tests pass (new: conversation.test.js 15, voicemode.test.js 14, pending approvals in agent.test.js, confidence in voice.test.js), backend lint 0 errors, frontend lint 0 errors, build OK.
+- Live check in a real browser (headless Edge, fake microphone playing a fixture spoken by this backend's Kokoro voice, real whisper.cpp and Kokoro, stub chat model; gates written before the runs; 3 repeats of each scenario, all pass):
+  | scenario | result |
+  |---|---|
+  | talk over a spoken reply ("Stop, make it shorter."), 3 runs, 9 gates each | sound stops 1.1 / 1.4 / 1.4 ms after the detector's speech-start event (gate <= 200 ms; measured with performance marks in the page); no chunk starts in the next 0.9 s; the reply is stored with interrupted; the next message is "make it shorter." (not "stop"); the next stored reply has voiceMode true; no page error; no request leaves this PC |
+  | run needs approval, you say "Yes.", 3 runs, 6 gates | the run waited after 0.2-0.3 s; the overlay showed "Should I write the file notes.txt?" and the card; the question was spoken; the file was written; "Yes." was not sent to the chat; answer came 12.9-13.1 s after the question started |
+  | same, you say "No.", 3 runs | the file was not written; "No." not sent to the chat |
+  | real model qwen3.5:4b, voice rules on vs off, 3 repeats | median words 45 vs 144 (gate <= 60%: 31%); no Markdown in the spoken part of 3 of 3 answers |
+- Found by the live check and fixed (not just by tests): a reply whose text was finished but whose sound was still being made (the gap between two sentences) counted as "listening", so talking over it did nothing and
+  later sentences would have played over you; now such a reply counts as speaking (`speech.tail`, ended by `speech_done`). Also my first spoken-approval run did nothing because my test runner reused a workspace in which the
+  file already existed (identical content needs no approval): runner bug, not an app bug.
+- Honest notes on the gates: the first real-model run FAILED my Markdown gate as written because it counted the code after `CODE:`; I then changed the gate to look only at the spoken part (before `CODE:`) and reran: pass 3/3.
+  One of the 3 answers put a tip after the code; the model follows the CODE: rule only mostly.
+- NOT TESTED here: real room echo (speaker into microphone), a real human voice (yes/no confidence thresholds are calibrated on a synthetic voice only), a headset, the Esc/Stop buttons by click, cancelling a running (not waiting)
+  run by voice (only the run that waits for approval is cancelled). -> OWNER CHECKS: (1) with speakers and no headset, start voice mode and ask for a long answer: it should not interrupt itself; if it does, tell me; (2) say
+  "stop, make it shorter" while it talks; (3) have a run wait for approval and say "yes" / "no" in your normal voice: if a clear yes is refused as "not sure", tell me and I will lower the 0.6 limit; (4) the voice-mode answers are
+  short and have no lists.
+- Limits: the overlay is only in the Chat view (voice mode needs the composer); a run started in the Runs tab still gets its question spoken while voice mode is on in a chat; "stop" cancels only the run that waits.
+
 ### MASTER G step 2, P5.4 (desktop app): DONE except the real hotkey press and the tray (OWNER CHECKS) (2026-12-21)
 - Built: desktop/ (Electron 45.8.2 MIT, electron-builder 26.18.0 MIT; both pinned; node_modules and dist are git-ignored). `desktop/src/main.mjs` = the main process;
   `preload.cjs` = two functions; `src/lib/*.mjs` = the small, tested helpers (env, files, proxy, security, notify, sse, settings, backend). Scripts (run in desktop/):

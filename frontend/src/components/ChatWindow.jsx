@@ -12,6 +12,7 @@ export default function ChatWindow({
   isBusy = false,
   stream,
   onStop,
+  onBarge,
   mode = 'dev_buddy',
   onModeChange,
   onRetry,
@@ -135,6 +136,8 @@ export default function ChatWindow({
           disabled={!chat || isBusy}
           isGenerating={isBusy}
           onStop={onStop}
+          onBarge={onBarge}
+          lastReply={[...(chat?.messages ?? [])].reverse().find((m) => m.role === 'assistant')?.content ?? ''}
           autoFocus={true}
           mode={mode}
           onModeChange={onModeChange}

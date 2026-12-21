@@ -65,7 +65,17 @@ export function createAudioQueue({ onState = () => {} } = {}) {
       playing = 0;
       nextAt = 0;
       muted = true;
+      performance.mark('jarvis:audio-stopped');
       onState('idle');
+    },
+    // P5.3: one finished WAV (the spoken question of an approval) as if it were a whole reply: it cuts off what was playing.
+    async playNow(arrayBuffer) {
+      this.begin();
+      const c = context();
+      try { waiting.set(1, await c.decodeAudioData(arrayBuffer)); } catch { return false; }
+      if (muted) return false;
+      playReady();
+      return true;
     },
     get firstStartedAt() { return marks.firstStartedAtPerf; },
     get speaking() { return playing > 0 || waiting.size > 0; },

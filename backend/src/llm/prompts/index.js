@@ -52,9 +52,10 @@ const formatDate = (now, timeZone) =>
   new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now);
 
 // The base prompt followed by the mode's addition (section 9.3). profile also carries the model name.
-export function buildSystemPrompt(mode, profile, now = new Date()) {
+// voice: true (P5.3, section 9.11) adds the voice-mode rules after the mode: short spoken sentences, no Markdown, code after a CODE: line, ask before acting.
+export function buildSystemPrompt(mode, profile, now = new Date(), { voice = false } = {}) {
   const delta = promptText(`modes/${isMode(mode) ? mode : DEFAULT_MODE}.md`);
-  return fillTemplate(`${promptText('base.md')}\n\n${delta}`, {
+  return fillTemplate(`${promptText('base.md')}\n\n${delta}${voice ? `\n\n${promptText('voice_mode.md')}` : ''}`, {
     assistantName: profile.assistantName,
     name: profile.name,
     tone: profile.tone,
@@ -67,4 +68,5 @@ export function buildSystemPrompt(mode, profile, now = new Date()) {
 // A prompt file with a placeholder nobody fills must stop the server at start, not reach the model.
 for (const mode of MODES) {
   buildSystemPrompt(mode, { assistantName: 'a', name: 'n', tone: 't', model: 'm', timezone: 'UTC' }, new Date(0));
+  buildSystemPrompt(mode, { assistantName: 'a', name: 'n', tone: 't', model: 'm', timezone: 'UTC' }, new Date(0), { voice: true });
 }

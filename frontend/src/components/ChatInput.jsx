@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
 import { useVoice } from '../lib/useVoice.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
+import { conversationState, decide, splitCode } from '../lib/conversation.js';
+import { useVoiceApprovals } from '../lib/useVoiceApprovals.js';
+import VoiceOverlay from './VoiceOverlay.jsx';
 
 // Words shown on an attachment chip after the upload.
 // P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
@@ -21,6 +24,8 @@ export default function ChatInput({
   disabled,
   isGenerating = false,
   onStop,
+  onBarge,
+  lastReply = '',
   autoFocus = false,
   onEnsureChat,
   mode = 'dev_buddy',
@@ -48,6 +53,7 @@ export default function ChatInput({
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const voiceMetaRef = useRef(null); // what the microphone path measured for the text now in the composer
+  const handsFreeRef = useRef(false); // P5.3: voice mode is on: replies are spoken and use the voice-mode prompt
 
   // which workspace folders are indexed (looked up again each time the menu opens, after an index finished)
   useEffect(() => {
@@ -155,7 +161,7 @@ export default function ChatInput({
     // P2.7: files travel as data next to the message, never pasted into its text.
     const voice = voiceMeta ?? voiceMetaRef.current;
     voiceMetaRef.current = null;
-    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace, ...(voice ? { voice } : {}) });
+    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace, ...(voice ? { voice } : {}), ...(handsFreeRef.current ? { conversation: true } : {}) });
     setValue('');
     setAttachments([]);
     if (textareaRef.current) {
@@ -166,18 +172,71 @@ export default function ChatInput({
     }, 400);
   };
 
-  // P5.1: words from the microphone. Push-to-talk puts them in the composer (Enter sends); hands-free sends them.
+  // P5.1: words from the microphone. Push-to-talk puts them in the composer (Enter sends); hands-free (voice mode, P5.3) acts on them.
+  const speech = useSpeech(); // P5.2: read replies aloud
+  const speechRef = useRef(speech);
+  speechRef.current = speech;
+  const busyRef = useRef(false);
+  busyRef.current = Boolean(disabled || isLocked || isGenerating);
+  const handleSendRef = useRef(null);
+  handleSendRef.current = handleSend;
+  const voiceRef = useRef(null);
+  const [heard, setHeard] = useState('');
+  const [notice, setNotice] = useState('');
+  const approvalsRef = useRef(null);
+
+  // Sends when the chat is free again (a barge-in or "stop" has just ended the reply that was being written).
+  const sendWhenFree = (text, meta, tries = 0) => {
+    if (!busyRef.current || tries >= 25) handleSendRef.current(text, meta);
+    else setTimeout(() => sendWhenFree(text, meta, tries + 1), 100);
+  };
+
+  const onVoiceWords = (text, meta, { confidence, noSpeechProb }) => {
+    const waiting = approvalsRef.current?.pending[0] ?? null;
+    const d = decide(text, { confidence, noSpeechProb }, { approvalWaiting: Boolean(waiting) });
+    setHeard(text);
+    setNotice('');
+    if (d.act === 'stop') {
+      onStop?.();
+      if (waiting) { approvalsRef.current.answer(waiting, 'deny'); approvalsRef.current.cancelRun(waiting.runId); }
+      setNotice(waiting ? 'Stopped. I said no to the waiting action and cancelled the run.' : 'Stopped.');
+      if (d.text) sendWhenFree(d.text, meta);
+    } else if (d.act === 'approve') {
+      approvalsRef.current.answer(waiting, d.decision).then((err) => {
+        setNotice(err || (d.decision === 'allow' ? 'Allowed.' : 'Denied.'));
+        if (!err) speechRef.current.say(d.decision === 'allow' ? 'Okay, going ahead.' : 'Okay, I will not do it.');
+      });
+    } else if (d.act === 'unsure') {
+      setNotice('I was not sure that was a yes or a no. Click Allow or Deny on the card.');
+      speechRef.current.say('I did not catch that. Please click Allow or Deny.');
+    } else {
+      sendWhenFree(d.text, meta);
+    }
+  };
+
   const voice = useVoice({
     enabled: !disabled && !isLocked && !isGenerating,
-    onTranscript: (text, meta, { handsFree }) => {
-      if (handsFree) { handleSend(text, meta); return; }
+    // P5.3: when you start to speak over the assistant (conversation.js decides: ignore the echo, or stop everything).
+    conversation: {
+      state: () => conversationState({ handsFree: true, speaking: speechRef.current.speaking || speechRef.current.tail, busy: busyRef.current, transcribing: voiceRef.current?.state === 'transcribing' }),
+      playbackStartedAt: () => speechRef.current.firstStartedAt() ?? null,
+      replyStarted: () => speechRef.current.speaking || speechRef.current.tail,
+      onBarge: (effects) => onBarge?.({ mark: effects.includes('markInterrupted') }),
+    },
+    onTranscript: (text, meta, { handsFree, confidence, noSpeechProb }) => {
+      if (handsFree) { onVoiceWords(text, meta, { confidence, noSpeechProb }); return; }
       setValue((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
       voiceMetaRef.current = meta;
       setTimeout(autoResizeTextarea, 0);
     },
   });
+  voiceRef.current = voice;
+  handsFreeRef.current = voice.handsFree;
   const { pressStart: voiceStart, pressEnd: voiceEnd } = voice;
-  const speech = useSpeech(); // P5.2: read replies aloud
+  const approvals = useVoiceApprovals({ active: voice.handsFree, say: (q) => speechRef.current.say(q) });
+  approvalsRef.current = approvals;
+  const overlayState = conversationState({ handsFree: voice.handsFree, speaking: speech.speaking || speech.tail, busy: isGenerating, transcribing: voice.state === 'transcribing' });
+  const code = splitCode(lastReply).code;
 
   // P5.4: the desktop tray's "Voice mode" turns hands-free on (it never turns it off: that is the button's job).
   const voiceApi = useRef(voice);
@@ -331,6 +390,19 @@ export default function ChatInput({
 
   return (
     <div className="flex justify-center">
+      {voice.handsFree && (
+        <VoiceOverlay
+          state={overlayState}
+          heard={heard}
+          spoken={speech.spoken}
+          code={isGenerating ? '' : code}
+          notice={notice}
+          error={voice.error || speech.error}
+          pending={approvals.pending}
+          onStop={() => { onStop?.(); setNotice('Stopped.'); }}
+          onLeave={() => { speech.stop(); voice.toggleHandsFree(); }}
+        />
+      )}
       <div className="w-full max-w-2xl flex flex-col gap-1">
         {(voice.state !== 'idle' || voice.error || speech.error) && (
           <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-[11px] ${voice.error || (speech.error && voice.state === 'idle') ? 'text-[#fca5a5]' : 'text-[#67e8f9]'}`}>
@@ -568,7 +640,7 @@ export default function ChatInput({
           </button>
           <button
             type="button"
-            onClick={voice.toggleHandsFree}
+            onClick={() => { speech.unlock(); setHeard(''); setNotice(''); voice.toggleHandsFree(); }}
             aria-pressed={voice.handsFree}
             aria-label="Hands-free voice"
             title={voice.handsFree ? 'Hands-free is on: it sends each sentence. Click to turn off.' : 'Hands-free: talk without holding a button (use a headset)'}

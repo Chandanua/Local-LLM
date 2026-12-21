@@ -72,6 +72,12 @@ const fakeProc = () => Object.assign(new EventEmitter(), { killed: false, kill()
 const FILE = process.execPath; // a file that exists
 
 describe('the whisper-server manager', () => {
+  it('asks for verbose_json and turns the segments into a confidence', async () => {
+    const w = await fakeWhisper({ body: { text: ' Yes. ', segments: [{ avg_logprob: -0.1, no_speech_prob: 0.01 }, { avg_logprob: -0.2, no_speech_prob: 0.05 }] } });
+    const stt = createStt({ url: `http://127.0.0.1:${w.port}`, bin: FILE, model: FILE, spawn: vi.fn(), log: {} });
+    expect(await stt.transcribe(tone(500))).toMatchObject({ text: 'Yes.', confidence: 0.86, noSpeechProb: 0.05 });
+    await w.close();
+  });
   it('uses a server that already answers, and never stops it', async () => {
     const w = await fakeWhisper();
     const spawn = vi.fn();
@@ -160,7 +166,12 @@ describe('POST /api/stt and the voice numbers of a message', () => {
   it('returns the text, the time the server needed and the length of the audio', async () => {
     const res = await send(tone(1500));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ text: 'what time zone am I in', ms: 412, audioMs: 1500 });
+    expect(res.body).toEqual({ text: 'what time zone am I in', ms: 412, audioMs: 1500, confidence: null, noSpeechProb: null }); // (null: this fake server sent no segments)
+  });
+  it('passes the confidence of the transcript on (P5.3: a spoken yes is trusted only when this is high)', async () => {
+    result = { text: 'yes', ms: 300, confidence: 0.83, noSpeechProb: 0.04 };
+    const res = await send(tone(800));
+    expect(res.body).toMatchObject({ text: 'yes', confidence: 0.83, noSpeechProb: 0.04 });
   });
   it('checks its input before the model hears anything', async () => {
     const before = calls.length;

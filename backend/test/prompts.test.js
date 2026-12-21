@@ -50,7 +50,7 @@ describe('the system prompt', () => {
 
   it('derives the version from the names and texts of the prompt files', () => {
     const dir = new URL('../src/llm/prompts/', import.meta.url);
-    const files = ['base.md', ...MODES.map((mode) => `modes/${mode}.md`), 'memory/episode.md', 'memory/extract_facts.md', 'memory/lesson.md'].sort();
+    const files = ['base.md', ...MODES.map((mode) => `modes/${mode}.md`), 'memory/episode.md', 'memory/extract_facts.md', 'memory/lesson.md', 'voice_mode.md'].sort();
     const hash = createHash('sha256');
     for (const file of files) hash.update(`${file}\0${fs.readFileSync(new URL(file, dir), 'utf8').replace(/\r\n/g, '\n').trim()}\0`);
     expect(PROMPT_VERSION).toBe(hash.digest('hex').slice(0, 12));

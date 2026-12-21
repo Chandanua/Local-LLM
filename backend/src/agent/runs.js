@@ -359,6 +359,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       }
     },
 
+    // P5.3: the approvals that wait for an answer right now.
+    pendingApprovals: () => approvals.listPending(),
+
     // Your answer to an approval card. { ok } or { ok: false, status: 'unknown' | 'resolved' | 'expired' }.
     answer: (runId, approvalId, decision, note) => approvals.answer(runId, approvalId, decision, note),
 

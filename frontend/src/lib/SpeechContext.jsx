@@ -13,6 +13,8 @@ export function SpeechProvider({ children }) {
   const [voice, setVoiceState] = useState(() => read(KEY_VOICE) ?? '');
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState('');
+  const [tail, setTail] = useState(false); // P5.3: the reply's sound is still being made, even if nothing is audible this moment (between two sentences)
+  const [spoken, setSpoken] = useState(''); // P5.3: the sentences of the reply being spoken, as they arrive (the overlay's transcript)
   const queue = useRef(null);
   const stream = useRef(null); // the request that is still delivering sound after its text was finished
   if (!queue.current) queue.current = createAudioQueue({ onState: (s) => setSpeaking(s === 'speaking') });
@@ -27,18 +29,32 @@ export function SpeechProvider({ children }) {
   }, []);
   const setVoice = useCallback((v) => { setVoiceState(v); write(KEY_VOICE, v); }, []);
 
-  const endStream = () => { stream.current?.abort(); stream.current = null; };
+  const endStream = () => { stream.current?.abort(); stream.current = null; setTail(false); };
   const value = useMemo(() => ({
     on, setOn, voice, setVoice, speaking, error,
     stop: () => { endStream(); queue.current.stop(); }, // silence now, and tell the server to stop making more
-    begin: () => { endStream(); setError(''); queue.current.begin(); },
-    attach: (controller) => { stream.current = controller; },
+    begin: () => { endStream(); setError(''); setSpoken(''); queue.current.begin(); },
+    spoken,
+    unlock: () => queue.current.unlock(),
+    // P5.3: says one short sentence (the question of an approval) with the chosen voice. -> true when sound started.
+    say: async (text) => {
+      try {
+        const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) });
+        if (!res.ok) return false;
+        endStream();
+        setSpoken(text);
+        return await queue.current.playNow(await res.arrayBuffer());
+      } catch { return false; }
+    },
+    tail,
+    attach: (controller) => { stream.current = controller; setTail(true); },
     handle: (name, data) => {
-      if (name === 'audio') queue.current.enqueue(data);
-      else if (name === 'speech_error') setError(data?.message || 'Speech failed');
+      if (name === 'audio') { queue.current.enqueue(data); if (typeof data?.text === 'string') setSpoken((s) => (s ? `${s} ${data.text}` : data.text)); }
+      else if (name === 'speech_error') { setError(data?.message || 'Speech failed'); setTail(false); }
+      else if (name === 'speech_done') setTail(false);
     },
     firstStartedAt: () => queue.current.firstStartedAt,
-  }), [on, setOn, voice, setVoice, speaking, error]);
+  }), [on, setOn, voice, setVoice, speaking, error, spoken, tail]);
   return <SpeechContext.Provider value={value}>{children}</SpeechContext.Provider>;
 }
 
