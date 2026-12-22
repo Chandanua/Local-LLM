@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import { EventEmitter } from 'events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { classifyExit, createSandbox, parseWslUnc, runInWsl, toLinuxPath, toWslUnc, wslArgs } from '../src/sandbox/wsl.js';
+import { NONET, classifyExit, createSandbox, parseWslUnc, runInWsl, toLinuxPath, toWslUnc, wslArgs } from '../src/sandbox/wsl.js';
 import { CloneError, createClone } from '../src/sandbox/clone.js';
 import { runShell, forModel } from '../src/tools/shell.js';
 import { createRegistry } from '../src/tools/registry.js';
@@ -65,11 +65,13 @@ describe('WSL command construction (book 8.5.2)', () => {
     expect(toWslUnc('/home/agent/incoming/base.bundle', DISTRO)).toBe(`\\\\wsl.localhost\\${DISTRO}\\home\\agent\\incoming\\base.bundle`);
   });
 
-  it('builds the exact argument vector: distro, user, --cd, --exec env -i, fixed env, timeout, bash without profiles', () => {
+  it('builds the exact argument vector: distro, user, --cd, --exec env -i, fixed env, timeout, the jail without network, bash without profiles', () => {
+    // I1: python on PATH, MPLBACKEND, and the network-less jail (test/box-nonet.test.js) between timeout and bash.
     expect(wslArgs('npm test', { distro: DISTRO, user: 'agent', cwd: ROOT, timeoutSec: 90, extraEnv: { MARK: '/tmp/m 1' } })).toEqual([
       '-d', DISTRO, '--user', 'agent', '--cd', ROOT, '--exec', 'env', '-i',
-      'HOME=/home/agent', 'PATH=/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'CI=1', 'NO_COLOR=1', 'TERM=dumb', 'MARK=/tmp/m 1',
-      'timeout', '-k', '5', '90s', 'bash', '--noprofile', '--norc', '-c', 'npm test',
+      'HOME=/home/agent', 'PATH=/home/agent/.jarvis/py/bin:/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'CI=1',
+      'NO_COLOR=1', 'TERM=dumb', 'MPLBACKEND=Agg', 'npm_config_offline=true', 'MARK=/tmp/m 1',
+      '/usr/bin/timeout', '-k', '5', '90s', '/bin/sh', '-c', NONET, 'nonet', '/bin/bash', '--noprofile', '--norc', '-c', 'npm test',
     ]);
     expect(wslArgs('ls', { distro: DISTRO, user: 'agent' })).toContain('/home/agent'); // cwd defaults to home
     expect(() => wslArgs('ls', { distro: DISTRO, user: 'agent', extraEnv: { 'A;rm': 'x' } })).toThrow(/bad environment variable name/);
@@ -261,6 +263,8 @@ describe('the agent clone: prepare, hand-off, deliver (P3.8 items 4-5)', () => {
     expect(cmds).toContain('git fetch -q /home/agent/incoming/base.bundle +main:refs/remotes/source/main');
     expect(cmds).toContain('git checkout -q -B agent/r1 refs/remotes/source/main');
     expect(sb.log.find((l) => l.command.startsWith('npm ci'))).toMatchObject({ cwd: `${ROOT}/backend`, timeoutSec: 900 });
+    // I1: npm ci needs the registry, so it is the only clone command with network.
+    expect(sb.log.filter((l) => l.network === true).map((l) => l.command)).toEqual(['npm ci --ignore-scripts --no-audit --no-fund --loglevel=error']);
   });
 
   it('later runs: leftovers are stashed (kept), an unchanged base is not bundled, unchanged lockfiles skip npm ci', async () => {

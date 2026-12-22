@@ -3,9 +3,14 @@
 // table, then the live ones. Runs execute one at a time (one GPU).
 // P3.6 (book 8.4): before a tool runs, the policy decides; the audit row is written first; an "ask" becomes an
 // approval card (approval_request / approval_resolved events) and the run waits for your answer.
+// I1 (MASTER I 3.3, B5): a run started without a workspace is a job in a new empty folder of its own, <jobsRoot>\<date>-<id>
+// (made here, never a path from a request; no clone, no git, no npm ci, no Deliver). planFirst: false skips the planning call.
+// Every run keeps its phase { text, since } (what it really does now, in plain words) and tells onPhase(runId, phase).
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { runAgent, takeImages } from './loop.js';
+import { runAgent, takeImages, toolPhase } from './loop.js';
 import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/policy.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
@@ -20,6 +25,15 @@ const parse = (text) => { try { return JSON.parse(text); } catch { return null; 
 const HINT = 'Choose another approach, or call finish with status "blocked" and say what is needed.';
 const USER_HINT = 'The user said no. Do not make this change again with any tool. If their note asks for something else, do that; '
   + 'otherwise call finish with status "blocked" and say what you would have changed.';
+
+// I1 (B5): the name of a job's folder: the local date the job was asked for, then the first 8 characters of the run id.
+export function jobFolderName(runId, date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${String(runId).slice(0, 8)}`;
+}
+
+// I1 (B5): a run's last phase, from how it ended.
+export const endPhase = (status) => (status === 'finished' ? 'Done' : status === 'cancelled' ? 'Stopped' : 'Failed');
 
 // One line a person can read in the timeline (the full result stays in the trace).
 export function summarizeResult(tool, result) {
@@ -68,8 +82,6 @@ function eventsOf(runId, row) {
   }
 }
 
-// policy: { get() } (the live policy store). registry needs pathArgsOf and preview (P3.6).
-// sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // P4.2: what happened in a run, in a few lines, for the lesson prompt (no tool output, no file contents).
 export function runNotes(store, runId) {
   const steps = store.all('SELECT kind, tool, decision, result_json, error FROM steps WHERE run_id = ? ORDER BY id', runId);
@@ -91,7 +103,11 @@ export function runNotes(store, runId) {
   return notes;
 }
 
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground, mcp, blockedDomains = [] }) {
+// policy: { get() } (the live policy store). registry needs pathArgsOf and preview (P3.6).
+// sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
+// I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
+// onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground, mcp, blockedDomains = [], jobsRoot, onPhase }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
@@ -116,6 +132,27 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     return emitters.get(id);
   };
   const emit = (id, event, data) => emitterOf(id).emit('event', event, data);
+
+  // I1 (B5): what each active run is doing right now. Not stored: an ended run's phase comes from its status and ended_at.
+  // A 'phase' goes to onPhase and to the subscribers that asked for phases; repeating the current text changes nothing.
+  const phases = new Map(); // runId -> { text, since }
+  let lined = 0; // runs in the queue, waiting or running
+  const setPhase = (id, text, since = now()) => {
+    if (!controllers.has(id) || phases.get(id)?.text === text) return;
+    const phase = { text, since };
+    phases.set(id, phase);
+    emitterOf(id).emit('phase', { runId: id, ...phase });
+    try {
+      onPhase?.(id, { ...phase });
+    } catch (err) {
+      console.warn(`[runs] onPhase failed for run ${id}: ${err?.message ?? err}`);
+    }
+  };
+  const phaseOf = (row) => ({
+    ...(phases.get(row.id) ?? (ACTIVE.has(row.status)
+      ? { text: 'Starting', since: row.started_at }
+      : { text: endPhase(row.status), since: row.ended_at ?? row.started_at })),
+  });
 
   // Text from the clipboard or read off the screen stays in a run only while it works (private-text.js). While it does, the texts are kept here, so
   // that the append-only audit log never gets them, whatever tool they are passed on to.
@@ -146,6 +183,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   const approvals = createApprovals({
     store,
     onRequest: (a) => {
+      setPhase(a.runId, 'Waiting for your OK'); // first, so whoever reacts to the card already reads this phase
       insertStep(a.runId, a.stepN, { kind: 'approval', tool: a.tool, result: { phase: 'request', ...a } });
       setStatus(a.runId, 'waiting');
     },
@@ -227,6 +265,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       reply?.prompt_eval_count ?? 0, reply?.eval_count ?? 0, run.id);
     return {
       status: (status) => setStatus(run.id, status),
+      phase: (text) => setPhase(run.id, text),
       plan: (plan, reply) => {
         insertStep(run.id, 0, {
           kind: 'plan', model, tier: 'local', result: plan, tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
@@ -255,6 +294,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           status,
           summary: details.summary ?? '',
           workspace: run.workspace,
+          ...(run.jobFolder ? { jobFolder: true } : {}), // I1: a job in a folder of its own (no project, so no branch and no Deliver)
           branch: handoff?.branch ?? null,
           commit: handoff?.commit,
           handoffError: handoff?.error,
@@ -273,10 +313,13 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         insertStep(run.id, lastStep + 1, { kind: 'final', result: final });
         const usedPrivate = scrubRun(store, run.id, privateTexts.get(run.id)); // (whoever is watching live has just got the full answer)
         privateTexts.delete(run.id);
-        store.run('UPDATE runs SET status = ?, ended_at = ? WHERE id = ?', status, now(), run.id);
+        const endedAt = now();
+        store.run('UPDATE runs SET status = ?, ended_at = ? WHERE id = ?', status, endedAt, run.id);
+        setPhase(run.id, endPhase(status), endedAt); // the same "since" as GET shows later from ended_at
         emit(run.id, 'status', { runId: run.id, status });
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
+        phases.delete(run.id);
         // P4.2: an episode and a lesson for memory, after the run has ended (never holds the run up).
         // Not for a run that used the clipboard or the screen: its summary may retell that text, and memory would keep it.
         if (onFinished && !run.skipMemory && !usedPrivate) {
@@ -291,39 +334,78 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   }
 
   return {
-    // { goal, workspace, mode, chatId } -> { runId, status: 'queued' }; the run starts when the GPU is free.
-    start({ goal, workspace, mode, chatId = null }) {
+    // { goal, workspace, mode, chatId, planFirst } -> { runId, status: 'queued' }; the run starts when the GPU is free.
+    // I1 (B5): no workspace = a job in a new empty folder -> { runId, status: 'queued', jobFolder: true, workspace: <its folder> }
+    // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
+    start({ goal, workspace, mode, chatId = null, planFirst = true }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
         VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'queued', ?)`, id, chatId, goal, mode, model, promptVersion, policy.get().version, now());
       const controller = new AbortController();
       controllers.set(id, controller);
-      const run = { id, goal, workspace, mode, seed };
+      const jobFolder = !workspace;
+      const run = {
+        id, goal, mode, seed, planFirst: planFirst !== false, jobFolder,
+        workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
+      };
+      setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');
+      lined += 1;
       queue = queue.then(async () => {
-        if (controller.signal.aborted) return traceFor(run).final('cancelled', {});
+        if (controller.signal.aborted) {
+          try {
+            return await traceFor(run).final('cancelled', {});
+          } finally {
+            controllers.delete(id);
+            lined -= 1;
+          }
+        }
+        setPhase(id, 'Starting');
         // P4.2 owner rule: a working run holds the foreground, so memory jobs wait (the lesson job included: it
         // is queued from final() and starts once this run lets go below).
         const release = foreground?.enter() ?? (() => {});
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
         try {
-          // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
-          const sandbox = sandboxFor?.(workspace) ?? null;
-          const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
-          if (clone) {
-            setStatus(id, 'planning');
+          let sandbox = null;
+          if (run.jobFolder) {
+            // I1 (MASTER I 3.3): a job without a project starts at once in a new empty folder that the box also sees
+            // (/home/agent/ws/jobs/...). No clone, so no git, no npm ci, no hand-off and nothing to deliver.
+            setStatus(id, 'running');
+            setPhase(id, 'Making a work folder');
+            const made = Date.now();
             try {
-              insertStep(id, 0, { kind: 'sandbox', result: { phase: 'prepare', ...(await clone.prepare(id)) } });
+              if (!run.workspace) throw new Error('no folder for jobs is set up (AGENT_WS_WINDOWS)');
+              fs.mkdirSync(path.dirname(run.workspace), { recursive: true });
+              fs.mkdirSync(run.workspace); // always a new folder: an existing one is never reused
             } catch (err) {
-              insertStep(id, 0, { kind: 'sandbox', result: { phase: 'prepare', error: err.message } });
-              return await trace.final('sandbox_error', { error: `the sandbox could not get ready: ${err.message}` });
+              insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', error: err.message } });
+              return await trace.final('sandbox_error', { error: `the work folder could not be made: ${err.message}` });
             }
-            run.clone = clone;
+            sandbox = sandboxFor?.(run.workspace) ?? null;
+            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+          } else {
+            // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
+            sandbox = sandboxFor?.(run.workspace) ?? null;
+            const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
+            if (clone) {
+              setStatus(id, 'planning');
+              setPhase(id, 'Getting the project ready');
+              try {
+                insertStep(id, 0, { kind: 'sandbox', result: { phase: 'prepare', ...(await clone.prepare(id)) } });
+              } catch (err) {
+                insertStep(id, 0, { kind: 'sandbox', result: { phase: 'prepare', error: err.message } });
+                return await trace.final('sandbox_error', { error: `the sandbox could not get ready: ${err.message}` });
+              }
+              run.clone = clone;
+            }
           }
-          const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace, sandbox, signal })
+          const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace: run.workspace, sandbox, signal })
             .catch((err) => ({ passed: null, checks: [], note: `Verification could not run: ${err.message}` })) : undefined;
-          if (mode !== 'plan') await mcp?.ensureStarted({ signal: controller.signal }); // P4.5: tools of MCP servers (browser, filesystem)
+          if (mode !== 'plan' && mcp) { // P4.5: tools of MCP servers (browser, filesystem)
+            setPhase(id, 'Getting the tools ready');
+            await mcp.ensureStarted({ signal: controller.signal });
+          }
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
           await runAgent(run, {
             llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
@@ -332,12 +414,13 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         } catch (err) {
           await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
+          lined -= 1;
           await mcp?.runEnded();
           controllers.delete(id);
           release();
         }
       });
-      return { runId: id, status: 'queued' };
+      return { runId: id, status: 'queued', ...(jobFolder ? { jobFolder: true, workspace: run.workspace } : {}) };
     },
 
     // P5.6: ONE tool call through the same gate as an agent's call (policy, approval card, audit row, run row), with no model deciding it.
@@ -350,6 +433,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'running', ?)`, id, chatId, String(goal).slice(0, 4000), mode, model, promptVersion, policy.get().version, now());
       const controller = new AbortController();
       controllers.set(id, controller);
+      setPhase(id, 'Starting');
       const sig = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       if (onEvent) emitterOf(id).on('event', onEvent);
       let released;
@@ -362,6 +446,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const gate = await gateFor(run, sig)({ step: 1, toolCallId: 't1.1', call });
         let outcome;
         if (gate.allowed) {
+          setPhase(id, toolPhase(name, args));
           const started = Date.now();
           outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id });
           gate.executed?.(outcome, Date.now() - started);
@@ -385,10 +470,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       }
     },
 
+    // The run row, its phase { text, since } (I1) and its steps.
     get(id) {
       const run = store.get('SELECT * FROM runs WHERE id = ?', id);
       if (!run) return null;
-      return { ...run, steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) };
+      return { ...run, phase: phaseOf(run), steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) };
     },
 
     list({ limit = 20, status } = {}) {
@@ -413,6 +499,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const row = store.get(`SELECT n, result_json FROM steps WHERE run_id = ? AND kind = 'final' ORDER BY id DESC LIMIT 1`, id);
       if (!row) return { ok: false, code: 'NOT_ENDED', message: 'The run has not ended yet.' };
       const final = parse(row.result_json) ?? {};
+      if (final.jobFolder) return { ok: false, code: 'NO_PROJECT', message: 'This job worked in a folder of its own, not in a project, so there is nothing to deliver.' };
       if (!final.branch) return { ok: false, code: 'NO_BRANCH', message: 'This run committed no changes, so there is nothing to deliver.' };
       const sandbox = sandboxFor?.(final.workspace) ?? null;
       const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
@@ -435,24 +522,28 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
 
     // Past events first (rebuilt from the steps table, only rows after `after` when given), then live ones.
     // onEvent(name, data); returns unsubscribe. onEnd() is called once the run has ended (at once if it already had).
-    subscribe(id, onEvent, onEnd, { after = 0 } = {}) {
+    // I1: { phases: true } also gets 'phase' events { runId, text, since }: the current one after the replay, then each change.
+    subscribe(id, onEvent, onEnd, { after = 0, phases: withPhases = false } = {}) {
       // Everything here is synchronous (better-sqlite3), so no event can slip in between the replay and the live feed.
-      const run = store.get('SELECT status FROM runs WHERE id = ?', id);
+      const run = store.get('SELECT id, status, started_at, ended_at FROM runs WHERE id = ?', id);
       if (!run) return null;
       onEvent('status', { runId: id, status: run.status });
       for (const row of store.all('SELECT * FROM steps WHERE run_id = ? AND id > ? ORDER BY id', id, after)) {
         for (const [name, data] of eventsOf(id, row)) onEvent(name, data);
       }
+      if (withPhases) onEvent('phase', { runId: id, ...phaseOf(run) });
       if (!ACTIVE.has(run.status)) {
         onEnd?.();
         return () => {};
       }
       const emitter = emitterOf(id);
       const live = (name, data) => onEvent(name, data);
+      const phase = (data) => onEvent('phase', data);
       const ended = () => onEnd?.();
       emitter.on('event', live);
+      if (withPhases) emitter.on('phase', phase);
       emitter.once('end', ended);
-      return () => { emitter.off('event', live); emitter.off('end', ended); };
+      return () => { emitter.off('event', live); emitter.off('phase', phase); emitter.off('end', ended); };
     },
 
     cancel(id) {

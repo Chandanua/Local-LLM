@@ -3,6 +3,7 @@
 // so nothing the user or a model writes can become part of the script. A Windows toast through BurntToast when that
 // module is installed, otherwise a Windows Forms balloon from the notification area.
 import { spawn as nodeSpawn } from 'node:child_process';
+import { minimalEnv } from '../sandbox/start-apps.js';
 
 export const NOTIFY_MAX = 200;
 
@@ -36,7 +37,8 @@ export function createNotifier({ spawn = nodeSpawn, platform = process.platform,
       let out = '';
       let err = '';
       const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SCRIPT], {
-        env: { ...process.env, LLM_NOTIFY_TITLE: t, LLM_NOTIFY_BODY: b }, windowsHide: true,
+        // never the backend's whole environment: it holds the API token
+        env: { ...minimalEnv(), LLM_NOTIFY_TITLE: t, LLM_NOTIFY_BODY: b }, windowsHide: true,
       });
       const timer = setTimeout(() => child.kill(), timeoutMs);
       child.stdout?.on('data', (d) => { out += d; });

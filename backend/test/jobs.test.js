@@ -300,6 +300,7 @@ describe('notify (book 8.5.3 template)', () => {
     expect(seen.env.LLM_NOTIFY_BODY).toHaveLength(200);
     expect(seen.env.LLM_NOTIFY_BODY).not.toContain('\n');
     expect(seen.env.LLM_NOTIFY_TITLE).toBe('Reminder');
+    expect(Object.keys(seen.env).filter((k) => /TOKEN|KEY|SECRET|NODE_ENV|VITEST/i.test(k))).toEqual([]); // a minimal environment
   });
 
   it('reports a failure instead of throwing; no Windows desktop -> not ok', async () => {

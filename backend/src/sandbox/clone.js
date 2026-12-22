@@ -73,8 +73,10 @@ export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gi
         const hasModules = (await sandbox.exec(`[ -d ${dir}/node_modules ]`, { timeoutSec: 15 })).status === 'ok';
         if (before.get(file) === blob && hasModules) continue;
         // --ignore-scripts: better-sqlite3 ships ready-made binaries; from the lockfile npm ci would try to compile it.
+        // I1: the one command here with network (it needs the registry); every other box command has none.
         await sh('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', {
-          cwd: dir === '.' ? sandbox.root : `${sandbox.root}/${dir}`, timeoutSec: 900, what: `npm ci in ${dir}`,
+          cwd: dir === '.' ? sandbox.root : `${sandbox.root}/${dir}`, timeoutSec: 900, network: true, what: `npm ci in ${dir}`,
+          extraEnv: { npm_config_userconfig: '/dev/null' }, // the agent can write ~/.npmrc; a registry or proxy planted there is not read
         });
         npmCi.push(dir);
       }

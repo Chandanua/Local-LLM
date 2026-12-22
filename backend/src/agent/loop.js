@@ -3,6 +3,8 @@
 // named status, never with a thrown error that loses state:
 // finished | blocked | no_tool_call | step_cap | token_cap | time_cap | format_failure | provider_error | cancelled
 // | verify_failed (P3.8: the checks kept failing; book 8.3.4)
+// I1 (MASTER I 3.3, B5): run.planFirst === false skips the planning call (a small job: the goal is the plan), and
+// trace.phase(text) is told what really happens: "Thinking" for a model call, the tool's own words, "Checking the work".
 import { createHash } from 'node:crypto';
 import { estimateTokens } from '../llm/budget.js';
 import { formatResult } from '../tools/registry.js';
@@ -19,7 +21,59 @@ const FINISH_WHILE_FAILING = 'The last verification failed. Fix it, or call fini
 const CHECK_COMMAND = /\b(npm\s+(run\s+)?(test|lint)|npx\s+(vitest|eslint|tsc)|vitest|eslint|pytest|node\s+--check)\b/;
 
 const NUDGE = 'You did not call a tool. Continue with a tool call, or call finish with your answer and the evidence.';
+// I1: in place of "Plan accepted" when no separate plan was made (run_system.md says a plan is below the goal).
+const NO_PLAN = 'There is no separate plan for this small job: the goal above is the plan. When you finish, give evidence for each thing the goal asks for.';
 const usage = (reply) => (reply?.prompt_eval_count ?? 0) + (reply?.eval_count ?? 0);
+
+// I1 (B5): what a tool call is doing, in plain words, for the chat ("Writing qr_maker.py", "Running python").
+const PLACES = { desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' };
+const WRAPPERS = new Set(['sudo', 'env', 'nohup', 'time', 'exec', 'command']);
+const SETUP = new Set(['cd', 'pushd', 'popd', 'export', 'set', 'source', '.', 'true']);
+const baseName = (p) => String(p ?? '').split(/[\\/]+/).filter(Boolean).pop() ?? '';
+const short = (text, max = 60) => (text.length <= max ? text : `${text.slice(0, max - 3)}...`);
+
+// The program a shell command starts: its first word, past "cd dir &&", VAR=value and sudo/env/nohup/time.
+export function commandWord(command) {
+  for (const part of String(command ?? '').split(/&&|\|\||[;|\n]/)) {
+    const words = part.trim().split(/\s+/).filter(Boolean);
+    let i = 0;
+    while (i < words.length && (WRAPPERS.has(words[i]) || words[i].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))) i += 1;
+    const word = baseName((words[i] ?? '').replace(/^["']+|["']+$/g, ''));
+    if (word && !SETUP.has(word)) return short(word, 40);
+  }
+  return '';
+}
+
+export function toolPhase(name, args) {
+  const a = args ?? {};
+  const file = short(baseName(a.path));
+  switch (name) {
+    case 'write_file':
+    case 'apply_patch': return file ? `Writing ${file}` : 'Writing a file';
+    case 'run_shell': {
+      const word = commandWord(a.command);
+      return word ? `Running ${word}` : 'Running a command';
+    }
+    case 'save_to': { // I1: a copy of a job's file to one of his three folders (args { path, place, name? })
+      const what = short(baseName(a.name)) || file || 'the file';
+      const place = PLACES[String(a.place ?? '').trim().toLowerCase()];
+      return place ? `Saving ${what} to your ${place}` : `Saving ${what}`;
+    }
+    case 'open_app': return `Opening ${short(String(a.name ?? '').trim()) || 'an app'}`;
+    case 'screenshot': return 'Looking at the screen';
+    case 'read_file': return file ? `Reading ${file}` : 'Reading a file';
+    case 'list_dir': return 'Looking through the files';
+    case 'grep':
+    case 'search_workspace': return 'Searching the files';
+    case 'open_path': return /^https?:/i.test(String(a.target ?? '')) ? 'Opening a web page' : `Opening ${short(baseName(a.target)) || 'a file'}`;
+    case 'clipboard_read': return 'Reading the clipboard';
+    case 'clipboard_write': return 'Copying to the clipboard';
+    case 'list_windows': return 'Looking at the open windows';
+    case 'memory_search': return 'Checking what I remember';
+    case 'memory_remember': return 'Noting something to remember';
+    default: return String(name).startsWith('browser_') ? 'Using the web browser' : 'Working';
+  }
+}
 
 // Only the fields Ollama needs, so the assistant message is sent back as it was received (book 8.1.4).
 const assistantMessage = (m) => ({
@@ -62,9 +116,9 @@ async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, ste
   return [messages[0], { role: 'user', content: `Progress so far: ${reply.message?.content ?? ''}` }, ...messages.slice(-8)];
 }
 
-// run: { id, goal, workspace, mode, seed }. deps: { llm, registry, trace, budget, signal, profile, now, gate, sandbox, verify }.
+// run: { id, goal, workspace, mode, seed, planFirst? }. deps: { llm, registry, trace, budget, signal, profile, now, gate, sandbox, verify }.
 // trace: status(s), plan(plan, reply), model(step, reply, extra), tool(step, toolCallId, call, outcome, decision),
-// reflect(step, check), final(status, details) (may be async). gate({ step, toolCallId, call }) -> { allowed, decision,
+// reflect(step, check), phase(text) (optional), final(status, details) (may be async). gate({ step, toolCallId, call }) -> { allowed, decision,
 // result?, executed?(outcome, ms) } (P3.6; without it every call runs). verify({ step, changed, signal }) -> { passed,
 // checks, note } (P3.8; without it nothing is checked). Returns the final status.
 export async function runAgent(run, deps) {
@@ -89,18 +143,23 @@ export async function runAgent(run, deps) {
   };
 
   try {
-    trace.status('planning');
-    let planned;
-    try {
-      planned = await makePlan(llm, { goal: run.goal, workspace: run.workspace, seed: run.seed, signal });
-    } catch (err) {
-      if (err?.status || signal?.aborted) throw err; // Ollama errors and cancel are handled below
-      return end('format_failure', { error: `planning: ${err.message}` });
+    // I1 (MASTER I 3.3): a small job skips the separate planning call; the goal is the plan.
+    let plan = null;
+    if (run.planFirst !== false) {
+      trace.status('planning');
+      trace.phase?.('Thinking');
+      let planned;
+      try {
+        planned = await makePlan(llm, { goal: run.goal, workspace: run.workspace, seed: run.seed, signal });
+      } catch (err) {
+        if (err?.status || signal?.aborted) throw err; // Ollama errors and cancel are handled below
+        return end('format_failure', { error: `planning: ${err.message}` });
+      }
+      plan = planned.plan;
+      tokens += usage(planned.reply);
+      trace.plan(plan, planned.reply);
+      if (signal?.aborted) return end('cancelled');
     }
-    const { plan, reply: planReply } = planned;
-    tokens += usage(planReply);
-    trace.plan(plan, planReply);
-    if (signal?.aborted) return end('cancelled');
 
     const system = agentPrompt('run_system.md', {
       assistantName: deps.profile?.assistantName || 'Jarvis',
@@ -114,7 +173,7 @@ export async function runAgent(run, deps) {
       // P4.2: lessons you confirmed from earlier runs, as user-role data (never system authority).
       ...(deps.lessons ? [{ role: 'user', content: deps.lessons }] : []),
       { role: 'user', content: run.goal },
-      { role: 'user', content: `Plan accepted:\n${JSON.stringify(plan)}` },
+      { role: 'user', content: plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN },
     ];
     const tools = registry.schemas(run.mode);
     const resultIds = new Set();
@@ -125,6 +184,7 @@ export async function runAgent(run, deps) {
     for (let step = 1; step <= budget.maxSteps; step += 1) {
       if (signal?.aborted) return end('cancelled');
       if (Date.now() > deadline) return end('time_cap');
+      trace.phase?.('Thinking');
       messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, signal, trace, step });
 
       let reply = await llm.chat({ messages, tools, seed: run.seed + step, signal });
@@ -176,6 +236,7 @@ export async function runAgent(run, deps) {
       const pictures = []; // P5.6: images returned by this step's tools
       // -> a reason to stop the run, or null.
       const verifyStep = async () => {
+        trace.phase?.('Checking the work');
         const check = await deps.verify({ step, changed: [...touched], signal });
         const change = createHash('sha1').update(changes.join('\n')).digest('hex');
         touched.clear();
@@ -239,6 +300,7 @@ export async function runAgent(run, deps) {
         if (signal?.aborted) return end('cancelled');
         let outcome;
         if (gate.allowed) {
+          trace.phase?.(toolPhase(call.name, call.args));
           const started = Date.now();
           outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal, sandbox: deps.sandbox, runId: run.id });
           gate.executed?.(outcome, Date.now() - started);

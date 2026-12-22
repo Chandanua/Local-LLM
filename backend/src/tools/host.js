@@ -2,6 +2,7 @@
 // fixed PowerShell templates). Policy (backend/policy.json): list_windows, media_key and notify are allowed; open_path, open_app, clipboard_read,
 // clipboard_write and screenshot ask. A screenshot returns its picture in `images` (base64): the agent loop takes it out of the result before
 // the result is stored or shown, and attaches it to the next message as an image for the model.
+// MASTER I, I1 B3: open_app takes any installed app's name (the Start menu list), and its result says whether the window really came.
 import { z } from 'zod';
 import { defineTool, errorResult } from './registry.js';
 import { CLIPBOARD_MAX, HostError, MEDIA_KEYS, NOTIFY_MAX, SCREEN_MAX_WIDTH } from '../sandbox/host.js';
@@ -10,7 +11,8 @@ const wrap = (fn) => async (args, ctx) => {
   try {
     return await fn(args, ctx);
   } catch (err) {
-    if (err instanceof HostError) return errorResult(err.code, err.message);
+    // (NOT_FOUND / AMBIGUOUS of open_app: the names to offer, without their Windows ids)
+    if (err instanceof HostError) return errorResult(err.code, err.message, Array.isArray(err.candidates) ? { candidates: err.candidates.map((c) => c.name) } : {});
     throw err;
   }
 };
@@ -19,6 +21,8 @@ const short = (v, n) => (String(v).length > n ? `${String(v).slice(0, n)}...` : 
 
 export function createHostTools(host) {
   const names = host.appNames();
+  const appsOn = typeof host.canOpenApps === 'function' ? host.canOpenApps() : names.length > 0;
+  const resolveApp = async (name) => (host.resolveApp ? host.resolveApp(name) : { source: 'list', ...host.checkApp(name) });
   const tools = [
     defineTool({
       name: 'open_path',
@@ -34,14 +38,18 @@ export function createHostTools(host) {
       },
       execute: wrap(({ target }, ctx) => host.openPath({ target }, opts(ctx))),
     }),
-    ...(names.length ? [defineTool({
+    ...(appsOn ? [defineTool({
       name: 'open_app',
-      description: `Start an app from the allowed list: ${names.join(', ')}. It is started with no arguments.`,
-      inputSchema: z.object({ name: z.string().min(1).max(40).describe(`One of: ${names.join(', ')}`) }).strict(),
+      description: 'Open an installed app by its name, e.g. WhatsApp, Calculator. Tells you if the window really opened.',
+      inputSchema: z.object({ name: z.string().min(1).max(80).describe('The app name as the user said it, e.g. WhatsApp') }).strict(),
       readOnly: false, risk: 'medium',
-      precheck: wrap(async ({ name }) => { host.checkApp(name); return null; }),
+      // a name that fits no app, or two, comes back before anyone is asked
+      precheck: wrap(async ({ name }) => { await resolveApp(name); return null; }),
       preview: async ({ name }) => {
-        try { const a = host.checkApp(name); return `Start the app ${a.name}:\n${a.exe}`; } catch (err) { return `open_app ${short(name, 60)} (refused: ${err.message})`; }
+        try {
+          const a = await resolveApp(name);
+          return a.source === 'start' ? `Open the app ${a.name} (from the Start menu).` : `Open the app ${a.name}:\n${a.exe}`;
+        } catch (err) { return `open_app ${short(name, 60)} (refused: ${err.message})`; }
       },
       execute: wrap(({ name }, ctx) => host.openApp({ name }, opts(ctx))),
     })] : []),

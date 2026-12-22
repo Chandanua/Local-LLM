@@ -1,0 +1,138 @@
+// MASTER I 3.2 "No result, no claim", version 1: compares what a reply says was done (claims.js) with what really happened, and swaps
+// every unproven sentence for one honest sentence. Pure: the caller looks at the world (files that exist and are not empty, windows
+// that were seen, jobs that were made) and passes the result as `proofs`:
+//   { opened: [app names], files: [names or paths], scheduled: n, remembered: bool, sent: bool, installed: [names], downloaded: [names or
+//     paths], deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
+import { findClaims, sentenceSpans } from './claims.js';
+
+export const HONEST = Object.freeze({
+  open: 'I have not opened it.',
+  file: 'I have not made that file.',
+  schedule: 'Nothing is scheduled yet.',
+  memory: 'I have not saved that.',
+  send: 'Nothing was sent.',
+  install: 'Nothing was installed.',
+  download: 'Nothing was downloaded.',
+  delete: 'I have not changed any files.',
+  rename: 'I have not changed any files.',
+  change: 'I have not changed any files.',
+  merge: 'I have not changed any files.',
+  look: 'I have not looked at your screen.',
+  done: 'It is not done yet.',
+});
+
+const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
+const base = (p) => p.split(/[\\/]/).pop().trim().toLowerCase();
+const plain = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+// Every file the claim names must be there; a claim that names none needs any file.
+function filesProven(names, ...proofLists) {
+  const have = proofLists.flatMap(list).map(base);
+  return names.length ? names.every((n) => have.includes(n)) : have.length > 0;
+}
+
+// The thing an "opened"/"installed" sentence names, as far as plain words show it: capitalised words, or "the X package".
+const OPENED_NAME = /\b(?:opened|launched|started|opening|launching|starting|(?:brought|pulled|fired) up)\s+(?:up\s+)?(?:the\s+|your\s+)?((?:[A-Z][\w.+-]*|\d+)(?:\s+(?:[A-Z][\w.+-]*|\d+))*)/;
+const STATE_NAME = /((?:[A-Z][\w.+-]*)(?:\s+(?:[A-Z][\w.+-]*|\d+))*)\s+(?:is|are|has been|was)\s+(?:now\s+|already\s+|just\s+|successfully\s+)*(?:open|opened|launched|started|up and running)\b/;
+const NOT_A_NAME = /^(?:it|this|that|they|everything|your|the|ok|okay|sure|done|great|yes|now)$/i;
+const openedName = (sentence) => {
+  const name = (OPENED_NAME.exec(sentence) ?? STATE_NAME.exec(sentence))?.[1];
+  return name && !NOT_A_NAME.test(name) ? plain(name) : null;
+};
+function openProven(claim, proofs) {
+  const opened = list(proofs.opened).map(plain).filter(Boolean);
+  // "opened report.xlsx": the caller lists opened files by name too
+  if (claim.names?.length) return claim.names.every((n) => opened.includes(plain(n)) || list(proofs.opened).some((o) => base(o) === n));
+  const said = openedName(claim.sentence);
+  if (!said) return opened.length > 0;
+  return opened.some((o) => o.includes(said) || said.includes(o));
+}
+
+const PACKAGE = /\b(?:the\s+)?[`"']?([\w.-]+)[`"']?\s+(?:package|library|module|app|program)\b(?!s)/i;
+function installProven(claim, proofs) {
+  const installed = list(proofs.installed).map(plain);
+  const named = PACKAGE.exec(claim.sentence)?.[1];
+  if (!named || /^(?:the|a|an|that|this|needed|required|right|missing|installed)$/i.test(named)) return installed.length > 0;
+  return installed.includes(plain(named));
+}
+
+const count = (n) => Number(n) > 0;
+
+function proven(claim, proofs) {
+  const names = claim.names ?? [];
+  switch (claim.kind) {
+    case 'open': return openProven(claim, proofs);
+    case 'file': return filesProven(names, proofs.files, proofs.changed, proofs.downloaded);
+    case 'merge': return filesProven(names, proofs.merged, proofs.files);
+    case 'change': return filesProven(names, proofs.changed);
+    case 'download': return filesProven(names, proofs.downloaded);
+    case 'install': return installProven(claim, proofs);
+    case 'schedule': return count(proofs.scheduled);
+    case 'delete': return count(proofs.deleted);
+    case 'rename': return count(proofs.renamed);
+    case 'memory': return proofs.remembered === true;
+    case 'send': return proofs.sent === true;
+    case 'look': return proofs.looked === true;
+    default: return false;
+  }
+}
+
+// -> { ok, claims: [{ kind, verb, sentence, start, end, names, proven }] }
+export function checkReply(text, proofs = {}) {
+  const p = proofs ?? {};
+  const claims = findClaims(text).map((c) => ({ ...c, proven: c.kind === 'done' ? false : proven(c, p) }));
+  // "Done!" alone needs proofs.done. When the caller does not say, it stands only on other claims that are all proven.
+  const others = claims.filter((c) => c.kind !== 'done');
+  const done = p.done === undefined ? others.length > 0 && others.every((c) => c.proven) : p.done === true;
+  for (const c of claims) if (c.kind === 'done') c.proven = done;
+  return { ok: claims.every((c) => c.proven), claims };
+}
+
+const honestFor = (claim) => (claim.kind === 'install' && /\buninstalled\b/i.test(claim.sentence) ? 'Nothing was uninstalled.' : HONEST[claim.kind] ?? HONEST.done);
+
+// The same text with each unproven sentence replaced; a repeat of an honest sentence is dropped, with its empty list line.
+export function honestText(text, claims = []) {
+  const src = String(text ?? '');
+  const bad = claims.filter((c) => c.proven === false);
+  if (!bad.length) return src;
+  let spans = null;
+  const edits = new Map(); // start -> { start, end, lines: Set }
+  for (const c of bad) {
+    let { start, end } = c;
+    if (!Number.isInteger(start) || !Number.isInteger(end)) {
+      spans ??= sentenceSpans(src);
+      const hit = spans.find((s) => s.text === c.sentence);
+      start = hit ? hit.start : src.indexOf(c.sentence);
+      end = hit ? hit.end : start + c.sentence.length;
+      if (start < 0) continue;
+    }
+    if (!edits.has(start)) edits.set(start, { start, end, lines: new Set() });
+    edits.get(start).lines.add(honestFor(c));
+  }
+  const said = new Set();
+  let out = '';
+  let pos = 0;
+  for (const e of [...edits.values()].sort((a, b) => a.start - b.start)) {
+    if (e.start < pos) continue;
+    const fresh = [...e.lines].filter((l) => !said.has(l));
+    fresh.forEach((l) => said.add(l));
+    out += src.slice(pos, e.start);
+    pos = e.end;
+    if (fresh.length) {
+      out += fresh.join(' ');
+      continue;
+    }
+    // nothing new to say: take the gap away too
+    const lineStart = out.lastIndexOf('\n') + 1;
+    const rest = /^[^\S\n]*(?=\n|$)/.exec(src.slice(pos));
+    if (rest && /^\s*(?:(?:[-*+•]|\d{1,3}[.)]|#{1,6}|\[[ xX]\])\s*)*$/.test(out.slice(lineStart))) {
+      // the whole line was this sentence
+      out = out.slice(0, lineStart);
+      pos += rest[0].length;
+      if (src[pos] === '\n') pos += 1;
+      else out = out.replace(/\r?\n$/, '');
+    } else if (rest) out = out.replace(/[^\S\n]+$/, '');
+    else pos += /^[^\S\n]*/.exec(src.slice(pos))[0].length;
+  }
+  return out + src.slice(pos);
+}

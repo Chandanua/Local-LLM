@@ -1,0 +1,277 @@
+// I1 (MASTER I, B2): save_to hands a finished file to the owner: a copy from the job's work folder to his real Desktop,
+// Documents or Downloads (sandbox/known-folders.js), always as a NEW file. Nothing there is ever replaced ("name (2).ext"
+// up to (99)), a link there is never followed, and the source must be a plain file (no link or junction) of 1 byte to 200 MB.
+// Not fs.copyFile(COPYFILE_EXCL): on Windows it follows a dangling symlink or junction at the destination and creates the
+// file at its target (measured 22 Dec), and it opens the source again by path. So every name is checked with lstat, made
+// with O_EXCL ('wx'), checked again before one byte is written, and filled from the source handle that was checked.
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { defineTool } from './registry.js';
+import { ToolError, relativeTo } from './workspace.js';
+import { PLACES, isFullPath } from '../sandbox/known-folders.js';
+
+const fsp = fs.promises; // looked up on every call, so a test can stage a race by replacing fs.promises.open
+
+export const MAX_SAVE_BYTES = 200 * 1024 * 1024;
+export const MAX_NAME_CHARS = 120;
+export const MAX_COPY_NUMBER = 99;
+// Files Windows Explorer acts on by itself, only because they are in a folder it shows (an icon read from a network path
+// gives away his Windows sign-in, a folder's settings change): never saved there by Jarvis.
+export const SHELL_FILE_TYPES = Object.freeze(['.lnk', '.url', '.website', '.scf', '.library-ms', '.searchconnector-ms', '.settingcontent-ms', '.theme', '.themepack', '.deskthemepack', 'desktop.ini', 'autorun.inf']);
+
+const LABELS = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
+const LIMIT = BigInt(MAX_SAVE_BYTES);
+const FORBIDDEN = /[<>:"/\\|?*]/g;
+// Control characters, and the invisible direction marks that make "txt.exe" look like "exe.txt".
+const INVISIBLE = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00B9\u00B2\u00B3]|lpt[0-9\u00B9\u00B2\u00B3])$/i;
+const EXTENSION = /^\.[^.\s]{1,20}$/u;
+
+const trimEnd = (s) => s.replace(/[ .]+$/, '');
+// ".py" in "qr maker.py"; '' for ".bashrc", "notes" or "v2. final draft".
+const extOf = (name) => { const e = path.extname(name); return EXTENSION.test(e) ? e : ''; };
+const numbered = (name, n) => { const e = extOf(name); return `${name.slice(0, name.length - e.length)} (${n})${e}`; };
+function* candidates(name) {
+  yield name;
+  for (let n = 2; n <= MAX_COPY_NUMBER; n += 1) yield numbered(name, n);
+}
+const megabytes = (n) => (Number(n) / 1048576).toFixed(1);
+const sizeText = (n) => {
+  const b = Number(n);
+  if (b < 1024) return `${b} byte${b === 1 ? '' : 's'}`;
+  return b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${megabytes(b)} MB`;
+};
+
+// A name Windows takes exactly as it is, or '' when nothing usable is left: the last part of a path only, no control
+// characters or <>:"/\|?*, no leading space, no trailing dot or space, at most 120 characters (the extension kept), and
+// never a device name (CON, NUL, COM1, LPT1 ... with any extension gets a "_" in front).
+export function sanitizeFileName(raw) {
+  let name = path.win32.basename(String(raw ?? '')).replace(INVISIBLE, '').replace(FORBIDDEN, '');
+  name = trimEnd(name.replace(/^ +/, ''));
+  if (!name) return '';
+  if ([...name].length > MAX_NAME_CHARS) {
+    const ext = extOf(name);
+    const stem = [...name.slice(0, name.length - ext.length)].slice(0, MAX_NAME_CHARS - ext.length).join('');
+    name = `${trimEnd(stem)}${ext}`;
+  }
+  if (RESERVED.test(name.split('.')[0].replace(/ +$/, ''))) name = `_${name}`;
+  return name;
+}
+
+// The name to save under: the wanted one (it gets the source's extension when it has none), else the source's own.
+function pickName(wanted, srcPath) {
+  const own = sanitizeFileName(path.basename(String(srcPath))) || 'file';
+  let name = sanitizeFileName(wanted);
+  if (!name) name = own;
+  else if (!extOf(name) && extOf(own)) name = sanitizeFileName(`${name}${extOf(own)}`);
+  const lower = name.toLowerCase();
+  if (SHELL_FILE_TYPES.some((t) => (t.startsWith('.') ? lower.endsWith(t) : lower === t))) {
+    throw new ToolError('BLOCKED_TYPE', `${name}: Windows acts on this kind of file by itself, so it is never saved there; save it as another type, for example .txt`);
+  }
+  return name;
+}
+
+const checkSize = (size, label) => {
+  if (size > LIMIT) throw new ToolError('TOO_BIG', `${label} is ${megabytes(size)} MB; at most ${MAX_SAVE_BYTES / 1048576} MB can be saved`);
+  if (size === 0n) throw new ToolError('EMPTY', `${label} is empty (0 bytes); write its content first`);
+};
+
+// lstat of the source: a plain file (not a link, junction or folder) of 1 byte to 200 MB. -> its BigIntStats.
+async function inspectSource(srcPath, label) {
+  let st;
+  try {
+    st = await fsp.lstat(srcPath, { bigint: true });
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') throw new ToolError('NOT_FOUND', `${label} does not exist`);
+    throw new ToolError('NOT_A_FILE', `${label} cannot be read as a plain file (${err.code ?? err.message})`);
+  }
+  if (st.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${label} is a link, not a file; only plain files are saved`);
+  if (st.isDirectory()) throw new ToolError('NOT_A_FILE', `${label} is a folder; save its files one by one, or zip it first`);
+  if (!st.isFile()) throw new ToolError('NOT_A_FILE', `${label} is not a plain file`);
+  checkSize(st.size, label);
+  return st;
+}
+
+async function checkFolder(dir) {
+  const st = isFullPath(dir) ? await fsp.stat(dir).catch(() => null) : null;
+  if (!st?.isDirectory()) throw new ToolError('NO_FOLDER', `the folder ${dir ?? '(none)'} does not exist`);
+  return path.resolve(dir);
+}
+
+// Anything at all under that name (a file, a folder, a link that points nowhere) means the name is taken.
+async function taken(p) {
+  try {
+    await fsp.lstat(p);
+    return true;
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+const allTaken = (name) => new ToolError('NAME_TAKEN', `${name} and ${numbered(name, 2)} up to ${numbered(name, MAX_COPY_NUMBER)} are all taken there; give another name`);
+
+async function freeName(dir, name) {
+  for (const candidate of candidates(name)) if (!(await taken(path.join(dir, candidate)))) return candidate;
+  throw allTaken(name);
+}
+
+// Makes the first free name as a new, empty file. -> { handle, path, name }.
+async function createNew(dir, name) {
+  for (const candidate of candidates(name)) {
+    const target = path.join(dir, candidate);
+    if (path.dirname(target) !== dir) throw new ToolError('NOT_SAVED', `"${candidate}" is not a plain file name`);
+    if (await taken(target)) continue;
+    let handle;
+    try {
+      handle = await fsp.open(target, 'wx');
+    } catch (err) {
+      if (err.code === 'EEXIST') continue;
+      throw err;
+    }
+    // Windows follows a link even when it makes a brand-new file (a dangling one sends the file to its target). So
+    // before one byte is written: the name must now be a plain file, the very one this handle has open.
+    let ok = false;
+    try {
+      const atName = await fsp.lstat(target, { bigint: true }).catch(() => null);
+      const mine = await handle.stat({ bigint: true });
+      ok = Boolean(atName?.isFile()) && atName.ino === mine.ino && atName.dev === mine.dev;
+    } finally {
+      if (!ok) await handle.close().catch(() => {});
+    }
+    if (!ok) throw new ToolError('NOT_SAVED', `something else appeared at ${candidate} while saving (a link?); nothing was written`);
+    return { handle, path: target, name: candidate };
+  }
+  throw allTaken(name);
+}
+
+async function copyInto(src, out, label) {
+  const buf = Buffer.allocUnsafe(1024 * 1024);
+  let total = 0;
+  for (;;) {
+    const { bytesRead } = await src.read(buf, 0, buf.length, total);
+    if (bytesRead === 0) return total;
+    total += bytesRead;
+    if (total > MAX_SAVE_BYTES) throw new ToolError('TOO_BIG', `${label} grew over ${MAX_SAVE_BYTES / 1048576} MB while it was being saved`);
+    let done = 0;
+    while (done < bytesRead) done += (await out.write(buf, done, bytesRead - done)).bytesWritten;
+  }
+}
+
+// Windows' "came from the internet" mark lives in a side stream that a copy of the bytes leaves behind. It is carried
+// over, so Windows still warns before the saved copy runs. Best effort: WSL folders and some drives have no such stream.
+async function copyInternetMark(src, dest) {
+  if (process.platform !== 'win32') return;
+  try {
+    const h = await fsp.open(`${src}:Zone.Identifier`, 'r');
+    let mark;
+    try {
+      const { bytesRead, buffer } = await h.read(Buffer.alloc(4096), 0, 4096, 0);
+      mark = buffer.subarray(0, bytesRead);
+    } finally {
+      await h.close();
+    }
+    if (mark.length) await fsp.writeFile(`${dest}:Zone.Identifier`, mark, { flag: 'wx' });
+  } catch {
+    // no mark, or the drive keeps none
+  }
+}
+
+// Copies srcPath into destDir as a NEW file and never replaces anything. -> { path, name, bytes }, with the real final
+// name. Throws ToolError: NOT_FOUND, NOT_A_FILE, TOO_BIG, EMPTY, NO_FOLDER, BLOCKED_TYPE, NAME_TAKEN or NOT_SAVED.
+// destDir is trusted to be a known folder: the save_to tool only ever passes one.
+export async function saveNewFile(srcPath, destDir, wantedName) {
+  const label = path.basename(String(srcPath));
+  const checked = await inspectSource(srcPath, label);
+  const dir = await checkFolder(destDir);
+  const name = pickName(wantedName, srcPath);
+  const src = await fsp.open(srcPath, 'r');
+  try {
+    // The very file lstat saw: a link or another file swapped in since then is refused.
+    const opened = await src.stat({ bigint: true });
+    if (!opened.isFile() || opened.ino !== checked.ino || opened.dev !== checked.dev) {
+      throw new ToolError('NOT_A_FILE', `${label} changed while it was being saved; try again`);
+    }
+    checkSize(opened.size, label);
+    const out = await createNew(dir, name);
+    let bytes;
+    try {
+      bytes = await copyInto(src, out.handle, label);
+      await out.handle.close();
+    } catch (err) {
+      await out.handle.close().catch(() => {});
+      await fsp.unlink(out.path).catch(() => {}); // only the half-written file this call made itself
+      throw err;
+    }
+    await copyInternetMark(srcPath, out.path);
+    return { path: out.path, name: out.name, bytes };
+  } finally {
+    await src.close().catch(() => {});
+  }
+}
+
+export function createDeliverTools({ knownFolders }) {
+  async function folderOf(place) {
+    const folders = await knownFolders.get();
+    const dir = folders?.[place] ?? null;
+    if (dir) return dir;
+    throw new ToolError('NO_FOLDER', folders
+      ? `your ${LABELS[place]} folder was not found on this PC, so nothing was saved`
+      : `Windows did not say where your ${LABELS[place]} is, so nothing was saved`);
+  }
+
+  // Everything a save needs, checked without writing: the file as given is not a link (the registry already followed
+  // it to its real place inside the work folder), the real file is plain and 1 byte to 200 MB, the place is known, and
+  // the name is allowed.
+  async function plan({ path: given, pathAbs, place, name }, { workspace }) {
+    const rel = relativeTo(workspace, pathAbs);
+    const asGiven = await fsp.lstat(path.resolve(fs.realpathSync.native(workspace), given)).catch(() => null);
+    if (asGiven?.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${given} is a link, not a file; only plain files are saved`);
+    const st = await inspectSource(pathAbs, rel);
+    const dir = await folderOf(place);
+    return { rel, bytes: st.size, dir, name: pickName(name, pathAbs) };
+  }
+
+  return [defineTool({
+    name: 'save_to',
+    description: "Save a finished file from your work folder to the owner's Desktop, Documents or Downloads as a new file. Nothing there is replaced: a taken name gets (2), (3) and so on, so tell the owner the name this returns.",
+    inputSchema: z.object({
+      path: z.string().min(1).describe('The finished file in your work folder, for example "qr_maker.py"'),
+      place: z.string().trim().toLowerCase().pipe(z.enum(PLACES)).describe('Where to save it: desktop, documents or downloads'),
+      name: z.preprocess((v) => (v === null ? undefined : v), z.string().optional()).describe("A file name to use there; leave it out to keep the file's own name"),
+    }),
+    pathArgs: ['path'],
+    readOnly: false,
+    risk: 'low',
+    precheck: async (args, ctx) => {
+      const p = await plan(args, ctx);
+      await freeName(p.dir, p.name);
+      return null;
+    },
+    // The card: one short question, then the details.
+    preview: async (args, ctx) => {
+      try {
+        const p = await plan(args, ctx);
+        const free = await freeName(p.dir, p.name);
+        return [
+          `Save ${free} (${sizeText(p.bytes)}) to your ${LABELS[args.place]}?`,
+          `From the work folder: ${p.rel}`,
+          `To: ${path.join(p.dir, free)}`,
+          free === p.name ? 'It is a new file; nothing there is replaced.' : `${p.name} is already there and stays as it is; nothing there is replaced.`,
+        ].join('\n');
+      } catch (err) {
+        return `save_to ${args.path} (refused: ${err.message})`;
+      }
+    },
+    execute: async (args, ctx) => {
+      const p = await plan(args, ctx);
+      const saved = await saveNewFile(args.pathAbs, p.dir, args.name);
+      return {
+        saved: true, place: args.place, name: saved.name, path: saved.path, bytes: saved.bytes,
+        ...(saved.name === p.name ? {} : { note: `${p.name} was already there and stays as it is, so this file is ${saved.name}.` }),
+        changedFiles: [], // the work folder did not change: the agent loop must not check or list this Desktop path as a work file
+      };
+    },
+  })];
+}

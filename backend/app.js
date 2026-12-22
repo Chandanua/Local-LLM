@@ -315,6 +315,8 @@ export function createApp(config, deps = {}) {
       distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
     }),
     cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),
+    // I1 (B5): a job without a project works in a new empty folder here, which the box sees as <AGENT_WS_LINUX>/jobs/...
+    jobsRoot: path.join(config.agentWsWindows, 'jobs'),
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     llmFor: () => createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS }),
@@ -1694,9 +1696,19 @@ export function createApp(config, deps = {}) {
     const mode = body.mode ?? 'plan';
     if (!['plan', 'act', 'auto'].includes(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be plan, act or auto');
     if (body.chatId != null && !isUuid(body.chatId)) return sendError(res, 400, 'BAD_REQUEST', 'chatId must be a chat id');
+    if (body.jobFolder !== undefined && typeof body.jobFolder !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'jobFolder must be true or false');
+    if (body.planFirst !== undefined && typeof body.planFirst !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'planFirst must be true or false');
+    const chatId = body.chatId ?? null;
+    const planFirst = body.planFirst !== false;
+    // I1 (B5): { jobFolder: true } or { workspace: null } = a job in a new empty folder that the backend makes (never a path from
+    // the request). A body without "workspace" (or with jobFolder: false) keeps the old meaning: the one folder of WORKSPACES.
+    if (body.jobFolder ?? (body.workspace === null)) {
+      if (body.workspace != null) return sendError(res, 400, 'BAD_REQUEST', 'send a workspace or jobFolder: true, not both');
+      return res.status(201).json(runs.start({ goal, workspace: null, mode, chatId, planFirst }));
+    }
     const ws = resolveWorkspace(body.workspace);
     if (ws.error) return sendError(res, ws.code === 'NO_WORKSPACE' ? 409 : 400, ws.code, ws.error);
-    return res.status(201).json(runs.start({ goal, workspace: ws.workspace, mode, chatId: body.chatId ?? null }));
+    return res.status(201).json(runs.start({ goal, workspace: ws.workspace, mode, chatId, planFirst }));
   });
 
   // --- P4.3 jobs (book 4.3.6): list, create, one job with its history, delete, pause, resume, run now.

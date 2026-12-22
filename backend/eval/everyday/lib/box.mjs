@@ -10,8 +10,8 @@ export const DISTRO = process.env.EXAM_WSL_DISTRO || 'LocalLLM-Agent';
 const PY_ENV = '/home/agent/.jarvis/py';
 
 // argv after `sh -c NONET nonet`: the command. $1.. are passed on untouched (never parsed by a shell).
-export const NONET = 'U=$(id -u); G=$(id -g); exec unshare -r -n sh -c \'ip link set lo up 2>/dev/null; U=$1; G=$2; shift 2; '
-  + 'exec unshare --user --map-user="$U" --map-group="$G" -- "$@"\' inner "$U" "$G" "$@"';
+export const NONET = 'U=$(/usr/bin/id -u); G=$(/usr/bin/id -g); exec /usr/bin/unshare -r -n /bin/sh -c \'/bin/ip link set lo up 2>/dev/null; U=$1; G=$2; shift 2; '
+  + 'exec /usr/bin/unshare --user --map-user="$U" --map-group="$G" -- "$@"\' inner "$U" "$G" "$@"';
 
 // -> { code, stdout, stderr, ms }. Never throws.
 export function boxRun(argv, { cwd = '/home/agent', input, timeoutSec = 120, env = {} } = {}) {
@@ -19,7 +19,7 @@ export function boxRun(argv, { cwd = '/home/agent', input, timeoutSec = 120, env
   const envArgs = [`HOME=/home/agent`, `PATH=${PY_ENV}/bin:/usr/local/bin:/usr/bin:/bin`, 'LANG=C.UTF-8', 'PYTHONDONTWRITEBYTECODE=1', 'MPLBACKEND=Agg',
     ...Object.entries(env).map(([k, v]) => `${k}=${v}`)];
   const args = ['-d', DISTRO, '--user', 'agent', '--cd', cwd, '--exec', 'env', '-i', ...envArgs,
-    'timeout', '-k', '5', `${timeoutSec}s`, 'sh', '-c', NONET, 'nonet', ...argv];
+    '/usr/bin/timeout', '-k', '5', `${timeoutSec}s`, '/bin/sh', '-c', NONET, 'nonet', ...argv];
   return new Promise((resolve) => {
     let child;
     try {

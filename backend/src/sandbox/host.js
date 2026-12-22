@@ -5,11 +5,15 @@
 //
 // What never runs here (book 8.5.3): arbitrary shell text from a model, Invoke-Expression, installs, anything that downloads and runs,
 // registry writes, scheduled tasks, services, mouse or keyboard automation. media_key sends one of six fixed media keys, nothing else.
+//
+// MASTER I, I1 B3: open_app opens any app of the Start menu list (start-apps.js: the name only chooses an entry; explorer.exe gets the
+// entry's AppID as its one argument), then the old allowlist. It says "opened" only after a window of the app was seen.
 import { execFile as nodeExecFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkWebUrl } from '../browser/web-address.js';
 import { blockedReason } from '../browser/blocked-sites.js';
+import { createStartApps, WINDOW_TIMEOUT_MS } from './start-apps.js';
 
 export const MEDIA_KEYS = Object.freeze({ play: 179, pause: 179, next: 176, previous: 177, volume_up: 175, volume_down: 174, mute: 173 }); // VK_MEDIA_PLAY_PAUSE (play and pause are the same toggle key), VK_MEDIA_NEXT_TRACK ...
 export const CLIPBOARD_MAX = 10000;
@@ -39,8 +43,14 @@ export const TEMPLATES = Object.freeze({
   ].join('\n'),
 });
 
+// candidates (open_app NOT_FOUND / AMBIGUOUS): [{ name, appId, score }], the apps to offer instead.
 export class HostError extends Error {
-  constructor(code, message) { super(message); this.name = 'HostError'; this.code = code; }
+  constructor(code, message, { candidates } = {}) {
+    super(message);
+    this.name = 'HostError';
+    this.code = code;
+    if (Array.isArray(candidates)) this.candidates = candidates;
+  }
 }
 
 const POWERSHELL = () => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -70,6 +80,15 @@ const within = (parent, child) => {
 const realOrNull = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
 const oneLine = (v, max) => [...String(v ?? '')].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('').replace(/\s+/g, ' ').trim().slice(0, max);
 const canonical = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// An error of the Start menu part (start-apps.js) as a HostError the tools understand; its own codes stay, anything else is HOST_FAILED.
+const START_CODES = new Set(['UNSUPPORTED_PLATFORM', 'HOST_FAILED', 'BAD_APP_ID', 'CANCELLED']);
+const startError = (err) => (err instanceof HostError ? err : new HostError(START_CODES.has(err?.code) ? err.code : 'HOST_FAILED', oneLine(err?.message ?? err, 300) || 'the app could not be started'));
+const noWindow = (name, seen) => {
+  const secs = Math.round(WINDOW_TIMEOUT_MS / 1000);
+  if (seen.error) return `${name} was started, but its window could not be checked (${oneLine(seen.error, 160)}), so it is not confirmed.`;
+  if (seen.already) return `${name} is already open, but its window did not come to the front within ${secs} seconds.`;
+  return `${name} was started, but no window of it appeared within ${secs} seconds (it may still be loading).`;
+};
 
 // The apps open_app may start: { 'Notepad': 'C:\\Windows\\System32\\notepad.exe', ... }. Every path must be absolute, end in .exe and not be a UNC path.
 export function parseAppAllowlist(text) {
@@ -98,9 +117,12 @@ export function defaultApps({ exists = fs.existsSync, env = process.env } = {}) 
   return apps;
 }
 
-export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = defaultRun, notify, ocr, platform = isWindows } = {}) {
+// startApps (I1 B3): the Start menu list (createStartApps). Left out, it is on when this host runs the real PowerShell and off when a test
+// passes its own run(), so no test opens a real app by accident; null turns it off.
+export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = defaultRun, notify, ocr, platform = isWindows, startApps } = {}) {
   const winOnly = () => { if (!platform()) throw new HostError('UNSUPPORTED_PLATFORM', 'Windows actions need Windows'); };
   const folders = openFolders.map((f) => realOrNull(f) ?? path.resolve(f));
+  const starts = startApps !== undefined ? startApps : run === defaultRun ? createStartApps({ platform }) : null;
 
   // ---- checks (pure of side effects; used by the tools' precheck and preview too)
   // -> { kind: 'url', href } | { kind: 'path', path } or throws HostError. A path must exist inside an allowed folder (symlinks and junctions
@@ -141,6 +163,29 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
     return { name: found, exe };
   }
 
+  // I1 B3: which app a name means. -> { source: 'start', name, app: { name, appId, score } } | { source: 'list', name, exe }, or throws
+  // NOT_FOUND / AMBIGUOUS (with candidates). An exact Start menu name first, then his own list (APP_ALLOWLIST) by its exact name, then the
+  // best Start menu guess. Without a Start menu list: the old list only, exactly as before.
+  async function resolveApp(name) {
+    const text = oneLine(name, 80);
+    if (!starts) return { source: 'list', ...checkApp(text) };
+    if (!text) throw new HostError('NOT_FOUND', 'Say which app to open.', { candidates: [] });
+    const listed = () => { try { return { source: 'list', ...checkApp(text) }; } catch { return null; } };
+    let apps;
+    try { apps = await starts.list(); } catch (err) { const own = listed(); if (own) return own; throw startError(err); }
+    let m = starts.match(text, apps);
+    if (m.kind === 'none') { // installed a minute ago? one fresher look (at most every 10 seconds)
+      try { m = starts.match(text, await starts.list({ maxAgeMs: 10_000 })); } catch { /* keep the first answer */ }
+    }
+    if (m.kind === 'one' && m.app.score >= 1) return { source: 'start', name: m.app.name, app: m.app };
+    const own = listed();
+    if (own) return own;
+    const names = m.candidates.map((c) => c.name).join(', ');
+    if (m.kind === 'one') return { source: 'start', name: m.app.name, app: m.app };
+    if (m.kind === 'two') throw new HostError('AMBIGUOUS', `More than one app fits "${text}": ${names}. Ask the user which one.`, { candidates: m.candidates });
+    throw new HostError('NOT_FOUND', `No installed app is called "${text}".${names ? ` Closest in the Start menu: ${names} (open one only if the user picks it).` : ''}`, { candidates: m.candidates });
+  }
+
   const checkMonitor = (monitor) => {
     if (monitor === undefined || monitor === null) return 0;
     if (!Number.isInteger(monitor) || monitor < 0 || monitor > 7) throw new HostError('BAD_MONITOR', 'monitor must be a number from 0 (the primary screen) to 7');
@@ -150,9 +195,11 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
   // ---- the actions
   return {
     appNames: () => Object.keys(apps),
+    canOpenApps: () => Boolean(starts) || Object.keys(apps).length > 0,
     openFolders: () => [...folders],
     checkTarget,
     checkApp,
+    resolveApp,
     checkMonitor,
     screenAvailable: () => Boolean(capture?.available()),
 
@@ -162,11 +209,30 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
       await run(TEMPLATES.open_path, { JARVIS_TARGET: t.kind === 'url' ? t.href : t.path }, opts);
       return { opened: t.kind === 'url' ? t.href : t.path, kind: t.kind };
     },
+    // -> { opened: true, name, title, ms, already? }, and only after a window of the app was seen (I1 B3). Errors: NOT_FOUND and AMBIGUOUS
+    // (with candidates), NO_WINDOW (started, but no window within 8 s). Without a Start menu list: the old list, { opened: true, name }.
     async openApp({ name }, opts) {
       winOnly();
-      const app = checkApp(name);
-      await run(TEMPLATES.open_app, { JARVIS_EXE: app.exe }, opts);
-      return { opened: app.name };
+      if (!starts) {
+        const app = checkApp(name);
+        await run(TEMPLATES.open_app, { JARVIS_EXE: app.exe }, opts);
+        return { opened: true, name: app.name };
+      }
+      if (!oneLine(name, 80)) throw new HostError('NOT_FOUND', 'Say which app to open.', { candidates: [] });
+      // the windows before the start, to know afterwards which one is new
+      const [target, before] = await Promise.all([resolveApp(name), starts.listWindows({ signal: opts?.signal }).catch(() => [])]);
+      try {
+        if (target.source === 'start') await starts.open(target.app);
+        else await run(TEMPLATES.open_app, { JARVIS_EXE: target.exe }, opts);
+      } catch (err) { throw startError(err); }
+      let seen;
+      try {
+        seen = await starts.waitForWindow({
+          name: target.name, before, timeoutMs: WINDOW_TIMEOUT_MS, process: target.exe ? path.win32.basename(target.exe).replace(/\.exe$/i, '') : undefined, signal: opts?.signal,
+        });
+      } catch (err) { throw startError(err); }
+      if (!seen?.ok) throw new HostError('NO_WINDOW', noWindow(target.name, seen ?? {}));
+      return { opened: true, name: target.name, title: seen.title, ms: seen.ms, ...(seen.already ? { already: true } : {}) };
     },
     async listWindows(opts) {
       winOnly();

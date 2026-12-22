@@ -1,6 +1,6 @@
 // P3.8 (book 8.5): every shell command of the agent runs inside WSL2 as the unprivileged "agent" user, with an
 // empty environment (env -i: no Windows PATH, no WSLENV), a Linux-side timeout that kills the whole process group,
-// and an output cap.
+// and an output cap. I1: and without network (NONET below), with the ready Python environment on PATH.
 // Deviation from the book, on purpose: the book used the owner's Ubuntu. On this laptop new home folders are mode
 // 0750 and the backend reaches WSL as the owner's Linux user, so it could not write a clone in /home/agent; and that
 // Ubuntu sees C:, D:, E: and can start Windows programs. tools/agent-sandbox/ makes a separate distro whose default
@@ -39,21 +39,44 @@ export function toLinuxPath(p, distro) {
 // /home/agent/x -> \\wsl.localhost\<distro>\home\agent\x (how Windows reaches a file inside the distro).
 export const toWslUnc = (linuxPath, distro) => `\\\\wsl.localhost\\${distro}${linuxPath.replace(/\//g, '\\')}`;
 
-export const baseEnv = (home) => [`HOME=${home}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'CI=1', 'NO_COLOR=1', 'TERM=dumb'];
+// I1 (MASTER I 3.4): python on PATH. The ready environment first (python, python3, the pip shim), then the agent's
+// own tools (uv), then the system. Both of the first two folders belong to the agent, so nothing that builds the jail
+// below is looked up on this PATH. A command with network (a backend helper) gets the system folders only: a
+// program the agent left in its own folders must never run with network.
+export const SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin';
+export const boxPath = (home) => `${home}/.jarvis/py/bin:${home}/.local/bin:${SYSTEM_PATH}`;
+
+export const baseEnv = (home, { network = false } = {}) => [`HOME=${home}`, `PATH=${network === true ? SYSTEM_PATH : boxPath(home)}`,
+  'LANG=C.UTF-8', 'CI=1', 'NO_COLOR=1', 'TERM=dumb', 'MPLBACKEND=Agg',
+  // no network in the jail: npx says so at once instead of trying the registry for 70 s
+  ...(network === true ? [] : ['npm_config_offline=true'])];
+
+// I1 (MASTER I 3.4): commands run without network. `sh -c NONET nonet <argv>` makes a new user + network namespace
+// (only a loopback, brought up), then a second user namespace that maps back to the agent's own uid/gid, so files
+// keep their owner and `id -u` stays 1000; <argv> runs there, passed through "$@" and never parsed by a shell. If a
+// namespace cannot be made, unshare fails and the command does not run (there is no fallback with network).
+// Proven first in eval/everyday/lib/box.mjs. Here every program is an absolute path: with bare names a `timeout`
+// planted in ~/.local/bin ran instead of the real one and reached PyPI (live check, 2026-12-22).
+export const NONET = 'U=$(/usr/bin/id -u); G=$(/usr/bin/id -g); exec /usr/bin/unshare -r -n /bin/sh -c \''
+  + '/bin/ip link set lo up 2>/dev/null; U=$1; G=$2; shift 2; '
+  + 'exec /usr/bin/unshare --user --map-user="$U" --map-group="$G" -- "$@"\' inner "$U" "$G" "$@"';
 
 // The wsl.exe argument vector (book 8.5.2). --exec passes it without a login shell; bash --noprofile --norc gives
 // the command a shell without anyone's configuration. extraEnv: { NAME: value } (values are argv, never parsed).
-export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, extraEnv = {} } = {}) {
+// The time limit comes first, so it covers the jail too. network: true (only the literal true) skips the jail; only
+// the backend's own helpers pass it (npm ci in clone.js), never a tool the model calls.
+export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, extraEnv = {}, network = false } = {}) {
   if (!distro || !user) throw new Error('wslArgs: distro and user are required');
   if (typeof command !== 'string' || !command.trim()) throw new Error('wslArgs: empty command');
   const homeDir = home ?? `/home/${user}`;
+  const open = network === true;
   const env = Object.entries(extraEnv).map(([k, v]) => {
     if (!ENV_NAME.test(k)) throw new Error(`bad environment variable name: ${k}`);
     return `${k}=${v}`;
   });
   const t = Math.max(1, Math.min(3600, Math.round(timeoutSec)));
-  return ['-d', distro, '--user', user, '--cd', cwd ?? homeDir, '--exec', 'env', '-i', ...baseEnv(homeDir), ...env,
-    'timeout', '-k', '5', `${t}s`, 'bash', '--noprofile', '--norc', '-c', command];
+  return ['-d', distro, '--user', user, '--cd', cwd ?? homeDir, '--exec', 'env', '-i', ...baseEnv(homeDir, { network: open }), ...env,
+    '/usr/bin/timeout', '-k', '5', `${t}s`, ...(open ? [] : ['/bin/sh', '-c', NONET, 'nonet']), '/bin/bash', '--noprofile', '--norc', '-c', command];
 }
 
 // 124 = the timeout fired, 137 = killed (SIGKILL after the grace period, or out of memory), 126/127 = not
