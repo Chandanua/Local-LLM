@@ -3,6 +3,7 @@
 export function createStreamStore() {
   const texts = new Map();
   const approvals = new Map(); // P5.6: a card that asks you something while the answer is being made ("Should I look at your screen?")
+  const phases = new Map(); // I1: what Jarvis really does now, { text, since } ("Writing qr_maker.py")
   const listeners = new Set();
   const emit = (key) => listeners.forEach((listener) => listener(key));
 
@@ -15,7 +16,17 @@ export function createStreamStore() {
       texts.set(key, (texts.get(key) ?? '') + piece);
       emit(key);
     },
+    // The server corrected the answer (a sentence that claimed something nobody did).
+    replace(key, text) {
+      texts.set(key, text);
+      emit(key);
+    },
     text: (key) => texts.get(key) ?? '',
+    phase: (key) => phases.get(key) ?? null,
+    setPhase(key, phase) {
+      if (phase) phases.set(key, phase); else phases.delete(key);
+      emit(key);
+    },
     approval: (key) => approvals.get(key) ?? null,
     setApproval(key, approval) {
       if (approval) approvals.set(key, approval); else approvals.delete(key);
@@ -24,6 +35,7 @@ export function createStreamStore() {
     clear(key) {
       texts.delete(key);
       approvals.delete(key);
+      phases.delete(key);
       emit(key);
     },
     subscribe(listener) {

@@ -1,0 +1,108 @@
+// MASTER I, phase I1: a wish in the chat that ends in a file ("Make a QR code maker in Python and put it on my Desktop.") becomes a job
+// in an empty folder of its own. Code starts it, passes its true phase on, looks at what is really there when it ends, and writes the
+// answer from that. The job's own summary is used only as far as it can be proven.
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkReply } from '../honesty/check.js';
+import { proofsOfRun } from '../honesty/proofs.js';
+import { saveNewFile } from '../tools/deliver.js';
+
+export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
+const MAX_AUTO_FILES = 5;
+const NOT_A_RESULT = /^(?:test[_-].*|.*[_.-]tests?\.\w+|\..*|requirements\.txt|.*\.(?:log|pyc|tmp))$/i;
+
+export const jobGoal = (message, place) => `${message.trim()}
+
+How to work here:
+- You are in a new, empty folder. Write the files with write_file and test them with run_shell. There is no internet in the box; python is ready with qrcode, pillow, openpyxl, python-docx, python-pptx, pypdf, reportlab, matplotlib and pandas.
+- A program must run on its own: it takes its input as arguments, and asks with input() when started without them. It writes its output next to itself.
+- Test it once for real (run it, see that the output file is there). Fix what fails. Do not write separate test files.
+- When it works, save each finished file with save_to, place "${place}". Do not save test output.
+- Then call finish with a summary of one or two short sentences for the owner: what it is and how to use it.`;
+
+const WHY = {
+  step_cap: 'it took more steps than I am allowed',
+  token_cap: 'it got too long for me',
+  time_cap: 'it took too long',
+  format_failure: 'my model kept giving answers I could not use',
+  no_tool_call: 'my model stopped working on it',
+  provider_error: 'my model did not answer',
+  sandbox_error: 'my work box did not start',
+  verify_failed: 'the checks kept failing',
+};
+
+const and = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export function savedLine(saved) {
+  const places = [...new Set(saved.map((s) => s.place))];
+  return places.map((p) => {
+    const names = saved.filter((s) => s.place === p).map((s) => s.name);
+    return `${and(names)} ${names.length > 1 ? 'are' : 'is'} on your ${PLACE_NAMES[p]}.`.replace(/ on your (Documents|Downloads)\./, ' in your $1.');
+  }).join(' ');
+}
+
+// The answer, written from what is really there. proofs: proofsOfRun(run); saved: the files that reached his folders.
+export function jobReply({ status: ended, final, proofs, saved }) {
+  const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
+  const summary = String(final.summary ?? '').trim();
+  const line = saved.length ? savedLine(saved) : '';
+  if (status === 'finished') {
+    if (!saved.length) {
+      const check = checkReply(summary, { ...proofs, done: false });
+      if (check.ok && !proofs.changed.length && summary) return summary;
+      return 'I worked on it, but no finished file came out, so nothing is saved. Tell me a bit more and I will try again.';
+    }
+    const check = checkReply(summary, { ...proofs, files: [...proofs.files, ...saved.map((s) => s.path)], saved, done: true });
+    if (!summary || !check.ok) return line;
+    return saved.every((s) => summary.includes(s.name)) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${summary}`;
+  }
+  if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
+  const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
+  const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
+  if (line) return `${line} But it is not fully checked. ${why}`;
+  return `${why}${own ? '' : ' Nothing was saved.'}`;
+}
+
+// The files of a finished job that never reached his folder, newest last: what a person would call the result.
+function resultFiles(workspace) {
+  if (!workspace) return [];
+  let entries;
+  try { entries = fs.readdirSync(workspace, { withFileTypes: true }); } catch { return []; }
+  const files = entries.filter((e) => e.isFile() && !NOT_A_RESULT.test(e.name)).map((e) => e.name);
+  const code = files.filter((n) => /\.(?:py|html?|js|bat|ps1|exe)$/i.test(n));
+  return (code.length ? code : files).slice(0, MAX_AUTO_FILES).map((n) => path.join(workspace, n));
+}
+
+export function createDoJob({ runs, knownFolders }) {
+  // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved'. -> { runId, status, reply, saved }
+  return async function doJob({ message, place, chatId = null, signal, onEvent = () => {} }) {
+    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false });
+    const { runId } = started;
+    const cancel = () => runs.cancel(runId);
+    if (signal?.aborted) cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      await new Promise((resolve) => { runs.subscribe(runId, (name, data) => onEvent(name, data), resolve, { phases: true }); });
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
+    const run = runs.get(runId);
+    const proofs = proofsOfRun(run);
+    const { final } = proofs;
+    const saved = [...proofs.saved];
+    // The job says it is finished but forgot to hand the file over: code does it (a new file, nothing is replaced).
+    if (run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && proofs.changed.length) {
+      const dir = (await knownFolders.get())?.[place];
+      if (dir) {
+        for (const file of resultFiles(final.workspace)) {
+          try {
+            const s = await saveNewFile(file, dir);
+            saved.push({ name: s.name, path: s.path, place });
+          } catch (err) {
+            console.warn(`[do-job ${runId}] ${path.basename(file)} was not saved: ${err.message}`);
+          }
+        }
+      }
+    }
+    return { runId, status: run.status, saved, reply: jobReply({ status: run.status, final, proofs, saved }) };
+  };
+}

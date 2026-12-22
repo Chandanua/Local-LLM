@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import ApprovalCard from './ApprovalCard.jsx';
 
-// The answer while it is being written. Tokens arrive in the stream store; this re-renders at most once per
+const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+// The answer while it is being written. While a job runs: its true phase with a running clock (MASTER I 3.3). Tokens arrive in the stream store; this re-renders at most once per
 // animation frame. The finished message is added to the chat by App.
 export default function StreamingBubble({ stream, streamKey, onGrow }) {
   const [text, setText] = useState(() => stream.text(streamKey));
   const [approval, setApproval] = useState(() => stream.approval?.(streamKey) ?? null);
+  const [phase, setPhase] = useState(() => stream.phase?.(streamKey) ?? null);
+  const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -14,6 +18,7 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
       frame = 0;
       setText(stream.text(streamKey));
       setApproval(stream.approval?.(streamKey) ?? null);
+      setPhase(stream.phase?.(streamKey) ?? null);
     };
     const unsubscribe = stream.subscribe((key) => {
       if (key === streamKey && !frame) frame = requestAnimationFrame(paint);
@@ -26,10 +31,10 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
   }, [stream, streamKey]);
 
   useEffect(() => {
-    if (!approval) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000); // the card counts down
+    if (!approval && !phase) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1000); // the card counts down, the job's clock runs
     return () => clearInterval(timer);
-  }, [approval]);
+  }, [approval, phase]);
 
   // Runs after the new text is on screen, so the parent can keep the end in view.
   useLayoutEffect(() => {
@@ -48,6 +53,12 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
         ) : text ? (
           <div data-testid="streaming-text" className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
             {text}
+          </div>
+        ) : phase ? (
+          <div data-testid="stream-phase" role="status" className="flex w-fit items-center gap-2 rounded-2xl border border-[#1f2933] bg-[#0a0e14] px-4 py-2.5 text-[13px] text-[#e5e7eb]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#22d3ee]" aria-hidden="true" />
+            <span>{phase.text}</span>
+            <span className="tabular-nums text-[#9ca3af]" aria-hidden="true">{clock(now - startedAt)}</span>
           </div>
         ) : (
           <div className="w-fit rounded-2xl border border-[#1f2933] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[13px] text-[#9ca3af] shadow-cyan">

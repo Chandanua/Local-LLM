@@ -66,6 +66,13 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
+import { createDeliverTools } from './src/tools/deliver.js';
+import { createKnownFolders } from './src/sandbox/known-folders.js';
+import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
+import { createDoJob } from './src/chat/do-job.js';
+import { asksBack, honestReply, mergeProofs } from './src/honesty/reply.js';
+import { proofsOfRun } from './src/honesty/proofs.js';
+import { openReply } from './src/chat/open-reply.js';
 import { isScreenQuestion, SCREEN_SYSTEM } from './src/screen/intent.js';
 import { gatherFacts } from './src/briefing/facts.js';
 import { createMonitors } from './src/briefing/monitors.js';
@@ -287,10 +294,12 @@ export function createApp(config, deps = {}) {
     notify: (n) => notify(n), // (defined below; called only later)
     ocr,
   }) : null);
+  // I1: his real Desktop, Documents and Downloads (asked from Windows once; tests set DESKTOP_DIR ...).
+  const knownFolders = deps.knownFolders ?? createKnownFolders();
   const registry = createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  }), ...createDeliverTools({ knownFolders }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -324,6 +333,12 @@ export function createApp(config, deps = {}) {
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
   });
+  const doJob = createDoJob({ runs, knownFolders });
+  // What earlier turns of this chat really did (the last 10 runs, and reminders that still wait).
+  const chatProofs = (chatId) => mergeProofs([
+    ...db.all('SELECT id FROM runs WHERE session_id = ? ORDER BY started_at DESC LIMIT 10', chatId).map((r) => proofsOfRun(runs.get(r.id))),
+    { scheduled: db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'reminder' AND status = 'queued'")?.n ?? 0 },
+  ]);
   const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
   function resetRag(chatId) {
@@ -1415,7 +1430,61 @@ export function createApp(config, deps = {}) {
       return undefined;
     }
 
-    // P5.6 card item 3: "what is on my screen?" asks once (a card in the chat, also spoken in voice mode), takes ONE picture of the primary screen through
+    // MASTER I 3.1 (I1): clear wishes are done by code, not talked about. Each answer is written from what really happened.
+    const answerByCode = async (model, work) => {
+      const sse = openSse(res);
+      sse.send('meta', { chatId, userMessageId: turn.messageId, model, mode: chatMode, sources: [], chat: turn.chat });
+      let out;
+      try {
+        out = await work({
+          phase: (text, since = new Date().toISOString()) => sse.send('phase', { text, since }),
+          onEvent: (event, data) => {
+            if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
+            else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
+            else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
+          },
+        });
+      } catch (err) {
+        if (!stopped.signal.aborted) logFailure(err);
+        out = { reply: `That did not work: ${String(err?.message ?? err).slice(0, 160)}` };
+      }
+      if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return; }
+      sse.send('token', { t: out.reply });
+      const saved = chatStore.addReply(chatId, turn.messageId, out.reply, { prompt_version: PROMPT_VERSION, mode: chatMode, ...(out.meta ?? {}) });
+      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(out.runId ? { runId: out.runId } : {}) });
+      if (speak && saved?.replyId) {
+        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
+        speaker.push(out.reply);
+        const speech = await speaker.finish();
+        chatStore.mergeMeta(chatId, saved.replyId, { speech });
+        sse.send('speech_done', speech);
+      }
+      sse.close();
+    };
+
+    const wantsApp = turn && registry.get('open_app') && host?.resolveApp ? parseOpenApp(message) : null;
+    // "start coding", "run a marathon": those verbs count only when an app has that name; "open X" always gets a clear answer
+    const isApp = wantsApp && (wantsApp.verb === 'open' || wantsApp.verb === 'launch' || await host.resolveApp(wantsApp.name).then(() => true, () => false));
+    if (isApp) {
+      await answerByCode('apps', async ({ phase, onEvent }) => {
+        phase(`Opening ${wantsApp.name}`);
+        const r = await runs.runTool({ goal: `Open ${wantsApp.name}`, name: 'open_app', args: { name: wantsApp.name }, chatId, signal: stopped.signal, asked: true, onEvent });
+        return { reply: openReply(wantsApp.name, r), runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
+      });
+      return undefined;
+    }
+
+    // "Make a QR code maker in Python and put it on my Desktop." A question about attached files or a workspace stays a chat answer (I3 joins them).
+    const wish = turn && !attached.length && !chatWorkspace ? parseDoRequest(message) : null;
+    if (wish) {
+      await answerByCode(AGENT_MODEL, async ({ onEvent }) => {
+        const r = await doJob({ message, place: wish.place, chatId, signal: stopped.signal, onEvent });
+        return { reply: r.reply, runId: r.runId, meta: { job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) } } };
+      });
+      return undefined;
+    }
+
+    // P5.6 card item 3, I1: "what is on my screen?" is itself the yes for one look (no card), takes ONE picture of the primary screen through
     // the same policy and audit as an agent's tool call, and lets the local model describe it. The picture is shown to the model and never stored.
     if (turn && registry.get('screenshot') && isScreenQuestion(message)) {
       const sse = openSse(res);
@@ -1425,8 +1494,9 @@ export function createApp(config, deps = {}) {
       try {
         // in a plain browser nobody can take the picture: say so at once, without a card
         if (host?.screenAvailable && !host.screenAvailable()) throw Object.assign(new Error('Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.'), { screenNote: true });
+        sse.send('phase', { text: 'Looking at the screen', since: new Date().toISOString() });
         const shot = await runs.runTool({
-          goal: `Look at the screen: ${message.slice(0, 200)}`, name: 'screenshot', args: {}, chatId, signal: stopped.signal,
+          goal: `Look at the screen: ${message.slice(0, 200)}`, name: 'screenshot', args: {}, chatId, signal: stopped.signal, asked: true,
           onEvent: (event, data) => {
             if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
@@ -1541,7 +1611,10 @@ export function createApp(config, deps = {}) {
     let reply = '';
     let ttftMs = null;
     // P5.2: with speak: true every finished sentence is synthesised in order and sent as an `audio` event. A failure ends the sound only.
+    // I1 (3.2): this answer has no hands, so a claim needs a proof from earlier work in this chat, and only when he asks about it.
+    const proofs = chatId && asksBack(message) ? chatProofs(chatId) : {};
     const speaker = speak ? createSpeaker({
+      fix: (sentence) => honestReply(sentence, proofs).text,
       tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal,
       send: (a) => sse.send('audio', a),
       onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }),
@@ -1611,6 +1684,13 @@ export function createApp(config, deps = {}) {
         if (final.done_reason === 'length') flags.cutOff = true;
         // A prompt this close to the window means Ollama may have cut the oldest part off.
         if (final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
+      }
+
+      const honest = honestReply(reply, proofs);
+      if (honest.changed) {
+        reply = honest.text;
+        flags.corrected = true;
+        sse.send('replace', { text: reply });
       }
 
       const usage = final ? usageOf(final, ttftMs) : null;

@@ -204,6 +204,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       } catch (err) {
         d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
       }
+      if (d.decision === 'ask' && run.asked === true) d = { ...d, decision: 'allow', resolvedBy: 'user', reason: 'he asked for this in his message' };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
       const auditArgs = redact({ ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) });
@@ -426,8 +427,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // P5.6: ONE tool call through the same gate as an agent's call (policy, approval card, audit row, run row), with no model deciding it.
     // Used for the chat question "what is on my screen?": the tool is the screenshot, the person is asked once, and the picture comes back
     // here (never stored). onEvent(name, data) gets the run's events (approval_request ...), so the chat can show the card.
+    // asked: true (I1): his own message asked for exactly this call, so there is no card; only code that read the message passes it, never a
+    // model or a request. A deny rule still wins, and the audit row says why it was allowed.
     // -> { runId, ok, decision, result, images }
-    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent }) {
+    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent, asked = false }) {
       const id = randomUUID();
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
         VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'running', ?)`, id, chatId, String(goal).slice(0, 4000), mode, model, promptVersion, policy.get().version, now());
@@ -439,7 +442,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       let released;
       const inFlight = new Promise((resolve) => { released = resolve; });
       toolRuns.add(inFlight);
-      const run = { id, goal, workspace: '', mode, seed: 0, startedAt: Date.now(), skipMemory: true };
+      const run = { id, goal, workspace: '', mode, seed: 0, startedAt: Date.now(), skipMemory: true, asked: asked === true };
       const trace = traceFor(run);
       const call = { name, args };
       try {

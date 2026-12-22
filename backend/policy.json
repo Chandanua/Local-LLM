@@ -19,6 +19,7 @@
     { "id": "allow-host-safe", "tools": ["list_windows", "media_key", "notify"], "decision": "allow" },
     { "id": "ask-host", "tools": ["open_path", "open_app", "clipboard_read", "clipboard_write", "screenshot"], "decision": "ask", "reason": "this reaches outside the workspace: your files, apps, clipboard or screen" }
   ],
+  "jobFolder": { "askBecomesAllowFor": ["run_shell", "save_to", "open_app"] },
   "defaults": { "unmatched": "ask", "approvalTimeoutSec": 300 },
   "modes": {
     "plan": { "exposeTools": ["read_file", "list_dir", "grep", "memory_search", "search_workspace", "finish"] },

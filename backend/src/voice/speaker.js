@@ -6,7 +6,7 @@ import { createSentenceChunker } from './sentences.js';
 // The voice-mode prompt (book 9.11) puts code after a line that says CODE:. That line and everything after it is shown, never spoken.
 const CODE_MARK = /(?:^|\n)[ \t]*CODE:/i;
 
-export function createSpeaker({ tts, voice, speed, send, onError = () => {}, signal, chunker = {}, now = Date.now }) {
+export function createSpeaker({ tts, voice, speed, send, onError = () => {}, signal, chunker = {}, now = Date.now, fix = (text) => text }) {
   let seq = 0;
   let chain = Promise.resolve();
   let cancelled = false;
@@ -16,8 +16,11 @@ export function createSpeaker({ tts, voice, speed, send, onError = () => {}, sig
   const st = { sentences: 0, audioMs: 0, synthMs: 0, firstSentenceAt: null, firstAudioAt: null, loadMs: null };
   const stopped = () => cancelled || failed || signal?.aborted === true;
 
-  const say = (text) => {
+  // fix (I1): the honesty check, sentence by sentence, before a word is spoken. '' = nothing to say.
+  const say = (raw) => {
     if (stopped()) return;
+    const text = fix(raw);
+    if (!text?.trim()) return;
     const n = ++seq;
     st.sentences += 1;
     st.firstSentenceAt ??= now();

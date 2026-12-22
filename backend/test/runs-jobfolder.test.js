@@ -20,7 +20,7 @@ import { STUB_PLAN, startStubOllama, toolCall } from './stubOllama.js';
 
 const RAW = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
 // The box command and the save go through without a card here (their real rules come with the policy part); open_app still asks.
-const POLICY = parsePolicy({ ...RAW, rules: [{ id: 'allow-test', tools: ['run_shell', 'save_to'], decision: 'allow' }, ...RAW.rules] });
+const POLICY = parsePolicy({ ...RAW, jobFolder: { askBecomesAllowFor: [] }, rules: [{ id: 'allow-test', tools: ['run_shell', 'save_to'], decision: 'allow' }, ...RAW.rules] });
 
 let base;
 let agentWs; // stands in for AGENT_WS_WINDOWS (E:\AgentWS): the one Windows folder the box sees

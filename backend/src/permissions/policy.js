@@ -36,6 +36,8 @@ const policyShape = z.object({
       maxMinutes: z.number().int().min(1).max(240),
     }).strict(),
   }).strict(),
+  // MASTER I, I1: a job in an empty folder of its own (no project) runs these without a card. A deny rule still wins.
+  jobFolder: z.object({ askBecomesAllowFor: z.array(z.string()).default([]) }).strict().default({ askBecomesAllowFor: [] }),
 }).strict().superRefine((p, ctx) => {
   const ids = p.rules.map((r) => r.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
@@ -74,6 +76,8 @@ export function globToRegex(glob) {
 }
 
 const AUTO_CAN_ALLOW = Object.freeze(['write_file', 'apply_patch']);
+// The box has no network and sees only E:\AgentWS; save_to only ever makes a new file; open_app only opens a Start menu entry.
+const JOB_CAN_ALLOW = Object.freeze(['run_shell', 'save_to', 'open_app']);
 
 // The web address a call is about: a browser tool's url, or the https:// target of open_path (P5.6).
 const addressesOf = (call) => [call.args?.url, typeof call.args?.target === 'string' && /^https?:\/\//i.test(call.args.target.trim()) ? call.args.target : undefined].filter((a) => a !== undefined);
@@ -127,7 +131,7 @@ export function deniedBefore(denials, call, located, owns = []) {
   });
 }
 
-// call: { name, args }. run: { workspace, mode, startedAt (ms) }. opts: { pathArgsOf(name), alwaysAsk(name), runRules, now (ms) }.
+// call: { name, args }. run: { workspace, mode, startedAt (ms), jobFolder? }. opts: { pathArgsOf(name), alwaysAsk(name), runRules, now (ms) }.
 // Returns { decision: 'allow'|'ask'|'deny', ruleId, reason, resolvedBy: 'policy'|'auto_mode'|'user'|null, located }.
 export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysAsk = () => false, runRules = [], now = Date.now(), blockedDomains = [] } = {}) {
   const verdict = (decision, ruleId, reason, resolvedBy = decision === 'ask' ? null : 'policy', located = []) => ({
@@ -164,6 +168,10 @@ export function decide(policy, call, run, { pathArgsOf = () => ['path'], alwaysA
   if (run.mode === 'auto' && AUTO_CAN_ALLOW.includes(call.name) && auto.askBecomesAllowFor.some((t) => nameMatches(t, call.name))
     && now - run.startedAt < auto.maxMinutes * 60000) {
     return verdict('allow', ruleId, 'auto mode', 'auto_mode', located);
+  }
+  if (run.mode === 'auto' && run.jobFolder === true && JOB_CAN_ALLOW.includes(call.name) && policy.jobFolder.askBecomesAllowFor.some((t) => nameMatches(t, call.name))
+    && now - run.startedAt < auto.maxMinutes * 60000) {
+    return verdict('allow', ruleId, 'a job in its own folder', 'auto_mode', located);
   }
   return verdict('ask', ruleId, reason, null, located);
 }

@@ -413,42 +413,38 @@ describe('"what is on my screen?"', () => {
     });
     afterAll(async () => { await app.locals.shutdown(); await stub.close(); vi.restoreAllMocks(); });
 
-    it('asks first (a card with a question), takes the picture only after Allow, and the model gets it as an image', async () => {
+    it('I1: his question is the yes for ONE look: no card, one picture, and the model gets it as an image', async () => {
       const chatId = await newChat();
-      const answered = as(request(app).post('/api/chat')).send({ chatId, message: 'what is on my screen?' }).then((r) => r);
-      const card = await pendingCard();
-      expect(card).toMatchObject({ tool: 'screenshot', question: 'Should I look at your screen?' });
-      expect(shots).toEqual([]); // nothing was captured while the card was open
-      expect((await as(request(app).post(`/api/runs/${card.runId}/approve`)).send({ approvalId: card.approvalId, decision: 'allow' })).status).toBe(200);
-      const res = await answered;
+      const res = await as(request(app).post('/api/chat')).send({ chatId, message: 'what is on my screen?' });
       const events = sseEvents(res.text);
-      expect(events.find((e) => e.event === 'approval').data).toMatchObject({ runId: card.runId, approvalId: card.approvalId, tool: 'screenshot', once: true, question: 'Should I look at your screen?' });
-      expect(events.some((e) => e.event === 'approval_done')).toBe(true);
+      expect(events.some((e) => e.event === 'approval')).toBe(false);
+      expect(events.find((e) => e.event === 'phase').data.text).toBe('Looking at the screen');
+      const runId = events.find((e) => e.event === 'done').data.screenRunId;
       expect(events.filter((e) => e.event === 'token').map((e) => e.data.t).join('')).toBe('stub reply');
       expect(shots).toHaveLength(1);
       const modelCall = stub.requests.filter((r) => r.path === '/api/chat').at(-1).body;
       expect(modelCall.messages.at(-1)).toMatchObject({ role: 'user', content: 'what is on my screen?', images: [jpg] });
       expect(modelCall.messages[0].content).toMatch(/screenshot of the user's own screen/);
       // the run and its decision are on record, the picture is not
-      const run = (await as(request(app).get(`/api/runs/${card.runId}`))).body;
+      const run = (await as(request(app).get(`/api/runs/${runId}`))).body;
       expect(run.status).toBe('finished');
       expect(JSON.stringify(run)).not.toContain(jpg);
-      const audit = (await as(request(app).get(`/api/runs/${card.runId}/audit`))).body;
+      const audit = (await as(request(app).get(`/api/runs/${runId}/audit`))).body;
       expect(JSON.stringify(audit)).toMatch(/screenshot/);
+      expect(JSON.stringify(audit)).toMatch(/he asked for this in his message/);
       const stored = JSON.stringify((await as(request(app).get(`/api/chats/${chatId}`))).body);
       expect(stored).toContain('stub reply');
       expect(stored).not.toContain(jpg);
     });
-    it('Deny: no picture is taken, the model is not called, and you are told', async () => {
-      const chatId = await newChat();
-      const before = { shots: shots.length, chats: stub.requests.filter((r) => r.path === '/api/chat').length };
-      const answered = as(request(app).post('/api/chat')).send({ chatId, message: "what's on my screen" }).then((r) => r);
+    it('a look that his message did not ask for (a tool call of its own) still asks first; Deny: no picture', async () => {
+      const before = shots.length;
+      const call = app.locals.runs.runTool({ goal: 'look', name: 'screenshot', args: {} });
       const card = await pendingCard();
+      expect(card).toMatchObject({ tool: 'screenshot', question: 'Should I look at your screen?' });
+      expect(shots).toHaveLength(before); // nothing was captured while the card was open
       await as(request(app).post(`/api/runs/${card.runId}/approve`)).send({ approvalId: card.approvalId, decision: 'deny' });
-      const events = sseEvents((await answered).text);
-      expect(events.filter((e) => e.event === 'token').map((e) => e.data.t).join('')).toBe('Okay, I did not look at your screen.');
-      expect(shots.length).toBe(before.shots);
-      expect(stub.requests.filter((r) => r.path === '/api/chat').length).toBe(before.chats);
+      expect(await call).toMatchObject({ ok: false, decision: 'rejected' });
+      expect(shots).toHaveLength(before);
     });
     it('a long message about something else is an ordinary chat message (no card, no picture)', async () => {
       const chatId = await newChat();

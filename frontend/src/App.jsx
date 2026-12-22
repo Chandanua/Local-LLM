@@ -364,6 +364,10 @@ function App() {
         onEvent: (name, data) => {
           if (name === 'token') {
             stream.append(key, data.t);
+          } else if (name === 'replace') {
+            stream.replace(key, data.text); // I1: a sentence claimed something that did not happen; the server corrected it
+          } else if (name === 'phase') {
+            stream.setPhase(key, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
             if (data.chat?.id) {

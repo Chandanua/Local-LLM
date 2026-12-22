@@ -2,7 +2,7 @@
 // every unproven sentence for one honest sentence. Pure: the caller looks at the world (files that exist and are not empty, windows
 // that were seen, jobs that were made) and passes the result as `proofs`:
 //   { opened: [app names], files: [names or paths], scheduled: n, remembered: bool, sent: bool, installed: [names], downloaded: [names or
-//     paths], deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
+//     paths], saved: [{ name, place }] (when given, "on your Desktop" needs a file saved there, not one in a work folder), deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
 import { findClaims, sentenceSpans } from './claims.js';
 
 export const HONEST = Object.freeze({
@@ -29,6 +29,13 @@ const plain = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\
 function filesProven(names, ...proofLists) {
   const have = proofLists.flatMap(list).map(base);
   return names.length ? names.every((n) => have.includes(n)) : have.length > 0;
+}
+
+const PLACE = /\b(?:on|to|in|into|onto|inside)\s+(?:your|the)\s+(desktop|documents|downloads)\b/i;
+function madeProven(claim, proofs) {
+  const place = PLACE.exec(claim.sentence)?.[1]?.toLowerCase();
+  if (place && Array.isArray(proofs.saved)) return filesProven(claim.names ?? [], proofs.saved.filter((s) => s.place === place).map((s) => s.name));
+  return filesProven(claim.names ?? [], proofs.files, proofs.changed, proofs.downloaded);
 }
 
 // The thing an "opened"/"installed" sentence names, as far as plain words show it: capitalised words, or "the X package".
@@ -62,7 +69,7 @@ function proven(claim, proofs) {
   const names = claim.names ?? [];
   switch (claim.kind) {
     case 'open': return openProven(claim, proofs);
-    case 'file': return filesProven(names, proofs.files, proofs.changed, proofs.downloaded);
+    case 'file': return madeProven(claim, proofs);
     case 'merge': return filesProven(names, proofs.merged, proofs.files);
     case 'change': return filesProven(names, proofs.changed);
     case 'download': return filesProven(names, proofs.downloaded);

@@ -68,6 +68,11 @@ function streamAnswer(json, entry, res) {
     line({ error: 'model exploded' });
     return res.end();
   }
+  if (last.includes('CLAIM')) { // I1: a reply that says it did something (nothing did)
+    line({ message: { content: 'Sure! I have opened WhatsApp ' }, done: false });
+    line({ message: { content: 'for you. Anything else?' }, ...FINAL });
+    return res.end();
+  }
   if (last.includes('SLOW')) {
     const timer = setInterval(() => line({ message: { content: 'tick ' }, done: false }), 20);
     res.on('close', () => { clearInterval(timer); entry.aborted = true; });
