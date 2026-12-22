@@ -57,10 +57,10 @@ describe('the nightly test', () => {
     const health = await play({ nemotron: { dead: true }, 'groq-120b': { riddle: '10' }, 'nemotron-vl': { blind: true }, glm: { noTool: true } })();
     expect(health.nemotron).toMatchObject({ alive: false, error: 'BUSY' });
     expect(health['groq-120b']).toMatchObject({ alive: true, tool: true, riddle: false, picture: null });
-    const on = { cloud: true, health };
-    expect(pickBrains({ kind: 'work' }, on)).toEqual(['gemini-flash', 'gemini-hydrogen', 'groq-120b', 'nemotron', 'local']);
+    const on = { mode: 'free', cloud: true, health };
+    expect(pickBrains({ kind: 'code', doing: true }, on)).toEqual(['gemini-flash', 'gemini-hydrogen', 'groq-120b', 'nemotron', 'local']);
     expect(pickBrains({ kind: 'talk' }, on)).toEqual(['groq-qwen', 'gemini-flash', 'groq-120b', 'nemotron', 'local']);
-    expect(pickBrains({ kind: 'work' }, { ...on, images: true })).toEqual(['gemini-flash', 'nemotron-vl', 'local']);
+    expect(pickBrains({ kind: 'code', doing: true }, { ...on, images: true })).toEqual(['gemini-flash', 'nemotron-vl', 'local']);
   });
   it('switched-off brains are not asked', async () => { expect(Object.keys(await play({})({ off: ['nemotron', 'glm'] }))).not.toContain('nemotron'); });
   it.each([['5', true], ['The ball is 5 rupees.', true], ['5.00', true], ['10', false], ['It is 10, not 5', false], ['55', false]])('riddle answer %j -> %s', async (riddle, right) => {

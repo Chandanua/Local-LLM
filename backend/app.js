@@ -53,11 +53,18 @@ import { createSandbox } from './src/sandbox/wsl.js';
 import { createClone } from './src/sandbox/clone.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { createOpenAiClient } from './src/brain/openai.js';
-import { BRAINS } from './src/brain/brains.js';
+import { createCloudAsk } from './src/brain/ask.js';
+import { BRAINS, isMode as isBrainMode, layerOf, LOCAL, MODES as BRAIN_MODES } from './src/brain/brains.js';
 import { createBrainCheck } from './src/brain/check.js';
+import { homeShare } from './src/brain/home.js';
+import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
-import { asksAboutHim, madeFromPrivate, sawPrivate } from './src/brain/private.js';
-import { createBrain } from './src/brain/socket.js';
+import { asksAboutHim, privateParts, sawPrivate, showsMemory } from './src/brain/private.js';
+import { resultsOf } from './src/brain/results.js';
+import { createScores, EXAM_SCORES } from './src/brain/scores.js';
+import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
+import { bare, createBrain } from './src/brain/socket.js';
+import { isThin, takesItBack } from './src/brain/thin.js';
 import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
@@ -280,19 +287,26 @@ export function createApp(config, deps = {}) {
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
   const AGENT_MODEL = config.agentModel;
-  // MASTER I 1B: the big brains, behind one socket. brain_cloud is his one yes (null = never asked, and then nothing leaves the laptop).
+  // MASTER I 1B: three layers of brains behind one socket, four modes (1B.2). brain_cloud is his one yes (null = never asked, and then nothing leaves
+  // the laptop); after a No every mode is Offline.
   const brainSetting = (key, fallback) => { try { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
-  const brainSettings = () => ({ cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}) });
+  const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}) });
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
   const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS });
   const ledger = createLedger({ store: db, brains: BRAINS });
+  // the score table: filled by the exam (scores.json), kept fresh by finished jobs, Undo and "no, I meant ..."
+  const scores = createScores({ store: db, seed: deps.brainScores ?? EXAM_SCORES, model: (id) => (id === LOCAL ? AGENT_MODEL : BRAINS.find((b) => b.id === id)?.model ?? id) });
+  const cloudAsk = createCloudAsk();
   const brainClient = createOpenAiClient({ baseUrl: `${config.omniUrl}/v1`, key: omniKey });
   const brain = createBrain({
     client: brainClient, onSent: (s) => { if (s.ref) ledger.sent(s); }, onUsed: ledger.used,
-    local: laptopBrain, settings: brainSettings, patience: deps.brainPatience,
+    local: laptopBrain, settings: brainSettings, patience: deps.brainPatience, scores,
+    spare: (b) => ledger.today().find((p) => p.provider === b.provider)?.left !== 0,
     owner: () => { const { name } = profileStore.get(); return { name: name === 'the user' ? [] : name }; },
     log: (m) => console.log(m),
   });
+  // he was never asked, and this job would go to a brain outside: time for the one card
+  const wouldAsk = (job) => brainSettings().cloud === null && Boolean(omniKey()) && brain.pick(job, { as: { cloud: true } })[0] !== LOCAL;
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
@@ -338,6 +352,7 @@ export function createApp(config, deps = {}) {
     // P4.2 (owner's idea): confirmed lessons go into every run; each finished run leaves an episode and a lesson.
     lessonsFor: (goal) => memoryService.lessonsFor(goal),
     onFinished: (info) => memoryService.recordRun(info),
+    onResult: ({ run, ...info }) => { for (const r of resultsOf({ ...info, runId: run.id, kind: run.kind })) scores.add(r); },
     policy,
     sandboxFor: (workspace, { alone = false } = {}) => createSandbox(workspace, {
       alone, // a job in its own folder sees no other job and no copy of his projects
@@ -349,7 +364,10 @@ export function createApp(config, deps = {}) {
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project
-    llmFor: (run) => (run?.jobFolder === true ? brain.forJob({ job: { kind: 'work' }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null }) : laptopBrain),
+    llmFor: (run, { tell, phase }) => (run?.jobFolder === true ? brain.forJob({
+      job: { kind: run.kind ?? 'code' }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
+      askHim: ({ signal }) => { if (!omniKey()) return false; tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
+    }) : laptopBrain),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
@@ -558,8 +576,8 @@ export function createApp(config, deps = {}) {
       briefing, monitors,
       checkBrains: async ({ signal }) => {
         ledger.tidy();
-        const { cloud, off } = brainSettings();
-        if (cloud !== true || !omniKey()) return { skipped: 'big brains are off' };
+        const { cloud, off, mode } = brainSettings();
+        if (cloud !== true || mode === 'offline' || !omniKey()) return { skipped: 'big brains are off' };
         const health = await createBrainCheck({ client: brainClient, brains: BRAINS, used: ledger.used })({ off, signal });
         setSetting('brain_health', health);
         return health;
@@ -978,16 +996,25 @@ export function createApp(config, deps = {}) {
     return res.json({ quietHours: out.quiet, held: held.count(), timezone: ownerZone() });
   });
   // --- MASTER I 1B.7: Settings, Brain. cloud: null = not asked yet, true/false = his answer.
-  const brainView = () => ({ cloud: brainSettings().cloud, ready: Boolean(omniKey()), brains: brain.status().map((b) => ({ ...b, health: brainSettings().health[b.id] ?? null })), laptop: AGENT_MODEL, today: ledger.today() });
+  // mode: what is in force (after a No only Offline is), modes: the four with their words, home: "done at home this week".
+  const modeInForce = () => { const { mode, cloud } = brainSettings(); return cloud === false ? 'offline' : isBrainMode(mode) ? mode : 'smart'; };
+  const brainView = () => ({
+    mode: modeInForce(), modes: BRAIN_MODES, cloud: brainSettings().cloud, ready: Boolean(omniKey()), laptop: AGENT_MODEL,
+    brains: brain.status().map((b) => ({ ...b, health: brainSettings().health[b.id] ?? null })), today: ledger.today(), home: homeShare(db), scores: scores.table(),
+  });
   // "What was sent": exactly the cleaned text, for one answer (its question's id) or one run
   app.get('/api/brain/sent/:ref', (req, res) => (isUuid(req.params.ref) ? res.set('Cache-Control', 'no-store').json({ sent: ledger.show(req.params.ref) }) : sendError(res, 404, 'NOT_FOUND', 'Nothing was sent')));
   app.get('/api/settings/brain', (req, res) => res.set('Cache-Control', 'no-store').json(brainView()));
   app.put('/api/settings/brain', (req, res) => {
-    const { cloud, off } = req.body ?? {};
-    if (cloud === undefined && off === undefined) return sendError(res, 400, 'BAD_REQUEST', 'cloud (true or false) or off (a list of brains) is needed');
+    const { cloud, off, mode } = req.body ?? {};
+    if (cloud === undefined && off === undefined && mode === undefined) return sendError(res, 400, 'BAD_REQUEST', 'mode, cloud (true or false) or off (a list of brains) is needed');
+    if (mode !== undefined && !isBrainMode(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be smart, offline, free or online');
     if (cloud !== undefined && typeof cloud !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'cloud must be true or false');
     if (off !== undefined && !(Array.isArray(off) && off.every((id) => BRAINS.some((b) => b.id === id)))) return sendError(res, 400, 'BAD_REQUEST', 'off must be a list of brain ids');
-    if (cloud !== undefined) setSetting('brain_cloud', cloud);
+    // Offline always works. Going up works only as far as he allowed big brains at all.
+    if (mode !== undefined && mode !== 'offline' && (cloud ?? brainSettings().cloud) === false) return sendError(res, 409, 'CONTROL_SAYS_NO', 'Big brains on the internet are switched off. Switch them on first.');
+    if (mode !== undefined) setSetting('brain_mode', mode);
+    if (cloud !== undefined) { setSetting('brain_cloud', cloud); cloudAsk.answered(cloud); }
     if (off !== undefined) setSetting('brain_off', [...new Set(off)]);
     return res.json(brainView());
   });
@@ -1400,6 +1427,14 @@ export function createApp(config, deps = {}) {
       }
     }
 
+    // 1B.2: "no, I meant ..." counts against whoever gave the answer before (an answer written by code alone is nobody's fault).
+    if (turn && takesItBack(message)) {
+      const before = chatStore.load(chatId)?.messages ?? [];
+      const at = before.findLastIndex((m) => m.role === 'assistant');
+      const who = at > 0 ? before[at].meta?.brain?.id : null;
+      if (who) scores.against({ ref: before[at].meta.job?.runId ?? before[at].id, kind: jobKind(before[at - 1].content), brain: who, source: 'meant' });
+    }
+
     // Stop button or closed tab: stop the model. This listens on res, not req: req 'close' fires as soon as
     // the request body has been read, which says nothing about the client.
     const stopped = new AbortController();
@@ -1490,6 +1525,7 @@ export function createApp(config, deps = {}) {
             if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
             else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
+            else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
           },
         });
       } catch (err) {
@@ -1499,7 +1535,7 @@ export function createApp(config, deps = {}) {
       if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return; }
       sse.send('token', { t: out.reply });
       const saved = chatStore.addReply(chatId, turn.messageId, out.reply, { prompt_version: PROMPT_VERSION, mode: chatMode, ...(out.meta ?? {}) });
-      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(out.runId ? { runId: out.runId } : {}) });
+      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}) });
       if (speak && saved?.replyId) {
         const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
         speaker.push(out.reply);
@@ -1527,7 +1563,14 @@ export function createApp(config, deps = {}) {
     if (wish) {
       await answerByCode(AGENT_MODEL, async ({ onEvent }) => {
         const r = await doJob({ message, place: wish.place, chatId, signal: stopped.signal, onEvent });
-        return { reply: r.reply, runId: r.runId, meta: { job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) } } };
+        const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
+        return {
+          reply: r.reply, runId: r.runId,
+          meta: {
+            job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
+            ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
+          },
+        };
       });
       return undefined;
     }
@@ -1615,13 +1658,16 @@ export function createApp(config, deps = {}) {
     const injects = decision === 'cite' || decision === 'background';
 
     // P4.2 (book 8.6.4): the memory block, inside its own fixed budget, counted like the system prompt.
-    let memoryBlock = await memoryService.blockFor(message);
-    // 1B.5: may a big brain answer this turn? Never with his files, his workspace, his memory or a chat that already has some of that in it.
-    const fromPrivate = attached.length > 0 || indexedFiles.length > 0 || chatWorkspace !== null || (memoryBlock.used.length > 0 && asksAboutHim(message))
-      || (chatId !== null && chatId !== undefined && (chatStore.load(chatId)?.messages ?? []).some((m) => madeFromPrivate(m.meta)));
-    const mayGoOut = brainSettings().cloud === true && !fromPrivate;
-    if (mayGoOut) memoryBlock = { text: '', used: [], tokens: 0 }; // whoever answers this turn, his memory is not in it
-    const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: mayGoOut ? 'one of several brains, big ones on the internet and a small one on this laptop' : CHAT_MODEL }, new Date(), { voice: voiceReply });
+    const memoryBlock = await memoryService.blockFor(message);
+    // 1B.5: a question with his files, his workspace or his memory in it, or right after an answer made from those, is answered at home. In every other
+    // turn a bigger brain may be asked, and it sees neither his memory nor the private parts of the chat (marked home below).
+    const chatSoFar = turn ? chatStore.load(chatId)?.messages ?? [] : [];
+    const privateBits = privateParts(chatSoFar);
+    const ownThings = attached.length > 0 || indexedFiles.length > 0 || chatWorkspace !== null || (memoryBlock.used.length > 0 && asksAboutHim(message));
+    // 1B.2: who thinks. The laptop first, unless the mode or the score table says otherwise.
+    const job = { kind: jobKind(message), private: ownThings || privateBits.last };
+    const outsideFirst = brain.pick(job)[0] !== LOCAL;
+    const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL }, new Date(), { voice: voiceReply });
     const ratio = ratioByModel.get(CHAT_MODEL);
     const plan = planContext({
       numCtx: NUM_CTX,
@@ -1657,7 +1703,7 @@ export function createApp(config, deps = {}) {
       mode: chatMode,
       sources,
       memoryUsed: memoryBlock.used,
-      ...(brainSettings().cloud === null && omniKey() ? { askBrain: true } : {}), // the one card, the first time ever
+      ...(wouldAsk(job) ? { askBrain: true } : {}), // the one card, the first time a bigger brain is needed
     };
     if (turn) meta.chat = turn.chat;
     sse.send('meta', meta);
@@ -1682,8 +1728,12 @@ export function createApp(config, deps = {}) {
 
     const seed = turn ? seedFor(turn.messageId) : undefined;
     const flags = {};
-    let bigBrain = null; // { id, name } when a brain on the internet answered
-    let keptHere = false; // something private is in this turn: the chat stays on the laptop from now on
+    let bigBrain = null; // { id, name, layer } when a brain on the internet answered
+    let askBrainNow = false; // the laptop did not know it: the one card comes with the answer
+    let secretHere = false; // what he typed may hold a secret: this question and its answer never leave
+    // is something of his in this answer? Then the pair is private from now on
+    const staysHome = () => !bigBrain && (ownThings || secretHere || hideSecrets(message).text !== message || mayHoldSecret(message) || showsMemory(reply, memoryBlock.used, message)
+      || (privateBits.last && showsMemory(reply, [{ text: chatSoFar.findLast((m) => m.role === 'assistant')?.content ?? '' }], message)));
 
     try {
       let final = null;
@@ -1693,53 +1743,74 @@ export function createApp(config, deps = {}) {
 
         const messagesForOllama = [{ role: 'system', content: system }];
         if (summary) {
-          messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}` });
+          messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}`, ...(privateBits.ids.size ? { home: true } : {}) });
         }
         // user-role data, never system authority (book 8.6.4, M1)
-        if (memoryBlock.text) messagesForOllama.push({ role: 'user', content: memoryBlock.text });
-        messagesForOllama.push(...plan.kept.map(({ role, content }) => ({ role, content })));
+        if (memoryBlock.text) messagesForOllama.push({ role: 'user', content: memoryBlock.text, home: true });
+        messagesForOllama.push(...plan.kept.map(({ id, role, content }) => ({ role, content, ...(privateBits.ids.has(id) ? { home: true } : {}) })));
         const contextSystemMessage = contextMessage(decision, contextText, { fileNames: indexedFiles.map((f) => f.name) });
         if (contextSystemMessage) {
-          messagesForOllama.push({ role: 'system', content: contextSystemMessage });
+          messagesForOllama.push({ role: 'system', content: contextSystemMessage, home: true });
         }
         messagesForOllama.push({ role: 'user', content: message });
 
-        if (mayGoOut) {
+        // -> true when a brain outside answered; false: it is the laptop's turn (nobody free, or a secret in it)
+        const askOutside = async (up = 0) => {
           const r = await brain.think({
-            messages: messagesForOllama, temperature: TEMPERATURE_BY_MODE[chatMode], maxTokens: 2048, signal: stopped.signal, job: { kind: 'talk' }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
+            messages: messagesForOllama, temperature: TEMPERATURE_BY_MODE[chatMode], maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
             onText: addToken, onRestart: () => { reply = ''; sse.send('replace', { text: '' }); },
           });
-          if (r.handOver) { if (r.kept) keptHere = true; } else { bigBrain = { id: r.brain, name: r.brainName }; final = r; }
-        } else if (fromPrivate) keptHere = true;
+          if (r.handOver) { if (r.kept) secretHere = true; return false; }
+          bigBrain = { id: r.brain, name: r.brainName, layer: layerOf(r.brain) };
+          final = r;
+          return true;
+        };
+        const askLaptop = async () => {
+          // An empty answer is asked for once more with another seed, then reported.
+          for (let attempt = 0; attempt < 2 && !reply; attempt += 1) {
+            final = null;
+            const stream = ollama.chatStream({
+              model: CHAT_MODEL,
+              messages: messagesForOllama.map(bare),
+              think: false,
+              keep_alive: KEEP_ALIVE,
+              options: {
+                num_ctx: NUM_CTX,
+                num_predict: NUM_PREDICT,
+                temperature: TEMPERATURE_BY_MODE[chatMode],
+                ...(seed === undefined ? {} : { seed: seed + attempt }),
+              },
+            }, { signal });
 
-        // An empty answer is asked for once more with another seed, then reported.
-        for (let attempt = 0; attempt < 2 && !reply && !bigBrain; attempt += 1) {
-          final = null;
-          const stream = ollama.chatStream({
-            model: CHAT_MODEL,
-            messages: messagesForOllama,
-            think: false,
-            keep_alive: KEEP_ALIVE,
-            options: {
-              num_ctx: NUM_CTX,
-              num_predict: NUM_PREDICT,
-              temperature: TEMPERATURE_BY_MODE[chatMode],
-              ...(seed === undefined ? {} : { seed: seed + attempt }),
-            },
-          }, { signal });
-
-          for await (const part of stream) {
-            if (part.message?.content) addToken(part.message.content);
-            if (part.done) final = part;
+            for await (const part of stream) {
+              if (part.message?.content) addToken(part.message.content);
+              if (part.done) final = part;
+            }
+            stopped.signal.throwIfAborted();
+            if (!final) {
+              throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama ended the answer early' });
+            }
+            if (final.done_reason !== 'stop') break;
           }
-          stopped.signal.throwIfAborted();
-          if (!final) {
-            throw ollamaFailure({ status: 502, code: 'UPSTREAM', message: 'Ollama ended the answer early' });
+          if (!reply && final.done_reason === 'stop') {
+            throw ollamaFailure({ status: 502, code: 'EMPTY_REPLY', message: 'The model returned an empty answer' });
           }
-          if (final.done_reason !== 'stop') break;
-        }
-        if (!reply && final.done_reason === 'stop') {
-          throw ollamaFailure({ status: 502, code: 'EMPTY_REPLY', message: 'The model returned an empty answer' });
+        };
+        // 1B.2, point 5: the laptop brain is off, gave nothing, or says itself that it does not know: a bigger one is asked, if one may be.
+        const goUp = async () => {
+          if (outsideFirst || stopped.signal.aborted || brain.pick({ ...job, up: 1 })[0] === LOCAL) return false;
+          const own = { reply, final };
+          sse.send('phase', { text: 'Asking a bigger brain', since: new Date().toISOString() });
+          reply = '';
+          if (own.reply) sse.send('replace', { text: '' });
+          if (await askOutside(1)) return true;
+          ({ reply, final } = own);
+          if (reply) sse.send('replace', { text: reply });
+          return false;
+        };
+        if (!(outsideFirst && await askOutside())) {
+          try { await askLaptop(); } catch (err) { if (!(await goUp())) throw err; }
+          if (!bigBrain && isThin(reply) && !(await goUp()) && wouldAsk({ ...job, up: 1 })) askBrainNow = true;
         }
 
         const promptChars = messagesForOllama.reduce((sum, m) => sum + m.content.length, 0);
@@ -1767,9 +1838,8 @@ export function createApp(config, deps = {}) {
           // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
-          brain: bigBrain ?? { id: 'local', name: CHAT_MODEL },
-          ...(mayGoOut && !keptHere ? { sentRef: turn.messageId } : {}),
-          ...(keptHere ? { private: true } : {}),
+          brain: bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 },
+          ...(bigBrain ? { sentRef: turn.messageId } : { private: staysHome() }),
           ...(memoryBlock.used.length ? { memoryUsed: memoryBlock.used } : {}),
           ...(usage ? { usage, seed } : {}),
           ...(Object.keys(flags).length ? { flags } : {}),
@@ -1782,7 +1852,7 @@ export function createApp(config, deps = {}) {
         messageId = saved.replyId;
         if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
-      sse.send('done', { messageId, usage, flags, brain: bigBrain ?? { id: 'local', name: CHAT_MODEL }, ...(turn && mayGoOut && !keptHere ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      sse.send('done', { messageId, usage, flags, brain: bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 }, ...(askBrainNow ? { askBrain: true } : {}), ...(turn && bigBrain ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
       // The text is final and saved. The sound may still be being made: it follows, then the numbers are stored with the reply (P5.2).
       if (speaker) {
         try {
@@ -1806,7 +1876,7 @@ export function createApp(config, deps = {}) {
               mode: chatMode,
               ...(voiceReply ? { voiceMode: true } : {}),
               ...(sources.length ? { sources } : {}),
-              ...(keptHere ? { private: true } : {}),
+              private: staysHome(),
               flags: { stopped: true },
               usage: { in: null, out: null, finishReason: 'stopped', ttftMs, tokPerSec: null },
               seed,

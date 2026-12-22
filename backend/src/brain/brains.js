@@ -16,21 +16,50 @@ export const BRAINS = [
   { id: 'gemini-hydrogen', name: 'Gemini 4 Hydrogen', provider: 'Google', model: 'gemini/gemini-4-hydrogen', maxInput: 100000, sees: false, trial: true },
 ];
 
+// 1B.2 (23:55): the four modes, in the words of the page.
+export const MODES = Object.freeze([
+  { id: 'smart', name: 'Smart', does: 'Starts with Ollama, goes up only when a job needs it' },
+  { id: 'offline', name: 'Offline', does: 'Ollama only. Nothing leaves this laptop' },
+  { id: 'free', name: 'Free', does: 'Free online brains, limited each day' },
+  { id: 'online', name: 'Online', does: 'Services you connected yourself' },
+]);
+export const isMode = (id) => MODES.some((m) => m.id === id);
+// 1 = Ollama on this laptop, 2 = free online brains, 3 = services he connected (and Claude through his own Claude Code)
+export const layerOf = (id) => (id === LOCAL ? 1 : BRAINS.some((b) => b.id === id) ? 2 : 3);
+
+// the order of the free brains while the score table knows nothing
 const ORDER = {
-  talk: ['groq-120b', 'groq-qwen', 'nemotron', 'gemini-flash'],
+  talk: ['groq-120b', 'groq-qwen', 'nemotron', 'gemini-flash'], // quick ones first
+  hard: ['groq-120b', 'nemotron', 'gemini-flash', 'groq-qwen'], // a plain answer that must be right
   work: ['nemotron', 'gemini-flash', 'gemini-hydrogen', 'glm', 'groq-120b'],
   see: ['nemotron-vl', 'gemini-flash'],
 };
+const orderOf = (job, images) => ORDER[images ? 'see' : job.doing ? 'work' : job.kind === 'talk' ? 'talk' : 'hard'];
+const UNKNOWN = 0.75; // a brain without results stands between the good and the bad ones
 
-// job: { kind: talk|work|see, private, localOnly }. state: { cloud (his one yes), off: Set of brain ids, ready(id) }. The laptop brain is always last,
-// so there is always somebody who answers.
-export function pickBrains(job, { cloud = false, off = new Set(), ready = () => true, brains = BRAINS, tokens = 0, images = false, health = {} } = {}) {
-  if (!cloud || job.private || job.localOnly) return [LOCAL];
-  const order = ORDER[images ? 'see' : job.kind] ?? ORDER.work;
-  const list = order.map((id) => brains.find((b) => b.id === id))
-    .filter((b) => b && allowedModel(b.model) && !off.has(b.id) && ready(b.id) && tokens <= b.maxInput && (!images || b.sees));
-  // last night's test: 0 = passed or never tested, 1 = gave a wrong answer in what this job needs, 2 = did not answer. The order stays inside each group.
-  const grade = (b) => { const h = health[b.id]; if (!h) return 0; if (!h.alive) return 2; return (images ? h.picture : job.kind === 'talk' ? h.riddle : h.tool) ? 0 : 1; };
-  const sorted = list.filter((b) => !b.trial || (health[b.id] && grade(b) === 0)).sort((a, b) => grade(a) - grade(b));
-  return [...sorted.map((b) => b.id), LOCAL];
+// job:   { kind (kinds.js), doing: needs tools, private, localOnly, up: the highest layer that already failed at it, big: "ask the big one",
+//          named: [ids he named in this message] }
+// state: { mode, cloud (his one yes), off, ready(id): not resting, spare(brain): free limit left today, tokens, images, health (last night),
+//          can(kind): may layer 1 try, rate(kind, id), paid: layer 3 brains that may be used now (inside his money limit), his choice first }
+// -> ids in the order they are asked. The laptop is always in it, so there is always somebody who answers.
+export function pickBrains(job, { mode = 'smart', cloud = false, off = new Set(), ready = () => true, spare = () => true, brains = BRAINS, paid = [], tokens = 0, images = false, health = {}, can = () => null, rate = () => null } = {}) {
+  const asked = Boolean(job.big || job.named?.length); // his own words in this message
+  if (cloud !== true || job.private || job.localOnly || (mode === 'offline' && !asked)) return [LOCAL];
+  const fits = (b) => b && !off.has(b.id) && ready(b.id) && tokens <= b.maxInput && (!images || b.sees);
+  // last night's test: 0 = passed or never tested, 1 = gave a wrong answer in what this job needs, 2 = did not answer, or its free limit is used up
+  const grade = (b) => { const h = health[b.id]; if (!spare(b) || h?.alive === false) return 2; return !h || (images ? h.picture : job.doing ? h.tool : h.riddle) ? 0 : 1; };
+  const score = (b) => rate(job.kind, b.id) ?? UNKNOWN;
+  const free = orderOf(job, images).map((id) => brains.find((b) => b.id === id))
+    .filter((b) => fits(b) && allowedModel(b.model) && (!b.trial || (health[b.id] && grade(b) === 0)))
+    .sort((a, b) => grade(a) - grade(b) || score(b) - score(a)).map((b) => b.id);
+  const bought = paid.filter(fits).map((b) => b.id);
+  const named = (job.named ?? []).filter((id) => bought.includes(id) || fits(brains.find((b) => b.id === id)));
+
+  let order;
+  if (mode === 'free') order = [...free, LOCAL];
+  else if (mode === 'online') order = [...bought, ...free, LOCAL];
+  else if (job.up >= 2) order = [...bought, ...free, LOCAL]; // the free ones could not do it either
+  else if (job.up || job.big || mode === 'offline' || can(job.kind) === false) order = [...free, ...bought, LOCAL];
+  else order = [LOCAL, ...free, ...bought];
+  return [...new Set([...named, ...order])];
 }

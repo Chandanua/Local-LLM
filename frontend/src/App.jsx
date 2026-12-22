@@ -372,7 +372,7 @@ function App() {
             stream.setPhase(key, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
-            setAskBrain(data.askBrain === true);
+            if (data.askBrain === true) setAskBrain(true);
             if (data.chat?.id) {
               setChats((prev) =>
                 prev.map((c) =>
@@ -388,8 +388,11 @@ function App() {
             stream.setApproval(key, null);
           } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
             speech.handle(name, data);
+          } else if (name === 'ask_brain') {
+            setAskBrain(true); // a job waits for his Yes or No
           } else if (name === 'done') {
             done = data;
+            if (data.askBrain === true) setAskBrain(true); // the laptop did not know it
           } else if (name === 'error') {
             failure = data;
           }

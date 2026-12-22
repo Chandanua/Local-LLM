@@ -1,12 +1,40 @@
-// MASTER I 1B.5: what is private stays on the laptop, and it stays private: an answer made from his file, his screen or his memory is part of the
-// chat's history, so from then on the whole chat stays here. Decided from stored facts, never by a model.
+// MASTER I 1B.5: what is private stays on the laptop, and it stays private: an answer made from his file, his screen or his memory, and the question it
+// belongs to, are never part of what a brain outside sees of the chat. A follow-up to such an answer is answered at home. Decided from stored facts,
+// never by a model.
 
 // "my exam", "about me", "do I have": with facts from his memory at hand, the question is about him
 const ABOUT_HIM = /\b(?:my|mine|me|myself|i|i'm|i've|am i|our|us)\b/i;
-export const asksAboutHim = (message) => ABOUT_HIM.test(message);
+// "tell me about Peru", "how do I boil an egg": that "me" is only the way people ask
+const ONLY_ASKING = /\b(?:tell|show|give|teach|make|write|draw|send|find|get|fetch|help|let|explain(?: to)?|read|sing|translate|bring|remind|draft|build|create|design|suggest|recommend|pick|list|quiz|ask|walk|guide|convince) me\b|\bhow (?:do|can|could|would) i\b|\b(?:can|could|may) i (?:ask|get)\b/gi;
+export const asksAboutHim = (message) => ABOUT_HIM.test(String(message).replace(ONLY_ASKING, ' '));
 
-// meta of a stored answer
-export const madeFromPrivate = (meta) => Boolean(meta && (meta.private || meta.screen || meta.memoryUsed?.length || meta.sources?.length));
+// meta of a stored answer. private: false = looked at, his memory does not show in it; answers from before that check count as private.
+export const madeFromPrivate = (meta) => Boolean(meta && (meta.private === true || meta.screen || meta.sources?.length || (meta.private === undefined && meta.memoryUsed?.length)));
+
+// The messages of a chat that never leave: every private answer with its question. last: the newest answer is one of them, so a follow-up belongs here.
+export function privateParts(messages) {
+  const ids = new Set();
+  let last = false;
+  messages.forEach((m, i) => {
+    if (m.role !== 'assistant') return;
+    last = madeFromPrivate(m.meta);
+    if (!last) return;
+    ids.add(m.id);
+    if (messages[i - 1]?.role === 'user') ids.add(messages[i - 1].id);
+  });
+  return { ids, last };
+}
+
+const COMMON = new Set(('about above after again also always answer answers because been before being best better between both cannot could does doing done down each easy even every everything first from give good great have having help here his home into just keep know large last later less like likes little live lives long look made make makes many maybe more most much must name need never next nothing often only open other over people place prefer prefers quick really right same short should show simple since small some something sometimes soon start still such take than thank that their them then there these they thing things this those time times today together under until using used user uses very want wants week well were what when where which while will with word work working works would write year years your yours').split(' '));
+const telling = (text) => new Set((String(text).toLowerCase().match(/[\p{L}]{5,}|\d{2,}/gu) ?? []).filter((x) => !COMMON.has(x)));
+// Does his memory show in this answer? A telling word or number of a fact that was given to the model and that he did not type himself. Rather once too
+// often: the only cost is that the next question is answered at home.
+export function showsMemory(reply, used = [], typed = '') {
+  if (!used.length) return false;
+  const said = telling(reply);
+  const own = telling(typed);
+  return used.some((fact) => [...telling(fact.text)].some((x) => said.has(x) && !own.has(x)));
+}
 
 // Tools whose results a big brain may see in a job of its own folder. Everything else (memory, clipboard, screen, open windows, his documents, any
 // tool added later) makes the rest of the job private.

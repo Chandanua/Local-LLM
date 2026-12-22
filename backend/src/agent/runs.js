@@ -107,7 +107,7 @@ export function runNotes(store, runId) {
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, foreground, mcp, blockedDomains = [], jobsRoot, onPhase }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], jobsRoot, onPhase }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
@@ -319,6 +319,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           finishStatus: details.status,
           error: details.error,
           tokens: details.tokens,
+          // 1B.2: who thought ({ id, name, steps }), when a bigger brain took over ({ why, step }), what a second brain still found
+          ...(run.kind ? { kind: run.kind } : {}),
+          ...(details.brains ? { brains: details.brains } : {}),
+          ...(details.up ? { up: details.up } : {}),
+          ...(details.review ? { review: details.review } : {}),
         };
         insertStep(run.id, lastStep + 1, { kind: 'final', result: final });
         const usedPrivate = scrubRun(store, run.id, privateTexts.get(run.id)); // (whoever is watching live has just got the full answer)
@@ -326,6 +331,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const endedAt = now();
         store.run('UPDATE runs SET status = ?, ended_at = ? WHERE id = ?', status, endedAt, run.id);
         setPhase(run.id, endPhase(status), endedAt); // the same "since" as GET shows later from ended_at
+        try { // the score table: how well did this brain do at this kind of job
+          onResult?.({ run, status, final: { ...final, refused: details.refused === true }, seconds: (Date.parse(endedAt) - (run.startedAt ?? Date.parse(endedAt))) / 1000 });
+        } catch (err) { console.warn(`[runs] the result of ${run.id} was not counted: ${err.message}`); }
         emit(run.id, 'status', { runId: run.id, status });
         emitterOf(run.id).emit('end');
         emitters.delete(run.id); // later subscribers replay from the steps table
@@ -344,10 +352,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   }
 
   return {
-    // { goal, workspace, mode, chatId, planFirst } -> { runId, status: 'queued' }; the run starts when the GPU is free.
+    // { goal, workspace, mode, chatId, planFirst, kind } -> { runId, status: 'queued' }; the run starts when the GPU is free. kind: kinds.js.
     // I1 (B5): no workspace = a job in a new empty folder -> { runId, status: 'queued', jobFolder: true, workspace: <its folder> }
     // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
-    start({ goal, workspace, mode, chatId = null, planFirst = true }) {
+    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
@@ -356,7 +364,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       controllers.set(id, controller);
       const jobFolder = !workspace;
       const run = {
-        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder,
+        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind,
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');
@@ -418,7 +426,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
           await runAgent(run, {
-            llm: llmFor(run), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
+            llm: llmFor(run, { tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) }), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
             sandbox, verify,
           });
         } catch (err) {

@@ -6,6 +6,7 @@ const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_cou
 
 // P3.3 agent runs: a plan request (format with "steps") gets state.plan; a request with tools takes the next
 // message from state.agentScript (a function gets the request body), or a plain "stub reply" when it is empty.
+// 1B.2: a plain chat answer takes the next text from state.chatScript, or "stub reply"; { httpStatus } = the model server fails.
 export const STUB_PLAN = {
   goal: 'stub goal',
   assumptions: [],
@@ -49,17 +50,18 @@ function chat(json, entry, res, send, state) {
   if (props.lesson) return asJson(state.lesson ?? { summary: 'stub run summary', outcome: 'success', lesson: '' });
   if (props.lessons && props.outcome) return asJson({ summary: 'stub episode summary.', outcome: 'success', lessons: '' });
   if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
+  if (json.stream && state.chatScript[0]?.httpStatus) return send({ error: 'scripted failure' }, state.chatScript.shift().httpStatus);
   if (!json.stream) return send({ message: { role: 'assistant', content: 'stub reply' }, ...FINAL });
   // state.oneGpu: like Ollama with one model slot, an answer starts only after the memory calls in flight end.
   if (state.oneGpu && state.inflight.size) {
     entry.queuedBehindMemory = true;
-    const wait = setInterval(() => { if (!state.inflight.size) { clearInterval(wait); streamAnswer(json, entry, res); } }, 5);
+    const wait = setInterval(() => { if (!state.inflight.size) { clearInterval(wait); streamAnswer(json, entry, res, state); } }, 5);
     return undefined;
   }
-  return streamAnswer(json, entry, res);
+  return streamAnswer(json, entry, res, state);
 }
 
-function streamAnswer(json, entry, res) {
+function streamAnswer(json, entry, res, state) {
   const last = json.messages.at(-1)?.content ?? '';
 
   res.setHeader('Content-Type', 'application/x-ndjson');
@@ -99,6 +101,10 @@ function streamAnswer(json, entry, res) {
     line({ message: { content: '' }, ...FINAL, done_reason: 'length', prompt_eval_count: 4000 });
     return res.end();
   }
+  if (state.chatScript.length) {
+    line({ message: { content: state.chatScript.shift() }, ...FINAL });
+    return res.end();
+  }
   line({ message: { content: 'stub ' }, done: false });
   line({ message: { content: 'reply' }, done: false });
   line({ message: { content: '' }, ...FINAL });
@@ -107,7 +113,7 @@ function streamAnswer(json, entry, res) {
 
 export async function startStubOllama() {
   const requests = [];
-  const state = { agentScript: [], plan: null, inflight: new Set() };
+  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set() };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });

@@ -3,12 +3,15 @@
 // answer from that. The job's own summary is used only as far as it can be proven.
 import fs from 'node:fs';
 import path from 'node:path';
+import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { saveNewFile } from '../tools/deliver.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
 const MAX_AUTO_FILES = 5;
+// what no rule knows is still a job that makes or handles a file, never "talk"
+const jobKind = (message) => { const kind = kindOf(message); return kind === 'talk' ? 'files' : kind; };
 const NOT_A_RESULT = /^(?:test[_-].*|.*[_.-]tests?\.\w+|\..*|requirements\.txt|.*\.(?:log|pyc|tmp))$/i;
 
 export const jobGoal = (message, place) => `${message.trim()}
@@ -73,9 +76,9 @@ function resultFiles(workspace) {
 }
 
 export function createDoJob({ runs, knownFolders }) {
-  // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved'. -> { runId, status, reply, saved }
+  // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
   return async function doJob({ message, place, chatId = null, signal, onEvent = () => {} }) {
-    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false });
+    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: jobKind(message) });
     const { runId } = started;
     const cancel = () => runs.cancel(runId);
     if (signal?.aborted) cancel();
@@ -103,6 +106,6 @@ export function createDoJob({ runs, knownFolders }) {
         }
       }
     }
-    return { runId, status: run.status, saved, reply: jobReply({ status: run.status, final, proofs, saved }) };
+    return { runId, status: run.status, saved, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved }) };
   };
 }

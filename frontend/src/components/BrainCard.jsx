@@ -1,17 +1,15 @@
-// MASTER I 1B.5: the one question, once. Yes: big brains on the internet may think for him. No: this laptop only. Settings > Brain changes it later.
+// MASTER I 1B.5: the one question, once, at the moment a bigger brain is needed. Yes: big brains on the internet may think for him. No: this laptop
+// only. Settings > Brain changes it later.
 import { useState } from 'react';
-import { readApiError } from '../lib/apiError.js';
+import { saveBrain, useBrain } from '../lib/brain.js';
 
 export default function BrainCard({ onDone }) {
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const { problem } = useBrain();
   const answer = async (cloud) => {
-    setBusy(true); setProblem('');
-    try {
-      const res = await fetch('/api/settings/brain', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cloud }) });
-      if (!res.ok) throw new Error((await readApiError(res)).message);
-      onDone(cloud);
-    } catch (err) { setProblem(`Not saved: ${err.message}`); setBusy(false); }
+    setBusy(true);
+    if (await saveBrain({ cloud })) onDone(cloud);
+    else setBusy(false);
   };
   return (
     <div role="group" aria-label="Question about big brains" className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-[#374151] bg-[#0f172a] px-4 py-2 text-sm text-[#e5e7eb]">
