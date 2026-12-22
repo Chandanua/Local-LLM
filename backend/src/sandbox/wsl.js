@@ -61,11 +61,19 @@ export const NONET = 'U=$(/usr/bin/id -u); G=$(/usr/bin/id -g); exec /usr/bin/un
   + '/bin/ip link set lo up 2>/dev/null; U=$1; G=$2; shift 2; '
   + 'exec /usr/bin/unshare --user --map-user="$U" --map-group="$G" -- "$@"\' inner "$U" "$G" "$@"';
 
+// I1B: a job in its own folder sees only that folder. NONET, plus: its own mount namespace, where an empty tmpfs covers the whole workspace drive
+// (all other jobs and copies of his projects) and only the job's folder is put back; and its own process namespace, so no other process of the agent
+// can be used as a door (/proc/<pid>/root). $0 = the job's folder, $1 = the drive's mount point. If any step fails, nothing runs (set -e).
+export const ALONE = 'J=$0; W=$1; shift; U=$(/usr/bin/id -u); G=$(/usr/bin/id -g); exec /usr/bin/unshare -r -n -m -p --fork --kill-child --mount-proc /bin/sh -c \''
+  + 'set -e; U=$1; G=$2; W=$3; J=$4; shift 4; /bin/ip link set lo up 2>/dev/null || :; cd "$J"; '
+  + '/bin/mount -t tmpfs -o mode=755 none "$W"; /bin/mkdir -p "$J"; /bin/mount --no-canonicalize --bind . "$J"; cd "$J"; '
+  + 'exec /usr/bin/unshare --user --map-user="$U" --map-group="$G" -- "$@"\' inner "$U" "$G" "$W" "$J" "$@"';
+
 // The wsl.exe argument vector (book 8.5.2). --exec passes it without a login shell; bash --noprofile --norc gives
 // the command a shell without anyone's configuration. extraEnv: { NAME: value } (values are argv, never parsed).
 // The time limit comes first, so it covers the jail too. network: true (only the literal true) skips the jail; only
 // the backend's own helpers pass it (npm ci in clone.js), never a tool the model calls.
-export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, extraEnv = {}, network = false } = {}) {
+export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, extraEnv = {}, network = false, alone = null } = {}) {
   if (!distro || !user) throw new Error('wslArgs: distro and user are required');
   if (typeof command !== 'string' || !command.trim()) throw new Error('wslArgs: empty command');
   const homeDir = home ?? `/home/${user}`;
@@ -75,6 +83,12 @@ export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, ex
     return `${k}=${v}`;
   });
   const t = Math.max(1, Math.min(3600, Math.round(timeoutSec)));
+  if (alone && !open) {
+    // the inner limit is the real one (it is process 1 in there, so when it ends everything ends); the outer one covers the jail itself
+    return ['-d', distro, '--user', user, '--cd', alone.folder, '--exec', 'env', '-i', ...baseEnv(homeDir, { network: false }), ...env,
+      '/usr/bin/timeout', '-k', '5', `${t + 15}s`, '/bin/sh', '-c', ALONE, alone.folder, alone.drive,
+      '/usr/bin/timeout', '-k', '5', `${t}s`, '/bin/bash', '--noprofile', '--norc', '-c', command];
+  }
   return ['-d', distro, '--user', user, '--cd', cwd ?? homeDir, '--exec', 'env', '-i', ...baseEnv(homeDir, { network: open }), ...env,
     '/usr/bin/timeout', '-k', '5', `${t}s`, ...(open ? [] : ['/bin/sh', '-c', NONET, 'nonet']), '/bin/bash', '--noprofile', '--norc', '-c', command];
 }
@@ -162,7 +176,8 @@ function linuxRel(p, base) {
 // folders the distro sees (setup.ps1 mounts exactly one); a workspace inside one runs its commands at the matching
 // Linux path, and files move through <mount>/.transfer. A \\wsl.localhost workspace of the distro also works.
 // Anything else has no sandbox (run_shell then explains why, and verification cannot run).
-export function createSandbox(workspace, { distro, user, home, mounts = [], run = runInWsl } = {}) {
+// alone: true (a job in its own folder): its commands see no other folder of the workspace drive.
+export function createSandbox(workspace, { distro, user, home, mounts = [], run = runInWsl, alone = false } = {}) {
   if (!distro || !user) return null;
   const homeDir = home ?? `/home/${user}`;
   const toLinux = (p) => {
@@ -181,6 +196,7 @@ export function createSandbox(workspace, { distro, user, home, mounts = [], run 
   };
   let root;
   let transfer;
+  let drive = null;
   const unc = parseWslUnc(workspace);
   if (unc) {
     if (unc.distro.toLowerCase() !== distro.toLowerCase()) return null;
@@ -190,9 +206,12 @@ export function createSandbox(workspace, { distro, user, home, mounts = [], run 
     if (!mount) return null;
     root = toLinux(workspace);
     transfer = path.posix.join(mount.linux, '.transfer');
+    drive = mount.linux;
   }
+  if (alone && (!drive || root === drive || !root.startsWith(`${drive}/`))) return null; // cannot be kept apart: no box at all
+  const jail = alone ? { alone: { folder: root, drive } } : {};
   return {
     distro, user, home: homeDir, root, transfer, toLinux, toWindows,
-    exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts }),
+    exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts, ...jail }),
   };
 }

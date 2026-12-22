@@ -3,7 +3,7 @@
 // Built argv only (no real wsl.exe here); the live check on the box is in the I1 notes.
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NONET, createSandbox, wslArgs } from '../src/sandbox/wsl.js';
+import { ALONE, NONET, createSandbox, wslArgs } from '../src/sandbox/wsl.js';
 import { createClone } from '../src/sandbox/clone.js';
 import { runShell } from '../src/tools/shell.js';
 import { createRegistry } from '../src/tools/registry.js';
@@ -134,5 +134,27 @@ describe('the box has no network (I1, part B1)', () => {
     expect(open[0]).not.toContain('npm_config_offline=true');
     expect(open[0]).toContain(SYSTEM_PATH);
     expect(argvs.filter(jailed).length).toBeGreaterThanOrEqual(6); // status, rev-parse, mkdir, fetch, ls-files x2, checkout, [ -d ]
+  });
+});
+
+describe('a job in its own folder sees only that folder (I1B)', () => {
+  const mounts = [{ windows: 'E:\\AgentWS', linux: '/home/agent/ws' }];
+  const seen = [];
+  const make = (ws, more = {}) => createSandbox(ws, { distro: 'D', user: 'agent', mounts, run: (command, opts) => { seen.push(wslArgs(command, opts)); return Promise.resolve({}); }, ...more });
+  it('every command goes through the one-folder jail, whatever the caller passes', async () => {
+    const sb = make('E:\\AgentWS\\jobs\\x1', { alone: true });
+    await sb.exec('ls', { timeoutSec: 20, cwd: '/home/agent/ws', alone: null });
+    const args = seen.at(-1);
+    expect(args.slice(args.indexOf('/usr/bin/timeout'))).toEqual(['/usr/bin/timeout', '-k', '5', '35s', '/bin/sh', '-c', ALONE, '/home/agent/ws/jobs/x1', '/home/agent/ws',
+      '/usr/bin/timeout', '-k', '5', '20s', '/bin/bash', '--noprofile', '--norc', '-c', 'ls']);
+    expect(args[args.indexOf('--cd') + 1]).toBe('/home/agent/ws/jobs/x1');
+    expect(args).toContain('npm_config_offline=true');
+  });
+  it('a folder that cannot be kept apart gets no box at all', () => {
+    expect(make('E:\\AgentWS', { alone: true })).toBeNull();
+    expect(make('\\\\wsl.localhost\\D\\home\\agent\\x', { alone: true })).toBeNull();
+  });
+  it('only absolute program paths inside the jail', () => {
+    expect(ALONE).not.toMatch(/(?:^|[\s;('"])(?:env|timeout|sh|bash|id|unshare|ip|mount|mkdir)(?=[\s;)'"]|$)/);
   });
 });

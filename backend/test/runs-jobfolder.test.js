@@ -157,7 +157,7 @@ describe('a job without a project (I1, B5)', () => {
     expect(atFirstCall).toEqual({ exists: true, entries: [] }); // made before the first model call, and empty
     expect(fs.readFileSync(path.join(folder, 'qr_maker.py'), 'utf8')).toBe('print("qr")\n'); // the job's files land in its folder
     const boxPath = `/home/agent/ws/jobs/${path.basename(folder)}`;
-    expect(sandboxFor.mock.calls).toEqual([[folder]]);
+    expect(sandboxFor.mock.calls).toEqual([[folder, { alone: true }]]);
     expect(boxRoots.at(-1)).toBe(boxPath); // the box command ran in the job's folder
     expect(cloneFor).not.toHaveBeenCalled();
     expect(clone.prepare).not.toHaveBeenCalled();
@@ -251,7 +251,7 @@ describe('a job without a project (I1, B5)', () => {
     expect(started).toEqual({ runId: expect.any(String), status: 'queued' }); // the old answer, unchanged
     await runs.idle();
     expect(runs.get(started.runId).status).toBe('finished');
-    expect(sandboxFor.mock.calls).toEqual([[repo]]);
+    expect(sandboxFor.mock.calls).toEqual([[repo, { alone: false }]]);
     expect(cloneFor).toHaveBeenCalledTimes(1);
     expect(clone.prepare.mock.calls).toEqual([[started.runId]]);
     expect(clone.handOff).toHaveBeenCalledWith(started.runId, 'look around');

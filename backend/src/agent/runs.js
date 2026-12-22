@@ -392,11 +392,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', error: err.message } });
               return await trace.final('sandbox_error', { error: `the work folder could not be made: ${err.message}` });
             }
-            sandbox = sandboxFor?.(run.workspace) ?? null;
+            sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
             insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
-            sandbox = sandboxFor?.(run.workspace) ?? null;
+            sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
             const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
             if (clone) {
               setStatus(id, 'planning');

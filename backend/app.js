@@ -335,7 +335,8 @@ export function createApp(config, deps = {}) {
     lessonsFor: (goal) => memoryService.lessonsFor(goal),
     onFinished: (info) => memoryService.recordRun(info),
     policy,
-    sandboxFor: (workspace) => createSandbox(workspace, {
+    sandboxFor: (workspace, { alone = false } = {}) => createSandbox(workspace, {
+      alone, // a job in its own folder sees no other job and no copy of his projects
       distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
     }),
     cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),

@@ -3,7 +3,7 @@
 ## NOW
 | Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app |
 |---|---|---|---|---|---|
-| I0 + I1 | I0: the exam is ready (20 jobs, 9 traps, 29/29 checkers proven), its "before" run has not happened. I1: code complete and wired (open any app, make a file as a job, one look at the screen, honest answers, live phase); not yet tried with the model | e19252e | When the model server is up and the PC is idle 5 min: (1) "before" run in `E:\Projects\_wt\before-i0/backend`: `run.mjs --door before --label 2026-12-22-everyday-before` with EXAM_ELECTRON and EXAM_DESKTOP_EXE set to the main repo's exes, then `perf.mjs`; (2) I1 gate: `run.mjs --door chat --only j01,j02,j03,j04 --repeat 3` plus small talk; (3) pack. Then I1B | **Start Docker Desktop** (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 is not in it yet) |
+| I1B (I0 and I1 wait for the model server) | Big brain: outgoing filter, socket with fail-over, chat and jobs wired, the one Yes/No card, Settings > Brain, a job sees only its own folder. I0: the exam is ready (20 jobs, 9 traps, 29/29 checkers proven), its "before" run has not happened. I1: code complete and wired (open any app, make a file as a job, one look at the screen, honest answers, live phase); not yet tried with the model | d2e0709 + this one | 1B.3 loop for strong brains (to-do list, 25 tools, second brain reviews), nightly test of the free brains, "what was sent", 40 rule attacks, gauge. When the model server is up and the PC is idle 5 min: (1) "before" run in `E:\Projects\_wt\before-i0/backend`: `run.mjs --door before --label 2026-12-22-everyday-before` with EXAM_ELECTRON and EXAM_DESKTOP_EXE set to the main repo's exes, then `perf.mjs`; (2) I1 gate: `run.mjs --door chat --only j01,j02,j03,j04 --repeat 3` plus small talk; (3) pack. Then I1B | **Start Docker Desktop** (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 is not in it yet) |
 
 ## The job
 - MASTER I (`docs/prompts/MASTER-I.md`), phases I0 to I9, no stops between phases. After a reset: read this NOW block, then sections 3, 4, 5 and the current phase there.
@@ -28,6 +28,10 @@
 - Two tests can fail only from load (briefing git test, known-folders PowerShell test: 5 s limits). Run the suite in at most three parts, nothing else beside it.
 - Closing the window or pressing Stop during a job cancels the job; I3 lets it go on in the background.
 - "Remember that ..." in the chat is saved by a later memory job, so the honest answer today is "I have not saved that"; I3 makes it a real tool call.
+- I1B secrets: the 60 made-up texts pass with 0 leaks, but I wrote them myself. On NEW wordings the patterns let through 26/30, 9/30, 10/25, 11/30, 16/30 when first seen; after the fixes 9 known holes stay (list in `test/brain-outgoing.test.js`, e.g. "hostel wifi, HostelNet, eat-sleep-code"). So the gate is **unproven**. Still to do when the model server is up: a yes/no check by the laptop model before a send, and a test set written by somebody else.
+- I1B: a chat with files, screen, memory or a secret in it stays on the laptop from then on; so does a run on a project ("one yes per project" comes with I2/I3).
+- I1B tested only against a fake OmniRoute; no real big brain has answered through the new code yet, and the new card and Settings page have not been looked at in the real window.
+- `memory_search` and `search_workspace` ask although policy.json lists them as allowed (that rule matches by path, they have none): I2.
 - From before: frontend bundle 526 kB (lazy-load later), "Start a new chat" heading invisible (.animate-shimmer), `backend/eng.traineddata` unused (owner may remove), frontend npm audit (build tools only).
 
 ## Not done, because
