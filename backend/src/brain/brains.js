@@ -24,8 +24,10 @@ export const MODES = Object.freeze([
   { id: 'online', name: 'Online', does: 'Services you connected yourself' },
 ]);
 export const isMode = (id) => MODES.some((m) => m.id === id);
-// 1 = Ollama on this laptop, 2 = free online brains, 3 = services he connected (and Claude through his own Claude Code)
-export const layerOf = (id) => (id === LOCAL ? 1 : BRAINS.some((b) => b.id === id) ? 2 : 3);
+// 1 = Ollama on this laptop, and a program he connected that runs on it (here-…); 2 = free online brains; 3 = services he connected with his own key
+// (and Claude through his own Claude Code)
+export const isHere = (id) => String(id).startsWith('here-');
+export const layerOf = (id) => (id === LOCAL || isHere(id) ? 1 : BRAINS.some((b) => b.id === id) ? 2 : 3);
 
 // the order of the free brains while the score table knows nothing
 const ORDER = {
@@ -39,9 +41,9 @@ const UNKNOWN = 0.75; // a brain without results stands between the good and the
 
 // job:   { kind (kinds.js), doing: needs tools, private, localOnly, up: the highest layer that already failed at it, big: "ask the big one",
 //          named: [ids he named in this message] }
-// state: { mode, cloud (his one yes), off, ready(id): not resting, spare(brain): free limit left today, tokens, images, health (last night),
-//          can(kind): may layer 1 try, rate(kind, id), paid: layer 3 brains that may be used now (inside his money limit),
-//          first: the brain he chose for Free or Online ("use Gemini") }
+// state: { mode, cloud (his one yes; without it nobody but Ollama thinks, connected or not), off, ready(id): not resting, spare(brain): free limit left
+//          today, tokens, images, health (last night), can(kind): may layer 1 try, rate(kind, id), paid: the services he connected that may be used now
+//          (inside his money limit), first: the brain he chose for Free or Online ("use Gemini") }
 // -> ids in the order they are asked. The laptop is always in it, so there is always somebody who answers.
 export function pickBrains(job, { mode = 'smart', cloud = false, off = new Set(), ready = () => true, spare = () => true, brains = BRAINS, paid = [], tokens = 0, images = false, health = {}, can = () => null, rate = () => null, first = null } = {}) {
   const asked = Boolean(job.big || job.named?.length); // his own words in this message
@@ -53,15 +55,17 @@ export function pickBrains(job, { mode = 'smart', cloud = false, off = new Set()
   const free = orderOf(job, images).map((id) => brains.find((b) => b.id === id))
     .filter((b) => fits(b) && allowedModel(b.model) && (!b.trial || (health[b.id] && grade(b) === 0)))
     .sort((a, b) => grade(a) - grade(b) || score(b) - score(a)).map((b) => b.id);
-  const bought = paid.filter(fits).map((b) => b.id);
-  const named = (job.named ?? []).filter((id) => bought.includes(id) || fits(brains.find((b) => b.id === id)));
+  const his = paid.filter(fits).sort((a, b) => score(b) - score(a)).map((b) => b.id);
+  const here = his.filter(isHere); // a program on this laptop: free of cost, so it comes before everybody on the internet
+  const bought = his.filter((id) => !isHere(id));
+  const named = (job.named ?? []).filter((id) => his.includes(id) || fits(brains.find((b) => b.id === id)));
 
   const chosen = (ids) => (ids.includes(first) ? [first, ...ids] : ids);
   let order;
-  if (mode === 'free') order = [...chosen(free), LOCAL];
-  else if (mode === 'online') order = [...chosen([...bought, ...free]), LOCAL];
-  else if (job.up >= 2) order = [...bought, ...free, LOCAL]; // the free ones could not do it either
-  else if (job.up || job.big || mode === 'offline' || can(job.kind) === false) order = [...free, ...bought, LOCAL];
-  else order = [LOCAL, ...free, ...bought];
+  if (mode === 'free') order = [...chosen(free), ...here, LOCAL];
+  else if (mode === 'online') order = [...chosen([...bought, ...here, ...free]), LOCAL];
+  else if (job.up >= 2) order = [...bought, ...free, ...here, LOCAL]; // the free ones could not do it either
+  else if (job.up || job.big || mode === 'offline' || can(job.kind) === false) order = [...here, ...free, ...bought, LOCAL];
+  else order = [LOCAL, ...here, ...free, ...bought];
   return [...new Set([...named, ...order])];
 }

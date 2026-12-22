@@ -16,14 +16,18 @@ const LEVEL_SAYS = {
 };
 const SMART = 'Smart mode. I start with Ollama and go up only when a job needs it.';
 
-// s: { mode (in force), cloud (true | false | null = never asked), ready: a key for the free brains, services: [{ id, provider, name }] he connected,
-//      last: { id, name } who wrote the last answer, first: the name of the brain he chose first }
+// s: { mode (in force), cloud (true | false | null = never asked), ready: a key for the free brains, services: [{ id, provider, name, problem: why it
+//      cannot answer right now }] he connected, last: { id, name } who wrote the last answer, first: the name of the brain he chose first }
 function whoThinks({ mode, cloud, ready, services, last, first }) {
   const before = last && last.id !== LOCAL ? ` The last answer came from ${last.name}.` : '';
   if (mode === 'offline') return `Ollama, on your own graphics card. Nobody else, I am offline.${before}`;
   if (cloud !== true || (!ready && !services.length)) return `Ollama, on your own graphics card. No bigger brain is switched on.${before}`;
   if (mode === 'free') return `The free online brains${first ? `, ${first} first` : ''}. Ollama takes over when they are used up.${before}`;
-  if (mode === 'online') return services.length ? `${first ?? services[0].name}, the service you connected. Then the free brains, then Ollama.${before}` : `The free online brains, because no service is connected yet. Then Ollama.${before}`;
+  if (mode === 'online') {
+    const chosen = services.find((x) => x.name === first) ?? (first ? null : services[0]);
+    if (chosen?.problem) return `${ready ? 'The free online brains, then Ollama' : 'Ollama'}. ${chosen.name} would be first, but: ${chosen.problem}${before}`;
+    return services.length ? `${first ?? services[0].name}${chosen ? ', the service you connected' : ''}. Then the free brains, then Ollama.${before}` : `The free online brains, because no service is connected yet. Then Ollama.${before}`;
+  }
   return `Ollama, on your own graphics card. Bigger brains only help with hard jobs.${before}`;
 }
 
@@ -39,8 +43,11 @@ export function act(order, s) {
 
   const service = first ? s.services.find((x) => x.provider === first) : s.services[0];
   if (first && !service && !FREE[first]) return { text: `${SERVICES[first]} is not connected yet, so nothing changed. You can connect it in Settings, Brain.`, event: null, write: {} };
-  if (service && (mode === 'online' || first)) { // a service with his own key is his yes for that service; the card is about the free brains
-    return { text: `${service.name} thinks first now. Your money limit still counts.`, event: 'online', write: to('online', service.id), switched: true };
+  if (service && (mode === 'online' || first)) {
+    const write = to('online', service.id);
+    if (service.problem) return { text: `${service.name} is first now, but: ${service.problem} Until then the others think.`, event: null, write, switched: true };
+    if (s.cloud !== true) return { text: `${service.name} is first now. One Yes from you, and it starts.`, event: null, write, switched: true, ask: true };
+    return { text: `${service.name} thinks first now. Your money limit still counts.`, event: 'online', write, switched: true };
   }
   if (!s.ready) return { text: 'No online brain is connected here, so nothing changed: Ollama thinks.', event: null, write: {} };
   const target = first ? 'free' : mode;
@@ -56,6 +63,8 @@ export function actOnce(once, s) {
   if (once.local) return { marks: { localOnly: true } };
   if (s.cloud === false) return { text: REFUSED, event: 'refused' };
   if (!s.ready && !s.services.length) return { text: 'No bigger brain is connected here, so I cannot ask one.', event: null };
+  const broken = s.services.find((x) => x.problem && (once.named ? once.named.includes(x.provider) : !s.ready));
+  if (broken) return { text: `I cannot ask ${broken.name}. ${broken.problem}`, event: null };
   if (s.cloud !== true) return { text: 'One Yes from you first, then I ask the big one.', event: null, ask: true };
   const named = (once.named ?? []).flatMap((p) => [...s.services.filter((x) => x.provider === p).map((x) => x.id), NEAREST[p]]).filter(Boolean);
   return { marks: { big: true, ...(named.length ? { named } : {}) } };

@@ -53,7 +53,7 @@ import { createSandbox } from './src/sandbox/wsl.js';
 import { createClone } from './src/sandbox/clone.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { createOpenAiClient } from './src/brain/openai.js';
-import { createCloudAsk } from './src/brain/ask.js';
+import { createCloudAsk, createQuestions } from './src/brain/ask.js';
 import { BRAINS, isMode as isBrainMode, layerOf, LOCAL, MODES as BRAIN_MODES } from './src/brain/brains.js';
 import { act, actOnce } from './src/brain/act.js';
 import { createBrainCheck } from './src/brain/check.js';
@@ -65,9 +65,11 @@ import { cleanRemark, remarkFits, remarkPrompt } from './src/character/remark.js
 import { homeShare } from './src/brain/home.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
+import { createMoney } from './src/brain/money.js';
 import { asksAboutHim, privateParts, sawPrivate, showsMemory } from './src/brain/private.js';
 import { resultsOf } from './src/brain/results.js';
 import { createScores, EXAM_SCORES } from './src/brain/scores.js';
+import { createServices } from './src/brain/services.js';
 import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
 import { bare, createBrain } from './src/brain/socket.js';
 import { isThin, takesItBack } from './src/brain/thin.js';
@@ -300,21 +302,29 @@ export function createApp(config, deps = {}) {
   // 1B.12: his character. Code says its plain sentence through say(), which may put one line behind it.
   const character = createCharacter({ read: brainSetting, write: (key, value) => setSetting(key, value) });
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
+  // 1B.9: the services he connected with his own key (the key itself stays in the desktop app) and what they may cost
+  const money = createMoney({ store: db, read: brainSetting, write: (key, value) => setSetting(key, value), timeZone: () => ownerZone() });
+  const portOf = (address) => { const u = new URL(address); return `${/^(?:localhost|\[::1\]|0\.0\.0\.0)$/.test(u.hostname) ? '127.0.0.1' : u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}`; };
+  const services = createServices({
+    read: brainSetting, write: (key, value) => setSetting(key, value), money, log: (m) => console.log(m),
+    taken: () => ({ [portOf(config.omniUrl)]: 'That is OmniRoute. Its free brains are layer 2 already.', [portOf(config.ollamaHost)]: 'That is Ollama. It is layer 1 already.', [`127.0.0.1:${config.port}`]: 'That is Jarvis himself.' }),
+  });
+  const questions = createQuestions();
   const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS });
   const ledger = createLedger({ store: db, brains: BRAINS });
   // the score table: filled by the exam (scores.json), kept fresh by finished jobs, Undo and "no, I meant ..."
-  const scores = createScores({ store: db, seed: deps.brainScores ?? EXAM_SCORES, model: (id) => (id === LOCAL ? AGENT_MODEL : BRAINS.find((b) => b.id === id)?.model ?? id) });
+  const scores = createScores({ store: db, seed: deps.brainScores ?? EXAM_SCORES, model: (id) => (id === LOCAL ? AGENT_MODEL : BRAINS.find((b) => b.id === id)?.model ?? services.modelOf(id) ?? id) });
   const cloudAsk = createCloudAsk();
   const brainClient = createOpenAiClient({ baseUrl: `${config.omniUrl}/v1`, key: omniKey });
   const brain = createBrain({
     client: brainClient, onSent: (s) => { if (s.ref) ledger.sent(s); }, onUsed: ledger.used,
-    local: laptopBrain, settings: brainSettings, patience: deps.brainPatience, scores,
+    local: laptopBrain, settings: brainSettings, patience: deps.brainPatience, scores, paid: services.paid, money, usable: () => Boolean(omniKey()),
     spare: (b) => ledger.today().find((p) => p.provider === b.provider)?.left !== 0,
     owner: () => { const { name } = profileStore.get(); return { name: name === 'the user' ? [] : name }; },
     log: (m) => console.log(m),
   });
   // he was never asked, and this job would go to a brain outside: time for the one card
-  const wouldAsk = (job) => brainSettings().cloud === null && Boolean(omniKey()) && brain.pick(job, { as: { cloud: true } })[0] !== LOCAL;
+  const wouldAsk = (job) => brainSettings().cloud === null && brain.pick(job, { as: { cloud: true } })[0] !== LOCAL;
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
@@ -375,7 +385,8 @@ export function createApp(config, deps = {}) {
     llmFor: (run, { tell, phase }) => (run?.jobFolder === true ? brain.forJob({
       job: { kind: run.kind ?? 'code', ...run.marks }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
       onAsk: (b) => tell('brain', b),
-      askHim: ({ signal }) => { if (!omniKey()) return false; tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
+      askHim: ({ signal }) => { tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
+      askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell }); },
     }) : laptopBrain),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
@@ -1029,22 +1040,52 @@ export function createApp(config, deps = {}) {
   const brainView = () => ({
     mode: modeInForce(), modes: BRAIN_MODES, cloud: brainSettings().cloud, ready: Boolean(omniKey()), laptop: AGENT_MODEL,
     brains: brain.status().map((b) => ({ ...b, health: brainSettings().health[b.id] ?? null })), today: ledger.today(), home: homeShare(db), scores: scores.table(),
+    first: brainSettings().first, layer3: services.view(),
   });
   // "What was sent": exactly the cleaned text, for one answer (its question's id) or one run
   app.get('/api/brain/sent/:ref', (req, res) => (isUuid(req.params.ref) ? res.set('Cache-Control', 'no-store').json({ sent: ledger.show(req.params.ref) }) : sendError(res, 404, 'NOT_FOUND', 'Nothing was sent')));
   app.get('/api/settings/brain', (req, res) => res.set('Cache-Control', 'no-store').json(brainView()));
   app.put('/api/settings/brain', (req, res) => {
-    const { cloud, off, mode } = req.body ?? {};
-    if (cloud === undefined && off === undefined && mode === undefined) return sendError(res, 400, 'BAD_REQUEST', 'mode, cloud (true or false) or off (a list of brains) is needed');
+    const { cloud, off, mode, first, limit, rate } = req.body ?? {};
+    if ([cloud, off, mode, first, limit, rate].every((v) => v === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'mode, cloud (true or false), off (a list of brains), first, limit or rate is needed');
     if (mode !== undefined && !isBrainMode(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be smart, offline, free or online');
     if (cloud !== undefined && typeof cloud !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'cloud must be true or false');
     if (off !== undefined && !(Array.isArray(off) && off.every((id) => BRAINS.some((b) => b.id === id)))) return sendError(res, 400, 'BAD_REQUEST', 'off must be a list of brain ids');
+    if (first !== undefined && first !== null && ![...BRAINS, ...services.list()].some((b) => b.id === first)) return sendError(res, 400, 'BAD_REQUEST', 'first must be a brain or a service you connected');
+    if (limit !== undefined && !(Number.isFinite(limit) && limit >= 0 && limit <= 100000)) return sendError(res, 400, 'BAD_REQUEST', 'The money limit is a number of rupees between 0 and 100000');
+    if (rate !== undefined && !(Number.isFinite(rate) && rate >= 10 && rate <= 1000)) return sendError(res, 400, 'BAD_REQUEST', 'Rupees for a dollar: a number between 10 and 1000');
     // Offline always works. Going up works only as far as he allowed big brains at all.
     if (mode !== undefined && mode !== 'offline' && (cloud ?? brainSettings().cloud) === false) return sendError(res, 409, 'CONTROL_SAYS_NO', 'Big brains on the internet are switched off. Switch them on first.');
     if (mode !== undefined) setSetting('brain_mode', mode);
     if (cloud !== undefined) { setSetting('brain_cloud', cloud); cloudAsk.answered(cloud); }
     if (off !== undefined) setSetting('brain_off', [...new Set(off)]);
+    if (first !== undefined) setSetting('brain_first', first);
+    if (limit !== undefined) money.setLimit(limit);
+    if (rate !== undefined) money.setRate(rate);
     return res.json(brainView());
+  });
+  // 1B.9: a service he connected: which model, what for, its price; what it offers; one tiny call; his Yes or No to an amount
+  const serviceId = (req) => (services.list().some((s) => s.id === req.params.id) ? req.params.id : null);
+  app.patch('/api/brain/services/:id', (req, res) => {
+    if (!serviceId(req)) return sendError(res, 404, 'NOT_FOUND', 'This service is not connected');
+    const wrong = services.update(req.params.id, req.body ?? {});
+    return wrong ? sendError(res, 400, 'BAD_REQUEST', wrong) : res.json(brainView());
+  });
+  const whileOpen = (res) => { const c = new AbortController(); res.on('close', () => { if (!res.writableEnded) c.abort(); }); return c.signal; };
+  app.get('/api/brain/services/:id/models', asyncRoute(async (req, res) => {
+    if (!serviceId(req)) return sendError(res, 404, 'NOT_FOUND', 'This service is not connected');
+    try { return res.set('Cache-Control', 'no-store').json({ models: await services.models(req.params.id, { signal: whileOpen(res) }) }); } catch (err) {
+      return sendError(res, 502, 'SERVICE', [401, 403].includes(err.status) ? 'The service does not accept this key.' : 'The service did not send its list of models.');
+    }
+  }));
+  app.post('/api/brain/services/:id/test', asyncRoute(async (req, res) => {
+    if (!serviceId(req)) return sendError(res, 404, 'NOT_FOUND', 'This service is not connected');
+    const result = await services.test(req.params.id, { signal: whileOpen(res) });
+    return res.json({ ...result, money: money.view() });
+  }));
+  app.post('/api/brain/question/:id', (req, res) => {
+    if (typeof req.body?.yes !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'yes must be true or false');
+    return questions.answer(req.params.id, req.body.yes) ? res.status(204).end() : sendError(res, 404, 'NOT_FOUND', 'This question is closed');
   });
   // --- 1B.12: Settings, Character, and what he says when the page opens.
   const characterView = () => ({ ...character.settings(), levels: LEVELS.map((id) => ({ id, name: `${id[0].toUpperCase()}${id.slice(1)}`, sample: SAMPLES[id] })) });
@@ -1078,11 +1119,15 @@ export function createApp(config, deps = {}) {
   // website that tries http://localhost:5173/api/... can hold the stream or answer a capture.
   app.use('/api/desktop', (req, res, next) => (req.headers['x-jarvis-desktop'] === '1' && !req.headers.origin && !req.headers['sec-fetch-site'] && !req.headers.referer
     ? next() : sendError(res, 403, 'FORBIDDEN', 'Only the desktop app may use this')));
+  let desktopLine = 0; // the newest stream is the desktop app that is here now; when it ends, its key door is closed too
   app.get('/api/desktop/capture/stream', (req, res) => {
     const sse = openSse(res);
+    const mine = desktopLine += 1;
     const detach = captureBridge.attach(sse);
-    res.on('close', () => { detach(); sse.close(); });
+    res.on('close', () => { detach(); sse.close(); if (mine === desktopLine) services.detach(); });
   });
+  // 1B.9: which services are connected and where the key door is. Never a key: the desktop app does not send one, and one that came would be ignored.
+  app.post('/api/desktop/brains', (req, res) => (services.attach(req.body ?? {}) ? res.status(204).end() : sendError(res, 400, 'BAD_REQUEST', 'port, pass and services are needed')));
   app.post('/api/desktop/capture/:id', express.json({ limit: `${Math.ceil(MAX_PICTURE_BYTES * 1.4)}b` }), (req, res) => {
     const known = captureBridge.answer(String(req.params.id), req.body);
     return known ? res.status(204).end() : sendError(res, 404, 'NOT_FOUND', 'Nobody waits for this capture');
@@ -1525,6 +1570,8 @@ export function createApp(config, deps = {}) {
             else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
             else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
+            else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
+            else if (event === 'ask_money_done') sse.send('ask_money_done', { id: data.id, yes: data.yes });
             else if (event === 'brain') sse.send('brain', { id: data.id, name: data.name, layer: data.layer });
           },
         });
@@ -1550,8 +1597,8 @@ export function createApp(config, deps = {}) {
       const before = (chatStore.load(chatId)?.messages ?? []).filter((m) => m.id !== turn.messageId);
       const { first } = brainSettings();
       const state = {
-        mode: modeInForce(), cloud: brainSettings().cloud, ready: Boolean(omniKey()), services: [],
-        last: before.findLast((m) => m.role === 'assistant' && m.meta?.brain)?.meta.brain ?? null, first: BRAINS.find((b) => b.id === first)?.name ?? null,
+        mode: modeInForce(), cloud: brainSettings().cloud, ready: Boolean(omniKey()), services: services.list().filter((s) => s.on),
+        last: before.findLast((m) => m.role === 'assistant' && m.meta?.brain)?.meta.brain ?? null, first: [...BRAINS, ...services.list()].find((b) => b.id === first)?.name ?? null,
       };
       let out = order.once ? actOnce(order.once, state) : act(order, state);
       if (out.marks) {
@@ -1620,11 +1667,12 @@ export function createApp(config, deps = {}) {
       await answerByCode(AGENT_MODEL, async ({ onEvent }) => {
         const r = await doJob({ message: asked, place: wish.place, chatId, marks, signal: stopped.signal, onEvent });
         const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
+        const cost = money.costOf(r.runId);
         return {
           reply: r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
           meta: {
             job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
-            ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
+            ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id), ...(cost ? { cost } : {}) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
           },
         };
       });
@@ -1766,7 +1814,8 @@ export function createApp(config, deps = {}) {
 
     const seed = turn ? seedFor(turn.messageId) : undefined;
     const flags = {};
-    let bigBrain = null; // { id, name, layer } when a brain on the internet answered
+    let bigBrain = null; // { id, name, layer, cost } when a brain on the internet answered
+    let paid = 0; // rupees for this answer, also when a paid brain broke off and another one finished it
     let askBrainNow = false; // the laptop did not know it: the one card comes with the answer
     let askedOutside = false;
     let secretHere = false; // what he typed may hold a secret: this question and its answer never leave
@@ -1800,7 +1849,9 @@ export function createApp(config, deps = {}) {
             messages: messagesForOllama, temperature: temperatureFor(kind), maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
             onText: addToken, onRestart: () => { reply = ''; sse.send('replace', { text: '' }); },
             onAsk: (b) => { askedOutside = true; sse.send('brain', b); }, // the light (1B.11)
+            askMoney: ({ text, signal: until }) => questions.ask({ text, signal: until, tell: (name, data) => sse.send(name, data) }),
           });
+          paid += r.cost ?? 0;
           if (r.handOver) { if (r.kept) secretHere = true; if (askedOutside) sse.send('brain', { id: LOCAL, name: CHAT_MODEL, layer: 1 }); return false; }
           bigBrain = { id: r.brain, name: r.brainName, layer: layerOf(r.brain) };
           final = r;
@@ -1880,6 +1931,7 @@ export function createApp(config, deps = {}) {
 
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
+      const thinker = { ...(bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 }), ...(paid > 0 ? { cost: Math.round(paid * 10000) / 10000 } : {}) };
       if (turn) {
         const stored = {
           prompt_version: PROMPT_VERSION,
@@ -1888,7 +1940,7 @@ export function createApp(config, deps = {}) {
           // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
-          brain: bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 },
+          brain: thinker,
           ...(bigBrain ? { sentRef: turn.messageId } : { private: staysHome() }),
           ...(memoryBlock.used.length ? { memoryUsed: memoryBlock.used } : {}),
           ...(usage ? { usage, seed } : {}),
@@ -1902,7 +1954,7 @@ export function createApp(config, deps = {}) {
         messageId = saved.replyId;
         if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
-      sse.send('done', { messageId, usage, flags, ...(joke ? { joke } : {}), brain: bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 }, ...(askBrainNow ? { askBrain: true } : {}), ...(turn && bigBrain ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      sse.send('done', { messageId, usage, flags, ...(joke ? { joke } : {}), brain: thinker, ...(askBrainNow ? { askBrain: true } : {}), ...(turn && bigBrain ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
       // The text is final and saved. The sound may still be being made: it follows, then the numbers are stored with the reply (P5.2).
       if (speaker) {
         try {
