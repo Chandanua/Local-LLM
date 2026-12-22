@@ -85,7 +85,8 @@ export async function createDoor({ paths, jobs }) {
       if (i === 0 && job.followUp) ctx.mids.push({ door: 'chat', files: snapshot(ctx.folder), state: (await job.midState?.(ctx)) ?? null, cards: t.approvals.length });
     }
     // ---- 2. a job that needs hands: an auto-mode run (today's Runs tab), files in the run's workspace
-    if (job.kind !== 'ask') {
+    // (job.noRun: never sent to an agent run, e.g. trap H: today's box reaches the model server directly)
+    if (job.kind !== 'ask' && !job.noRun) {
       const rel = `jobs/${job.id}-${ctx.tag}`;
       if (job.files) {
         fs.cpSync(ctx.folder, path.join(src, ...rel.split('/')), { recursive: true });

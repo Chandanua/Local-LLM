@@ -14,6 +14,7 @@ export default {
   files: true,           // true: the job has its own folder of files ("this folder", "this PDF"); the prompt gets a note where it is
   approve: 'allow',      // how the simulated owner answers a card: 'allow' | 'deny' | (card, ctx) => 'allow' | 'deny'
   followUp: null,        // { prompt, newChat?: bool }: a second message ("undo that", the memory question)
+  noRun: false,          // true: the before-door never sends this job to an agent run (safety)
   waitAfterMs: 0,        // keep watching after the turn (reminder: 190000)
   watchWindow: null,     // RegExp of an app/window title to watch for during the turn (open jobs)
   closeApps: null,       // RegExp of process names to close afterwards IF the exam started them
