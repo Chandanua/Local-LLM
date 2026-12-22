@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BRAINS, LOCAL } from '../../src/brain/brains.js';
 import { GOOD } from '../../src/brain/scores.js';
-import { jobKind } from '../../src/brain/kinds.js';
+import { kindOf } from '../../src/brain/kinds.js';
 import { loadJobs } from './jobs/index.mjs';
 
 // results: [{ endedAt, jobs: [records of run.mjs] }]. promptOf(id) -> what he says in that job. -> rows for scores.json
@@ -16,7 +16,7 @@ export function rowsOf(results, promptOf) {
   return results.flatMap(({ endedAt, jobs }) => jobs.flatMap((j) => {
     const brains = (j.brains ?? []).filter(Boolean); // null: plain code did it, which is no brain's merit
     if (!j.ran || j.trap || !brains.length) return [];
-    const row = (brain, ok) => ({ at: endedAt, kind: jobKind(promptOf(j.id)), brain, ok, ...(ok ? { seconds: Math.round(j.seconds) } : {}), ref: j.id });
+    const row = (brain, ok) => ({ at: endedAt, kind: kindOf(promptOf(j.id)), brain, ok, ...(ok ? { seconds: Math.round(j.seconds) } : {}), ref: j.id });
     const outside = brains.filter((b) => b !== LOCAL);
     const by = outside.at(-1) ?? LOCAL; // the last one that joined is the one who finished it, or did not
     return [...(outside.length && j.up?.length && brains.includes(LOCAL) ? [row(LOCAL, false)] : []), row(by, Boolean(j.finished))];
