@@ -4,6 +4,7 @@
 // deleted (tombstone).
 import crypto from 'crypto';
 import { makeChatTitle } from './title.js';
+import { withoutJoke } from '../character/index.js';
 import { isUuid } from '../lib/ids.js';
 
 export const NEW_TITLE = 'New chat';
@@ -110,7 +111,8 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
   function historyOf(messages) {
     return messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content && !m.meta?.failed)
-      .map((m) => ({ id: m.id, role: m.role, content: m.content }))
+      // a joke behind an answer (1B.12) is not shown to a brain again: small models would start to copy it
+      .map((m) => ({ id: m.id, role: m.role, content: withoutJoke(m) }))
       .slice(-maxHistory);
   }
 

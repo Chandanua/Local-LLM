@@ -33,7 +33,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
     const s = { ...settings(), ...as };
     return pickBrains(job, {
       mode: s.mode, cloud: s.cloud === true, off: new Set([...(s.off ?? []), ...avoid]), health: s.health ?? {}, ready, spare, brains, tokens, images,
-      paid: paid(job, { tokens, images }), can: (kind) => scores?.can(kind) ?? null, rate: (kind, id) => scores?.rate(kind, id) ?? null,
+      first: s.first ?? null, paid: paid(job, { tokens, images }), can: (kind) => scores?.can(kind) ?? null, rate: (kind, id) => scores?.rate(kind, id) ?? null,
     });
   }
 
@@ -42,7 +42,8 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   // handOver: when it is the laptop's turn, say so ({ handOver: true }) instead of asking it (the chat has its own way to the laptop model).
   // avoid: brains that must not answer this one (a second opinion).
   // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
-  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'talk' }, out, onText, onRestart, handOver = false, avoid = [], trusted = false, ref = null, chatId = null }) {
+  // onAsk({ id, name, layer }): who is asked right now (1B.11, the light shows it).
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'talk' }, out, onText, onRestart, onAsk, handOver = false, avoid = [], trusted = false, ref = null, chatId = null }) {
     signal?.throwIfAborted();
     const started = now();
     const images = messages.some((m) => m.images?.length);
@@ -57,6 +58,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         if (handOver) return { handOver: true, brain: LOCAL, tried, ...(kept ? { kept } : {}) };
         const nobodyElse = kept !== null || i === list.length - 1;
         if (!nobodyElse && !ready(LOCAL)) { tried.push({ brain: LOCAL, code: 'RESTING' }); continue; }
+        onAsk?.({ id: LOCAL, name: local.model, layer: 1 });
         try {
           const reply = await local.chat({ messages: messages.map(bare), tools, format, temperature, seed, signal, onText: (t) => { shown = true; onText?.(t); } });
           return { ...reply, latencyMs: now() - started, brain: LOCAL, brainName: local.model, tried, ...(kept ? { kept } : {}) };
@@ -80,6 +82,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
       }
       const brain = brains.find((b) => b.id === id) ?? paid(job, { tokens: Math.ceil(chars / 3.5), images }).find((b) => b.id === id);
       if (!brain) continue; // a service he removed a moment ago
+      onAsk?.({ id, name: brain.name, layer: layerOf(id) });
       const text = filter.stream();
       const show = (piece) => { if (piece) { shown = true; onText?.(piece); } };
       // what cannot be written down is not sent: he must always be able to see it
@@ -116,7 +119,10 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
     // for the agent loop: the same { model, chat } it always had, and strong/limits that follow whoever would think now.
     // isPrivate(messages): from the first private thing the job has seen, only the laptop thinks.
     // askHim({ signal }) -> true | false: his one yes, asked when the job is the first that needs a brain outside.
-    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, isPrivate = () => false, ref = null, chatId = null, askHim = null } = {}) {
+    // onAsk: see think(), told only when it is somebody else than before.
+    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, onAsk, isPrivate = () => false, ref = null, chatId = null, askHim = null } = {}) {
+      let atWork = LOCAL;
+      const asking = (b) => { if (b.id !== atWork) { atWork = b.id; onAsk?.(b); } };
       let locked = false;
       let last = null;
       let up = 0; // the highest layer that has already failed at this job
@@ -141,11 +147,11 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         async review({ goal, finish, files, evidence, messages, signal }) {
           if (locked || isPrivate(messages) || !last || last === LOCAL) return null;
           const content = reviewPrompt({ goal, summary: finish.summary, verification: finish.verification, files: filesText(files), evidence });
-          const reply = await think({ messages: [{ role: 'user', content }], signal, job: { ...mine(), up: up || 1 }, out, avoid: [last], handOver: true, temperature: 0, trusted: true, ref, chatId });
+          const reply = await think({ messages: [{ role: 'user', content }], signal, job: { ...mine(), up: up || 1 }, out, avoid: [last], handOver: true, temperature: 0, trusted: true, ref, chatId, onAsk: asking });
           const verdict = reply.handOver ? null : readVerdict(reply.message.content);
           return verdict && { ...verdict, reply };
         },
-        async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: mine(), out, ref, chatId }); last = r.brain; onBrain?.(r); return r; },
+        async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: mine(), out, ref, chatId, onAsk: asking }); last = r.brain; onBrain?.(r); return r; },
       };
     },
     status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, ...(b.trial ? { trial: true } : {}), on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),

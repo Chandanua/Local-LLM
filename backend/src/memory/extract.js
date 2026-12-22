@@ -4,6 +4,7 @@
 //     the messages table at all; documents reach the model as a separate system message).
 //   * provenance user_said only when the quote is found in one of the user's messages; otherwise assistant_inferred.
 //   * Anything that looks like a secret is dropped before it is stored.
+import { withoutJoke } from '../character/index.js';
 import { promptText, fillTemplate } from '../llm/prompts/index.js';
 import { KINDS } from './store.js';
 
@@ -66,7 +67,8 @@ export function transcript(messages, { maxChars = 12000, assistantChars = 600 } 
   const lines = messages
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .map((m) => {
-      const text = m.role === 'assistant' && m.content.length > assistantChars ? `${m.content.slice(0, assistantChars)} [...]` : m.content;
+      const said = withoutJoke(m); // "you never close a tab" was a joke, not a fact about him
+      const text = m.role === 'assistant' && said.length > assistantChars ? `${said.slice(0, assistantChars)} [...]` : said;
       return `${m.role === 'user' ? 'User' : 'Assistant'}: ${text}`;
     });
   let out = lines.join('\n\n');

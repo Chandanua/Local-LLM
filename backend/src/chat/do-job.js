@@ -77,8 +77,8 @@ function resultFiles(workspace) {
 
 export function createDoJob({ runs, knownFolders }) {
   // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
-  return async function doJob({ message, place, chatId = null, signal, onEvent = () => {} }) {
-    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: jobKind(message) });
+  return async function doJob({ message, place, chatId = null, marks = {}, signal, onEvent = () => {} }) {
+    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: jobKind(message), marks });
     const { runId } = started;
     const cancel = () => runs.cancel(runId);
     if (signal?.aborted) cancel();

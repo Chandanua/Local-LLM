@@ -35,6 +35,20 @@ export function parseWav(buf) {
   return { ok: true, rate: fmt.rate, channels: fmt.channels, bits: fmt.bits, durationMs };
 }
 
+// The same WAV with ms of silence in front (16-bit PCM). Anything it cannot read comes back unchanged.
+export function withSilence(wav, ms) {
+  const at = wav.indexOf('data', 12, 'ascii');
+  if (at < 0 || wav.length < at + 8 || wav.toString('ascii', 0, 4) !== 'RIFF') return wav;
+  const fmt = wav.indexOf('fmt ', 12, 'ascii');
+  const bytesPerSecond = wav.readUInt32LE(fmt + 16);
+  const frame = wav.readUInt16LE(fmt + 20);
+  const quiet = Buffer.alloc(Math.round((bytesPerSecond * ms) / 1000 / frame) * frame);
+  const out = Buffer.concat([wav.subarray(0, at + 8), quiet, wav.subarray(at + 8)]);
+  out.writeUInt32LE(out.length - 8, 4);
+  out.writeUInt32LE(wav.length - at - 8 + quiet.length, at + 4);
+  return out;
+}
+
 // 16-bit mono PCM -> WAV (used by tests and by the voice eval to make small clips).
 export function makeWav(samples, rate = 16000) {
   const data = Buffer.alloc(samples.length * 2);

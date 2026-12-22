@@ -180,6 +180,17 @@ const FOR_IT = re(`^(?:(?:please|jarvis|hey|ok|okay),? )*(?:ask|let|get|have|use
 // "about black holes" -> a whole question again
 const whole = (rest) => { const r = rest.trim(); return /^about\b/i.test(r) ? `Tell me ${r}` : r.replace(/^for\s+/i, 'Give me '); };
 
+// "Ask the big one for this": the question it is about, the last thing he wrote that was no order. -> { text, private } | null
+export function questionBefore(messages) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role !== 'user') continue;
+    const o = orderIn(messages[i].content);
+    const text = !o ? messages[i].content : o.once ? o.rest : '';
+    if (text) return { text, private: messages[i + 1]?.role === 'assistant' && messages[i + 1].meta?.private === true };
+  }
+  return null;
+}
+
 // -> null, or one of { who: true } | { mode, first } | { level } | { once: { big | local, named }, rest }
 //    rest: the question that came with it ('' = the question before this message)
 export function orderIn(message) {

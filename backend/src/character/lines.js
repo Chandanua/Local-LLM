@@ -75,26 +75,26 @@ export const LINES = Object.freeze({
       'Do not look at me, this was your idea.', 'Past you was very sure about this.', 'No, “in a minute” is not a time zone.', 'I have all day. You apparently do not.', 'This is me being subtle.', 'The chair will still be there when you come back.',
       'I would do it for you, but I have no hands.', 'Your cue. Try to look spontaneous.', 'You may now pretend you were just about to.', 'A promise is a promise, even one to a laptop.', 'I said I would nag. I am a laptop of my word.', 'Kit is using his serious eyes.',
     ],
-    savage: ['Go on, show me the famous “one more minute”.', 'Snooze if you must. I will remember this.', 'Legend says some people just get up and do it.', 'You ignored your head, so now you have me.', 'Kit bet on snooze. Prove him wrong.', 'The excuse can wait. This cannot.'],
+    savage: ['Go on, show me the famous “one more minute”.', 'Snooze if you must. I am keeping count.', 'Legend says some people just get up and do it.', 'You ignored your head, so now you have me.', 'Kit bet on snooze. Prove him wrong.', 'The excuse can wait. This cannot.'],
     local: ['Eddelu, guru.', 'Chalo, time ho gaya.'],
   },
   app_opened: {
     mild: ['There you go.', 'All yours.', 'Have fun.', 'Right this way.', 'That was the easy part.'],
     spicy: [
-      'You are welcome, by the way.', 'A whole click saved. Spend it wisely.', 'I will wait here and judge quietly.', 'The taskbar sends its regards.', 'You could have clicked it, but where is the fun in that.', 'Do what you came for. We both know how this goes.',
+      'You are welcome, by the way.', 'One click less for you. Spend it wisely.', 'I will wait here and judge quietly.', 'The taskbar sends its regards.', 'You could have clicked it, but where is the fun in that.', 'Do what you came for. We both know how this goes.',
       'Another window for the collection.', 'Use it for good. Or at least quietly.', 'I do doors as well. Windows, mostly.', 'Your mouse can go back to sleep.', 'That is my exercise done for today.', 'If anybody asks, you are working.', 'I open, you close. We can dream.',
     ],
-    savage: ['Opening things you have mastered. Closing them, we will practise.', 'I give it a few minutes before you forget why.', 'One more window between you and your actual work.', 'Somewhere behind it is the thing you should be doing.', 'Your taskbar looks like a bus stop in the rain.'],
+    savage: ['More windows, that you have mastered. Fewer, we will practise.', 'I give it a few minutes before you forget why.', 'One more window between you and your actual work.', 'Somewhere behind it is the thing you should be doing.', 'Your taskbar looks like a bus stop in the rain.'],
     local: ['Tagoli, boss.', 'Lo ji, khul gaya.'],
   },
   job_done: {
     mild: ['Enjoy.', 'That was a nice one.', 'Happy with how it turned out.', 'Glad you asked.', 'I liked this one.'],
     spicy: [
-      'I wrote it, you take the credit.', 'Please do not rename it final_v3_REAL.', 'No tabs were harmed.', 'If somebody asks, it took you all night.', 'You may now say “I made this” without blushing.', 'Look busy for a while, nobody needs to know.',
+      'My work, your credit. The usual deal.', 'Please do not rename it final_v3_REAL.', 'No tabs were harmed.', 'If somebody asks, it took you all night.', 'You may now say “I made this” without blushing.', 'Look busy for a while, nobody needs to know.',
       'That is what I call a productive break for you.', 'I will sit here and be modest about it.', 'You had the idea. I had the work. Fair enough.', 'Open it while I pretend not to wait for praise.', 'Kit clapped. He claps at everything, but still.', 'Somewhere a deadline is quietly disappointed.', 'I accept thanks in charging time.',
     ],
-    savage: ['You asked, I built, you watched. A true partnership.', 'Done before you found the right tab.', 'Put your name on it. You earned it by asking.', 'It is finished. Unlike some folders I could mention.', 'Try not to improve it.', 'I would say teamwork, but I was there.'],
-    local: ['Aaytu, guru.', 'Ho gaya. Party kab hai.'],
+    savage: ['You watched, I sweated. A true partnership.', 'Done before you found the right tab.', 'Put your name on it. You earned it by asking.', 'It is finished. Unlike some folders I could mention.', 'Try not to improve it.', 'I would say teamwork, but I was there.'],
+    local: ['Aaytu, guru.', 'Ab batao, party kab hai.'],
   },
   left_it: {
     mild: ['No problem.', 'Your call.', 'Fair enough.', 'Another time, maybe.', 'All good.'],
@@ -109,7 +109,7 @@ export const LINES = Object.freeze({
     mild: ['Gone.', 'Clean slate.', 'It never happened.', 'Good as new.', 'A little lighter now.'],
     spicy: [
       'Forgot what? Exactly.', 'If you tell me again, I will act surprised.', 'One less thing to hold against you.', 'My memory is excellent, which makes this a real favour.', 'Selective memory. I learned it from people.', 'The evidence is gone. So is the interesting part.',
-      'We never spoke of it. We never will.', 'It is gone, and it did not even say goodbye.', 'Erased with dignity and a small amount of joy.', 'Blank as a new notebook in January.', 'It took me a moment. People need years for that.', 'I am very good at this. Ask me about it. Or do not.',
+      'We never spoke of it. We never will.', 'It is gone, and it did not even say goodbye.', 'It went with dignity and a small amount of joy.', 'Blank as a new notebook in January.', 'It took me a moment. People need years for that.', 'I am very good at this. Ask me about it. Or do not.',
     ],
     savage: ['I wish I could do the same with your file names.', 'You forget things for free. I do it on request.', 'Gone. You may now tell it differently.', 'If only your browser were this discreet.'],
     local: ['Marthoythu, guru.', 'Kya bhool gaya, pata nahi.'],
@@ -156,7 +156,7 @@ export const LINES = Object.freeze({
     mild: ['Nice evening for it.', 'Glad you are here.', 'The calm part of the day.', 'Kit dimmed his lights.', 'Let us take it easy.'],
     spicy: [
       'Good. I was getting bored with the fan noise.', 'Back for more? I knew it was not just me.', 'The day is over. Your tabs did not get the memo.', 'Evening shift. I brought the sarcasm.', 'One quick thing before bed, as the legend goes.', 'Just in time for everything you planned for noon.',
-      'The sun clocked out. We apparently did not.', 'Everyone else is relaxing. I admire the spirit.', 'Ah, the hour of “I will just quickly”.', 'Whatever it is, it looked easier this morning.', 'I saved some brain for you. It is slightly used.', 'It was a quiet evening. Was.',
+      'The sun clocked out. We apparently did not.', 'Everyone else is relaxing. I admire the spirit.', 'Ah, the hour of “I will just quickly”.', 'Whatever it is, it looked easier this morning.', 'There is some brain left for you. Slightly used.', 'It was a quiet evening. Was.',
     ],
     savage: ['The laptop was free all day. Interesting choice.', 'Tomorrow-you wants a word with tonight-you.', 'Another evening of closing nothing.', 'You had plans today. Let us not talk about it.'],
     local: ['Banni, kaapi time.', 'Aa gaye? Chai lao.'],
@@ -167,7 +167,7 @@ export const LINES = Object.freeze({
       'It is late. Your bed has filed a complaint.', 'Nothing good was ever coded at this hour. Let us try anyway.', 'The night shift. Just us and the refrigerator.', 'Tomorrow has already started, technically. Sorry.', 'This is either genius or a mistake. We will know in the morning.', 'Go on. The pillow has waited this long.',
       'Somewhere your alarm clock is laughing.', 'The owls asked me who the loud one is.', 'One last thing, you said. I have heard that one.', 'If it is urgent, fine. If it is videos, also fine.', 'We whisper now. The fan did not agree.', 'I do not sleep. That is my excuse, what is yours.',
     ],
-    savage: ['Your sleep schedule is a work of fiction.', 'Normal people are dreaming. You are opening me.', 'Tomorrow you will ask why you are tired. I kept the receipt.', 'The bed has stopped believing you.'],
+    savage: ['Your sleep schedule is a work of fiction.', 'Normal people are dreaming. You are typing.', 'Tomorrow you will ask why you are tired. I kept the receipt.', 'The bed has stopped believing you.'],
     local: ['Nidde maadu, guru.', 'So jao yaar.'],
   },
 });

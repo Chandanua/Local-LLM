@@ -16,15 +16,12 @@ import { startStubOllama, toolCall } from './stubOllama.js';
 const PROFILE = { assistantName: 'Jarvis', name: 'Chandan', tone: 'calm', model: 'm', timezone: 'UTC' };
 
 describe('the voice-mode prompt', () => {
-  it('is added after the mode, with the name filled in, only when asked for', () => {
-    const plain = buildSystemPrompt('dev_buddy', PROFILE, new Date(0));
-    const voice = buildSystemPrompt('dev_buddy', PROFILE, new Date(0), { voice: true });
+  it('is part C: one or two short sentences, no lists, no file paths, numbers in words, only when asked for', () => {
+    const plain = buildSystemPrompt(PROFILE, new Date(0));
+    const voice = buildSystemPrompt(PROFILE, new Date(0), { voice: true });
     expect(plain).not.toMatch(/speaking out loud/);
-    expect(voice.startsWith(plain)).toBe(true);
-    expect(voice).toMatch(/You are speaking out loud/);
-    expect(voice).toMatch(/one to three short sentences unless Chandan asks for more/);
+    expect(voice).toMatch(/You are speaking out loud: one or two short sentences, no lists, no Markdown, no file paths, no links, numbers in words\./);
     expect(voice).toMatch(/CODE:/);
-    expect(voice).toMatch(/Should I \.\.\.\?/);
     expect(voice).not.toMatch(/\{\{/);
     expect(typeof PROMPT_VERSION).toBe('string');
   });

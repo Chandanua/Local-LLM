@@ -352,10 +352,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   }
 
   return {
-    // { goal, workspace, mode, chatId, planFirst, kind } -> { runId, status: 'queued' }; the run starts when the GPU is free. kind: kinds.js.
+    // { goal, workspace, mode, chatId, planFirst, kind, marks } -> { runId, status: 'queued' }; the run starts when the GPU is free. kind: kinds.js,
+    // marks: what he said about who thinks ("ask the big one for this", brains.js).
     // I1 (B5): no workspace = a job in a new empty folder -> { runId, status: 'queued', jobFolder: true, workspace: <its folder> }
     // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
-    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null }) {
+    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {} }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
@@ -364,7 +365,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       controllers.set(id, controller);
       const jobFolder = !workspace;
       const run = {
-        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind,
+        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks,
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');

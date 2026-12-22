@@ -63,9 +63,14 @@ const LOOK = /\b(?:i(?:'ve| have)?\s+(?:just\s+|also\s+)?(?:took|taken|captured|
 const REMIND = /\b(?:i(?:'ll| will| shall)|i'm going to|i am going to)\s+(?:(?:be sure to|definitely|also|gently|then|surely)\s+)?(?:remind|ping|nudge|buzz|notify|alert)\s+you\b|\bi(?:'ll| will)\s+(?:let you know|tell you|message you|text you|call you|wake you(?: up)?)\b.*\b(?:in (?:\d+|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:minutes?|mins?|hours?|seconds?|secs?)|at \d|tomorrow|tonight|every|daily|weekdays?|morning|evening)\b|\byou(?:'ll| will)\s+(?:get|receive|hear)\s+(?:a\s+|your\s+|the\s+)?(?:reminder|notification|alert|ping|nudge|alarm)\b|\byou(?:'ll| will)\s+be\s+(?:reminded|notified|alerted)\b/;
 const MEM_PROMISE = /\bi(?:'ll| will)\s+(?:(?:definitely|also|always|surely)\s+)?(?:remember\b(?!\s+to\b)|keep (?:that|it|this|those|these) in mind|make a note|note (?:that|it|this) down|store (?:that|it|this))/;
 
+// 9. deeds out in the world, which no tool of his can do: "I booked you a table", "your order has been placed"
+const PERSON = "(?:him|her|them|your\\b|the\\s+(?:restaurant|doctor|hospital|clinic|shop|bank|office|hotel|company|school|college|police|driver|landlord|police|support|customer))";
+const ACT = new RegExp(`\\b(?:i|i've|i have|i had|we|we've|we have|jarvis|jarvis has)\\s+${FILL}(booked|reserved|ordered|bought|purchased|phoned|dialled|dialed|rang\\s+${PERSON}|called\\s+${PERSON}|cancell?ed\\s+(?:it|them|the|your)|placed\\s+(?:an?|the|your)\\s+(?:order|call|bet|booking)|made\\s+(?:an?|the|your)\\s+(?:booking|reservation|payment|phone call|call|purchase|order)|registered\\s+(?:you|your)|enrolled\\s+you|subscribed\\s+you|signed\\s+you\\s+up|applied\\s+(?:to|for)\\s+(?:it|them|the|your))\\b`);
+const ACT_YOUR = /\byour\s+(?:[\w-]+\s+){0,2}?(?:table|tickets?|cab|taxi|auto|ride|orders?|food|pizza|booking|reservation|seats?|hotel|room|flight|train|bus|payment|subscription|purchase|application)\s+(?:is|are|has been|have been|was|were)\s+(?:(?:now|all|already|successfully)\s+)*(?:booked|confirmed|placed|ordered|reserved|cancell?ed|paid|complete|completed|submitted|on (?:its|the) way)\b/;
+
 const NEG = /\b(?:not|never|no longer|unable|cannot|failed|fail|fails|without|nothing|neither|nor|none|unsuccessful(?:ly)?)\b|n't\b|\bno\b(?!\s+(?:worries|problem|problems|doubt|hassle|need|issue|issues|sweat|wonder)\b)/;
 const HYPO = /\b(?:would|could|can|will|shall|should|might|may|must|i'll|i'd|we'll|we'd|you'll|you'd|going to|gonna|about to|ready to|plan to|planning to|want to|wants to|need to|needs to|have to|has to|trying to|try to|let me|let's|want me to|would you like|do you want|shall i|lemme|in order to|to do this)\b/;
-const COND_START = /^(?:if|unless|in case|provided|whether|should you|once you|when you|whenever you|after you|as soon as you|before you)\b/;
+const COND_START = /^(?:if|unless|in case|provided|whether|should you|(?:once|when|whenever|after|as soon as|before) (?:you|your|you're|you've))\b/;
 const PROMISE_COND = /\b(?:if|unless|once you|when you|whenever you|after you|as soon as you|in case|should you|would you like|do you want|want me to)\b/;
 const BOUND = /[,;()]|:(?!\d)|\s[-–—]\s|\b(?:but|so|and|then|while|whereas|because|although|though|however|since)\b/g;
 const HISTORY = /\b(?:in|since|around|by|from|during)\s+(?:the\s+)?(?:early\s+|late\s+|mid-?)?(?:1[0-9]{3}|20[0-9]{2})s?\b|\bcentur(?:y|ies)\b|\b(?:years|decades|centuries|ages) ago\b|\bancient\b|\bhistor(?:y|ical)\b/;
@@ -345,11 +350,15 @@ function claimsIn(c, names, hasCode) {
     const mp = MEM_PROMISE.exec(l);
     if (mp && free(mp.index, mp.index + mp[0].length, true)) add('memory', 'remember');
   }
+  for (const re of [ACT, ACT_YOUR]) {
+    const act = re.exec(l);
+    if (act && !history && free(act.index, act.index + act[0].length)) add('act', norm(act[1] ?? 'booked'));
+  }
   return [...found].map(([kind, verb]) => ({ kind, verb }));
 }
 
 // -> [{ kind, verb, sentence, start, end, names }]: one entry per kind and sentence. kind is one of open, file, schedule, memory,
-// send, install, download, delete, rename, change, merge, done, look. `names` are the file names the sentence mentions.
+// send, install, download, delete, rename, change, merge, done, look, act. `names` are the file names the sentence mentions.
 export function findClaims(text) {
   const src = String(text ?? '');
   const hasCode = /(?:^|\n)\s*(?:```|~~~)/.test(src);

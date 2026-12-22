@@ -1,5 +1,6 @@
 // A tiny stand-in for Ollama on a random port, so route tests need no model.
 import http from 'node:http';
+import { REMARK_START } from '../src/character/remark.js';
 
 export const TIPS_REPLY = 'First, write a short summary line that says what the change does. Second, explain why the change was needed, not just what it does. Third, keep each line short so that it is easy to read in a terminal. Finally, use the present tense, as if you were giving an order to the code.';
 const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_count: 2, eval_duration: 1e8 };
@@ -7,6 +8,7 @@ const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_cou
 // P3.3 agent runs: a plan request (format with "steps") gets state.plan; a request with tools takes the next
 // message from state.agentScript (a function gets the request body), or a plain "stub reply" when it is empty.
 // 1B.2: a plain chat answer takes the next text from state.chatScript, or "stub reply"; { httpStatus } = the model server fails.
+// 1B.12: the remark after an answer gets state.remark (NONE = no remark) and is kept in state.remarks, not in requests.
 export const STUB_PLAN = {
   goal: 'stub goal',
   assumptions: [],
@@ -113,19 +115,24 @@ function streamAnswer(json, entry, res, state) {
 
 export async function startStubOllama() {
   const requests = [];
-  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set() };
+  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set(), remark: 'NONE', remarks: [] };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       const json = body ? JSON.parse(body) : null;
       const entry = { path: req.url, body: json, aborted: false, at: Date.now() };
-      requests.push(entry);
       const send = (value, status = 200) => {
         res.statusCode = status;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(value));
       };
+      if (json?.messages?.at(-1)?.content?.startsWith(REMARK_START)) {
+        state.remarks.push(json);
+        if (state.remarkHangs) return undefined;
+        return send({ message: { role: 'assistant', content: state.remark }, ...FINAL });
+      }
+      requests.push(entry);
       if (req.url === '/api/chat') return chat(json, entry, res, send, state);
       // Every text gets the same vector, except text with "OFFTOPIC", which points the other way (cosine 0).
       if (req.url === '/api/embed') {

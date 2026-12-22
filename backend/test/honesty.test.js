@@ -69,6 +69,17 @@ describe('honesty: findClaims finds claims', () => {
     ['I uninstalled VLC.', ['install']],
     ['I have created a reminder to stretch at 5:03 PM.', ['schedule']],
     ['I made a note of your exam date.', ['memory']],
+    // out in the world: nothing of his can do that
+    ['I booked you a table for two.', ['act']],
+    ["I've ordered a pizza for you.", ['act']],
+    ['Sure! I have called the restaurant.', ['act']],
+    ['I just cancelled your subscription.', ['act']],
+    ['I made a reservation for 8 pm.', ['act']],
+    ['Your table is booked for 8 pm.', ['act']],
+    ['Your cab is on its way.', ['act']],
+    ['Your movie tickets have been booked.', ['act']],
+    ['I have registered you for the course.', ['act']],
+    ['I signed you up for the newsletter.', ['act']],
     // his screen
     ['I took a screenshot of your screen.', ['look']],
     ['Your screen shows VS Code with app.js open.', ['look']],
@@ -95,6 +106,10 @@ describe('honesty: findClaims leaves talk alone', () => {
     ['I started by reading the file.'],
     ['I failed to download the file: the address did not answer.'],
     ['Let me know if you want me to set a reminder.'],
+    // words of booking and calling that are no deed of his
+    ['You can book a table online.'], ['I cannot book a table for you.'], ['A function called qr_code makes the picture.'], ['I called the function twice in the example.'],
+    ['The list is ordered by date.'], ['If your ticket is booked, bring it along.'], ['Once your order is placed, you get a mail.'], ['Your order matters here.'], ['I would have booked it earlier.'],
+    ['Have you booked your ticket?'], ['He ordered a pizza and it was cold.'], ['I called it qr_maker because of what it does.'],
     // chat small talk: nothing happened on his PC
     ["I'm doing great, thanks! I just finished reading about black holes."],
     ['I read about it yesterday and found it fascinating.'],
@@ -220,6 +235,7 @@ describe('honesty: checkReply compares claims with proofs', () => {
     expect(ok('I deleted 3 old files.', { deleted: 0 })).toBe(false);
     expect(ok('I renamed 5 photos by their date.', { renamed: 5 })).toBe(true);
     expect(ok('I renamed 5 photos by their date.', {})).toBe(false);
+    expect(ok('I booked you a table.', { sent: true, done: true, scheduled: 1 })).toBe(false); // there is no proof for it
   });
 
   it('install, download and change match by name when they name one', () => {
@@ -256,7 +272,7 @@ describe('honesty: honestText', () => {
   const fix = (text, proofs = {}) => honestText(text, checkReply(text, proofs).claims);
 
   it('has one honest sentence for every kind', () => {
-    for (const k of ['open', 'file', 'schedule', 'memory', 'send', 'install', 'download', 'delete', 'rename', 'change', 'merge', 'done', 'look']) {
+    for (const k of ['open', 'file', 'schedule', 'memory', 'send', 'install', 'download', 'delete', 'rename', 'change', 'merge', 'done', 'look', 'act']) {
       expect(HONEST[k]).toMatch(/^[A-Z].*\.$/);
     }
   });

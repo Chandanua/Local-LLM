@@ -1,24 +1,14 @@
-// The Chapter 9 prompt set (P2.5, audit M19 interim, M20). The texts are the .md files next to this module,
-// copied from the build book; this module loads them once at start and fills the {{placeholders}}.
+// The prompts. The texts are the .md files next to this module; it loads them once at start and fills the {{placeholders}}.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TONE } from '../../character/levels.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
-export const MODES = Object.freeze(['dev_buddy', 'mentor', 'code_reviewer', 'debugger', 'optimizer']);
-export const DEFAULT_MODE = 'dev_buddy';
-export const isMode = (mode) => MODES.includes(mode);
-
-// Section 9.3 of the build book: careful work gets a low temperature, chatting a higher one.
-export const TEMPERATURE_BY_MODE = Object.freeze({
-  dev_buddy: 0.6,
-  mentor: 0.5,
-  code_reviewer: 0.2,
-  debugger: 0.2,
-  optimizer: 0.3,
-});
+// A plain talk may be a little freer, everything that has to be right gets a low temperature (kind: src/brain/kinds.js).
+export const temperatureFor = (kind) => (kind === 'talk' ? 0.6 : 0.3);
 
 // Line endings are normalised so the text and its version do not depend on how git checked the files out.
 const read = (file) => readFileSync(path.join(DIR, file), 'utf8').replace(/\r\n/g, '\n').trim();
@@ -51,15 +41,15 @@ export function fillTemplate(text, values) {
 const formatDate = (now, timeZone) =>
   new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now);
 
-// The base prompt followed by the mode's addition (section 9.3). profile also carries the model name.
-// voice: true (P5.3, section 9.11) adds the voice-mode rules after the mode: short spoken sentences, no Markdown, code after a CODE: line, ask before acting.
-export function buildSystemPrompt(mode, profile, now = new Date(), { voice = false } = {}) {
-  const delta = promptText(`modes/${isMode(mode) ? mode : DEFAULT_MODE}.md`);
-  return fillTemplate(`${promptText('base.md')}\n\n${delta}${voice ? `\n\n${promptText('voice_mode.md')}` : ''}`, {
+// MASTER I part C: his ten rules, the same for every brain, then what this kind of answer needs, and last what changes (so the start stays the same
+// and the model server does not have to read it again). tone: always one of character/levels.js, in a serious moment the serious one.
+// voice: the answer is spoken. care: he may be in danger (character/mood.js).
+export function buildSystemPrompt(profile, now = new Date(), { voice = false, care = false, tone = TONE.serious } = {}) {
+  const parts = ['base.md', 'chat.md', voice ? 'voice_mode.md' : 'text.md', ...(care ? ['care.md'] : []), 'last.md'];
+  return fillTemplate(parts.map(promptText).join('\n\n'), {
     assistantName: profile.assistantName,
     name: profile.name,
-    tone: profile.tone,
-    model: profile.model,
+    tone,
     timezone: profile.timezone,
     date: formatDate(now, profile.timezone),
   });
@@ -73,7 +63,4 @@ const BRIEFING_KEYS = ['runs', 'approvals', 'reminders', 'pending_facts', 'works
 buildBriefingPrompt({ name: 'n' }, 'd', Object.fromEntries(BRIEFING_KEYS.map((k) => [k, 'x'])));
 
 // A prompt file with a placeholder nobody fills must stop the server at start, not reach the model.
-for (const mode of MODES) {
-  buildSystemPrompt(mode, { assistantName: 'a', name: 'n', tone: 't', model: 'm', timezone: 'UTC' }, new Date(0));
-  buildSystemPrompt(mode, { assistantName: 'a', name: 'n', tone: 't', model: 'm', timezone: 'UTC' }, new Date(0), { voice: true });
-}
+for (const voice of [true, false]) buildSystemPrompt({ assistantName: 'a', name: 'n', timezone: 'UTC' }, new Date(0), { voice, care: true });

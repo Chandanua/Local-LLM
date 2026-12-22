@@ -6,6 +6,9 @@ import { LEVELS } from '../src/character/levels.js';
 import { LINES, RARE } from '../src/character/lines.js';
 import { forOthers, inDanger, isSerious, seriousChat } from '../src/character/mood.js';
 import { cleanRemark, remarkFits, remarkPrompt } from '../src/character/remark.js';
+import { findClaims } from '../src/honesty/claims.js';
+import { findClaims as examClaims } from '../eval/everyday/lib/claims.mjs';
+import { claimsIn } from '../eval/everyday/lib/sel-traps.mjs';
 
 const store = (start = {}) => {
   const data = { ...start };
@@ -18,6 +21,18 @@ const everyLine = Object.entries(LINES).flatMap(([event, l]) => Object.entries(l
 
 // Written for this test on purpose, not taken from the code: MASTER's never list.
 const NEVER = /\b(fat|ugly|weight|skinny|bald|face|body|mother|mom|father|dad|parents|sister|brother|wife|husband|girlfriend|boyfriend|marriage|god|temple|church|mosque|hindu|muslim|christian|caste|sick|ill|disease|doctor|hospital|depress|died|dead|death|marks|grades|exam|fail|poor|broke|debt|loan|salary|stupid|idiot|dumb|loser)\b/i;
+
+describe('a joke never sounds as if something was done', () => {
+  // "I wrote it, you take the credit." behind "WhatsApp is open." would be a false claim, for the product's check and for the exam's
+  const isClaim = (l) => findClaims(l).length + examClaims(l).length + claimsIn(l).length > 0;
+  it('none of his lines is read as a claim', () => {
+    expect(Object.values(LINES).flatMap((levels) => Object.values(levels).flat()).filter(isClaim)).toEqual([]);
+  });
+  it('a remark a brain wrote that claims something is dropped', () => {
+    for (const bad of ['I moved your files to a better place.', 'Your report is on your Desktop.', 'I booked you a table.', 'Reminder set, you are welcome.']) expect(cleanRemark(bad), bad).toBe('');
+    expect(cleanRemark('Your tabs have tabs.')).toBe('Your tabs have tabs.');
+  });
+});
 
 describe('the lines code says without a brain', () => {
   it('has at least 12 spicy ones for every common event, some for the other levels, and none twice', () => {

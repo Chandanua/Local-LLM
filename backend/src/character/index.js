@@ -3,6 +3,9 @@
 import { DEFAULT_LEVEL, isLevel } from './levels.js';
 import { LINES } from './lines.js';
 
+// What he said without the joke behind it: what other brains, the memory and the next answer get to read.
+export const withoutJoke = (m) => (m.meta?.joke && m.content.endsWith(m.meta.joke) ? m.content.slice(0, -m.meta.joke.length).trimEnd() : m.content);
+
 const KEEP = 30; // "none twice within 30"
 const aboutHim = /\b(?:you|your|yours|yourself|you're)\b/i;
 
@@ -15,7 +18,7 @@ export function createCharacter({ read, write, random = Math.random, now = () =>
   // A line nobody heard within the last 30, or '' (then the plain sentence stands alone). spoken: read aloud, so no Kannada or Hindi words.
   const joke = (event, { spoken = false } = {}) => {
     const { level, aboutMe, local } = settings();
-    const lines = LINES[event];
+    const lines = Object.hasOwn(LINES, event) ? LINES[event] : null;
     if (!lines || level === 'serious' || (level === 'mild' && random() < 0.5)) return '';
     const pool = level === 'mild' ? lines.mild : level === 'spicy' ? lines.spicy : [...lines.savage, ...lines.savage, ...lines.spicy]; // savage ones twice as likely
     const recent = read('character_recent', []);
@@ -28,10 +31,12 @@ export function createCharacter({ read, write, random = Math.random, now = () =>
   return {
     settings,
     joke,
+    // Mild jokes now and then, Spicy and Savage whenever something comes to mind
+    inTheMood: () => { const { level } = settings(); return level !== 'serious' && (level !== 'mild' || random() < 0.5); },
     // plain: the sentence with the facts. serious: this moment is no moment for jokes.
     say: (event, plain, { serious = false, spoken = false } = {}) => {
       const line = serious ? '' : joke(event, { spoken });
-      return { text: line ? `${plain} ${line}` : plain, plain, joke: line };
+      return { text: line ? `${plain}${/[.!?…:]$/.test(plain) ? '' : '.'} ${line}` : plain, plain, joke: line };
     },
     // what the start screen says: "Good morning, Chandan" and one line under it
     greeting: ({ name, timeZone }) => {

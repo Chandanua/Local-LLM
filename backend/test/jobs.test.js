@@ -47,6 +47,22 @@ function rig({ db = freshDb().db, start = Date.parse('2026-12-20T10:00:00Z'), fo
   return { db, clock, calls, behaviour, handlers, foreground, sched, s: sched() };
 }
 
+describe('a reminder that rings, with his character (1B.12)', () => {
+  const ring = async (text, line = 'Your bottle feels ignored.') => {
+    const shown = [];
+    const say = (event, plain, { serious }) => ({ text: serious ? plain : `${plain}. ${line}`, joke: serious ? '' : line });
+    const { reminder } = createHandlers({ notify: async (n) => { shown.push(n.body); return { ok: true, method: 'toast' }; }, say });
+    await reminder.run({ text }, { job: { title: 'x' } });
+    return shown[0];
+  };
+  it('one line behind the text; plain for medicine, losses and long texts; the text itself is always whole', async () => {
+    expect(await ring('drink water')).toBe('drink water. Your bottle feels ignored.');
+    for (const plain of ['take my tablets', 'call the hospital about my results', 'pay the rent, last day', 'visit grandma\'s grave']) expect(await ring(plain), plain).toBe(plain);
+    const long = 'a'.repeat(200);
+    expect(await ring(long, 'b'.repeat(60))).toBe(long);
+  });
+});
+
 describe('scheduler (card P4.3)', () => {
   it('checks what it is given', () => {
     const { s } = rig();
@@ -377,6 +393,7 @@ describe('jobs API and background indexing (stub model)', () => {
       API_TOKEN: TOKEN, PORT: '3996', DATA_DIR: dataDir, OLLAMA_HOST: stub.url, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed',
       JOBS: 'true', JOBS_POLL_SECONDS: '3600',
     }), { notify: async (n) => { shown.push(n); return { ok: true, method: 'balloon' }; } });
+    await as(request(app).put('/api/settings/character')).send({ level: 'serious' }); // the facts are checked here, his jokes in character.test.js
   });
   afterAll(async () => {
     await app.locals.shutdown();

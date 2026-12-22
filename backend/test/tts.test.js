@@ -13,6 +13,7 @@ import { createSpeaker } from '../src/voice/speaker.js';
 import { createTts, MAX_TTS_PIECE, TtsError } from '../src/voice/tts.js';
 import { applyModelEnv } from '../src/voice/tts-env.js';
 import { DEFAULT_TTS_VOICE, isTtsVoice, TTS_VOICE_IDS } from '../src/voice/voices.js';
+import { makeWav, withSilence } from '../src/voice/wav.js';
 import { startStubOllama } from './stubOllama.js';
 
 // A worker that answers every synth message with 100 samples per character, after `delay` ms.
@@ -196,6 +197,24 @@ describe('the speaker', () => {
     expect(sent[0]).toMatchObject({ mime: 'audio/wav', b64: Buffer.from('wav:First, write what changed and why it matters here.').toString('base64'), audioMs: 1000 });
     expect(summary).toMatchObject({ voice: 'af_heart', sentences: 3, audioMs: 3000, synthMs: 150, loadMs: 900 });
     expect(summary.firstAudioMs).toBeGreaterThanOrEqual(0);
+  });
+  it('punch: what came before is spoken first, then a short silence, then the dry line (1B.12)', async () => {
+    const sent = [];
+    const tts = { synthesize: async (text) => { const wav = makeWav(Array(2400).fill(1000), 24000); return { wav, audioMs: 100, genMs: 1, ms: 1, loadMs: null, text }; } };
+    const sp = createSpeaker({ tts, voice: 'af_heart', send: (e) => sent.push(e) });
+    feed(sp, 'WhatsApp is open');
+    sp.punch('You are welcome, by the way.', { pauseMs: 500 });
+    const summary = await sp.finish();
+    expect(sent.map((e) => e.text)).toEqual(['WhatsApp is open', 'You are welcome, by the way.']);
+    expect(sent.map((e) => e.audioMs)).toEqual([100, 600]);
+    expect(summary.audioMs).toBe(700);
+    const [plain, late] = sent.map((e) => Buffer.from(e.b64, 'base64'));
+    expect(late.length - plain.length).toBe(24000); // half a second at 24 kHz, 16 bit
+    expect(late.readUInt32LE(40)).toBe(plain.readUInt32LE(40) + 24000);
+    expect(late.readUInt32LE(4)).toBe(late.length - 8);
+    expect(late.subarray(44, 44 + 24000).every((b) => b === 0)).toBe(true);
+    expect(late.subarray(44 + 24000).equals(plain.subarray(44))).toBe(true);
+    expect(withSilence(Buffer.from('not a wav file at all, just some text here'), 500).toString()).toMatch(/^not a wav/);
   });
   it('code is not synthesised', async () => {
     const sent = [];

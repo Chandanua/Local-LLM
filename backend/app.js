@@ -20,7 +20,7 @@ import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
 import {
-  DEFAULT_MODE, MODES, PROMPT_VERSION, TEMPERATURE_BY_MODE, buildSystemPrompt, isMode,
+  PROMPT_VERSION, buildSystemPrompt, temperatureFor,
 } from './src/llm/prompts/index.js';
 import { checkProfilePatch } from './src/profile.js';
 import { createMemoryStore, KINDS as FACT_KINDS } from './src/memory/store.js';
@@ -55,7 +55,13 @@ import { createAgentLlm } from './src/agent/llm.js';
 import { createOpenAiClient } from './src/brain/openai.js';
 import { createCloudAsk } from './src/brain/ask.js';
 import { BRAINS, isMode as isBrainMode, layerOf, LOCAL, MODES as BRAIN_MODES } from './src/brain/brains.js';
+import { act, actOnce } from './src/brain/act.js';
 import { createBrainCheck } from './src/brain/check.js';
+import { orderIn, questionBefore } from './src/brain/orders.js';
+import { createCharacter } from './src/character/index.js';
+import { isLevel, LEVELS, SAMPLES } from './src/character/levels.js';
+import { CARE_LINE, CARE_NUMBER, inDanger, seriousChat, seriousReminder } from './src/character/mood.js';
+import { cleanRemark, remarkFits, remarkPrompt } from './src/character/remark.js';
 import { homeShare } from './src/brain/home.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
@@ -290,7 +296,9 @@ export function createApp(config, deps = {}) {
   // MASTER I 1B: three layers of brains behind one socket, four modes (1B.2). brain_cloud is his one yes (null = never asked, and then nothing leaves
   // the laptop); after a No every mode is Offline.
   const brainSetting = (key, fallback) => { try { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
-  const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}) });
+  const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}), first: brainSetting('brain_first', null) });
+  // 1B.12: his character. Code says its plain sentence through say(), which may put one line behind it.
+  const character = createCharacter({ read: brainSetting, write: (key, value) => setSetting(key, value) });
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
   const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS });
   const ledger = createLedger({ store: db, brains: BRAINS });
@@ -365,7 +373,8 @@ export function createApp(config, deps = {}) {
     promptVersion: AGENT_PROMPT_VERSION,
     // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project
     llmFor: (run, { tell, phase }) => (run?.jobFolder === true ? brain.forJob({
-      job: { kind: run.kind ?? 'code' }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
+      job: { kind: run.kind ?? 'code', ...run.marks }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
+      onAsk: (b) => tell('brain', b),
       askHim: ({ signal }) => { if (!omniKey()) return false; tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
     }) : laptopBrain),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
@@ -373,6 +382,25 @@ export function createApp(config, deps = {}) {
     blockedDomains: blockedList,
   });
   const doJob = createDoJob({ runs, knownFolders });
+  // 1B.12: the laptop brain adds one remark behind a finished answer (character/remark.js): a tiny second call that goes on from the same messages, so
+  // little is read twice. Code decides whether the line may stand there. Too slow, no idea, not allowed: then there is none.
+  const remarkAfter = async ({ messages, reply, final, outside, signal }) => {
+    if (!character.inTheMood()) return '';
+    // an answer from outside: the laptop never read those messages, so it gets the last question and answer only
+    const talk = outside ? [messages.at(-1), { role: 'assistant', content: reply.slice(0, 3000) }] : [...messages.map(bare), { role: 'assistant', content: reply }];
+    if (!outside && (final?.prompt_eval_count ?? 0) + (final?.eval_count ?? 0) > NUM_CTX - 1000) return '';
+    const { level, aboutMe } = character.settings();
+    try {
+      const r = await ollama.chat({
+        model: CHAT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE,
+        messages: [...talk, { role: 'user', content: remarkPrompt({ level, aboutMe }) }],
+        options: { num_ctx: NUM_CTX, num_predict: 40, temperature: 0.9 },
+      }, { signal: AbortSignal.any([signal, AbortSignal.timeout(deps.remarkMs ?? 2500)]) });
+      const line = r.ok ? cleanRemark((await r.json()).message?.content, { recent: character.recent(), aboutMe }) : '';
+      if (line) character.remember(line);
+      return line;
+    } catch { return ''; }
+  };
   // What earlier turns of this chat really did (the last 10 runs, and reminders that still wait).
   const chatProofs = (chatId) => mergeProofs([
     ...db.all('SELECT id FROM runs WHERE session_id = ? ORDER BY started_at DESC LIMIT 10', chatId).map((r) => proofsOfRun(runs.get(r.id))),
@@ -559,7 +587,7 @@ export function createApp(config, deps = {}) {
       workspaces: config.workspaces, ollama, held: heldRows,
     }),
     askModel: (system) => memoryGenerate(`${system}\n\nWrite the briefing now.`, undefined, { numPredict: 500 }),
-    chatStore, notify, getProfile: () => profileStore.get(), held, presence: () => focusedAt, tz: ownerZone,
+    chatStore, notify, getProfile: () => profileStore.get(), held, presence: () => focusedAt, tz: ownerZone, joke: character.joke,
   });
   const monitors = createMonitors({
     store: db, notify, ollama, jobs: { list: jobList }, watchFolders: config.watchFolders,
@@ -573,7 +601,7 @@ export function createApp(config, deps = {}) {
       notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
       indexWorkspace: wsIndexer.run,
-      briefing, monitors,
+      briefing, monitors, say: character.say,
       checkBrains: async ({ signal }) => {
         ledger.tidy();
         const { cloud, off, mode } = brainSettings();
@@ -1018,6 +1046,27 @@ export function createApp(config, deps = {}) {
     if (off !== undefined) setSetting('brain_off', [...new Set(off)]);
     return res.json(brainView());
   });
+  // --- 1B.12: Settings, Character, and what he says when the page opens.
+  const characterView = () => ({ ...character.settings(), levels: LEVELS.map((id) => ({ id, name: `${id[0].toUpperCase()}${id.slice(1)}`, sample: SAMPLES[id] })) });
+  app.get('/api/settings/character', (req, res) => res.set('Cache-Control', 'no-store').json(characterView()));
+  app.put('/api/settings/character', (req, res) => {
+    const { level, aboutMe, local } = req.body ?? {};
+    if (level === undefined && aboutMe === undefined && local === undefined) return sendError(res, 400, 'BAD_REQUEST', 'level, aboutMe or local is needed');
+    if (level !== undefined && !isLevel(level)) return sendError(res, 400, 'BAD_REQUEST', `level must be one of: ${LEVELS.join(', ')}`);
+    if ([aboutMe, local].some((v) => v !== undefined && typeof v !== 'boolean')) return sendError(res, 400, 'BAD_REQUEST', 'aboutMe and local must be true or false');
+    character.set({ level, aboutMe, local });
+    return res.json(characterView());
+  });
+  // one line behind a sentence the page says itself ("Answer ready"); none in a serious chat
+  app.get('/api/character/line', (req, res) => {
+    const { event, chatId } = req.query;
+    const words = isUuid(chatId) ? (chatStore.load(chatId)?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.content) : [];
+    res.set('Cache-Control', 'no-store').json({ line: typeof event === 'string' && !seriousChat(words) ? character.joke(event) : '' });
+  });
+  app.get('/api/greeting', (req, res) => {
+    const { name } = profileStore.get();
+    res.set('Cache-Control', 'no-store').json(character.greeting({ name: name === 'the user' ? '' : name, timeZone: ownerZone() }));
+  });
   // The page says every minute that you are looking at it. A briefing is spoken only if this was true within the last 10 minutes.
   app.post('/api/presence', (req, res) => {
     if (req.body?.focused === true) focusedAt = Date.now();
@@ -1354,7 +1403,7 @@ export function createApp(config, deps = {}) {
     const startedAt = Date.now();
     // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
     res.on('close', foreground.enter());
-    const { message, mode, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, voiceMode, ttsVoice: rawTtsVoice } = req.body ?? {};
+    const { message, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, voiceMode, ttsVoice: rawTtsVoice } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -1370,10 +1419,6 @@ export function createApp(config, deps = {}) {
     if (!message.trim()) {
       return sendError(res, 400, 'BAD_REQUEST', 'Message is empty');
     }
-    if (mode !== undefined && !isMode(mode)) {
-      return sendError(res, 400, 'BAD_REQUEST', `Unknown mode. Use one of: ${MODES.join(', ')}`);
-    }
-    const chatMode = mode ?? DEFAULT_MODE;
     // P2.7: files attached in this turn travel as data (fileIds), never pasted into the message text.
     if (rawAttachments !== undefined && (!Array.isArray(rawAttachments) || rawAttachments.length > 10 || !rawAttachments.every(isFileId))) {
       return sendError(res, 400, 'BAD_REQUEST', 'attachments must be a list of up to 10 file ids');
@@ -1453,70 +1498,24 @@ export function createApp(config, deps = {}) {
       }
     };
 
-    // P4.2 card item 6: "Forget ..." is answered from memory, without the model.
-    const forgot = turn ? await memoryService.forget(message).catch((err) => {
-      console.warn(`[chat ${res.locals.requestId}] forget check failed:`, err.message);
-      return null;
-    }) : null;
-    if (forgot) {
-      const sse = openSse(res);
-      sse.send('meta', { chatId, userMessageId: turn.messageId, model: 'memory', mode: chatMode, sources: [], chat: turn.chat });
-      sse.send('token', { t: forgot.reply });
-      const saved = chatStore.addReply(chatId, turn.messageId, forgot.reply, {
-        prompt_version: PROMPT_VERSION, mode: chatMode,
-        memoryForgot: forgot.fact ? { id: forgot.fact.id, predicate: forgot.fact.predicate, object: forgot.fact.object } : null,
-      });
-      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, memoryForgot: forgot.fact?.id ?? null });
-      if (speak && saved?.replyId) { // the text is final; the sentence is spoken after it
-        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
-        speaker.push(forgot.reply);
-        const speech = await speaker.finish();
-        chatStore.mergeMeta(chatId, saved.replyId, { speech });
-        sse.send('speech_done', speech);
-      }
-      sse.close();
-      return undefined;
-    }
+    // ---- 1B.12: in a serious moment nothing funny is said, by code or by a brain.
+    const hisWords = [...(turn?.history ?? []).filter((m) => m.role === 'user').map((m) => m.content), message];
+    const serious = seriousChat(hisWords);
 
-    // P5.5 card item 2: "remind me in 3 minutes to stretch" makes a reminder job (in your time zone) and is answered without the model.
-    // The model is asked only to split the sentence when no time could be found in it; its words go through the same time parser.
-    const askReminderModel = async (text) => JSON.parse(await memoryGenerate(
-      `Split this reminder request into the thing to remember and the time words, copied exactly as written. Request: ${JSON.stringify(text)}`,
-      { type: 'object', properties: { text: { type: 'string' }, when: { type: 'string' } }, required: ['text', 'when'] }, { numPredict: 80 },
-    ));
-    const reminder = turn && config.jobs ? await extractReminder(message, { tz: ownerZone(), askModel: askReminderModel }).catch((err) => {
-      console.warn(`[chat ${res.locals.requestId}] reminder check failed:`, err.message);
-      return null;
-    }) : null;
-    if (reminder) {
-      let reply;
-      let job = null;
-      if (reminder.needsWhen) {
-        reply = askWhen(reminder.text);
-      } else {
-        job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
-        reply = confirmation(reminder);
-      }
-      const sse = openSse(res);
-      sse.send('meta', { chatId, userMessageId: turn.messageId, model: 'reminders', mode: chatMode, sources: [], chat: turn.chat });
-      sse.send('token', { t: reply });
-      const saved = chatStore.addReply(chatId, turn.messageId, reply, { prompt_version: PROMPT_VERSION, mode: chatMode, ...(job ? { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } } : {}) });
-      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(job ? { reminderJobId: job.id } : {}) });
-      if (speak && saved?.replyId) {
-        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
-        speaker.push(reply);
-        const speech = await speaker.finish();
-        chatStore.mergeMeta(chatId, saved.replyId, { speech });
-        sse.send('speech_done', speech);
-      }
-      sse.close();
-      return undefined;
-    }
+    const say = async (sse, saved, text, joke = '') => { // the text is final; it is spoken after it
+      const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
+      speaker.push(text);
+      if (joke) speaker.punch(joke);
+      const speech = await speaker.finish();
+      chatStore.mergeMeta(chatId, saved.replyId, { speech });
+      sse.send('speech_done', speech);
+    };
 
     // MASTER I 3.1 (I1): clear wishes are done by code, not talked about. Each answer is written from what really happened.
+    // work({ phase, onEvent }) -> { reply, event: a line of his character may follow (character/lines.js), runId, meta, done: more for the done event }
     const answerByCode = async (model, work) => {
       const sse = openSse(res);
-      sse.send('meta', { chatId, userMessageId: turn.messageId, model, mode: chatMode, sources: [], chat: turn.chat });
+      sse.send('meta', { chatId, userMessageId: turn.messageId, model, sources: [], chat: turn.chat });
       let out;
       try {
         out = await work({
@@ -1526,6 +1525,7 @@ export function createApp(config, deps = {}) {
             else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
             else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
+            else if (event === 'brain') sse.send('brain', { id: data.id, name: data.name, layer: data.layer });
           },
         });
       } catch (err) {
@@ -1533,39 +1533,95 @@ export function createApp(config, deps = {}) {
         out = { reply: `That did not work: ${String(err?.message ?? err).slice(0, 160)}` };
       }
       if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return; }
-      sse.send('token', { t: out.reply });
-      const saved = chatStore.addReply(chatId, turn.messageId, out.reply, { prompt_version: PROMPT_VERSION, mode: chatMode, ...(out.meta ?? {}) });
-      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}) });
-      if (speak && saved?.replyId) {
-        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
-        speaker.push(out.reply);
-        const speech = await speaker.finish();
-        chatStore.mergeMeta(chatId, saved.replyId, { speech });
-        sse.send('speech_done', speech);
-      }
+      const { text, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
+      sse.send('token', { t: text });
+      const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(joke ? { joke } : {}) });
+      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) });
+      if (speak && saved?.replyId) await say(sse, saved, out.reply, joke);
       sse.close();
     };
 
-    const wantsApp = turn && registry.get('open_app') && host?.resolveApp ? parseOpenApp(message) : null;
+    // 1B.10: "Go offline", "who is thinking?", "ask the big one for this". Only his own message in this chat can do it.
+    let asked = message; // the question the brains get
+    let marks = {}; // what he said about who thinks, for this one question
+    const order = turn ? orderIn(message) : null;
+    const again = Boolean(order?.once && !order.rest); // about the question before this message
+    if (order) {
+      const before = (chatStore.load(chatId)?.messages ?? []).filter((m) => m.id !== turn.messageId);
+      const { first } = brainSettings();
+      const state = {
+        mode: modeInForce(), cloud: brainSettings().cloud, ready: Boolean(omniKey()), services: [],
+        last: before.findLast((m) => m.role === 'assistant' && m.meta?.brain)?.meta.brain ?? null, first: BRAINS.find((b) => b.id === first)?.name ?? null,
+      };
+      let out = order.once ? actOnce(order.once, state) : act(order, state);
+      if (out.marks) {
+        const question = order.rest ? { text: order.rest, private: false } : questionBefore(before);
+        if (!question) out = { text: 'Which question? Write it behind the colon: “Ask the big one: why is the sky blue?”', event: null };
+        else if (out.marks.big && question.private) out = { text: 'That question has your own files or notes in it, so it stays on this laptop.', event: null };
+        else { asked = question.text; marks = out.marks; }
+      }
+      if (out.text) {
+        await answerByCode('jarvis', async () => {
+          for (const [key, value] of Object.entries(out.write ?? {})) setSetting(key, value);
+          return { reply: out.text, event: out.event, done: { ...(out.switched ? { brainMode: modeInForce() } : {}), ...(out.ask ? { askBrain: true } : {}), ...(order.level ? { level: order.level } : {}) } };
+        });
+        return undefined;
+      }
+    }
+
+    // P4.2 card item 6: "Forget ..." is answered from memory, without the model.
+    const forgot = turn && !again ? await memoryService.forget(asked).catch((err) => {
+      console.warn(`[chat ${res.locals.requestId}] forget check failed:`, err.message);
+      return null;
+    }) : null;
+    if (forgot) {
+      await answerByCode('memory', async () => ({
+        reply: forgot.reply, event: forgot.fact ? 'forgot' : null,
+        meta: { memoryForgot: forgot.fact ? { id: forgot.fact.id, predicate: forgot.fact.predicate, object: forgot.fact.object } : null },
+        done: { memoryForgot: forgot.fact?.id ?? null },
+      }));
+      return undefined;
+    }
+
+    // P5.5 card item 2: "remind me in 3 minutes to stretch" makes a reminder job (in your time zone) and is answered without the model.
+    // The model is asked only to split the sentence when no time could be found in it; its words go through the same time parser.
+    const askReminderModel = async (text) => JSON.parse(await memoryGenerate(
+      `Split this reminder request into the thing to remember and the time words, copied exactly as written. Request: ${JSON.stringify(text)}`,
+      { type: 'object', properties: { text: { type: 'string' }, when: { type: 'string' } }, required: ['text', 'when'] }, { numPredict: 80 },
+    ));
+    const reminder = turn && !again && config.jobs ? await extractReminder(asked, { tz: ownerZone(), askModel: askReminderModel }).catch((err) => {
+      console.warn(`[chat ${res.locals.requestId}] reminder check failed:`, err.message);
+      return null;
+    }) : null;
+    if (reminder) {
+      await answerByCode('reminders', async () => {
+        if (reminder.needsWhen) return { reply: askWhen(reminder.text) }; // a question stays plain
+        const job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
+        return { reply: confirmation(reminder), event: seriousReminder(reminder.text) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } }, done: { reminderJobId: job.id } };
+      });
+      return undefined;
+    }
+
+    const wantsApp = turn && !again && registry.get('open_app') && host?.resolveApp ? parseOpenApp(asked) : null;
     // "start coding", "run a marathon": those verbs count only when an app has that name; "open X" always gets a clear answer
     const isApp = wantsApp && (wantsApp.verb === 'open' || wantsApp.verb === 'launch' || await host.resolveApp(wantsApp.name).then(() => true, () => false));
     if (isApp) {
       await answerByCode('apps', async ({ phase, onEvent }) => {
         phase(`Opening ${wantsApp.name}`);
         const r = await runs.runTool({ goal: `Open ${wantsApp.name}`, name: 'open_app', args: { name: wantsApp.name }, chatId, signal: stopped.signal, asked: true, onEvent });
-        return { reply: openReply(wantsApp.name, r), runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
+        return { reply: openReply(wantsApp.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
       });
       return undefined;
     }
 
     // "Make a QR code maker in Python and put it on my Desktop." A question about attached files or a workspace stays a chat answer (I3 joins them).
-    const wish = turn && !attached.length && !chatWorkspace ? parseDoRequest(message) : null;
+    const wish = turn && !attached.length && !chatWorkspace ? parseDoRequest(asked) : null;
     if (wish) {
       await answerByCode(AGENT_MODEL, async ({ onEvent }) => {
-        const r = await doJob({ message, place: wish.place, chatId, signal: stopped.signal, onEvent });
+        const r = await doJob({ message: asked, place: wish.place, chatId, marks, signal: stopped.signal, onEvent });
         const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
         return {
-          reply: r.reply, runId: r.runId,
+          reply: r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
           meta: {
             job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
             ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
@@ -1577,62 +1633,41 @@ export function createApp(config, deps = {}) {
 
     // P5.6 card item 3, I1: "what is on my screen?" is itself the yes for one look (no card), takes ONE picture of the primary screen through
     // the same policy and audit as an agent's tool call, and lets the local model describe it. The picture is shown to the model and never stored.
-    if (turn && registry.get('screenshot') && isScreenQuestion(message)) {
-      const sse = openSse(res);
-      sse.send('meta', { chatId, userMessageId: turn.messageId, model: CHAT_MODEL, mode: chatMode, sources: [], chat: turn.chat });
-      let reply;
-      let meta = { prompt_version: PROMPT_VERSION, mode: chatMode };
-      try {
+    if (turn && !again && registry.get('screenshot') && isScreenQuestion(asked)) {
+      await answerByCode(CHAT_MODEL, async ({ phase, onEvent }) => {
         // in a plain browser nobody can take the picture: say so at once, without a card
-        if (host?.screenAvailable && !host.screenAvailable()) throw Object.assign(new Error('Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.'), { screenNote: true });
-        sse.send('phase', { text: 'Looking at the screen', since: new Date().toISOString() });
-        const shot = await runs.runTool({
-          goal: `Look at the screen: ${message.slice(0, 200)}`, name: 'screenshot', args: {}, chatId, signal: stopped.signal, asked: true,
-          onEvent: (event, data) => {
-            if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
-            else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
-          },
-        });
-        meta = { ...meta, screen: { runId: shot.runId, decision: shot.decision, width: shot.result?.width ?? null, height: shot.result?.height ?? null } };
-        if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return undefined; }
-        if (shot.ok && shot.images.length) {
-          const res2 = await ollama.chat({
+        if (host?.screenAvailable && !host.screenAvailable()) return { reply: 'Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.' };
+        phase('Looking at the screen');
+        let shot;
+        try {
+          shot = await runs.runTool({ goal: `Look at the screen: ${asked.slice(0, 200)}`, name: 'screenshot', args: {}, chatId, signal: stopped.signal, asked: true, onEvent });
+          const done = { screenRunId: shot.runId };
+          const meta = { screen: { runId: shot.runId, decision: shot.decision, width: shot.result?.width ?? null, height: shot.result?.height ?? null } };
+          if (shot.decision === 'timeout') return { reply: 'I did not get an answer in time, so I did not look at your screen.', meta, done };
+          if (shot.decision === 'rejected') return { reply: 'Okay, I did not look at your screen.', event: 'left_it', meta, done };
+          if (shot.decision === 'deny') return { reply: 'The permission rules do not allow me to look at the screen.', meta, done };
+          if (!shot.ok || !shot.images.length) return { reply: `I could not take the picture: ${shot.result?.error?.message ?? shot.result?.error ?? 'unknown error'}.`, meta, done };
+          const seen = await ollama.chat({
             model: CHAT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE,
-            messages: [{ role: 'system', content: SCREEN_SYSTEM }, { role: 'user', content: message, images: shot.images }],
+            messages: [{ role: 'system', content: SCREEN_SYSTEM }, { role: 'user', content: asked, images: shot.images }],
             options: { num_ctx: NUM_CTX, num_predict: 500, temperature: 0.2 },
           }, { signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]) });
-          if (!res2.ok) throw new Error(`the model could not look at the picture (HTTP ${res2.status})`);
-          reply = String((await res2.json()).message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim() || 'I took the picture but could not make out anything in it.';
-        } else if (shot.decision === 'timeout') reply = 'I did not get an answer in time, so I did not look at your screen.';
-        else if (shot.decision === 'rejected') reply = 'Okay, I did not look at your screen.';
-        else if (shot.decision === 'deny') reply = 'The permission rules do not allow me to look at the screen.';
-        else reply = `I could not take the picture: ${shot.result?.error?.message ?? shot.result?.error ?? 'unknown error'}.`;
-      } catch (err) {
-        if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return undefined; }
-        if (err.screenNote) reply = err.message;
-        else {
+          if (!seen.ok) throw new Error(`the model could not look at the picture (HTTP ${seen.status})`);
+          const text = String((await seen.json()).message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+          return { reply: text || 'I took the picture but could not make out anything in it.', meta, done };
+        } catch (err) {
+          if (stopped.signal.aborted) throw err;
           logFailure(err);
-          reply = `I could not look at your screen: ${String(err?.message ?? err).slice(0, 160)}`;
+          return { reply: `I could not look at your screen: ${String(err?.message ?? err).slice(0, 160)}`, ...(shot ? { done: { screenRunId: shot.runId } } : {}) };
         }
-      }
-      sse.send('token', { t: reply });
-      const saved = chatStore.addReply(chatId, turn.messageId, reply, meta);
-      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(meta.screen ? { screenRunId: meta.screen.runId } : {}) });
-      if (speak && saved?.replyId) {
-        const speaker = createSpeaker({ tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal, send: (a) => sse.send('audio', a), onError: (err) => sse.send('speech_error', { code: err.code ?? 'TTS_FAILED', message: err.message }) });
-        speaker.push(reply);
-        const speech = await speaker.finish();
-        chatStore.mergeMeta(chatId, saved.replyId, { speech });
-        sse.send('speech_done', speech);
-      }
-      sse.close();
+      });
       return undefined;
     }
 
     const wantDebug = ragDebug === true;
     let ragResult;
     try {
-      ragResult = await buildRagContext(chatId, message, { debug: wantDebug || RAG_DEBUG, workspace: chatWorkspace });
+      ragResult = await buildRagContext(chatId, asked, { debug: wantDebug || RAG_DEBUG, workspace: chatWorkspace });
     } catch (err) {
       const failure = asFailure(err);
       logFailure(err);
@@ -1641,7 +1676,7 @@ export function createApp(config, deps = {}) {
     }
 
     // P2.7 gate (book 8.7.6, audit H4): the model is always called; only what it is given changes.
-    const directed = isDirected(message, {
+    const directed = isDirected(asked, {
       attachmentsThisTurn: attached.length,
       askFiles: askFiles === true || chatWorkspace !== null, // choosing a workspace is asking about it
       fileNames: indexedFiles.map((f) => f.name),
@@ -1658,23 +1693,27 @@ export function createApp(config, deps = {}) {
     const injects = decision === 'cite' || decision === 'background';
 
     // P4.2 (book 8.6.4): the memory block, inside its own fixed budget, counted like the system prompt.
-    const memoryBlock = await memoryService.blockFor(message);
+    const memoryBlock = await memoryService.blockFor(asked);
     // 1B.5: a question with his files, his workspace or his memory in it, or right after an answer made from those, is answered at home. In every other
     // turn a bigger brain may be asked, and it sees neither his memory nor the private parts of the chat (marked home below).
     const chatSoFar = turn ? chatStore.load(chatId)?.messages ?? [] : [];
     const privateBits = privateParts(chatSoFar);
-    const ownThings = attached.length > 0 || indexedFiles.length > 0 || chatWorkspace !== null || (memoryBlock.used.length > 0 && asksAboutHim(message));
+    const ownThings = attached.length > 0 || indexedFiles.length > 0 || chatWorkspace !== null || (memoryBlock.used.length > 0 && asksAboutHim(asked));
     // 1B.2: who thinks. The laptop first, unless the mode or the score table says otherwise.
-    const job = { kind: jobKind(message), private: ownThings || privateBits.last };
+    // marks: "ask the big one for this". When he may be in danger himself, that stays between him and this laptop.
+    const danger = inDanger(asked);
+    const kind = jobKind(asked);
+    const job = { kind, private: ownThings || privateBits.last || danger, ...marks };
     const outsideFirst = brain.pick(job)[0] !== LOCAL;
-    const system = buildSystemPrompt(chatMode, { ...profileStore.get(), model: CHAT_MODEL }, new Date(), { voice: voiceReply });
+    const system = buildSystemPrompt(profileStore.get(), new Date(), { voice: voiceReply, care: danger });
+    const question = again ? `Answer this once more, from scratch and better than above: ${asked}` : asked; // what the brain reads as his message
     const ratio = ratioByModel.get(CHAT_MODEL);
     const plan = planContext({
       numCtx: NUM_CTX,
       numPredict: NUM_PREDICT,
       estimate: (text) => estimateTokens(text, kindOf(text), ratio),
       system: memoryBlock.text ? `${system}\n\n${memoryBlock.text}` : system,
-      user: message,
+      user: question,
       history: turn?.history,
       summary: turn?.summary,
       ragParts: injects ? ragResult?.parts : undefined,
@@ -1700,7 +1739,6 @@ export function createApp(config, deps = {}) {
       chatId,
       userMessageId: turn?.messageId ?? null,
       model: CHAT_MODEL,
-      mode: chatMode,
       sources,
       memoryUsed: memoryBlock.used,
       ...(wouldAsk(job) ? { askBrain: true } : {}), // the one card, the first time a bigger brain is needed
@@ -1730,10 +1768,12 @@ export function createApp(config, deps = {}) {
     const flags = {};
     let bigBrain = null; // { id, name, layer } when a brain on the internet answered
     let askBrainNow = false; // the laptop did not know it: the one card comes with the answer
+    let askedOutside = false;
     let secretHere = false; // what he typed may hold a secret: this question and its answer never leave
     // is something of his in this answer? Then the pair is private from now on
-    const staysHome = () => !bigBrain && (ownThings || secretHere || hideSecrets(message).text !== message || mayHoldSecret(message) || showsMemory(reply, memoryBlock.used, message)
-      || (privateBits.last && showsMemory(reply, [{ text: chatSoFar.findLast((m) => m.role === 'assistant')?.content ?? '' }], message)));
+    const staysHome = () => !bigBrain && (ownThings || danger || secretHere || hideSecrets(asked).text !== asked || mayHoldSecret(asked) || showsMemory(reply, memoryBlock.used, asked)
+      || (privateBits.last && showsMemory(reply, [{ text: chatSoFar.findLast((m) => m.role === 'assistant')?.content ?? '' }], asked)));
+    const messagesForOllama = []; // what the brain got (the remark behind the answer goes on from it)
 
     try {
       let final = null;
@@ -1741,7 +1781,7 @@ export function createApp(config, deps = {}) {
         const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]);
         const summary = plan.evicted.length ? await summarise(chatId, plan, signal) : plan.previous;
 
-        const messagesForOllama = [{ role: 'system', content: system }];
+        messagesForOllama.push({ role: 'system', content: system });
         if (summary) {
           messagesForOllama.push({ role: 'system', content: `Earlier in this conversation (summary): ${summary}`, ...(privateBits.ids.size ? { home: true } : {}) });
         }
@@ -1752,15 +1792,16 @@ export function createApp(config, deps = {}) {
         if (contextSystemMessage) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage, home: true });
         }
-        messagesForOllama.push({ role: 'user', content: message });
+        messagesForOllama.push({ role: 'user', content: question });
 
         // -> true when a brain outside answered; false: it is the laptop's turn (nobody free, or a secret in it)
         const askOutside = async (up = 0) => {
           const r = await brain.think({
-            messages: messagesForOllama, temperature: TEMPERATURE_BY_MODE[chatMode], maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
+            messages: messagesForOllama, temperature: temperatureFor(kind), maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
             onText: addToken, onRestart: () => { reply = ''; sse.send('replace', { text: '' }); },
+            onAsk: (b) => { askedOutside = true; sse.send('brain', b); }, // the light (1B.11)
           });
-          if (r.handOver) { if (r.kept) secretHere = true; return false; }
+          if (r.handOver) { if (r.kept) secretHere = true; if (askedOutside) sse.send('brain', { id: LOCAL, name: CHAT_MODEL, layer: 1 }); return false; }
           bigBrain = { id: r.brain, name: r.brainName, layer: layerOf(r.brain) };
           final = r;
           return true;
@@ -1777,7 +1818,7 @@ export function createApp(config, deps = {}) {
               options: {
                 num_ctx: NUM_CTX,
                 num_predict: NUM_PREDICT,
-                temperature: TEMPERATURE_BY_MODE[chatMode],
+                temperature: temperatureFor(kind),
                 ...(seed === undefined ? {} : { seed: seed + attempt }),
               },
             }, { signal });
@@ -1827,14 +1868,23 @@ export function createApp(config, deps = {}) {
         flags.corrected = true;
         sse.send('replace', { text: reply });
       }
+      if (danger && !reply.includes(CARE_NUMBER)) addToken(`\n\n${CARE_LINE}`); // the one sentence that must never be missing
+      // 1B.12: one dry line behind a finished answer, never beside a question to him
+      let joke = '';
+      if (turn && !askBrainNow && !wouldAsk(job) && remarkFits({ level: character.settings().level, userMessages: [...hisWords.slice(0, -1), asked], reply, flags })) joke = await remarkAfter({ messages: messagesForOllama, reply, final, outside: Boolean(bigBrain), signal: stopped.signal });
+      if (joke) {
+        reply += `\n\n${joke}`;
+        sse.send('token', { t: `\n\n${joke}` });
+        speaker?.punch(joke);
+      }
 
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
       if (turn) {
         const stored = {
           prompt_version: PROMPT_VERSION,
-          mode: chatMode,
           ...(voiceReply ? { voiceMode: true } : {}),
+          ...(joke ? { joke } : {}),
           // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
@@ -1852,7 +1902,7 @@ export function createApp(config, deps = {}) {
         messageId = saved.replyId;
         if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
-      sse.send('done', { messageId, usage, flags, brain: bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 }, ...(askBrainNow ? { askBrain: true } : {}), ...(turn && bigBrain ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      sse.send('done', { messageId, usage, flags, ...(joke ? { joke } : {}), brain: bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 }, ...(askBrainNow ? { askBrain: true } : {}), ...(turn && bigBrain ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
       // The text is final and saved. The sound may still be being made: it follows, then the numbers are stored with the reply (P5.2).
       if (speaker) {
         try {
@@ -1873,7 +1923,6 @@ export function createApp(config, deps = {}) {
           try {
             chatStore.addReply(chatId, turn.messageId, reply, {
               prompt_version: PROMPT_VERSION,
-              mode: chatMode,
               ...(voiceReply ? { voiceMode: true } : {}),
               ...(sources.length ? { sources } : {}),
               private: staysHome(),

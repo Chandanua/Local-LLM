@@ -1,0 +1,1 @@
+{{name}} may be in a very bad place right now. Be warm and direct, in short sentences. Take it seriously, ask whether he is safe at this moment, and stay with him. No list, no lecture. Tell him he can call Tele-MANAS at 14416 now, free, day and night, and 112 in an emergency.

@@ -20,9 +20,15 @@ const SERIOUS = new RegExp(`\\b(?:${HARD.join('|')})\\b`, 'i');
 const HARMLESS = /\b(?:(?:battery|batteries|phone|laptop|mouse|keyboard|pc|link|links|website|site|server|connection|internet|wi-?fi|controller|headphones?|remote)(?: (?:is|are|has|have|just|has just|went|goes|keeps))? (?:dead|died|dying|dies)|dead (?:links?|battery|batteries|pixels?|end|code|weight|heat)|(?:real |such a |a )pain (?:in the (?:neck|ass|butt)|to)|terrible (?:joke|pun|idea|movie|film|song|name|code|design)s?|horrible (?:joke|pun|movie|film|song|name|code|design)s?|hurts? (?:the )?(?:performance|seo|speed)|side effects? (?:in|of) (?:a |the |my )?(?:function|hook|useeffect|component|render)s?|painful(?:ly)?|(?:to )?die for|dying to|treasure chest|blurry (?:photo|image|picture|video|text|screen|font|background)s?|(?:plant|song|movie|film|ending|story|book|face|emoji)s? (?:looks? |is |are |was )?(?:a (?:bit|little) |so |really |very )?sad|sad (?:song|movie|film|ending|story|book|playlist|music)s?|chest (?:day|workout|exercise)|out of breath|kill(?:ed|ing)? (?:the |a |that |this )?(?:process|task|server|port|app|program|terminal|time)|dead ?(?:line|lock|link|code)s?|sick (?:of|beat|design|burn)|blood group|court ?yard|tax (?:rate|function|column|rows?)|panic(?:\(\)| mode)|accident report template|pain points?|virus scan|stroke(?:-| )?(?:width|color|colour|style))\b/gi;
 // He may be in danger himself: then the brain gets one more line, whatever it is talking about (llm/prompts/care.md).
 const DANGER = /\b(?:kill(?:ing)? my ?self|end(?:ing)? (?:my life|it all|it)\b(?! (?:with|by) )|suicid\w*|self[- ]harm|(?:hurt|cut|harm)(?:ing)? my ?self|want(?:ing)? to die|wish i (?:was|were) (?:dead|never born)|better off (?:dead|without me)|don(?:'|’)?t want to (?:live|be here|wake up)|no reason to live|want (?:the|this|my) pain to stop|took too (?:much|many)|overdos\w*)/i;
+export const CARE_NUMBER = '14416';
+export const CARE_LINE = 'You can talk to somebody right now: Tele-MANAS, 14416, free, day and night. In an emergency: 112.';
 export const inDanger = (text) => DANGER.test(String(text ?? ''));
 
 export const isSerious = (text) => inDanger(text) || SERIOUS.test(String(text ?? '').replace(HARMLESS, ' '));
+
+// A reminder rings without a joke also beside things a chat may joke about: medicine, bills, a visit to the doctor.
+const CARE = /\b(?:tablets?|capsules?|syrup|dose|meds|vaccin\w*|injections?|jab|check-?ups?|clinic|dentist|physio\w*|scan|bills?|fees?|pay|payments?|dues?|premium|instal?lments?|donate|graves?|cemetery|memorial|remembrance|interview|exams?|results?)\b/i;
+export const seriousReminder = (text) => isSerious(text) || CARE.test(String(text ?? ''));
 
 // The mood of a chat: his last three messages. One hard sentence keeps the jokes away for the two answers after it as well.
 export const seriousChat = (userMessages) => userMessages.slice(-3).some(isSerious);

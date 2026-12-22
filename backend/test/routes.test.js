@@ -82,12 +82,12 @@ describe('routes with a stub Ollama', () => {
 
   it('chat streams meta, tokens and done, and saves both messages once', async () => {
     const chat = await newChat();
-    const res = await send({ chatId: chat.id, message: 'hello there', mode: 'mentor' });
+    const res = await send({ chatId: chat.id, message: 'hello there' });
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/event-stream/);
     const events = sseEvents(res.text);
     expect(events.map((e) => e.event)).toEqual(['meta', 'token', 'token', 'done']);
-    expect(events[0].data).toMatchObject({ chatId: chat.id, model: 'test-model', mode: 'mentor', sources: [] });
+    expect(events[0].data).toMatchObject({ chatId: chat.id, model: 'test-model', sources: [] });
     expect(events.at(-1).data.usage).toMatchObject({ in: 40, out: 2, finishReason: 'stop', tokPerSec: 20 });
 
     const saved = read(chat.id);
@@ -113,24 +113,14 @@ describe('routes with a stub Ollama', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
-  it('sets temperature by mode, a seed from the message id, and stores both with the usage', async () => {
+  it('sets the temperature by the kind of question, a seed from the message id, and stores the seed with the usage', async () => {
     const chat = await newChat();
-    await send({ chatId: chat.id, message: 'review this', mode: 'code_reviewer' });
+    await send({ chatId: chat.id, message: 'fix the bug in this javascript function' });
     const request1 = stub.requests.findLast((r) => r.path === '/api/chat').body;
-    expect(request1.options).toMatchObject({ temperature: 0.2, num_ctx: 32768, num_predict: 2048 });
+    expect(request1.options).toMatchObject({ temperature: 0.3, num_ctx: 32768, num_predict: 2048 });
     expect(read(chat.id).messages[1].meta.seed).toBe(request1.options.seed);
-    expect(request1.messages[0].content).toContain('Mode: code reviewer.');
-    await send({ chatId: chat.id, message: 'and now chat', mode: 'dev_buddy' });
+    await send({ chatId: chat.id, message: 'and now a chat' });
     expect(stub.requests.findLast((r) => r.path === '/api/chat').body.options.temperature).toBe(0.6);
-  });
-
-  it('uses dev_buddy when no mode is given', async () => {
-    const chat = await newChat();
-    const events = sseEvents((await send({ chatId: chat.id, message: 'no mode here' })).text);
-    expect(events[0].data.mode).toBe('dev_buddy');
-    const sent = stub.requests.findLast((r) => r.path === '/api/chat').body;
-    expect(sent.options.temperature).toBe(0.6);
-    expect(sent.messages[0].content).toContain('Mode: everyday coding partner.');
   });
 
   it('a chat with a document names no person in what it sends to the model', async () => {
@@ -300,14 +290,12 @@ describe('routes with a stub Ollama', () => {
     expect(read(chat.id).summary).toMatchObject({ summary: 'stub summary', uptoMessageId: read(chat.id).messages[1].id });
   });
 
-  it('refuses an unknown mode and stores nothing', async () => {
+  it('the five old personas are gone: an old page that still sends one gets the same rules as everybody', async () => {
     const chat = await newChat();
-    for (const mode of ['nonsense', 'constructor', 7, null]) {
-      const res = await send({ chatId: chat.id, message: 'hi', mode });
-      expect(res.status, String(mode)).toBe(400);
-      expect(res.body.error.code).toBe('BAD_REQUEST');
-    }
-    expect(read(chat.id).messages).toEqual([]);
+    const res = await send({ chatId: chat.id, message: 'hi', mode: 'mentor' });
+    expect(res.status).toBe(200);
+    expect(sseEvents(res.text)[0].data).not.toHaveProperty('mode');
+    expect(stub.requests.findLast((r) => r.path === '/api/chat').body.messages[0].content).not.toContain('Mode:');
   });
 
   it('a changed profile is in the next prompt, and the answer records the prompt version', async () => {
@@ -322,8 +310,7 @@ describe('routes with a stub Ollama', () => {
     await send({ chatId: chat.id, message: 'who am i' });
     const system = stub.requests.findLast((r) => r.path === '/api/chat').body.messages[0];
     expect(system.role).toBe('system');
-    expect(system.content).toContain("on Priya's Windows laptop");
-    expect(system.content).toContain('You are model test-model.');
+    expect(system.content).toContain("You are Jarvis, Priya's own assistant on his laptop.");
     expect(read(chat.id).messages[1].meta.prompt_version).toMatch(/^[0-9a-f]{12}$/);
   });
 

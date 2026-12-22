@@ -7,6 +7,7 @@
 //   index_document  internal (P4.3 / decision D5): vectors for a big upload, in batches, with progress.
 //   workspace_index (P4.4) one incremental pass over a workspace folder: new and changed files in, deleted files out.
 import path from 'node:path';
+import { seriousReminder } from '../character/mood.js';
 
 const MODES = ['plan', 'act'];
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -14,7 +15,7 @@ const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.lengt
 
 export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index', 'briefing', 'monitor']; // index_document is made by uploads
 
-export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains }) {
+export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains, say = (event, plain) => ({ text: plain }) }) {
   return {
     // MASTER I 1B.2: at night, which free brains are alive (internal: made once by the app)
     brain_check: {
@@ -29,7 +30,8 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
       title: (p) => `Reminder: ${String(p.text).slice(0, 60)}`,
       validate: (p) => (text(p.text, 200) ? null : 'payload.text must be 1 to 200 characters'),
       async run(p, { job }) {
-        const r = await notify({ title: 'Reminder', body: p.text, urgent: true }); // you asked for this time: quiet hours do not hold it
+        const { text: said } = say('reminder_rings', p.text, { serious: seriousReminder(p.text) }); // his character (1B.12), never beside medicine, money or a loss
+        const r = await notify({ title: 'Reminder', body: said.length <= 240 ? said : p.text, urgent: true }); // you asked for this time: quiet hours do not hold it
         if (!r.ok) throw new Error(`the notification could not be shown: ${r.error ?? r.method}`);
         return { notified: r.method, title: job.title };
       },

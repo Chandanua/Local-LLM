@@ -264,6 +264,19 @@ describe('the briefing service', () => {
     await svc.run();
     expect(chats).toHaveLength(1); // the same Briefings chat is used again
   });
+  it('one dry line at the end (1B.12), marked as a joke, spoken last, and none when something failed', async () => {
+    const now = 1_000_000_000_000;
+    const good = make({ joke: () => 'I read it so you can pretend you did.', presence: () => now, now: () => now });
+    await good.svc.run();
+    expect(good.replies[0].text.endsWith('login bug.\n\nI read it so you can pretend you did.')).toBe(true);
+    expect(good.replies[0].meta.joke).toBe('I read it so you can pretend you did.');
+    expect(good.sent[0].speak).toBe('Two actions wait for your OK. first. second. I read it so you can pretend you did.');
+    expect(good.sent[0].body).toBe('Two actions wait for your OK');
+    const bad = make({ joke: () => 'Ha.', gather: async () => ({ date: 'Monday', runs: [], approvals: [], reminders: [], pendingFacts: 0, repos: [], disks: [], ollama: { up: false }, failedJobs: [{ title: 'x', error: 'y' }], held: [] }) });
+    await bad.svc.run();
+    expect(bad.replies[0].text).not.toContain('Ha.');
+    expect(bad.replies[0].meta).not.toHaveProperty('joke');
+  });
   it('speaks only when the app was in front of you in the last 10 minutes', async () => {
     const now = 1_000_000_000_000;
     const near = make({ presence: () => now - 5 * 60000, now: () => now });
@@ -348,6 +361,7 @@ describe('P5.5 through the API (stub model)', () => {
       JOBS: 'true', JOBS_POLL_SECONDS: '3600', DEFAULT_JOBS: 'false', WORKSPACES: repo,
     }), { notify: async (n) => { shown.push(n); return { ok: true, method: 'balloon' }; } });
     await as(request(app).patch('/api/profile')).send({ timezone: IST });
+    await as(request(app).put('/api/settings/character')).send({ level: 'serious' }); // the facts are checked here, his jokes in character.test.js
   });
   afterAll(async () => {
     await app.locals.shutdown();

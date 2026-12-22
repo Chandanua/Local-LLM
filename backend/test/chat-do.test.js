@@ -14,6 +14,7 @@ import { honestReply } from '../src/honesty/reply.js';
 import { decide, parsePolicy } from '../src/permissions/policy.js';
 import { HostError } from '../src/sandbox/host.js';
 import { createKnownFolders } from '../src/sandbox/known-folders.js';
+import { LINES } from '../src/character/lines.js';
 import { startStubOllama, toolCall } from './stubOllama.js';
 
 describe('parseOpenApp', () => {
@@ -127,7 +128,20 @@ describe('in the chat', () => {
     }), { host, knownFolders: createKnownFolders({ env: { DESKTOP_DIR: desktop } }) });
   });
   afterAll(async () => { await app.locals.shutdown(); await stub.close(); vi.restoreAllMocks(); fs.rmSync(base, { recursive: true, force: true }); });
-  beforeEach(() => { stub.state.agentScript.length = 0; opened.length = 0; });
+  const level = (l) => as(request(app).put('/api/settings/character')).send({ level: l });
+  beforeEach(async () => { stub.state.agentScript.length = 0; opened.length = 0; await level('serious'); }); // the facts first
+
+  it('at Spicy one line of his character stands behind what worked, and nothing funny behind what did not', async () => {
+    await level('spicy');
+    const ok = await say('Open WhatsApp');
+    expect(ok.reply).toBe(`WhatsApp is open. ${ok.done.joke}`);
+    expect(LINES.app_opened.spicy).toContain(ok.done.joke);
+    for (const wish of ['open excel', 'Open Quillbox Studio']) {
+      const failed = await say(wish);
+      expect(failed.done.joke, wish).toBeUndefined();
+      expect(failed.reply, wish).toMatch(/no window of it appeared|I opened nothing/);
+    }
+  });
 
   it('"Open WhatsApp": opened at once, no card, no model, and the answer comes from the tool', async () => {
     const before = modelCalls();

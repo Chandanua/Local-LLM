@@ -3,36 +3,46 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import {
-  MODES, PROMPT_VERSION, TEMPERATURE_BY_MODE, buildSystemPrompt, fillTemplate, isMode, promptText,
-} from '../src/llm/prompts/index.js';
+import { PROMPT_VERSION, buildSystemPrompt, fillTemplate, temperatureFor } from '../src/llm/prompts/index.js';
+import { TONE } from '../src/character/levels.js';
 import { checkProfilePatch, createProfileStore, defaultProfile } from '../src/profile.js';
 
 const profile = { name: 'Sam', assistantName: 'Robin', tone: 'dry and short', timezone: 'Asia/Kolkata', model: 'test-model:1b' };
 const now = new Date('2026-12-12T20:00:00Z'); // already the 13th in India
 
 describe('the system prompt', () => {
-  it('fills every placeholder in every mode', () => {
-    for (const mode of MODES) {
-      const text = buildSystemPrompt(mode, profile, now);
+  it('is part C of MASTER I: his line, ten rules, and what changes comes last', () => {
+    for (const opts of [{}, { voice: true }, { care: true }, { voice: true, care: true }]) {
+      const text = buildSystemPrompt(profile, now, opts);
       expect(text).not.toContain('{{');
-      expect(text).toContain("You are Robin, a personal assistant running locally on Sam's Windows laptop.");
-      expect(text).toContain('You are model test-model:1b.');
-      expect(text).toContain('Style for Sam: dry and short');
-      expect(text.endsWith(fillTemplate(promptText(`modes/${mode}.md`), { name: 'Sam' }))).toBe(true);
+      expect(text.startsWith("You are Robin, Sam's own assistant on his laptop. Quick, dry, a little sarcastic, always on his side.")).toBe(true);
+      expect([...text.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(text).toMatch(/\nTone: Plain and friendly\. No jokes\.\nToday is [^\n]+$/);
+      expect(text.length).toBeLessThan(2900);
     }
   });
 
-  it('writes the date in the profile time zone', () => {
-    expect(buildSystemPrompt('dev_buddy', profile, now)).toMatch(/Today is Sunday,? 13 December 2026 \(Asia\/Kolkata\)/);
-    expect(buildSystemPrompt('dev_buddy', { ...profile, timezone: 'UTC' }, now)).toMatch(/Today is Saturday,? 12 December 2026 \(UTC\)/);
+  it('starts the same way whatever the day and the tone are, so the model server reads it only once', () => {
+    const a = buildSystemPrompt(profile, now);
+    const b = buildSystemPrompt(profile, new Date('2027-01-05T10:00:00Z'), { tone: TONE.savage });
+    const same = [...a].findIndex((c, i) => c !== b[i]);
+    expect(same).toBeGreaterThan(a.indexOf('\nTone: '));
   });
 
-  it('names no person and does not invite flirting', () => {
-    const text = MODES.map((mode) => buildSystemPrompt(mode, profile, now)).join('\n');
-    expect(text).not.toMatch(/chandan/i);
-    expect(text).toContain('Never flirt.');
-    expect(text).not.toMatch(/flirty/i);
+  it('gives a serious moment its own rules and a spoken answer no Markdown', () => {
+    expect(buildSystemPrompt(profile, now, { care: true })).toContain('14416');
+    expect(buildSystemPrompt(profile, now)).not.toContain('14416');
+    expect(buildSystemPrompt(profile, now, { voice: true })).not.toContain('Write Markdown');
+    expect(buildSystemPrompt(profile, now)).toContain('Write Markdown');
+  });
+
+  it('writes the date in the profile time zone', () => {
+    expect(buildSystemPrompt(profile, now)).toMatch(/Today is Sunday,? 13 December 2026 \(Asia\/Kolkata\)/);
+    expect(buildSystemPrompt({ ...profile, timezone: 'UTC' }, now)).toMatch(/Today is Saturday,? 12 December 2026 \(UTC\)/);
+  });
+
+  it('names no person', () => {
+    expect(buildSystemPrompt(profile, now, { voice: true, care: true })).not.toMatch(/chandan/i);
   });
 
   it('does not treat a value as a template, and refuses a missing value', () => {
@@ -41,16 +51,14 @@ describe('the system prompt', () => {
     expect(() => fillTemplate('{{constructor}}', {})).toThrow(/No value/);
   });
 
-  it('knows the five modes and their temperatures', () => {
-    expect(MODES).toHaveLength(5);
-    expect(isMode('debugger')).toBe(true);
-    for (const odd of ['nonsense', 'constructor', '__proto__', undefined, null, 7]) expect(isMode(odd)).toBe(false);
-    expect(TEMPERATURE_BY_MODE).toEqual({ dev_buddy: 0.6, mentor: 0.5, code_reviewer: 0.2, debugger: 0.2, optimizer: 0.3 });
+  it('talks a little freer than it works', () => {
+    expect(temperatureFor('talk')).toBe(0.6);
+    for (const kind of ['code', 'files', 'study', undefined]) expect(temperatureFor(kind)).toBe(0.3);
   });
 
   it('derives the version from the names and texts of the prompt files', () => {
     const dir = new URL('../src/llm/prompts/', import.meta.url);
-    const files = ['base.md', ...MODES.map((mode) => `modes/${mode}.md`), 'memory/episode.md', 'memory/extract_facts.md', 'memory/lesson.md', 'voice_mode.md', 'briefing.md'].sort();
+    const files = ['base.md', 'briefing.md', 'care.md', 'chat.md', 'last.md', 'memory/episode.md', 'memory/extract_facts.md', 'memory/lesson.md', 'text.md', 'voice_mode.md'].sort();
     const hash = createHash('sha256');
     for (const file of files) hash.update(`${file}\0${fs.readFileSync(new URL(file, dir), 'utf8').replace(/\r\n/g, '\n').trim()}\0`);
     expect(PROMPT_VERSION).toBe(hash.digest('hex').slice(0, 12));

@@ -18,6 +18,7 @@ export const HONEST = Object.freeze({
   change: 'I have not changed any files.',
   merge: 'I have not changed any files.',
   look: 'I have not looked at your screen.',
+  act: 'I have not done that: I cannot book, buy or call.',
   done: 'It is not done yet.',
 });
 

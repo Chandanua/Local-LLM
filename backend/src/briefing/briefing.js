@@ -16,7 +16,7 @@ export const firstLineOf = (text) => {
 // A short version for the voice: the first line and the next two bullets.
 export const spokenOf = (text) => String(text ?? '').split(/\r?\n/).map(stripMarkdown).filter(Boolean).slice(0, 3).join('. ').slice(0, 400);
 
-export function createBriefing({ gather, askModel, chatStore, notify, getProfile, held, presence, tz, now = () => Date.now(), log = console }) {
+export function createBriefing({ gather, askModel, chatStore, notify, getProfile, held, presence, tz, now = () => Date.now(), log = console, joke = () => '' }) {
   function briefingsChat() {
     const existing = chatStore.list().find((c) => c.title === BRIEFINGS_TITLE);
     if (existing) return existing.id;
@@ -40,15 +40,16 @@ export function createBriefing({ gather, askModel, chatStore, notify, getProfile
     text = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^```[a-z]*\n?|\n?```$/g, '').trim();
     const usedModel = text.length >= 20;
     if (!usedModel) text = fallbackBriefing(facts, zone);
+    const line = facts.failedJobs?.length ? '' : joke('briefing'); // nothing funny about something that failed
 
     const chatId = briefingsChat();
     const turn = chatStore.addUserMessage(chatId, `Morning briefing for ${facts.date}`);
-    chatStore.addReply(chatId, turn.messageId, text, { briefing: true, usedModel, factsAt: new Date(at).toISOString(), facts: rendered, // (what the model was given: the briefing can be checked against it)
+    chatStore.addReply(chatId, turn.messageId, line ? `${text}\n\n${line}` : text, { ...(line ? { joke: line } : {}), briefing: true, usedModel, factsAt: new Date(at).toISOString(), facts: rendered, // (what the model was given: the briefing can be checked against it)
        counts: { runs: facts.runs.length, approvals: facts.approvals.length, reminders: facts.reminders.length, held: heldRows.length } });
 
     const firstLine = firstLineOf(text) || 'Your briefing is ready';
     const atDesk = presence() != null && at - presence() <= AT_DESK_MS;
-    await notify({ title: 'Morning briefing', body: firstLine, chatId, urgent: true, ...(atDesk ? { speak: spokenOf(text) } : {}) });
+    await notify({ title: 'Morning briefing', body: firstLine, chatId, urgent: true, ...(atDesk ? { speak: line ? `${spokenOf(text).replace(/[^.!?…]$/, '$&.')} ${line}` : spokenOf(text) } : {}) });
     held.clear(heldRows.map((h) => h.id));
     return { chatId, firstLine, usedModel, spoken: atDesk, heldCount: heldRows.length, text };
   }
