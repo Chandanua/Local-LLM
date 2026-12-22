@@ -391,6 +391,7 @@ export function createApp(config, deps = {}) {
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
+    offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
   });
   const doJob = createDoJob({ runs, knownFolders });
   // 1B.12: the laptop brain adds one remark behind a finished answer (character/remark.js): a tiny second call that goes on from the same messages, so
@@ -1567,7 +1568,7 @@ export function createApp(config, deps = {}) {
           phase: (text, since = new Date().toISOString()) => sse.send('phase', { text, since }),
           onEvent: (event, data) => {
             if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
-            else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: approvalQuestion(data.tool, data.args), preview: data.preview, expiresAt: data.expiresAt });
+            else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question ?? approvalQuestion(data.tool, data.args), ...(data.yesNo ? { yesNo: true } : {}), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
             else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
             else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
@@ -2109,7 +2110,7 @@ export function createApp(config, deps = {}) {
   });
 
   // P5.3: every approval that waits right now, with the question to say out loud. The overlay shows the card and asks; the click always works.
-  app.get('/api/approvals/pending', (req, res) => res.set('Cache-Control', 'no-store').json({ approvals: runs.pendingApprovals().map((a) => ({ ...a, question: approvalQuestion(a.tool, a.args) })) }));
+  app.get('/api/approvals/pending', (req, res) => res.set('Cache-Control', 'no-store').json({ approvals: runs.pendingApprovals().map((a) => ({ ...a, question: a.question ?? approvalQuestion(a.tool, a.args) })) }));
 
   // P3.6 (book 8.4.3): your answer to an approval card: allow, allow_run (this tool and path or command for the rest
   // of the run) or deny, with an optional note the model sees.

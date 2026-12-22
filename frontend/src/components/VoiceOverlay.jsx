@@ -46,7 +46,7 @@ export default function VoiceOverlay({ state, heard, spoken, code, notice, error
 
       {first && (
         <div className="w-full max-w-2xl" data-testid="voice-approval">
-          <p className="mb-2 text-center text-base text-[#fcd34d]">{first.question}</p>
+          {!first.yesNo && <p className="mb-2 text-center text-base text-[#fcd34d]">{first.question}</p>}
           <p className="mb-2 text-center text-xs text-[#9ca3af]">Say &quot;yes&quot; or &quot;no&quot;, or click a button.</p>
           <ApprovalCard runId={first.runId} approval={first} now={now} />
         </div>

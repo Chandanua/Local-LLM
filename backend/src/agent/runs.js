@@ -14,6 +14,7 @@ import { runAgent, takeImages, toolPhase } from './loop.js';
 import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/policy.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
+import { offlineQuestion } from '../permissions/question.js';
 import { verifyChanges } from './reflect.js';
 import { buildTrace } from './trace.js';
 import { createRedactor, privateTextOf, scrubRun } from './private-text.js';
@@ -25,6 +26,8 @@ const parse = (text) => { try { return JSON.parse(text); } catch { return null; 
 const HINT = 'Choose another approach, or call finish with status "blocked" and say what is needed.';
 const USER_HINT = 'The user said no. Do not make this change again with any tool. If their note asks for something else, do that; '
   + 'otherwise call finish with status "blocked" and say what you would have changed.';
+const OFFLINE_NOTE = 'He is offline by choice and did not want this looked up.';
+const OFFLINE_HINT = 'Use no web tool again in this job. Do what you can with what you know and what is on this PC, and say plainly what you did not look up.';
 
 // I1 (B5): the name of a job's folder: the local date the job was asked for, then the first 8 characters of the run id.
 export function jobFolderName(runId, date = new Date()) {
@@ -107,11 +110,12 @@ export function runNotes(store, runId) {
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], jobsRoot, onPhase }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], jobsRoot, onPhase, offline = () => false }) {
   const emitters = new Map();
   const controllers = new Map();
   const runRules = new Map(); // runId -> "Allow for this run" scopes
   const runDenials = new Map(); // runId -> what you said no to in this run (never asked again)
+  const runWeb = new Map(); // runId -> his answer to "You are offline by choice. Look this one up?" (true or false), good for the whole job
   const audit = createAudit(store);
   let queue = Promise.resolve();
   const toolRuns = new Set(); // single tool calls (runTool) that are still running
@@ -205,6 +209,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
       }
       if (d.decision === 'ask' && run.asked === true) d = { ...d, decision: 'allow', resolvedBy: 'user', reason: 'he asked for this in his message' };
+      // 1B.2: offline by choice, and this call reaches the internet: one question for the whole job, whatever the rules say about the call itself
+      const online = d.decision !== 'deny' && run.asked !== true && offline() === true && registry.online(call.name, call.args);
+      const lookUp = online && runWeb.get(run.id) !== true;
+      if (lookUp) d = { ...d, decision: 'ask', ruleId: 'offline', reason: 'he is offline by choice', resolvedBy: null };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
       const auditArgs = redact({ ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) });
@@ -227,6 +235,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         return { allowed: false, decision: 'deny', result: { error: 'denied by policy', rule: d.ruleId, reason: d.reason ?? undefined, hint: HINT } };
       }
 
+      const notLookedUp = (decision) => ({ allowed: false, decision, result: { error: 'denied by the user', note: OFFLINE_NOTE, hint: OFFLINE_HINT } });
+      if (lookUp && runWeb.get(run.id) === false) {
+        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'user', note: 'not asked again: offline by choice, and he said no in this run' });
+        return notLookedUp('rejected');
+      }
+
       // You said no to this file (or command) earlier in this run: no second card for the same change.
       const earlier = deniedBefore(runDenials.get(run.id) ?? [], call, d.located, [registry.denyScope(call.name, call.args), registry.denyScope(call.name, call.args, { note: true })]);
       if (earlier) {
@@ -243,14 +257,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const preview = await registry.preview(call.name, call.args, { workspace: run.workspace }).catch((err) => `preview failed: ${err.message}`);
       const answer = await approvals.request({
         runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId,
-        timeoutSec: pol.defaults.approvalTimeoutSec, once: registry.alwaysAsk(call.name),
+        timeoutSec: pol.defaults.approvalTimeoutSec, once: lookUp || registry.alwaysAsk(call.name), ...(lookUp ? { question: offlineQuestion(call.name) } : {}),
       }, { signal });
       const id = audit.record({ ...base, decision: 'ask', resolution: answer.decision, resolvedBy: answer.resolvedBy, note: answer.note });
+      if (lookUp) runWeb.set(run.id, answer.decision === 'allow' || answer.decision === 'allow_run');
       if (answer.decision === 'allow' || answer.decision === 'allow_run') {
-        if (answer.decision === 'allow_run' && !registry.alwaysAsk(call.name)) runRules.set(run.id, [...rules, scopeRule(call, d.located)]);
+        if (answer.decision === 'allow_run' && !lookUp && !registry.alwaysAsk(call.name)) runRules.set(run.id, [...rules, scopeRule(call, d.located)]);
         return allowed(id, answer.decision === 'allow_run' ? 'approved for this run' : 'approved');
       }
       const timedOut = answer.decision === 'timeout';
+      if (lookUp) return notLookedUp(timedOut ? 'timeout' : 'rejected');
       if (!timedOut) runDenials.set(run.id, [...(runDenials.get(run.id) ?? []), { ...denialScope(call, d.located, registry.denyScope(call.name, call.args, { note: Boolean(answer.note) })), callId: toolCallId }]);
       return {
         allowed: false,
@@ -347,6 +363,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         }
         runRules.delete(run.id);
         runDenials.delete(run.id);
+        runWeb.delete(run.id);
       },
     };
   }

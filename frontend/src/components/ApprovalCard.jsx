@@ -3,6 +3,7 @@
 // model reads. Counts down to the moment it is denied for lack of an answer.
 import { useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
+import YesNo from './YesNo.jsx';
 
 const lineClass = (line) => {
   if (line.startsWith('+++') || line.startsWith('---')) return 'text-[#9ca3af]';
@@ -24,10 +25,26 @@ function Preview({ text, wrap }) {
   );
 }
 
+// -> '' or what went wrong
+async function send(runId, approvalId, decision, note = '') {
+  try {
+    const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approvalId, decision, ...(note ? { note } : {}) }),
+    });
+    return res.ok ? '' : (await readApiError(res)).message;
+  } catch { return 'Could not reach the backend'; }
+}
+
 const secondsLeft = (expiresAt, now) => Math.max(0, Math.round((Date.parse(expiresAt) - now) / 1000));
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+// yesNo (MASTER I 1B.2, 2.4): only one sentence and Yes or No, like "You are offline by choice. Look this one up?"
 export default function ApprovalCard({ runId, approval, now }) {
+  if (approval.yesNo) return <YesNo text={approval.question} details={approval.preview} onAnswer={(yes) => send(runId, approval.approvalId, yes ? 'allow' : 'deny')} />;
+  return <FullCard runId={runId} approval={approval} now={now} />;
+}
+
+function FullCard({ runId, approval, now }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -35,19 +52,8 @@ export default function ApprovalCard({ runId, approval, now }) {
 
   const answer = async (decision) => {
     setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approvalId: approval.approvalId, decision, ...(note.trim() ? { note: note.trim() } : {}) }),
-      });
-      if (!res.ok) setError((await readApiError(res)).message);
-    } catch {
-      setError('Could not reach the backend');
-    } finally {
-      setBusy(false);
-    }
+    setError((await send(runId, approval.approvalId, decision, note.trim())) || null);
+    setBusy(false);
   };
 
   return (

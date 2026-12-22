@@ -1,22 +1,13 @@
 // MASTER I 1B.5: the one question, once, at the moment a bigger brain is needed. Yes: big brains on the internet may think for him. No: this laptop
 // only. Settings > Brain changes it later.
-import { useState } from 'react';
-import { saveBrain, useBrain } from '../lib/brain.js';
+import { brainProblem, saveBrain } from '../lib/brain.js';
+import YesNo from './YesNo.jsx';
 
 export default function BrainCard({ onDone }) {
-  const [busy, setBusy] = useState(false);
-  const { problem } = useBrain();
   const answer = async (cloud) => {
-    setBusy(true);
-    if (await saveBrain({ cloud })) onDone(cloud);
-    else setBusy(false);
+    if (!(await saveBrain({ cloud }))) return brainProblem();
+    onDone(cloud);
+    return '';
   };
-  return (
-    <div role="group" aria-label="Question about big brains" className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-[#374151] bg-[#0f172a] px-4 py-2 text-sm text-[#e5e7eb]">
-      <span className="min-w-0 flex-1">Use big brains on the internet? They see what you ask.</span>
-      <button type="button" disabled={busy} onClick={() => answer(true)} className="rounded-lg bg-[#0891b2] px-4 py-1 font-medium text-white hover:bg-[#0e7490] disabled:opacity-50">Yes</button>
-      <button type="button" disabled={busy} onClick={() => answer(false)} className="rounded-lg border border-[#374151] px-4 py-1 hover:bg-[#1f2937] disabled:opacity-50">No</button>
-      {problem && <span role="alert" className="w-full text-xs text-[#fca5a5]">{problem}</span>}
-    </div>
-  );
+  return <YesNo label="Question about big brains" text="Use big brains on the internet? They see what you ask." onAnswer={answer} />;
 }

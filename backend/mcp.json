@@ -10,6 +10,7 @@
       "enabled": true,
       "prefix": "fs_",
       "readOnly": true,
+      "online": false,
       "command": "node",
       "args": ["node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"],
       "tools": ["read_text_file", "list_directory", "get_file_info"]

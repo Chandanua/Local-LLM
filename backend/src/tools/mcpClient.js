@@ -18,6 +18,7 @@ const shape = z.object({
     args: z.array(z.string()).min(1),
     tools: z.array(z.string().regex(/^[a-z_]+$/)).optional(), // only these are registered
     readOnly: z.boolean().optional(), // our word, not the server's: none of these tools changes a file
+    online: z.boolean().optional(), // our word too: false = its tools never reach the internet. Not said: they may (MASTER I 1B.2)
   }).strict()),
 }).strict();
 
@@ -49,7 +50,7 @@ const MAX_READ_BYTES = 1024 * 1024;
 
 // The default way to turn one MCP tool into an agent tool. pathArgs are checked against the run's workspace by the
 // registry; the server then gets the checked absolute path.
-function plainTool({ prefix, readOnly = false }, remote, call) {
+function plainTool({ prefix, readOnly = false, online = true }, remote, call) {
   const properties = remote.inputSchema?.properties ?? {};
   const pathArgs = ['path', 'source', 'destination'].filter((k) => k in properties);
   return defineTool({
@@ -59,6 +60,7 @@ function plainTool({ prefix, readOnly = false }, remote, call) {
     pathArgs,
     readOnly, // a tool that is not read-only counts as a change: the run's checks start after it
     risk: 'medium',
+    online,
     async execute(args, { signal }) {
       const sent = Object.fromEntries(Object.entries(args).filter(([k]) => k in properties));
       for (const key of pathArgs) if (args[`${key}Abs`]) sent[key] = args[`${key}Abs`];

@@ -12,7 +12,8 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
 
   return {
     // Resolves to { approvalId, decision: allow|allow_run|deny|timeout, note, resolvedBy: user|timeout }.
-    request({ runId, stepN, toolCallId, tool, args, preview, ruleId, timeoutSec, once = false }, { signal } = {}) {
+    // question (MASTER I 1B.2): a card that is only this sentence and Yes or No; the page then gets it with yesNo: true.
+    request({ runId, stepN, toolCallId, tool, args, preview, ruleId, timeoutSec, once = false, question }, { signal } = {}) {
       const approvalId = randomUUID();
       const createdAt = now();
       const expiresAt = createdAt + timeoutSec * 1000;
@@ -35,8 +36,9 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
           resolve(outcome);
           return true;
         };
-        pending.set(approvalId, { runId, settle, info: { approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt), ...(once ? { once } : {}) } });
-        onRequest({ approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt), ...(once ? { once } : {}) });
+        const info = { approvalId, runId, stepN, toolCallId, tool, args, preview, ruleId, expiresAt: iso(expiresAt), ...(once ? { once } : {}), ...(question ? { question, yesNo: true } : {}) };
+        pending.set(approvalId, { runId, settle, info });
+        onRequest({ ...info });
         timer = setTimeout(() => settle('timeout', 'no answer in time', 'timeout'), Math.max(0, expiresAt - now()));
         timer.unref?.();
         if (signal) {

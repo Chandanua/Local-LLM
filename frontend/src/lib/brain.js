@@ -34,6 +34,7 @@ export async function testService(id) {
   if (state.data) set({ data: { ...state.data, layer3: { ...state.data.layer3, money: result.money } } });
   return result;
 }
+export const brainProblem = () => state.problem;
 // his Yes or No to an amount -> '' or what is wrong
 export const answerMoney = (id, yes) => ask(`/api/brain/question/${encodeURIComponent(id)}`, 'POST', { yes }).then(() => '', (err) => err.message);
 

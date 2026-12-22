@@ -13,11 +13,12 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // precheck(args, ctx) is optional (P3.7): an error result when the call cannot work, so nobody is asked for nothing.
 // denyScope(args, { note }) (P4.5, optional): what one "Deny" of this call covers for the rest of the run, as a text.
 // alwaysAsk (P4.5): every single call needs your OK; no policy rule, auto mode or "Allow for this run" skips it.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, denyScope, execute, preview, precheck }) {
+// online (MASTER I 1B.2): this call reaches the internet: true, or online(args) -> boolean. In Offline mode he is asked once before the first one.
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, online = false, denyScope, execute, preview, precheck }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, denyScope, execute, preview, precheck });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, online, denyScope, execute, preview, precheck });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -85,6 +86,7 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
     isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
     pathArgsOf: (name) => byName.get(name)?.pathArgs ?? [],
     alwaysAsk: (name) => byName.get(name)?.alwaysAsk ?? false,
+    online: (name, args) => { const o = byName.get(name)?.online ?? true; return typeof o === 'function' ? o(args ?? {}) : o; },
     denyScope: (name, args, info) => byName.get(name)?.denyScope?.(args ?? {}, info),
     // P4.5: tools of MCP servers come and go with their server.
     register(tool) {
