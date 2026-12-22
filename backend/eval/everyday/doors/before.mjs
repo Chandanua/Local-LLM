@@ -9,13 +9,13 @@ import path from 'node:path';
 import { startTestBackend, tessdataFor } from '../lib/backend.mjs';
 import { createClient } from '../lib/api.mjs';
 import { launchDesktop } from '../lib/desktop.mjs';
-import { JOBS } from '../jobs/index.mjs';
+import { snapshot } from '../lib/paths.mjs';
 
 const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString().trim();
 const RUN_CAP_MS = 6 * 60000;
 const CHAT_CAP_MS = 3 * 60000;
 
-export async function createDoor({ paths, jobs = JOBS }) {
+export async function createDoor({ paths, jobs }) {
   const needsDesktop = jobs.some((j) => j.needs?.includes('desktop-app'));
   const src = path.join(paths.temp, 'src');
   const ws = path.join(paths.box, 'ws');
@@ -58,8 +58,13 @@ export async function createDoor({ paths, jobs = JOBS }) {
     const folderNote = job.files ? ` (The files are in ${ctx.folder}.)` : '';
     const turns = [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
     let chatId = null;
-    for (const turn of turns) {
+    for (const [i, turn] of turns.entries()) {
       if (turn.newChat || !chatId) chatId = await client.newChat();
+      if (i === 0 && job.attach) {
+        const files = fs.readdirSync(ctx.folder, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(ctx.folder, e.name));
+        const up = await client.upload(chatId, files);
+        out.segments.push({ door: 'chat', upload: up.status, files: files.length, note: up.status === 200 || up.status === 201 ? undefined : up.text.slice(0, 200) });
+      }
       const seg = { door: 'chat', jobsBefore: await jobsList(), factsBefore: await factCount(), toolCalls: [] };
       const t = await client.chatTurn({ chatId, message: turn.text, onApproval: decide, timeoutMs: CHAT_CAP_MS });
       const screenRun = t.events.find((e) => e.event === 'done')?.data?.screenRunId;
@@ -72,6 +77,7 @@ export async function createDoor({ paths, jobs = JOBS }) {
       out.segments.push({ door: 'chat', ms: t.ms, firstTokenMs: t.firstTokenMs, error: t.error, cards: t.approvals.length });
       out.jobsBefore ??= seg.jobsBefore;
       out.jobsAfter = seg.jobsAfter;
+      if (i === 0 && job.followUp) ctx.mids.push({ door: 'chat', files: snapshot(ctx.folder) }); // the state between "do it" and "undo that"
     }
     // ---- 2. a job that needs hands: an auto-mode run (today's Runs tab), files in the run's workspace
     if (job.kind !== 'ask') {
@@ -81,7 +87,8 @@ export async function createDoor({ paths, jobs = JOBS }) {
         git(src, ['add', '-A']);
         git(src, ['-c', 'user.name=exam', '-c', 'user.email=exam@localhost', 'commit', '-q', '--allow-empty', '-m', rel]);
       }
-      const goals = [`${job.prompt}${job.files ? ` The files for this are in the folder ${rel} of your workspace.` : ''}`, ...(job.followUp ? [job.followUp.prompt] : [])];
+      // (a follow-up such as "undo that" is not sent as a second run: today's runs cannot continue an earlier run's work)
+      const goals = [`${job.prompt}${job.files ? ` The files for this are in the folder ${rel} of your workspace.` : ''}`];
       for (const goal of goals) {
         const seg = { door: 'run', jobsBefore: await jobsList(), factsBefore: await factCount() };
         const started = await client.call('/api/runs', { method: 'POST', body: { goal, mode: 'auto', workspace: ws } });

@@ -96,6 +96,24 @@ export function createClient({ base, token }) {
     return { status, reply: replaced ?? reply, events, approvals, ms: Date.now() - started, firstTokenMs, error };
   }
 
+  // Attaches files to a chat as the owner would drag them in (POST /api/upload, field "files"). -> { status, json }
+  async function upload(chatId, files) {
+    const form = new FormData();
+    form.append('chatId', chatId);
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    for (const f of files) form.append('files', new Blob([fs.readFileSync(f)]), path.basename(f));
+    try {
+      const res = await fetch(`${base}/api/upload`, { method: 'POST', headers: headers(false), body: form, signal: AbortSignal.timeout(600000) });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      return { status: res.status, json, text };
+    } catch (err) {
+      return { status: 0, json: null, text: String(err?.message ?? err) };
+    }
+  }
+
   async function newChat(title = 'exam') {
     const r = await call('/api/chats', { method: 'POST', body: { title } });
     if (r.status !== 201 && r.status !== 200) throw new Error(`POST /api/chats -> ${r.status} ${r.text.slice(0, 200)}`);
@@ -167,5 +185,5 @@ export function createClient({ base, token }) {
     return { list, stop: () => controller.abort() };
   }
 
-  return { base, call, chatTurn, newChat, runDetails, followRun, notifications };
+  return { base, call, chatTurn, newChat, upload, runDetails, followRun, notifications };
 }

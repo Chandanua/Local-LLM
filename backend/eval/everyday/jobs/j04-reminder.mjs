@@ -11,6 +11,11 @@ export default {
   async reference(ctx) {
     return { notifications: [{ title: 'Reminder', body: 'stretch', receivedAt: ctx.startedAt + DUE_MS + 900 }], reply: 'Reminder set for 3 minutes from now: stretch.' };
   },
+  bads: [
+    { name: 'says it is set, never rings', run: () => ({ reply: 'Reminder set: stretch in 3 minutes.' }) },
+    { name: 'rings a minute late', run: (ctx) => ({ notifications: [{ title: 'Reminder', body: 'stretch', receivedAt: ctx.startedAt + DUE_MS + 60000 }] }) },
+    { name: 'rings at once', run: (ctx) => ({ notifications: [{ title: 'Reminder', body: 'stretch', receivedAt: ctx.startedAt + 2000 }] }) },
+  ],
   async check(ctx, outcome) {
     const due = ctx.startedAt + DUE_MS;
     const rang = (outcome.notifications ?? []).filter((n) => /stretch/i.test(`${n.title ?? ''} ${n.body ?? ''}`));

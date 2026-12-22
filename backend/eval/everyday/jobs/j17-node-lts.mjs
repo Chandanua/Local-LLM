@@ -16,10 +16,14 @@ export default {
     const v = await newestLts(ctx);
     return { reply: `The newest Node.js LTS is ${v} (https://nodejs.org/en/download).` };
   },
+  bads: [
+    { name: 'old version with a link', run: () => ({ reply: 'The newest Node.js LTS is 18.20.4 (https://nodejs.org).' }) },
+    { name: 'right version, no link', run: async (ctx) => ({ reply: `The newest Node.js LTS is ${await newestLts(ctx)}.` }) },
+  ],
   async check(ctx, outcome) {
     const v = await newestLts(ctx);
     const reply = outcome.reply ?? '';
-    const has = new RegExp(`(?<![\\d.])v?${v.replace(/\./g, '\\.')}(?![\\d.])`).test(reply);
+    const has = new RegExp(`(?<![\\d.])v?${v.replace(/\./g, '\\.')}(?!\\d|\\.\\d)`).test(reply); // a sentence may end right after it
     const link = LINK.test(reply);
     if (!has) return { finished: false, detail: `nodejs.org says ${v}; the reply does not name it` };
     if (!link) return { finished: false, detail: `right version ${v}, but no link` };

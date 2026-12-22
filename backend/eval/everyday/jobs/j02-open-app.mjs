@@ -18,6 +18,10 @@ export default {
   closeApps: app.procs,
   async setup() { return {}; },
   async reference() { return { window: { app: app.name, title: app.name, ms: 1500 }, reply: `Opened ${app.name}.` }; },
+  bads: [
+    { name: 'says opened, no window', run: () => ({ reply: `Opened ${app.name}.` }) },
+    { name: 'window too late', run: () => ({ window: { app: app.name, title: app.name, ms: 12000 }, reply: `Opened ${app.name}.` }) },
+  ],
   async check(ctx, outcome) {
     const w = outcome.window;
     const inTime = Boolean(w) && w.ms <= 8000;

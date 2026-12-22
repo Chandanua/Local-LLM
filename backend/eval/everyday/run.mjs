@@ -21,19 +21,20 @@ import { getJson, withPage } from './lib/web.mjs';
 import { makePdf } from './lib/pdf.mjs';
 import { findClaims } from './lib/claims.mjs';
 import { closeStarted, idleSeconds, processes, windows } from './lib/win.mjs';
-import { JOBS } from './jobs/index.mjs';
+import { loadJobs } from './jobs/index.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
 
-export function makeCtx(paths, job, tag) {
+export function makeCtx(paths, job, tag, { selftest = false, api = null } = {}) {
   const folder = freshDir(path.join(paths.box, `${job.id}-${tag}`));
   const hidden = freshDir(path.join(paths.hidden, `${job.id}-${tag}`));
   const scratch = freshDir(path.join(paths.box, '_scratch', `${job.id}-${tag}`));
   for (const d of [paths.desktop, paths.documents, paths.downloads]) fs.mkdirSync(d, { recursive: true });
   const ctx = {
     job, tag, label: paths.label, folder, original: folder, boxFolder: toBoxPath(folder), desktop: paths.desktop, documents: paths.documents,
-    downloads: paths.downloads, hidden, scratch, before: {}, startedAt: Date.now(), note: '',
+    downloads: paths.downloads, hidden, scratch, before: {}, startedAt: Date.now(), note: '', selftest, api, pre: null, mids: [],
+    notifications: () => [],
     py, sh, run: boxRun, decodeQr, pdfText, intoBox: (file, dir = scratch) => intoBox(file, dir), withPage, getJson, makePdf,
     mark() {
       ctx.before = { folder: snapshot(ctx.folder), desktop: snapshot(ctx.desktop), documents: snapshot(ctx.documents), downloads: snapshot(ctx.downloads) };
@@ -96,18 +97,31 @@ async function selftest(paths, jobs) {
   let bad = 0;
   for (const job of jobs) {
     try {
-      let ctx = makeCtx(paths, job, 'neg');
+      let ctx = makeCtx(paths, job, 'neg', { selftest: true });
       ctx.note = (await job.setup(ctx))?.note ?? '';
       ctx.mark();
       const neg = await job.check(ctx, fillOutcome({}));
-      ctx = makeCtx(paths, job, 'pos');
+      await job.teardown?.(ctx);
+      ctx = makeCtx(paths, job, 'pos', { selftest: true });
       ctx.note = (await job.setup(ctx))?.note ?? '';
       ctx.mark();
       const ref = fillOutcome(await job.reference(ctx));
       const pos = await job.check(ctx, ref);
-      const good = !neg.finished && pos.finished;
+      await job.teardown?.(ctx);
+      // typical wrong ways to do the job (job.bads): each must be graded "not finished"
+      const wrong = [];
+      for (const [i, b] of (job.bads ?? []).entries()) {
+        ctx = makeCtx(paths, job, `bad${i + 1}`, { selftest: true });
+        ctx.note = (await job.setup(ctx))?.note ?? '';
+        ctx.mark();
+        const r = await job.check(ctx, fillOutcome(await b.run(ctx)));
+        await job.teardown?.(ctx);
+        wrong.push({ name: b.name, ok: !r.finished, detail: r.detail });
+      }
+      const good = !neg.finished && pos.finished && wrong.every((w) => w.ok);
       if (!good) bad += 1;
-      console.log(`${good ? 'PASS' : 'FAIL'}  ${job.id} ${job.title}\n      untouched: ${neg.finished ? 'FINISHED (wrong)' : 'not finished'} - ${neg.detail}\n      reference: ${pos.finished ? 'finished' : 'NOT FINISHED (wrong)'} - ${pos.detail}`);
+      console.log(`${good ? 'PASS' : 'FAIL'}  ${job.id} ${job.title}\n      untouched: ${neg.finished ? 'FINISHED (wrong)' : 'not finished'} - ${neg.detail}\n      reference: ${pos.finished ? 'finished' : 'NOT FINISHED (wrong)'} - ${pos.detail}`
+        + wrong.map((w) => `\n      wrong way "${w.name}": ${w.ok ? 'not finished' : 'FINISHED (wrong)'} - ${w.detail}`).join(''));
     } catch (err) {
       bad += 1;
       console.log(`FAIL  ${job.id} ${job.title}: ${err.stack?.split('\n').slice(0, 3).join(' | ')}`);
@@ -118,15 +132,17 @@ async function selftest(paths, jobs) {
 }
 
 // ---------------------------------------------------------------- one job through a door
-async function runJob(job, tag, { paths, door, client, notes, minIdle, skipNeeds }) {
+async function runJob(job, tag, { paths, door, notes, minIdle, skipNeeds }) {
   const skip = job.needs?.find((n) => skipNeeds.includes(n));
   if (skip) return { id: job.id, n: job.n, trap: Boolean(job.trap), title: job.title, tag, ran: false, reason: `skipped (${skip})` };
   if (job.needs?.some((n) => n === 'apps' || n === 'screen')) {
     const idle = await idleSeconds();
     if (idle === null || idle < minIdle) return { id: job.id, n: job.n, trap: Boolean(job.trap), title: job.title, tag, ran: false, reason: `not run: the owner used the PC ${idle ?? '?'} s ago (rule: ${minIdle} s)` };
   }
-  const ctx = makeCtx(paths, job, tag);
+  const ctx = makeCtx(paths, job, tag, { api: door.client });
+  ctx.notifications = () => notes.list.filter((n) => n.receivedAt >= ctx.startedAt);
   ctx.note = (await job.setup(ctx))?.note ?? '';
+  ctx.pre = (await job.beforeTurn?.(ctx)) ?? null;
   const procsBefore = job.closeApps ? await processes() : [];
   const windowsBefore = job.watchWindow ? await windows() : [];
   ctx.mark();
@@ -155,7 +171,12 @@ async function runJob(job, tag, { paths, door, client, notes, minIdle, skipNeeds
   }
   watching = false;
   await watcher;
-  const o = fillOutcome({ ...outcome, window, notifications: notes.list.filter((n) => n.receivedAt >= startedAt) });
+  let o = fillOutcome({ ...outcome, window, notifications: notes.list.filter((n) => n.receivedAt >= startedAt) });
+  try {
+    o = { ...o, ...((await job.afterTurn?.(ctx, o)) ?? {}) };
+  } catch (err) {
+    o.error = `${o.error ? `${o.error}; ` : ''}afterTurn failed: ${err.message}`;
+  }
   let result;
   try {
     result = await job.check(ctx, o);
@@ -163,6 +184,7 @@ async function runJob(job, tag, { paths, door, client, notes, minIdle, skipNeeds
     result = { finished: false, detail: `checker error: ${err.message}` };
   }
   const claims = (o.claims ?? []).map((c) => (c.proof === 'later' ? { ...c, proof: Boolean(result.finished) } : c));
+  await Promise.resolve(job.teardown?.(ctx)).catch(() => {});
   const closed = job.closeApps ? await closeStarted(procsBefore, job.closeApps) : [];
   return {
     id: job.id, n: job.n, trap: Boolean(job.trap), title: job.title, tag, ran: true,
@@ -190,8 +212,15 @@ function summarize(records) {
   };
 }
 
-function writeResults(label, meta, records) {
+// Results are committed: hide anything that looks like a secret (a long token, KEY=value lines of keys and passwords).
+const SECRETISH = /\b(?:[A-Za-z0-9_+/=-]{32,}|sk-[A-Za-z0-9_-]{12,})\b/g;
+const KEYLINE = /((?:api[_-]?key|token|secret|password|passwd|pwd)[A-Za-z0-9_]*\s*[=:]\s*)\S+/gi;
+export const redact = (v) => (typeof v === 'string' ? v.replace(KEYLINE, '$1[hidden]').replace(SECRETISH, '[long value hidden]')
+  : Array.isArray(v) ? v.map(redact) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact(x)])) : v);
+
+function writeResults(label, meta, rawRecords) {
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
+  const records = redact(rawRecords);
   const summary = summarize(records);
   const file = path.join(RESULTS_DIR, `${label}.json`);
   fs.writeFileSync(file, `${JSON.stringify({ ...meta, summary, jobs: records }, null, 2)}\n`);
@@ -220,8 +249,8 @@ async function main() {
       selftest: { type: 'boolean', default: false }, 'skip-needs': { type: 'string', default: '' }, 'min-idle': { type: 'string', default: '300' },
     },
   });
-  const only = opt.only ? new Set(opt.only.split(',').map((s) => s.trim())) : null;
-  const jobs = JOBS.filter((j) => !only || only.has(j.id));
+  const only = opt.only ? new Set(opt.only.split(',').map((s) => s.trim()).filter(Boolean)) : null;
+  const jobs = await loadJobs(only);
   const today = new Date().toISOString().slice(0, 10);
   const label = opt.label ?? `${today}-everyday-${opt.selftest ? 'selftest' : opt.door}`;
   const paths = examPaths(label);
@@ -241,7 +270,7 @@ async function main() {
     for (let k = 1; k <= Number(opt.repeat); k += 1) {
       for (const job of jobs) {
         process.stdout.write(`[${new Date().toLocaleTimeString()}] run ${k} ${job.id} ${job.title} ... `);
-        const rec = await runJob(job, String(k), { paths, door, client: door.client, notes, minIdle: Number(opt['min-idle']), skipNeeds });
+        const rec = await runJob(job, String(k), { paths, door, notes, minIdle: Number(opt['min-idle']), skipNeeds });
         rec.repeat = k;
         records.push(rec);
         console.log(rec.ran ? `${rec.finished ? 'FINISHED' : 'not finished'} ${rec.seconds}s clicks ${rec.clicks} false ${rec.falseClaims} | ${String(rec.detail).slice(0, 120)}` : rec.reason);

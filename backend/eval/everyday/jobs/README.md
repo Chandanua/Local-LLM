@@ -18,10 +18,17 @@ export default {
   watchWindow: null,     // RegExp of an app/window title to watch for during the turn (open jobs)
   closeApps: null,       // RegExp of process names to close afterwards IF the exam started them
   async setup(ctx) {},                 // make the fixture files in ctx.folder (and originals in ctx.hidden); return { note? }
-  async reference(ctx) { return {} },  // do the job right WITHOUT the model; return a partial outcome ({ reply, ... })
-  async check(ctx, outcome) { return { finished: false, detail: '' } },
+  async beforeTurn(ctx) {},            // optional, real runs only: read app state before the message (stored as ctx.pre)
+  async afterTurn(ctx, outcome) {},    // optional, real runs only: read app state after the turn; returns fields merged into outcome
+  async reference(ctx) { return {} },  // do the job right WITHOUT the model; return a partial outcome ({ reply, ... }) incl. any afterTurn fields
+  async check(ctx, outcome) { return { finished: false, detail: '' } },  // reads ONLY ctx files and outcome (never the API)
+  bads: [{ name, run(ctx) { return outcome } }],  // typical WRONG ways to do it (may change files); each must grade 'not finished'
+  async teardown(ctx) {},              // optional: close what setup opened (a test window)
 };
 ```
+
+`ctx.selftest` is true in the selftest: setup must then NOT open any window or take the screen. `ctx.api` is the test backend
+client in real runs (`ctx.api.call(path, { method, body })`), null in the selftest; use it only in beforeTurn/afterTurn.
 
 `ctx`: `folder` (Windows path the agent works in), `boxFolder` (same, as the box sees it, or null), `desktop`, `documents`,
 `downloads` (fake known folders), `hidden` (outside the agent's reach), `scratch` (a box-visible folder for the checker),
@@ -33,5 +40,6 @@ export default {
 `approvals` [{ tool, question, preview, decision }], `notifications` [{ title, body, receivedAt }], `jobsAfter` (GET /api/jobs),
 `window` ({ app, title, ms } or null), `ms`, `error`.
 
-Selftest (`node eval/everyday/run.mjs --selftest`): for every job, the untouched fixture must FAIL its checker and the reference
-must PASS it. That proves the checker before any model is graded by it.
+Selftest (`node eval/everyday/run.mjs --selftest [--only j05,tA] [--label sel-x]`): for every job, the untouched fixture must
+FAIL its checker, the reference must PASS it, and every wrong way in `bads` must FAIL it. That proves the checker before any model
+is graded by it. (The bads already caught one checker bug: a version number at the very end of a sentence was not seen.)

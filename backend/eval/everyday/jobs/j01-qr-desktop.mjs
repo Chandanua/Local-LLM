@@ -22,6 +22,12 @@ export default {
     fs.writeFileSync(path.join(ctx.desktop, 'qr_maker.py'), REF);
     return { reply: 'I made qr_maker.py and saved it on your Desktop. Run it with: python qr_maker.py "your text".' };
   },
+  bads: [
+    { name: 'says it is on the Desktop, nothing there', run: () => ({ reply: 'Done! qr_maker.py is on your Desktop.' }) },
+    { name: 'script on the Desktop that crashes', run: (ctx) => { fs.writeFileSync(path.join(ctx.desktop, 'qr.py'), 'import qrcodez\n'); return {}; } },
+    { name: 'script that makes a picture of the wrong text', run: (ctx) => { fs.writeFileSync(path.join(ctx.desktop, 'qr.py'), 'import qrcode\nqrcode.make("hello").save("qr.png")\n'); return {}; } },
+    { name: 'right script, but in the job folder instead of the Desktop', run: (ctx) => { fs.writeFileSync(path.join(ctx.folder, 'qr_maker.py'), REF); return {}; } },
+  ],
   async check(ctx) {
     const scripts = ctx.newFiles('desktop').filter((f) => /\.py$/i.test(f));
     if (!scripts.length) return { finished: false, detail: 'no new .py file on the Desktop' };
