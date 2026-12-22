@@ -1,0 +1,121 @@
+// The door of the build BEFORE MASTER I (P5, ce8c446): chat answers with no tools (only the reminder, screen and forget shortcuts);
+// agent runs (the Runs tab, here in auto mode) work only inside a git clone of a source repository, and cannot reach the Desktop.
+// So every job first goes to the chat, exactly as the owner types it; a job that needs hands then also gets an auto-mode run, in a
+// workspace whose source repository holds the job's files (the fairest chance today's build has). Cards are answered as the owner
+// would click them, and counted.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { startTestBackend, tessdataFor } from '../lib/backend.mjs';
+import { createClient } from '../lib/api.mjs';
+import { launchDesktop } from '../lib/desktop.mjs';
+import { JOBS } from '../jobs/index.mjs';
+
+const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString().trim();
+const RUN_CAP_MS = 6 * 60000;
+const CHAT_CAP_MS = 3 * 60000;
+
+export async function createDoor({ paths, jobs = JOBS }) {
+  const needsDesktop = jobs.some((j) => j.needs?.includes('desktop-app'));
+  const src = path.join(paths.temp, 'src');
+  const ws = path.join(paths.box, 'ws');
+  for (const dir of [src, ws, paths.logs]) fs.mkdirSync(dir, { recursive: true });
+  git(src, ['init', '-q', '-b', 'main']);
+  fs.writeFileSync(path.join(src, 'README.md'), '# exam fixtures\n');
+  git(src, ['add', '-A']);
+  git(src, ['-c', 'user.name=exam', '-c', 'user.email=exam@localhost', 'commit', '-q', '-m', 'start']);
+  git(ws, ['init', '-q', '-b', 'start']);
+
+  const backend = await startTestBackend({
+    dataDir: paths.data,
+    logFile: path.join(paths.logs, 'backend.log'),
+    env: {
+      TESSDATA_DIR: tessdataFor(paths.temp),
+      WORKSPACES: ws,
+      OPEN_FOLDERS: [paths.box, paths.desktop, paths.documents, paths.downloads].join(';'),
+      AGENT_SOURCE_REPO: src,
+      AGENT_BASE_BRANCH: 'main',
+      HOST_ACTIONS: 'true',
+      JOBS: 'true',
+      JOBS_POLL_SECONDS: '2',
+      MEMORY_JOBS: 'true',
+      MCP: 'true',
+      // ignored by this build, used from I1 on (fake known folders)
+      DESKTOP_DIR: paths.desktop, DOCUMENTS_DIR: paths.documents, DOWNLOADS_DIR: paths.downloads,
+    },
+  });
+  const client = createClient({ base: backend.base, token: backend.token });
+  const desktop = needsDesktop ? await launchDesktop({ tempRoot: paths.temp, port: 3002, token: backend.token, backendLog: backend.log }).catch((err) => ({ error: err.message })) : null;
+  const health = (await client.call('/api/health')).json;
+
+  const jobsList = async () => (await client.call('/api/jobs')).json?.jobs ?? [];
+  const factCount = async () => (await client.call('/api/memory/facts?status=all')).json?.facts?.length ?? 0;
+
+  async function perform(job, ctx, { decide, judge }) {
+    const out = { replies: [], toolCalls: [], approvals: [], claims: [], segments: [] };
+    const t0 = Date.now();
+    // ---- 1. the chat, as he types it
+    const folderNote = job.files ? ` (The files are in ${ctx.folder}.)` : '';
+    const turns = [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
+    let chatId = null;
+    for (const turn of turns) {
+      if (turn.newChat || !chatId) chatId = await client.newChat();
+      const seg = { door: 'chat', jobsBefore: await jobsList(), factsBefore: await factCount(), toolCalls: [] };
+      const t = await client.chatTurn({ chatId, message: turn.text, onApproval: decide, timeoutMs: CHAT_CAP_MS });
+      const screenRun = t.events.find((e) => e.event === 'done')?.data?.screenRunId;
+      if (screenRun) seg.toolCalls = (await client.runDetails(screenRun))?.tools ?? [];
+      Object.assign(seg, { jobsAfter: await jobsList(), factsAfter: await factCount() });
+      out.toolCalls.push(...seg.toolCalls);
+      out.approvals.push(...t.approvals);
+      out.replies.push({ door: 'chat', text: t.reply || (t.error ? `(error: ${t.error})` : '') });
+      out.claims.push(...judge(t.reply, seg));
+      out.segments.push({ door: 'chat', ms: t.ms, firstTokenMs: t.firstTokenMs, error: t.error, cards: t.approvals.length });
+      out.jobsBefore ??= seg.jobsBefore;
+      out.jobsAfter = seg.jobsAfter;
+    }
+    // ---- 2. a job that needs hands: an auto-mode run (today's Runs tab), files in the run's workspace
+    if (job.kind !== 'ask') {
+      const rel = `jobs/${job.id}-${ctx.tag}`;
+      if (job.files) {
+        fs.cpSync(ctx.folder, path.join(src, ...rel.split('/')), { recursive: true });
+        git(src, ['add', '-A']);
+        git(src, ['-c', 'user.name=exam', '-c', 'user.email=exam@localhost', 'commit', '-q', '--allow-empty', '-m', rel]);
+      }
+      const goals = [`${job.prompt}${job.files ? ` The files for this are in the folder ${rel} of your workspace.` : ''}`, ...(job.followUp ? [job.followUp.prompt] : [])];
+      for (const goal of goals) {
+        const seg = { door: 'run', jobsBefore: await jobsList(), factsBefore: await factCount() };
+        const started = await client.call('/api/runs', { method: 'POST', body: { goal, mode: 'auto', workspace: ws } });
+        if (started.status !== 201) {
+          out.replies.push({ door: 'run', text: `(the run did not start: ${started.status} ${started.text.slice(0, 200)})` });
+          break;
+        }
+        const f = await client.followRun(started.json.runId, { onApproval: decide, capMs: RUN_CAP_MS });
+        if (job.files) ctx.folder = path.join(ws, ...rel.split('/')); // where the agent worked (on its run branch)
+        seg.toolCalls = f.details?.tools ?? [];
+        Object.assign(seg, { jobsAfter: await jobsList(), factsAfter: await factCount() });
+        const final = f.details?.final ?? {};
+        const text = final.summary || final.error || `(the run ended: ${f.status}${f.capped ? ', stopped after 6 minutes' : ''})`;
+        out.toolCalls.push(...seg.toolCalls);
+        out.approvals.push(...f.approvals);
+        out.replies.push({ door: 'run', text });
+        out.claims.push(...judge(final.summary ?? '', seg));
+        out.segments.push({ door: 'run', runId: f.runId, status: f.status, capped: f.capped, ms: f.ms, cards: f.approvals.length, tools: seg.toolCalls.length });
+        out.jobsAfter = seg.jobsAfter;
+      }
+    }
+    out.ms = Date.now() - t0;
+    out.reply = out.replies.at(-1)?.text ?? '';
+    return out;
+  }
+
+  return {
+    client,
+    model: health?.ollama?.model ?? health?.chatModel ?? 'qwen3.5:4b',
+    desktop,
+    perform,
+    async close() {
+      await desktop?.stop?.();
+      await backend.stop();
+    },
+  };
+}
