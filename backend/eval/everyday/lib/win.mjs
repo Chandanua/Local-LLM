@@ -7,7 +7,8 @@ import path from 'node:path';
 import { REPO } from './paths.mjs';
 
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-export const ELECTRON = path.join(REPO, 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe');
+// EXAM_ELECTRON: an electron.exe elsewhere (a worktree without desktop/node_modules)
+export const ELECTRON = process.env.EXAM_ELECTRON || path.join(REPO, 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe');
 
 function ps(script, { timeoutMs = 30000 } = {}) {
   return new Promise((resolve) => {

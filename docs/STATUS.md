@@ -3,7 +3,7 @@
 ## NOW
 | Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app |
 |---|---|---|---|---|---|
-| I0 | STATUS diet, CLAUDE.md, the everyday exam (20 jobs + 7 traps) | f5d4025 | I0.4 exam, I0.5 "before" run, then I1 | nothing blocking (list below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21) |
+| I0 + I1 | I0.4 exam jobs (23 being written, each checker proven by a selftest); I1 parts built in parallel (box without network, real Desktop, Start-menu apps, honesty check, runs without a project) | 402ee8d | I0.5 "before" run from the frozen worktree `E:\Projects\_wt\before-i0`, then I1 wiring and the I1 gate | nothing blocking (list below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21) |
 
 ## The job
 - MASTER I (`docs/prompts/MASTER-I.md`), phases I0 to I9, no stops between phases. After a reset: read this NOW block, then sections 3, 4, 5 and the current phase there.
@@ -22,6 +22,7 @@
 (each phase: what he can do now / numbers before and after / not proven / waits for him / five things to try / how to open the app)
 
 ## Found (small things met on the way, not fixed yet)
+- The desktop toast fallback (`backend/src/jobs/notify.js`) starts PowerShell with the backend's whole env (the API token included): give it a minimal env (I1).
 - From before: frontend bundle 526 kB (lazy-load later), "Start a new chat" heading invisible (.animate-shimmer), `backend/eng.traineddata` unused (owner may remove), frontend npm audit (build tools only).
 
 ## Not done, because

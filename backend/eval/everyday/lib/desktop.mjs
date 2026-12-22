@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BACKEND_DIR, REPO, assertTestPath } from './paths.mjs';
 
-export const PACKED_EXE = path.join(REPO, 'desktop', 'dist', 'win-unpacked', 'Jarvis.exe');
+// EXAM_DESKTOP_EXE: the packed app to test (default: this checkout's own build)
+export const PACKED_EXE = process.env.EXAM_DESKTOP_EXE || path.join(REPO, 'desktop', 'dist', 'win-unpacked', 'Jarvis.exe');
 
 export function desktopEnv({ tempRoot, port, token }) {
   const userData = assertTestPath(path.join(tempRoot, 'desktop-userdata'), 'JARVIS_USER_DATA');
