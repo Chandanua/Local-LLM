@@ -1,0 +1,82 @@
+// MASTER I 1B.1: one socket, many brains. think() takes messages, tools, a wanted shape and the job's marks and gives back text or tool calls in the
+// shape the agent loop already knows (Ollama's). The job's state is the messages, and those live in Jarvis: a brain can go away in the middle of a job
+// and the next one goes on from the same messages.
+import { BRAINS, LOCAL, pickBrains } from './brains.js';
+import { createOutgoing, mayHoldSecret } from './outgoing.js';
+
+const MIN = 60000;
+// how long a brain rests after an error
+const restFor = (err) => {
+  if (err.code === 'BUSY') return Math.min(Math.max(err.retryAfterMs ?? MIN, 1000), 24 * 60 * MIN);
+  if ([401, 402, 403, 404].includes(err.status)) return 30 * MIN;
+  if (err.status === 400 || err.status === 413 || err.status === 422 || err.code === 'TOO_LONG') return 0; // this request, not the brain
+  if (err.code === 'BAD_ANSWER' || err.code === 'EMPTY') return 5000;
+  return 30000;
+};
+const PATIENCE = { talk: { firstMs: 4000, stallMs: 8000 }, see: { firstMs: 20000, stallMs: 20000 }, work: { firstMs: 40000, stallMs: 30000 } };
+
+// local: { model, chat({ messages, tools, format, temperature, seed, signal, onText }) } gives an Ollama reply.
+// settings(): { cloud: boolean, off: [ids] }, read on every call, so a switch works at once.
+export function createBrain({ client, local, settings, owner = () => ({}), brains = BRAINS, now = Date.now, patience = PATIENCE, onSent = () => {}, log = () => {} }) {
+  const resting = new Map(); // id -> until
+  const ready = (id) => (resting.get(id) ?? 0) <= now();
+
+  // job: { kind, private, localOnly }. out: one createOutgoing() per job, so placeholders stay the same over all its steps.
+  // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart }) {
+    signal?.throwIfAborted();
+    const started = now();
+    const s = settings();
+    const images = messages.some((m) => m.images?.length);
+    const chars = messages.reduce((n, m) => n + String(m.content ?? '').length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) + (tools ? JSON.stringify(tools).length : 0);
+    let list = pickBrains(job, { cloud: s.cloud === true, off: new Set(s.off ?? []), ready, brains, tokens: Math.ceil(chars / 3.5), images });
+    let clean; let filter; let kept = null;
+    if (list.length > 1) {
+      filter = out ?? createOutgoing({ owner: owner() });
+      clean = filter.clean(messages);
+      // what he typed (not tool results, which are mostly code): still about a secret after the cleaning -> it stays here
+      if (clean.some((m) => m.role === 'user' && mayHoldSecret(m.content))) { list = [LOCAL]; kept = 'may hold a secret'; }
+    }
+    const tried = [];
+    for (const id of list) {
+      signal?.throwIfAborted();
+      let shown = false;
+      if (id === LOCAL) {
+        const reply = await local.chat({ messages, tools, format, temperature, seed, signal, onText });
+        return { ...reply, latencyMs: now() - started, brain: LOCAL, brainName: local.model, tried, ...(kept ? { kept } : {}) };
+      }
+      const brain = brains.find((b) => b.id === id);
+      const text = filter.stream();
+      const show = (piece) => { if (piece) { shown = true; onText?.(piece); } };
+      try {
+        onSent({ brain: id, name: brain.name, messages: clean, totals: filter.totals() });
+        const r = await client.chat({ model: brain.model, messages: clean, tools, format, temperature, maxTokens, signal, ...(patience[images ? 'see' : job.kind] ?? patience.work), onText: (t) => show(text.push(t)) });
+        show(text.end());
+        return {
+          message: { role: 'assistant', content: filter.restore(r.content), ...(r.toolCalls.length ? { tool_calls: filter.restore(r.toolCalls) } : {}) },
+          done: true, done_reason: r.finish === 'length' ? 'length' : 'stop',
+          prompt_eval_count: r.usage?.prompt_tokens ?? Math.ceil(chars / 4), eval_count: r.usage?.completion_tokens ?? Math.ceil(r.content.length / 4),
+          latencyMs: now() - started, brain: id, brainName: brain.name, tried,
+        };
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (!err?.code) throw err; // a bug of ours, not a tired brain
+        const rest = restFor(err);
+        if (rest) resting.set(id, now() + rest);
+        tried.push({ brain: id, code: err.code, ...(err.status ? { status: err.status } : {}) });
+        log(`[brain] ${id}: ${err.code}${err.status ? ` ${err.status}` : ''}, next one takes over`);
+        if (shown) onRestart?.();
+      }
+    }
+    throw new Error('no brain left'); // cannot happen: the laptop brain is always last and throws its own error
+  }
+
+  return {
+    think,
+    // for the agent loop: the same { model, chat } it always had
+    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain } = {}) {
+      return { model: 'brain', async chat(args) { const r = await think({ ...args, job, out }); onBrain?.(r); return r; } };
+    },
+    status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),
+  };
+}
