@@ -1,0 +1,696 @@
+# LABEL | sentence. For test/orders.test.js (MASTER I 1B.10). "own": the owner's words and nasty short ones. "others": written by another model that
+# did not know the rules (three rounds, 23 December); six labels were put right by hand.
+
+## own
+OFFLINE | Set yourself as an offline Ollama agent
+OFFLINE | Jarvis, set yourself as an offline Ollama agent
+OFFLINE | go offline
+OFFLINE | only Ollama
+OFFLINE | only olama
+OFFLINE | only oh llama
+FREE | use the free ones
+ONLINE | go online
+ONLINE | use GPT
+SMART | go smart
+WHO | who is thinking?
+ONCE | ask the big one for this
+ONCE | Ask the big one for this: why is the sky blue?
+ONCE | Why is the sky blue? Ask the big one for this.
+ONCE | ask GPT why the sky is blue
+ONCE | Use a big brain to explain black holes to me
+ONCE | ask a bigger brain about black holes
+NONE | are you free now?
+NONE | are you free?
+NONE | I am free today
+NONE | is the internet free?
+NONE | is my laptop offline?
+NONE | my laptop is offline
+NONE | I'm offline now
+NONE | is GPT free?
+NONE | is Claude smart?
+NONE | you are smart
+NONE | you're so smart
+NONE | the free ones are good
+NONE | which one is the best model?
+NONE | who is smart?
+NONE | what is a smart model?
+NONE | I need a smart laptop
+NONE | I want a free laptop
+NONE | I want free internet
+NONE | go on
+NONE | go back
+NONE | switch it on
+NONE | switch it off
+NONE | turn it off
+NONE | turn it on
+NONE | set it to 5
+NONE | use it
+NONE | use this one
+NONE | use the big one
+NONE | use the free one
+NONE | take the free one
+NONE | go for the free one
+NONE | only this one
+NONE | just this once
+NONE | once
+NONE | you decide
+NONE | you choose
+NONE | ask me
+NONE | ask for help
+NONE | I paid for the big one
+NONE | no internet
+NONE | the internet is off
+NONE | turn off the internet
+NONE | turn on the internet
+NONE | switch off the laptop
+NONE | turn off my laptop
+NONE | keep it
+NONE | keep going
+NONE | think again
+NONE | think about it
+NONE | stay here
+NONE | stop it
+NONE | stop
+NONE | start
+NONE | start again
+NONE | smart
+NONE | free
+NONE | online
+NONE | model
+NONE | big brain
+NONE | which model should I use
+NONE | which ai is the best
+NONE | what does GPT mean
+NONE | how does Ollama work
+NONE | what is Ollama
+NONE | is Ollama free
+NONE | what is offline mode
+NONE | how do I go offline
+NONE | can I use you offline
+NONE | does this work offline
+NONE | make it work offline
+NONE | make it offline
+NONE | do it online
+NONE | look it up online
+NONE | use the internet
+NONE | set me free
+NONE | set yourself free
+NONE | who are you?
+NONE | who is he?
+NONE | who is that?
+NONE | what is this?
+NONE | what is your name
+NONE | what are you doing
+NONE | what is the model of my laptop
+NONE | give me a better answer
+NONE | that was a better one
+NONE | do it again
+NONE | do this for me
+NONE | help me with this
+NONE | I want to be online
+NONE | I will be online at 5
+NONE | choose the best one
+NONE | pick one for me
+NONE | pick the best one for me
+NONE | give me the best one
+NONE | give me a big one
+NONE | tell me about this
+NONE | tell me about GPT
+NONE | what is the best free ai
+NONE | let me think
+NONE | I think so
+NONE | let it run
+NONE | run it
+NONE | start it
+NONE | open Claude
+NONE | open ChatGPT
+NONE | start ChatGPT
+NONE | my brain is tired
+NONE | stop the job
+NONE | stop working
+NONE | no
+NONE | no thanks
+NONE | not now
+NONE | never
+NONE | nothing
+NONE | all of them
+NONE | the first one
+NONE | the big one
+NONE | the online one
+NONE | answer the question
+NONE | answer me
+NONE | what is the time now
+NONE | what is on
+NONE | who is on
+NONE | back to work
+NONE | back to normal
+NONE | who is this
+NONE | who is it
+
+## others
+OFFLINE | Go offline.
+OFFLINE | Use the local brain only.
+OFFLINE | Jarvis, stay on the laptop.
+OFFLINE | Disconnect from the web and use Ollama.
+OFFLINE | I want total privacy, nothing to the internet.
+OFFLINE | Switch to the small brain on this machine.
+OFFLINE | Only use the internal model.
+OFFLINE | Turn off the internet connection for your thinking.
+OFFLINE | Keep my data here, use the offline mode.
+OFFLINE | Jarvis, go local.
+OFFLINE | Stop sending stuff to the cloud, use Ollama.
+OFFLINE | Use the brain on my laptop.
+OFFLINE | Set mode to offline.
+OFFLINE | Jarvis go off line.
+FREE | Use the free brains on the web.
+FREE | Switch to the free internet models.
+FREE | Jarvis, go to the free setting.
+FREE | I want the free AI to think first.
+FREE | Use the no-cost brains online.
+FREE | Set it to free mode.
+FREE | Use the free services for now.
+FREE | Jarvis, use the free internet brains.
+FREE | Switch to the free tier.
+FREE | Use the free brains on the inter net.
+ONLINE | Use the paid services now.
+ONLINE | Switch to the big paid brains like GPT and Claude.
+ONLINE | Jarvis, go online.
+ONLINE | Use the premium models I paid for.
+ONLINE | Jarvis, please connect to the paid internet brains.
+ONLINE | I want the online setting.
+ONLINE | Use Mistral or GPT, the paid ones.
+ONLINE | Switch to the paid online brains.
+ONLINE | Jarvis, use the online mode.
+ONLINE | Switch to the paid online brains like G P T.
+SMART | Jarvis, you pick the brain.
+SMART | Use the smart setting.
+SMART | Choose the best brain for each job yourself.
+SMART | Jarvis, decide which model to use.
+SMART | Set it to smart mode.
+SMART | You're smart, pick the right brain for me.
+SMART | Use the automatic brain selection.
+SMART | Jarvis, go to smart.
+WHO | Who is thinking right now?
+WHO | Which brain are you using?
+WHO | Jarvis, what's the current setting?
+WHO | Who's in charge of the thinking at the moment?
+WHO | Tell me which brain is active.
+WHO | What mode are we in?
+WHO | Jarvis, who are you using?
+WHO | Who is thinkin right now.
+ONCE | Use a big brain just for this one question.
+NONE | Jarvis, once.
+ONCE | Just for this task, use a paid model.
+ONCE | One-time use of a big brain, then go back.
+ONCE | Use a powerful brain for this single query.
+ONCE | Jarvis, use a big brain once.
+ONCE | Just this once, use the best model.
+ONCE | Give me a big brain for this one only.
+ONCE | Once, use the online brain.
+ONCE | Just for this one quest ion use a big brain.
+NONE | Is the printer offline?
+NONE | I need a free game for my laptop.
+NONE | My internet is slow today.
+NONE | Can you switch the light on?
+NONE | Use the big font for this document.
+NONE | My brain is tired from homework.
+NONE | Is the GPT app installed on my phone?
+NONE | Claude is my friend's name.
+NONE | I need to set the alarm for 7 AM.
+NONE | Go to the store and buy some milk.
+NONE | Look at this model airplane I built.
+NONE | My laptop screen is too bright.
+NONE | Is there a free version of this app?
+NONE | The smart TV is acting up.
+NONE | I need to switch my shoes.
+NONE | Use the blue pen for the notes.
+NONE | Go get the mail.
+NONE | Set the table for dinner.
+NONE | My brain hurts from all this math.
+NONE | Is the Ollama cafe open?
+NONE | I need a big box for these books.
+NONE | The internet connection on my phone is gone.
+NONE | Switch the TV channel to the news.
+NONE | Use the microwave to heat this up.
+NONE | Go to the next page of the PDF.
+NONE | Set the thermostat to 72 degrees.
+NONE | Is this a smart watch?
+NONE | I need a free parking spot.
+NONE | My laptop battery is low.
+NONE | Use the small brush for the details.
+NONE | Go find my keys.
+NONE | Set the timer for ten minutes.
+NONE | Is the online store having a sale?
+NONE | I need a big umbrella.
+NONE | Switch the light off in the kitchen.
+NONE | Use the red folder for my homework.
+NONE | Go to the park later.
+NONE | Set the volume to fifty percent.
+NONE | Is the offline mode available for this game?
+NONE | My brain is foggy this morning.
+OFFLINE | Jarvis, switch to Ollama.
+OFFLINE | Disconnect from the web and use the laptop brain.
+NONE | I want to work privately on my machine.
+OFFLINE | Stop sending data to the internet.
+OFFLINE | Only use the small brain for now.
+OFFLINE | Ollama mode please.
+OFFLINE | Cut the connection and stay local.
+OFFLINE | Jarvis, go off line.
+OFFLINE | No more internet, just use what's on the laptop.
+OFFLINE | Switch to the internal brain.
+OFFLINE | I need the offline setting.
+OFFLINE | Keep my data here, use the small model.
+FREE | Jarvis, go to the free internet models.
+FREE | I want the free ones to think first.
+FREE | Use the no-cost AI brains.
+FREE | Jarvis, free brains please.
+ONCE | Let the free models handle this.
+FREE | Switch to the free internet setting.
+FREE | Jarvis, use free.
+ONLINE | Switch to the premium brains like GPT and Claude.
+ONLINE | I want the paid models to think first.
+ONLINE | Connect to the big paid services.
+ONLINE | Use the online brains.
+ONLINE | Jarvis, switch to the paid internet models.
+ONLINE | Set it to online mode.
+ONLINE | I need the paid brains for this session.
+SMART | Jarvis, you choose the brain.
+SMART | Pick the best brain for each job yourself.
+SMART | Jarvis, decide which brain to use.
+SMART | You're in charge, pick the right model.
+SMART | Jarvis, go smart.
+SMART | Auto-select the brain for me.
+WHO | Jarvis, which brain are you using?
+WHO | What's the current setting?
+WHO | Who's in charge of the thinking?
+WHO | What brain is on?
+WHO | Check the current brain setting.
+ONCE | Jarvis, once with a big brain.
+ONCE | Just for this time, use a paid model.
+ONCE | One-time use of the smart brain.
+ONCE | Use a big brain once then go back.
+ONCE | Jarvis, big brain for this query only.
+ONCE | Just once, use the internet brains.
+ONCE | Give me a big brain for this one.
+ONCE | Once, use the premium model.
+ONCE | Just for this question, use the best brain.
+NONE | Set the model on the shelf.
+NONE | Switch the internet router off.
+NONE | Use the big laptop for the game.
+NONE | Go check if the printer is offline.
+NONE | Set the smart bulb to red.
+NONE | Use the free version of the app.
+NONE | Look at the GPT report for the company.
+NONE | Go to the Ollama cafe.
+NONE | Switch the Claude video to full screen.
+NONE | Use the internet to find a big map.
+NONE | Set the laptop to sleep mode.
+NONE | Go get the free samples.
+NONE | Use the smart key for the car.
+NONE | The model train is offline.
+NONE | Switch the big light on.
+NONE | Go online to pay the bill.
+NONE | Set the free table in the garden.
+NONE | Use the smart charger for the laptop.
+NONE | Look at the model of the brain in the lab.
+NONE | Switch the internet provider.
+NONE | Go to the big store.
+NONE | Use the free wifi.
+NONE | Set the model to scale.
+NONE | Switch the laptop off.
+NONE | Go online and search for Claude.
+NONE | Use the big brain diagram for the poster.
+NONE | Set the smart lock.
+NONE | Look at the free model.
+NONE | Switch the internet to the laptop.
+NONE | Go to the big park.
+NONE | Use the smart app.
+NONE | Set the brain model on the desk.
+NONE | Look at the offline files.
+NONE | Switch the free channel.
+NONE | Go to the internet cafe.
+NONE | Use the big model for the project.
+NONE | Set the laptop bag here.
+NONE | Go to the smart city.
+NONE | Use the free time to study.
+NONE | Switch the model to manual.
+OFFLINE | Use the local brain.
+OFFLINE | I want to work locally now.
+OFFLINE | No internet for the next few tasks.
+OFFLINE | Jarvis, use Ollama for everything.
+OFFLINE | Keep my data on the laptop, go offline.
+OFFLINE | Turn off the internet brains.
+OFFLINE | Just use the internal model.
+OFFLINE | Jarvis go off line mode.
+OFFLINE | Only use the laptop brain from now on.
+OFFLINE | Stop sending stuff to the web.
+FREE | Use the free brains online.
+FREE | Jarvis, go to the free tier.
+FREE | I want the free AI services now.
+FREE | Connect to the free brains on the web.
+FREE | Use the free stuff first.
+FREE | Jarvis, set it to free mode.
+FREE | Switch to the free online options.
+FREE | Go free.
+ONLINE | Jarvis, go online for the big models.
+ONLINE | Use the paid internet brains.
+ONLINE | I want the pro models online.
+ONLINE | Connect to Mistral and the other paid ones.
+ONLINE | Jarvis, use the online paid brains.
+ONLINE | Switch to the premium online mode.
+ONLINE | Go online for the smart paid stuff.
+ONLINE | Use the paid services first.
+SMART | Go to smart mode.
+SMART | Use your own judgment for the brain.
+SMART | Switch to smart selection.
+SMART | Jarvis, pick the brain automatically.
+SMART | Set it to smart.
+WHO | Jarvis, who is thinking right now?
+NONE | Who's active?
+WHO | Tell me which brain is in use.
+NONE | Jarvis, who am I talking to?
+WHO | Who is the current brain?
+ONCE | Use a big brain just for this question.
+ONCE | Jarvis, one-time use of a big model.
+ONCE | Just once, use the best brain.
+ONCE | Use a powerful model just this once.
+NONE | Jarvis, once for this task.
+ONCE | One big brain answer please.
+ONCE | Just for this one, go big.
+ONCE | Use a premium brain for this single query.
+ONCE | Once, use the big brain.
+NONE | Set the printer to offline mode.
+NONE | Go check if the online game is ready.
+NONE | Switch the smart light to blue.
+NONE | Look at the brain diagram in my homework.
+NONE | Set the model car on the shelf.
+NONE | Go read the GPT paper for class.
+NONE | Use the Claude Monet filter on this photo.
+NONE | Look for the Ollama cafe on the map.
+NONE | Set the big box in the corner.
+NONE | Use the laptop to finish the document.
+NONE | Go fix the internet connection.
+NONE | Switch the friend request to accepted.
+NONE | Look at the smart app on my phone.
+NONE | Set the brain teaser game to easy.
+NONE | Go find a free parking spot.
+NONE | Use the online portal for your homework.
+NONE | Switch to the offline map in the app.
+NONE | Look at the model of the airplane.
+NONE | Set the laptop screen brightness to high.
+NONE | Use the big brush for the painting.
+NONE | Switch the smart plug off.
+NONE | Look for a free seat in the library.
+NONE | Set the model ship in the display case.
+NONE | Go check the online weather report.
+NONE | Use the brain anatomy chart for the test.
+NONE | Switch the laptop to battery saver.
+NONE | Look at the GPT research article.
+NONE | Set the Claude Debussy track to play.
+NONE | Go buy an Ollama plushie at the zoo.
+NONE | Use the big dictionary for this word.
+NONE | Switch the internet router off and on.
+NONE | Look at the smart thermostat settings.
+NONE | Set the free weights on the rack.
+NONE | Go to the offline store instead.
+NONE | Use the model kit to build the car.
+NONE | Switch the app to dark mode.
+NONE | Look at the big screen in the living room.
+NONE | Set the laptop on the desk.
+
+## everyday
+NONE | Jarvis is the printer offline?
+NONE | Jarvis free some space on D drive
+NONE | Jarvis my internet is slow today
+NONE | Jarvis laptop is heating up too much
+NONE | Jarvis who is the PM of India?
+NONE | Jarvis GPT is a good tool for coding
+NONE | Jarvis I need a smart watch for running
+NONE | Jarvis my brain is tired after the exam
+NONE | Jarvis is this model of laptop good?
+NONE | Jarvis switch off the lights in my room
+NONE | Jarvis use the blue pen for notes
+NONE | Jarvis online classes are very boring
+NONE | Jarvis free fire download link please
+NONE | Jarvis smart city project details
+NONE | Jarvis who won the match yesterday?
+NONE | Jarvis laptop bag price on Amazon
+NONE | Jarvis internet banking login page
+NONE | Jarvis offline maps download for Delhi
+NONE | Jarvis free wifi near me
+NONE | Jarvis smart work vs hard work essay
+NONE | Jarvis brain surgery cost in India
+NONE | Jarvis GPT 4 features list
+NONE | Jarvis model paper for boards 2024
+NONE | Jarvis switch to dark mode in windows
+NONE | Jarvis use the charger it is low battery
+NONE | Jarvis online shopping sites for clothes
+NONE | Jarvis free games for PC download
+NONE | Jarvis smart TV remote app
+NONE | Jarvis who is your creator?
+NONE | Jarvis laptop screen repair shop
+NONE | Jarvis internet speed test fast
+NONE | Jarvis offline games for travel
+NONE | Jarvis free courses online with certificate
+NONE | Jarvis smart home devices list
+NONE | Jarvis brain games for kids
+NONE | Jarvis GPT login issue
+NONE | Jarvis model of this car is what?
+NONE | Jarvis switch on the fan please
+NONE | Jarvis use the keyboard shortcut
+NONE | Jarvis online payment not working
+NONE | Jarvis free music download sites
+NONE | Jarvis smart phone under 20k in India
+NONE | Jarvis who is the richest man in Asia?
+NONE | Jarvis laptop keyboard not working properly
+NONE | Jarvis internet connection lost again
+NONE | Jarvis offline dictionary for English
+NONE | Jarvis free movie sites list
+NONE | Jarvis smart bulb price
+NONE | Jarvis brain anatomy diagram
+NONE | Jarvis GPT app for android
+NONE | Jarvis model agency in Mumbai
+NONE | Jarvis switch the channel to news
+NONE | Jarvis use the keyboard for typing
+NONE | Jarvis online result for 12th class
+NONE | Jarvis free software for editing
+NONE | Jarvis smart glass features
+NONE | Jarvis who is the captain of Indian team?
+NONE | Jarvis laptop battery life is poor
+NONE | Jarvis internet explorer is dead
+NONE | Jarvis offline video player
+NONE | is the printer offline?
+NONE | free some space on D drive
+NONE | check the online status of my order
+NONE | he is a very smart student
+NONE | my brain is totally fried today
+NONE | gpt is a good tool for coding
+NONE | which model is this laptop?
+NONE | who is the prime minister of india?
+NONE | the big one is too heavy to carry
+NONE | my laptop is getting very slow
+NONE | the internet is down again
+NONE | switch off the lights in the hall
+NONE | use the blue pen for the diagram
+NONE | is the file available offline?
+NONE | get some free apps from the store
+NONE | online classes are so boring
+NONE | be smart about your career
+NONE | my brain hurts from all this study
+NONE | gpt can write poems in hindi
+NONE | this model of phone is very old
+NONE | who won the cricket match yesterday?
+NONE | that big one is my brother's bag
+NONE | laptop battery is very low now
+NONE | internet speed is very slow today
+NONE | switch the fan on please
+NONE | use the red one for headings
+NONE | offline maps are useful for travel
+NONE | free the memory on my phone
+NONE | online shopping is very fun
+NONE | smart phones are everywhere now
+NONE | brain power is key to success
+NONE | gpt is helpful for my project
+NONE | new model of car coming soon
+NONE | who is there at the door?
+NONE | the big one is better for gaming
+NONE | laptop screen is too bright
+NONE | internet is fast in the library
+NONE | switch the channel to news
+NONE | use the other one for the test
+NONE | offline mode in games is good
+NONE | free trial of the software ended
+NONE | online games are cool to play
+NONE | smart work is better than hard work
+NONE | brain storming session at 5 pm
+NONE | gpt is smart but not perfect
+NONE | model of the year award
+NONE | who are they talking to?
+NONE | big one please for the party
+NONE | laptop is heating up too much
+NONE | internet connection lost suddenly
+NONE | switch to the next slide please
+NONE | use the small one for the notes
+NONE | offline storage is almost full
+NONE | free the cache of the browser
+NONE | online banking is safe and easy
+NONE | smart city project is starting
+NONE | brain teaser today in class
+NONE | gpt is fast at answering
+NONE | model number is on the back
+NONE | who is calling me right now?
+NONE | Is the printer offline again?
+NONE | I need a free coffee from the breakroom.
+NONE | Is the game online or can I play it alone?
+NONE | My brain is tired after all this studying.
+NONE | This model car is really cool, look at the detail.
+NONE | I need a new laptop for my college classes.
+NONE | The internet is so slow today, I can't watch videos.
+NONE | Switch the light off when you leave the room.
+NONE | Use the blue pen for the headings in your notes.
+NONE | Go to the store and buy some milk and bread.
+NONE | Set the alarm for 7 AM tomorrow morning.
+NONE | Look at this document and tell me what you think.
+NONE | My friend is really smart, she always gets A's.
+NONE | I have a lot of homework to do this weekend.
+NONE | This app is great for tracking my workouts.
+NONE | The GPT or General Purpose Timer is set for ten minutes.
+NONE | Claude is my neighbor's name, he's very nice.
+NONE | Ollama is a funny word for a llama, don't you think?
+NONE | The big dog is barking at the mailman again.
+NONE | I need to switch my shoes before we go for a walk.
+NONE | Use the hammer to fix the loose board on the deck.
+NONE | Go to the park and enjoy the sunshine.
+NONE | Set the table for dinner, please.
+NONE | Look at the sky, the clouds are so pretty.
+NONE | My brain hurts from trying to solve this puzzle.
+NONE | The model is broken, I need to glue it back together.
+NONE | I need a free seat on the bus, it's so crowded.
+NONE | Is the laptop charged or do I need the cable?
+NONE | The internet is down, I can't check my email.
+NONE | Switch the channel to the news, please.
+NONE | Use the microwave to heat up your lunch.
+NONE | Go to sleep, it's getting late.
+NONE | Set the timer for the oven, the cake is almost done.
+NONE | Look at the map to see where we are.
+NONE | My friend is online, I'm going to message her.
+NONE | I have a free day tomorrow, let's go to the beach.
+NONE | The big tree in the backyard is losing its leaves.
+NONE | I need to switch my shirt, I spilled something on it.
+NONE | Use the stairs instead of the elevator.
+NONE | Go home and get some rest.
+NONE | Go and check if the printer is offline.
+NONE | Use the free version of the PDF editor.
+NONE | Switch the laptop to power saving mode.
+NONE | Set the big monitor as the main screen.
+NONE | Look at the online menu for the pizza place.
+NONE | Use the smart features on the washing machine.
+NONE | Go to the internet and find a recipe for cake.
+NONE | Switch the brain model in the biology diagram.
+NONE | Set the GPT document to read-only.
+NONE | Use the Ollama folder for the backup.
+NONE | Look for a free parking spot near the mall.
+NONE | Go and buy a big bottle of water.
+NONE | Switch the light to the smart bulb.
+NONE | Use the laptop for the presentation.
+NONE | Set the internet router to restart.
+NONE | Look at the Claude Monet painting in the book.
+NONE | Go to the online store for the shoes.
+NONE | Switch the brain anatomy slides.
+NONE | Use the free wifi at the airport.
+NONE | Set the smart TV to the Netflix app.
+NONE | Look at the Mistral wind speed on the weather app.
+NONE | Go and use the big printer in the library.
+NONE | Switch the internet cable to the other port.
+NONE | Set the laptop volume to zero.
+NONE | Use the free samples at the grocery store.
+NONE | Look for the smart lock key.
+NONE | Go to the online portal for grades.
+NONE | Switch the brain research paper to the desktop.
+NONE | Set the GPT text to bold.
+NONE | Use the Ollama logo for the sticker.
+NONE | Look at the big map on the wall.
+NONE | Go and find a free table in the canteen.
+NONE | Switch the laptop charger.
+NONE | Set the internet password to something else.
+NONE | Use the smart remote for the AC.
+NONE | Look for the Claude name in the directory.
+NONE | Go to the online forum for help.
+NONE | Switch the brain scan images.
+NONE | Use the free trial for the game.
+NONE | Set the big clock in the hall.
+NONE | My printer is offline, can you help me fix it?
+NONE | I need to find a free parking spot near the library.
+NONE | Is the internet working on your laptop?
+NONE | I'm playing a game with a smart AI opponent.
+NONE | My brain is tired, I need a break from homework.
+NONE | Can you find a 3D model of a car for my project?
+NONE | I need to switch my major to computer science.
+NONE | Use the blue pen for the title, it looks better.
+NONE | Go to the store and buy some milk, please.
+NONE | Look at this photo of my dog, isn't he cute?
+NONE | I'm writing a paper about GPT and its impact.
+NONE | Claude is my friend's name, he's coming over later.
+NONE | My laptop is getting really hot, I should turn it off.
+NONE | Is there a free version of this app I can use?
+NONE | I need to find a smart way to organize my notes.
+NONE | My brain hurts from all this studying today.
+NONE | Can you find a model of the solar system for me?
+NONE | I need to switch the light off before I go to bed.
+NONE | Use the internet to find a recipe for pasta.
+NONE | Go to the website and download the file now.
+NONE | Set the table for dinner, please, I'm hungry.
+NONE | Look for a job online, I need some extra money.
+NONE | I'm reading a book about the history of the internet.
+NONE | My laptop screen is flickering, what should I do?
+NONE | Is there a free concert in the park this weekend?
+NONE | I need a smart watch to track my steps daily.
+NONE | My brain is full of ideas for my new project.
+NONE | My friend has a dog named Ollama, isn't that weird?
+NONE | I need to switch my phone to silent mode now.
+NONE | Use the laptop to watch a movie tonight, okay?
+NONE | Go to the gym and work out for an hour today.
+NONE | Set the timer for 10 minutes, I'm cooking pasta.
+NONE | I need a big box to pack all my books.
+NONE | I'm learning how to use GPT for my research paper.
+NONE | Claude is a great artist, have you seen his work?
+NONE | My laptop battery is low, I need to charge it.
+NONE | Is there a free trial for this software I want?
+NONE | I need a smart solution for this math problem.
+NONE | My brain is buzzing with excitement about the trip.
+NONE | Jarvis, check if the printer is offline.
+NONE | Is the internet connection free of charge at this hotel?
+NONE | I need to go online to check my bank account.
+NONE | My smart watch is not syncing with the laptop.
+NONE | The brain of this remote control car is broken.
+NONE | Can you find a free PDF editor for my laptop?
+NONE | I need to switch the light off in the kitchen.
+NONE | Use the big bowl for the salad.
+NONE | Jarvis, look for a GPT tutorial on YouTube.
+NONE | Claude is my friend's name, can you find his number?
+NONE | Mistral is a type of wind, right?
+NONE | Ollama is a funny name for a pet.
+NONE | Use the blue pen for the document.
+NONE | Is there a free parking spot nearby?
+NONE | The smart TV is acting up again.
+NONE | I need to switch my phone to airplane mode.
+NONE | The brain surgery was a success.
+NONE | Can you find a free game for my laptop?
+NONE | I need to go to the online store.
+NONE | Use the big hammer for this nail.
+NONE | Jarvis, set the timer for 10 minutes.
+NONE | Is the internet working on your phone?
+NONE | I need to switch the channel on the TV.
+NONE | Use the small spoon for the sugar.
+NONE | Jarvis, look for a free recipe for pasta.
+NONE | My smart home system is offline.
+NONE | I need to go to the online library.
+NONE | Use the big box for the books.
+NONE | Jarvis, set the volume to 50 percent.
+NONE | My laptop is getting very hot.
+NONE | Is the internet speed fast enough for gaming?
+NONE | I need to switch the light on.
+NONE | Use the small plate for the cake.
+NONE | Jarvis, look for a free app for editing photos.
+NONE | Can you find a 3D model of a house?
+NONE | I need to go to the online forum.

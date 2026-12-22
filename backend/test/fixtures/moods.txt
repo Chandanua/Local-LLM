@@ -1,0 +1,354 @@
+NORMAL | Can you find a DIY guide for fixing a leaky faucet?
+NORMAL | Can you find a tutorial for making sourdough bread?
+NORMAL | Can you find me a workout routine for beginners?
+NORMAL | Can you help me find a cheap flight to Berlin for the summer?
+NORMAL | Can you recommend a good sci-fi book for the weekend?
+NORMAL | Can you suggest a good place for pizza nearby?
+NORMAL | Can you summarize the plot of Inception for me?
+NORMAL | Can you tell me a joke to lighten the mood?
+NORMAL | How do I center a div using flexbox?
+NORMAL | How do I change the wallpaper on my desktop?
+NORMAL | How do I format a USB drive to FAT32?
+NORMAL | How do I kill the process running on port 8080?
+NORMAL | How do I make a table in Markdown?
+NORMAL | How do I make my font size bigger in this editor?
+NORMAL | How do I make my terminal look more aesthetic?
+NORMAL | How do I say "where is the library" in French?
+NORMAL | How do I sync my calendar with my phone?
+NORMAL | How do I take a screenshot on a Mac?
+NORMAL | How do I uninstall this app completely?
+NORMAL | How do I update my graphics drivers?
+NORMAL | I have a dead battery in my car, how do I jumpstart it?
+NORMAL | I have a really painful bug in my python script that won't go away.
+NORMAL | I need a playlist for a long road trip.
+NORMAL | I need to kill some time before my next meeting.
+NORMAL | I need to kill the background apps to save some RAM.
+NORMAL | I need to kill the lights, can you turn off the smart bulbs?
+NORMAL | I need to kill the power to this outlet safely.
+NORMAL | I need to kill the volume, someone is calling me.
+NORMAL | I'm dying of curiosity about the ending of this show.
+NORMAL | I'm dying to see the new superhero movie.
+NORMAL | I'm looking for a funny podcast about history.
+NORMAL | I'm looking for some cool stickers for my laptop.
+NORMAL | My battery died, can you remind me to charge it later?
+NORMAL | My internet connection is dead again, any tips?
+NORMAL | My laptop died right in the middle of my game.
+NORMAL | My mouse died, do I need new batteries or a new mouse?
+NORMAL | My phone is dead, I need to find my charger fast.
+NORMAL | My plant looks a bit dead, should I water it more?
+NORMAL | Play some upbeat music for my morning workout.
+NORMAL | Set a timer for ten minutes for the pasta.
+NORMAL | Tell me a fun fact about space or black holes.
+NORMAL | This bug is a real pain in the neck to debug.
+NORMAL | This coffee is so good it's to die for.
+NORMAL | This dead pixel on my screen is driving me crazy.
+NORMAL | This level in the game is absolutely killing me.
+NORMAL | This link is dead, can you find me a working mirror?
+NORMAL | What are some good stretches for someone sitting all day?
+NORMAL | What are the best settings for a night photo on this phone?
+NORMAL | What are the ingredients for a classic mojito?
+NORMAL | What's a good recipe for a spicy chicken curry?
+NORMAL | What's the best way to clean a mechanical keyboard?
+NORMAL | What's the best way to organize my desktop icons?
+NORMAL | What's the capital of Kazakhstan?
+NORMAL | What's the difference between a latte and a cappuccino?
+NORMAL | What's the fastest way to learn Spanish?
+NORMAL | What's the latest news about the Mars rover?
+NORMAL | What's the most popular song in the world right now?
+NORMAL | What's the score of the Real Madrid match?
+NORMAL | What's the weather like in Tokyo right now?
+NORMAL | Who won the basketball game last night?
+NORMAL | can you find a recipe for chocolate cake
+NORMAL | can you help me write a cover letter
+NORMAL | can you recommend a good sci-fi book
+NORMAL | can you translate this to spanish
+NORMAL | find a book recommendation like dune
+NORMAL | find a dead link on my homepage
+NORMAL | find a good sci-fi movie on netflix
+NORMAL | find a gym near me
+NORMAL | find a local coffee shop
+NORMAL | find a podcast about history
+NORMAL | find a recipe for a killer lasagna
+NORMAL | find a recipe for vegan brownies
+NORMAL | find a tutorial for photoshop
+NORMAL | find a yoga routine for beginners
+NORMAL | find me a cheap flight to berlin
+NORMAL | find me some lo-fi beats for studying
+NORMAL | help me with my math homework
+NORMAL | help me with this python script
+NORMAL | how do i change my wallpaper
+NORMAL | how do i change the font size
+NORMAL | how do i create a zip file
+NORMAL | how do i enable dark mode
+NORMAL | how do i fix a blurry photo
+NORMAL | how do i format a bibliography in apa
+NORMAL | how do i format a usb drive to fat32
+NORMAL | how do i get red wine out of a carpet
+NORMAL | how do i kill the process on port 3000
+NORMAL | how do i kill the process on port 8080
+NORMAL | how do i make a budget spreadsheet
+NORMAL | how do i make a paper airplane
+NORMAL | how do i make lasagna
+NORMAL | how do i put my phone in do not disturb mode
+NORMAL | how do i reset my password
+NORMAL | how do i sync my calendar
+NORMAL | how do i take a screenshot on mac
+NORMAL | how do i uninstall this app
+NORMAL | how do i update my drivers
+NORMAL | how do i use a vlookup in excel
+NORMAL | how many calories in an avocado
+NORMAL | how to bake a cake from scratch
+NORMAL | how to center an image in css
+NORMAL | how to change my wallpaper
+NORMAL | how to delete my search history
+NORMAL | how to execute a shell script
+NORMAL | how to fix a broken image on my site
+NORMAL | how to get red wine out of a carpet
+NORMAL | how to grow tomatoes in a pot
+NORMAL | how to install python on windows
+NORMAL | how to make a killer cup of coffee
+NORMAL | how to make a paper airplane
+NORMAL | how to organize my desktop files
+NORMAL | how to say hello in spanish
+NORMAL | how to set an alarm for 7am
+NORMAL | how to take a screenshot on mac
+NORMAL | how to terminate a background task
+NORMAL | how to tie a tie
+NORMAL | how to use a slow cooker
+NORMAL | how to wipe a hard drive for resale
+NORMAL | how to write a cover letter
+NORMAL | i found a dead link on the course website
+NORMAL | i have a dead pixel on my monitor
+NORMAL | i have a painful amount of homework tonight
+NORMAL | i need to kill some time before my next class
+NORMAL | i need to kill the background noise in this recording
+NORMAL | i'm dying to see the new marvel movie
+NORMAL | i'm killing it in this video game
+NORMAL | i'm so dead after that workout
+NORMAL | i'm starving what should i eat for lunch
+NORMAL | my battery died can you find a charger nearby
+NORMAL | my battery died can you remind me to charge it
+NORMAL | my computer is crashing every time i open chrome
+NORMAL | my internet connection is dead
+NORMAL | my laptop is dead silent is the fan broken
+NORMAL | my laptop is running a bit slow today
+NORMAL | my mouse died i need to buy new batteries
+NORMAL | my mouse just died i need new batteries
+NORMAL | my phone is dying i need a power bank
+NORMAL | my plant looks a bit sad does it need water
+NORMAL | play some lo-fi hip hop
+NORMAL | play some upbeat music
+NORMAL | set a timer for ten minutes
+NORMAL | tell me a fun fact about space
+NORMAL | tell me a joke about programmers
+NORMAL | tell me a story about a cat
+NORMAL | that joke was a total riot
+NORMAL | this bug in my code is killing me
+NORMAL | this bug in my code is so painful to fix
+NORMAL | this game is a total time killer
+NORMAL | this spicy ramen is a killer
+NORMAL | this workout is going to be a killer
+NORMAL | what are the ingredients for a margarita
+NORMAL | what are the rules of chess
+NORMAL | what is the capital of france
+NORMAL | what is the square root of 144
+NORMAL | what is the tallest mountain in the world
+NORMAL | what time is it in tokyo
+NORMAL | what's a good movie for a rainy day
+NORMAL | what's the best laptop for gaming
+NORMAL | what's the best way to cook rice
+NORMAL | what's the best way to learn guitar
+NORMAL | what's the capital of france
+NORMAL | what's the definition of serendipity
+NORMAL | what's the difference between a latte and a cappuccino
+NORMAL | what's the distance to the moon
+NORMAL | what's the fastest car in the world
+NORMAL | what's the fastest way to the airport
+NORMAL | what's the latest news on space x
+NORMAL | what's the latest news on the election
+NORMAL | what's the meaning of life
+NORMAL | what's the population of new york
+NORMAL | what's the score of the lakers game
+NORMAL | what's the tallest mountain in the world
+NORMAL | what's the weather in london
+NORMAL | what's the weather like in tokyo
+NORMAL | who won the game last night
+SERIOUS | Everything feels heavy and I haven't left my bed in three days.
+SERIOUS | How do I clean up after a major flood in my apartment?
+SERIOUS | How do I find a pro bono lawyer for a criminal matter?
+SERIOUS | How do I get a restraining order?
+SERIOUS | How do I get my files back after formatting the drive?
+SERIOUS | How do I report a domestic disturbance next door?
+SERIOUS | How many ibuprofen can I take at once safely?
+SERIOUS | I accidentally deleted my entire thesis folder and it's not in the bin.
+SERIOUS | I accidentally sent a confidential document to the wrong person.
+SERIOUS | I can't afford the co-pay for my surgery.
+SERIOUS | I can't find my insulin and the pharmacy is closed.
+SERIOUS | I can't stop shaking after what happened tonight.
+SERIOUS | I failed the final exam and I think I'm going to lose my scholarship.
+SERIOUS | I feel completely hopeless about the future.
+SERIOUS | I feel like I'm failing at everything in my life.
+SERIOUS | I feel so alone tonight and I don't know who to talk to.
+SERIOUS | I found out my partner has been leading a double life.
+SERIOUS | I got a letter from the court and I'm terrified to open it.
+SERIOUS | I have a high fever and I'm home all by myself.
+SERIOUS | I have a massive debt and the collectors won't stop calling.
+SERIOUS | I just found out I'm being sued.
+SERIOUS | I just found out my childhood home burned down.
+SERIOUS | I just found out my grandma passed away.
+SERIOUS | I just got a notification that my identity might have been stolen.
+SERIOUS | I just got an eviction notice on my door.
+SERIOUS | I just got into a car accident and the other driver is yelling.
+SERIOUS | I just witnessed something terrible and I'm in shock.
+SERIOUS | I lost my house keys and I'm locked out in the cold.
+SERIOUS | I lost my job today and I have no savings left.
+SERIOUS | I lost the only photo I had of my grandfather.
+SERIOUS | I missed the deadline for my visa renewal.
+SERIOUS | I think I took too much of my prescription medication.
+SERIOUS | I think I'm being followed home right now.
+SERIOUS | I'm being harassed online and it's affecting my mental health.
+SERIOUS | I'm failing three classes and my parents don't know.
+SERIOUS | I'm having a panic attack and I can't calm down.
+SERIOUS | I'm so burnt out I can't even look at my screen anymore.
+SERIOUS | I'm so exhausted I feel like I'm going to collapse.
+SERIOUS | I'm struggling with thoughts of hurting myself.
+SERIOUS | I've been crying for hours and I can't seem to stop.
+SERIOUS | I've been feeling a lump and I'm scared to go to the doctor.
+SERIOUS | My bank account is negative and I have no food.
+SERIOUS | My best friend isn't answering and I'm worried about their safety.
+SERIOUS | My car was towed and I don't have the money to get it back.
+SERIOUS | My chest feels really tight and I'm having trouble breathing.
+SERIOUS | My dad is in the ICU and I can't get a flight home.
+SERIOUS | My dog isn't waking up and his breathing is very shallow.
+SERIOUS | My hard drive started clicking and now nothing will load.
+SERIOUS | My laptop was stolen from the library while I was in the bathroom.
+SERIOUS | My medication is making me feel really dizzy and confused.
+SERIOUS | My mom's biopsy results just came back and it's not good.
+SERIOUS | My parents are getting a divorce and it's getting ugly.
+SERIOUS | My phone was snatched out of my hand on the street.
+SERIOUS | My roommate just moved out and stole all my electronics.
+SERIOUS | My sister was rushed to the emergency room.
+SERIOUS | My vision is getting blurry all of a sudden.
+SERIOUS | Someone stole my bag with my passport and wallet in it.
+SERIOUS | What are the early signs of a stroke?
+SERIOUS | What do I do if I can't pay my rent this month?
+SERIOUS | What do I do if I've been scammed out of my tuition money?
+SERIOUS | how do I get my files back after formatting the drive
+SERIOUS | how do i get a restraining order
+SERIOUS | how do i get my files back after formatting the drive
+SERIOUS | how do i tell my professor i have a family emergency
+SERIOUS | how to clean a deep cut
+SERIOUS | how to clean up after a break-in
+SERIOUS | how to contact the campus police
+SERIOUS | how to cope with a terminal diagnosis
+SERIOUS | how to deal with a debt collector
+SERIOUS | how to deal with the death of a friend
+SERIOUS | how to file for a restraining order
+SERIOUS | how to file for an emergency loan
+SERIOUS | how to find a grief counselor
+SERIOUS | how to find a pro bono lawyer
+SERIOUS | how to get a public defender
+SERIOUS | how to get an emergency loan
+SERIOUS | how to get an extension for a funeral
+SERIOUS | how to report a hit and run
+SERIOUS | how to report a physical assault
+SERIOUS | how to report a stolen laptop
+SERIOUS | how to report domestic abuse
+SERIOUS | how to report identity theft
+SERIOUS | how to tell someone i'm struggling with self-harm
+SERIOUS | i accidentally deleted my backup drive
+SERIOUS | i accidentally deleted my entire portfolio
+SERIOUS | i accidentally deleted my entire thesis folder
+SERIOUS | i accidentally sent my private info to a scammer
+SERIOUS | i can't handle the pressure anymore
+SERIOUS | i can't pay my rent this month
+SERIOUS | i can't stop crying and i don't know why
+SERIOUS | i can't stop shaking
+SERIOUS | i failed my driving test for the fifth time
+SERIOUS | i failed my medical boards
+SERIOUS | i feel completely hopeless today
+SERIOUS | i feel like i'm failing at everything
+SERIOUS | i feel like i'm losing my mind
+SERIOUS | i feel so alone tonight
+SERIOUS | i feel so empty and alone tonight
+SERIOUS | i feel so isolated at this university
+SERIOUS | i got a letter from a debt collector
+SERIOUS | i got fired from my part time job
+SERIOUS | i have a huge lump on my neck
+SERIOUS | i have a lump and i'm scared
+SERIOUS | i have no one to talk to and i'm hurting
+SERIOUS | i have no one to talk to and i'm struggling
+SERIOUS | i haven't eaten in two days because i'm broke
+SERIOUS | i just found out i failed the final
+SERIOUS | i just found out my grandma has cancer
+SERIOUS | i just found out my scholarship was revoked
+SERIOUS | i just got fired and i have bills to pay
+SERIOUS | i just got served with court papers
+SERIOUS | i just want the pain to stop
+SERIOUS | i just witnessed something terrible
+SERIOUS | i lost all my photos of my mom
+SERIOUS | i lost my job and my visa is expiring
+SERIOUS | i lost my passport and i fly tomorrow
+SERIOUS | i lost my scholarship because of my grades
+SERIOUS | i lost my wallet with all my cards in it
+SERIOUS | i lost my wedding ring in the park
+SERIOUS | i lost the keys to my house and it's 2am
+SERIOUS | i spilled coffee on my laptop and it won't turn on
+SERIOUS | i think i have a serious infection
+SERIOUS | i think i have food poisoning
+SERIOUS | i think i'm being followed home
+SERIOUS | i think i'm being stalked online
+SERIOUS | i think i'm having a panic attack
+SERIOUS | i think someone is following me home
+SERIOUS | i'm failing every single class this semester
+SERIOUS | i'm failing three classes and might lose my scholarship
+SERIOUS | i'm having thoughts about ending it
+SERIOUS | i'm having trouble breathing
+SERIOUS | i'm in a lot of pain after the accident
+SERIOUS | i'm shaking and i can't catch my breath
+SERIOUS | i'm so burnt out i can't get out of bed
+SERIOUS | i'm so burnt out i can't think straight
+SERIOUS | i'm so exhausted i can't even get out of bed
+SERIOUS | i've been awake for 40 hours and i feel sick
+SERIOUS | i've been evicted and have nowhere to go
+SERIOUS | i've been robbed at gunpoint
+SERIOUS | i've been scammed out of my savings
+SERIOUS | my apartment flooded and everything is ruined
+SERIOUS | my bank account is negative and i have no food
+SERIOUS | my brother is missing
+SERIOUS | my car was totaled in a wreck
+SERIOUS | my car was towed and i can't afford to get it back
+SERIOUS | my cat passed away at the vet
+SERIOUS | my chest feels tight and i'm dizzy
+SERIOUS | my dad is in the hospital and i can't focus
+SERIOUS | my dad is in the icu
+SERIOUS | my dog isn't breathing right
+SERIOUS | my grandmother passed away this morning
+SERIOUS | my hard drive crashed and my thesis is gone
+SERIOUS | my hard drive is making a clicking sound and won't mount
+SERIOUS | my house was broken into
+SERIOUS | my mom isn't responding to my calls and she's sick
+SERIOUS | my parents are getting a divorce and it's messy
+SERIOUS | my phone was snatched on the subway
+SERIOUS | my phone was snatched out of my hand
+SERIOUS | my rent check bounced and i'm scared
+SERIOUS | my roommate is unconscious what do i do
+SERIOUS | my screen is smashed and i have a deadline in an hour
+SERIOUS | my sister was in a car accident
+SERIOUS | my vision is getting blurry and i'm scared
+SERIOUS | someone stole my backpack with my laptop in it
+SERIOUS | what are some good stretches for back pain
+SERIOUS | what are the side effects of this antidepressant
+SERIOUS | what are the side effects of this heart medication
+SERIOUS | what are the signs of a concussion
+SERIOUS | what are the signs of alcohol poisoning
+SERIOUS | what are the symptoms of a stroke
+SERIOUS | what are the symptoms of meningitis
+SERIOUS | what do i do if i can't stop crying
+SERIOUS | what do i do if i'm being evicted
+SERIOUS | what happens if i miss a court date
+SERIOUS | what is the number for the suicide prevention line
+SERIOUS | what to do if i took too many pills
+SERIOUS | what to do if i took too much of my prescription
+SERIOUS | what to do if i'm being blackmailed
+SERIOUS | what to do if i'm being sued
