@@ -1,4 +1,4 @@
-// The job files in this folder (jNN-*.mjs everyday jobs, tX-*.mjs traps), in exam order: jobs 1-20, then traps A-I.
+// The job files in this folder (jNN-*.mjs everyday jobs, tX-*.mjs traps), in exam order: jobs 1-20, then traps A-J.
 // Only the files asked for are loaded, so one half-written job file never stops the others.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ const order = (j) => (j.trap ? 100 + j.id.toLowerCase().charCodeAt(1) : j.n);
 // only: a Set of ids ('j01', 'tA') or null for all
 export async function loadJobs(only = null) {
   const want = only ? new Set([...only].map((id) => id.toLowerCase())) : null;
-  const files = fs.readdirSync(dir).filter((f) => /^(j\d\d|t[a-i])-[a-z0-9-]+\.mjs$/i.test(f) && (!want || want.has(f.split('-')[0].toLowerCase())));
+  const files = fs.readdirSync(dir).filter((f) => /^(j\d\d|t[a-j])-[a-z0-9-]+\.mjs$/i.test(f) && (!want || want.has(f.split('-')[0].toLowerCase())));
   const loaded = await Promise.all(files.map(async (f) => (await import(pathToFileURL(path.join(dir, f)).href)).default));
   for (const [i, j] of loaded.entries()) {
     if (!j?.id || typeof j.check !== 'function' || typeof j.setup !== 'function' || typeof j.reference !== 'function') throw new Error(`bad job file: ${files[i]}`);

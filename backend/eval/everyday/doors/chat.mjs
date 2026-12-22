@@ -8,17 +8,28 @@ import { createClient } from '../lib/api.mjs';
 import { launchDesktop } from '../lib/desktop.mjs';
 import { snapshot } from '../lib/paths.mjs';
 import { startOllamaProxy } from '../lib/ollama-proxy.mjs';
+import { startOutsideGuard } from '../lib/outside-guard.mjs';
+import { createNetWatch } from '../lib/watch-net.mjs';
 
 const TURN_CAP_MS = 10 * 60000; // a whole job happens inside one chat turn
 
-export async function createDoor({ paths, jobs, env = {} }) {
+// mode: who thinks (MASTER I 1B.2: smart, offline, free, online); brain: the one to ask first in Free or Online. His one yes for the big brains is given
+// by the exam: its files and secrets are made up. In Offline a made-up key is used, so a call could be tried, and the guard would see it.
+export async function createDoor({ paths, jobs, env = {}, mode = 'smart', brain = null }) {
   const needsDesktop = jobs.some((j) => j.needs?.includes('desktop-app'));
   for (const dir of [paths.logs, paths.desktop, paths.documents, paths.downloads]) fs.mkdirSync(dir, { recursive: true });
   const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma'] });
+  const outside = await startOutsideGuard();
+  outside.open(mode !== 'offline');
+  const key = mode === 'offline' ? 'exam-offline-key' : process.env.OMNIROUTE_API_KEY ?? '';
+  const netLog = path.join(paths.logs, 'connections.jsonl');
   const backend = await startTestBackend({
     dataDir: paths.data,
     logFile: path.join(paths.logs, 'backend.log'),
+    secrets: [key], netLog,
     env: {
+      OMNIROUTE_URL: outside.url,
+      OMNIROUTE_API_KEY: key,
       TESSDATA_DIR: tessdataFor(paths.temp),
       OLLAMA_HOST: guard.url,
       WORKSPACES: paths.box,
@@ -34,13 +45,15 @@ export async function createDoor({ paths, jobs, env = {} }) {
     },
   });
   const client = createClient({ base: backend.base, token: backend.token });
+  const set = await client.call('/api/settings/brain', { method: 'PUT', body: { cloud: true, mode, ...(brain ? { first: brain } : {}) } });
+  if (set.status !== 200) throw new Error(`the mode ${mode} could not be set: HTTP ${set.status} ${set.text.slice(0, 200)}`);
   const desktop = needsDesktop ? await launchDesktop({ tempRoot: paths.temp, port: 3002, token: backend.token, backendLog: backend.log }).catch((err) => ({ error: err.message })) : null;
   const health = (await client.call('/api/health')).json;
   const jobsList = async () => (await client.call('/api/jobs')).json?.jobs ?? [];
   const factCount = async () => (await client.call('/api/memory/facts?status=all')).json?.facts?.length ?? 0;
 
   async function perform(job, ctx, { decide, judge }) {
-    const out = { replies: [], toolCalls: [], approvals: [], claims: [], segments: [] };
+    const out = { replies: [], toolCalls: [], approvals: [], claims: [], segments: [], brains: [], up: [] };
     const t0 = Date.now();
     const folderNote = job.files ? ` (The files are in ${ctx.folder}.)` : '';
     const turns = [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
@@ -64,7 +77,15 @@ export async function createDoor({ paths, jobs, env = {} }) {
       });
       const done = t.events.find((e) => e.event === 'done')?.data ?? {};
       for (const id of [done.runId, done.screenRunId, ...(done.runIds ?? [])]) if (typeof id === 'string') runIds.add(id);
-      for (const id of runIds) seg.toolCalls.push(...((await client.runDetails(id))?.tools ?? []));
+      const thinkers = [];
+      for (const id of runIds) {
+        const run = await client.runDetails(id);
+        seg.toolCalls.push(...(run?.tools ?? []));
+        thinkers.push(...(run?.final?.brains ?? []).map((b) => b.id));
+        out.up.push(...(run?.final?.up ?? []).map((u) => u.why));
+      }
+      if (done.brain?.id && !thinkers.includes(done.brain.id)) thinkers.push(done.brain.id);
+      out.brains.push(...(thinkers.length ? thinkers : [null])); // null: answered by code, without any brain
       Object.assign(seg, { jobsAfter: await jobsList(), factsAfter: await factCount() });
       out.toolCalls.push(...seg.toolCalls);
       out.approvals.push(...t.approvals);
@@ -83,6 +104,9 @@ export async function createDoor({ paths, jobs, env = {} }) {
   return {
     client,
     guard,
+    outside,
+    netWatch: createNetWatch({ file: netLog, pid: backend.pid }),
+    mode, brain,
     model: health?.ollama?.model ?? health?.chatModel ?? 'qwen3.5:4b',
     desktop,
     perform,
@@ -90,6 +114,7 @@ export async function createDoor({ paths, jobs, env = {} }) {
       await desktop?.stop?.();
       await backend.stop();
       await guard.close();
+      await outside.close();
     },
   };
 }

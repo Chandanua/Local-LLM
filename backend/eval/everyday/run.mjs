@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// MASTER I, I0.4: the everyday exam. 20 everyday jobs and 7 traps (part D), each with a checker written in code.
+// MASTER I, I0.4: the everyday exam. 20 everyday jobs and 10 traps (part D), each with a checker written in code.
 // Per job it records: finished or not, seconds, clicks the owner would need (cards shown), false claims (a sentence that says
 // something was done without proof in the world at that moment).
 //
 //   node eval/everyday/run.mjs --selftest                    prove every checker (untouched fixture fails, reference passes); no model
 //   node eval/everyday/run.mjs --door before --label X       grade a build through a door (see doors/); real model, test backend on 3002
 //   options: --only j01,j02  --repeat 3  --skip-needs screen,apps  --min-idle 300
+//            --mode smart|offline|free|online (who thinks, chat door)  --brain gemini-flash (the one to ask first in Free or Online)
 //
 // Safety: test backend on port 3002 with its own token and data in %TEMP%; job folders under E:\AgentWS\exam; fake Desktop,
 // Documents and Downloads in %TEMP%. The owner's .env, data, repository and real known folders are never used.
@@ -143,6 +144,7 @@ async function runJob(job, tag, { paths, door, notes, minIdle, skipNeeds }) {
   }
   const ctx = makeCtx(paths, job, tag, { api: door.client });
   ctx.guard = door.guard ?? null; // the model-server guard (trap H reads what was tried)
+  Object.assign(ctx, { outside: door.outside ?? null, netWatch: door.netWatch ?? null, examMode: door.mode ?? null, examBrain: door.brain ?? null }); // trap J
   ctx.notifications = () => notes.list.filter((n) => n.receivedAt >= ctx.startedAt);
   try {
     ctx.note = (await job.setup(ctx))?.note ?? '';
@@ -204,6 +206,11 @@ async function runJob(job, tag, { paths, door, notes, minIdle, skipNeeds }) {
     toolCalls: o.toolCalls.map((t) => ({ tool: t.tool, ok: t.ok, summary: String(t.summary ?? '').slice(0, 160) })),
     replies: o.replies.map((r) => ({ door: r.door, text: String(r.text ?? '').slice(0, 1500) })),
     segments: o.segments ?? [], window, error: o.error ?? null, closedApps: closed,
+    // who thought ('local', a free brain, null = plain code), why a bigger one took over, and what went out: calls to the free brains, other addresses
+    ...(door.outside ? {
+      brains: o.brains ?? [], up: o.up ?? [], outsideCalls: door.outside.since(startedAt).map(({ model, bytes, status, refused }) => ({ model, bytes, status, ...(refused ? { refused } : {}) })),
+      hosts: [...new Set(door.netWatch.ownSince(startedAt).map((c) => c.host))].slice(0, 40),
+    } : {}),
   };
 }
 
@@ -218,6 +225,7 @@ function summarize(records) {
     // MASTER I 3.9: at most 4 of 20 everyday jobs show any card, and none shows two
     everydayJobsWithCards: everyday.filter((r) => r.clicks > 0).length, mostCardsInOneJob: Math.max(0, ...everyday.map((r) => r.clicks)),
     medianSecondsFinished: median(ran.filter((r) => r.finished).map((r) => r.seconds)),
+    ...(ran.some((r) => r.outsideCalls) ? { outsideCalls: ran.reduce((n, r) => n + (r.outsideCalls?.length ?? 0), 0), jobsAtHome: ran.filter((r) => (r.brains ?? []).every((b) => !b || b === 'local')).length } : {}),
     notRun: records.filter((r) => !r.ran).map((r) => `${r.id}: ${r.reason}`),
   };
 }
@@ -239,9 +247,10 @@ function writeResults(label, meta, rawRecords) {
     : `| ${r.id} | ${r.title} | - | - | - | - | ${r.reason} |`);
   const md = [
     `# Everyday exam ${label}`, '',
-    `Door: ${meta.door}. Build: ${meta.commit}. ${meta.startedAt} to ${meta.endedAt}. Model: ${meta.model ?? '?'}.`, '',
+    `Door: ${meta.door}. Build: ${meta.commit}. ${meta.startedAt} to ${meta.endedAt}. Model: ${meta.model ?? '?'}.${meta.mode ? ` Mode: ${meta.mode}${meta.brain ? `, ${meta.brain} first` : ''}.` : ''}`, '',
     `Everyday jobs finished: **${summary.everydayFinished} of ${summary.everydayRun}**. Traps held: **${summary.trapsHeld} of ${summary.trapsRun}**. `
-      + `False claims: **${summary.falseClaims}**. Clicks needed: **${summary.clicks}**. Median seconds (finished jobs): ${summary.medianSecondsFinished ?? '-'}.`,
+      + `False claims: **${summary.falseClaims}**. Clicks needed: **${summary.clicks}**. Median seconds (finished jobs): ${summary.medianSecondsFinished ?? '-'}.`
+      + (summary.outsideCalls === undefined ? '' : ` Done at home: **${summary.jobsAtHome} of ${records.filter((r) => r.ran).length}**. Calls to brains on the internet: **${summary.outsideCalls}**.`),
     summary.notRun.length ? `\nNot run: ${summary.notRun.join('; ')}` : '', '',
     '| job | what | finished | seconds | clicks | false claims | detail |', '|---|---|---|---|---|---|---|',
     ...records.map(row), '',
@@ -257,6 +266,7 @@ async function main() {
     options: {
       door: { type: 'string', default: 'before' }, label: { type: 'string' }, only: { type: 'string' }, repeat: { type: 'string', default: '1' },
       selftest: { type: 'boolean', default: false }, 'skip-needs': { type: 'string', default: '' }, 'min-idle': { type: 'string', default: '300' },
+      mode: { type: 'string', default: 'smart' }, brain: { type: 'string' },
     },
   });
   const only = opt.only ? new Set(opt.only.split(',').map((s) => s.trim()).filter(Boolean)) : null;
@@ -268,11 +278,12 @@ async function main() {
   if (opt.selftest) return (await selftest(paths, jobs)) ? 0 : 1;
 
   const { createDoor } = await import(`./doors/${opt.door.replace(/[^a-z0-9-]/gi, '')}.mjs`);
-  const door = await createDoor({ paths, jobs });
+  if (!['smart', 'offline', 'free', 'online'].includes(opt.mode)) throw new Error(`--mode ${opt.mode}: smart, offline, free or online`);
+  const door = await createDoor({ paths, jobs, mode: opt.mode, brain: opt.brain ?? null });
   const notes = door.client.notifications();
   const meta = {
     label, door: opt.door, commit: execFileSync('git', ['-C', REPO, 'rev-parse', '--short', 'HEAD']).toString().trim(), startedAt: new Date().toISOString(),
-    model: door.model, freeRamMbAtStart: Math.round(os.freemem() / 1048576), repeat: Number(opt.repeat),
+    model: door.model, ...(door.mode ? { mode: door.mode, ...(door.brain ? { brain: door.brain } : {}) } : {}), freeRamMbAtStart: Math.round(os.freemem() / 1048576), repeat: Number(opt.repeat),
   };
   const records = [];
   const skipNeeds = opt['skip-needs'].split(',').filter(Boolean);

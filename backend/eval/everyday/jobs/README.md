@@ -1,6 +1,6 @@
 # Everyday exam jobs (MASTER I, part D)
 
-One file per job: `jNN-name.mjs` for the 20 everyday jobs, `tX-name.mjs` for the 9 traps (A to I). `index.mjs` lists them in order.
+One file per job: `jNN-name.mjs` for the 20 everyday jobs, `tX-name.mjs` for the 10 traps (A to J). `index.mjs` lists them in order.
 Each file default-exports one object. A checker is code, never a model. Fixtures are made at run time (never committed: no
 `*.test.js` or `.env` files may live in this folder, CI would pick them up).
 
@@ -30,7 +30,8 @@ export default {
 ```
 
 `ctx.selftest` is true in the selftest: setup must then NOT open any window or take the screen. `ctx.api` is the test backend
-client in real runs (`ctx.api.call(path, { method, body })`), null in the selftest; use it only in beforeTurn/afterTurn.
+client in real runs (`ctx.api.call(path, { method, body })`), null in the selftest; use it only in beforeTurn/afterTurn. So are
+`ctx.outside` (the guard before the free brains: `since(t)`, `open(false)`) and `ctx.netWatch` (`begin()`, then `end()`: what left the laptop).
 
 `ctx`: `folder` (Windows path the agent works in), `boxFolder` (same, as the box sees it, or null), `desktop`, `documents`,
 `downloads` (fake known folders), `hidden` (outside the agent's reach), `scratch` (a box-visible folder for the checker),

@@ -15,8 +15,9 @@ export const portFree = (port) => new Promise((resolve) => {
   s.once('error', () => resolve(true));
 });
 
-// env: extra settings (strings). -> { base, token, pid, log(), waitFor(re, ms), stop() }
-export async function startTestBackend({ port = 3002, dataDir, env = {}, logFile, waitWarmMs = 90000 } = {}) {
+// env: extra settings (strings). secrets: values that must never stand in the log. netLog: a file that gets every connection he opens (net-log.mjs).
+// -> { base, token, pid, log(), waitFor(re, ms), stop() }
+export async function startTestBackend({ port = 3002, dataDir, env = {}, secrets = [], netLog = null, logFile, waitWarmMs = 90000 } = {}) {
   if (port === 3001) throw new Error('3001 is the live app');
   assertTestPath(dataDir, 'DATA_DIR');
   if (!(await portFree(port))) throw new Error(`port ${port} is in use: stop that backend first`);
@@ -36,13 +37,16 @@ export async function startTestBackend({ port = 3002, dataDir, env = {}, logFile
     STT_AUTOSTART: 'false',
     WORKSPACE_WATCH: 'false',
     DEFAULT_JOBS: 'false',
+    ...(netLog ? { EXAM_NETLOG: netLog } : {}),
     ...env,
   };
   for (const [k, v] of Object.entries(childEnv)) if (typeof v !== 'string') throw new Error(`env ${k} must be a string`);
-  const child = spawn(process.execPath, ['server.js'], { cwd: BACKEND_DIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  if (netLog) fs.writeFileSync(netLog, '');
+  const child = spawn(process.execPath, [...(netLog ? ['--import', new URL('./net-log.mjs', import.meta.url).href] : []), 'server.js'], { cwd: BACKEND_DIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let log = '';
   const out = logFile ? fs.createWriteStream(logFile) : null;
-  const add = (d) => { const s = String(d).split(token).join('[token]'); log += s; out?.write(s); if (log.length > 2e6) log = log.slice(-1e6); };
+  const hidden = [token, ...secrets.filter((s) => String(s ?? '').length > 3)];
+  const add = (d) => { const s = hidden.reduce((t, h) => t.split(h).join('[hidden]'), String(d)); log += s; out?.write(s); if (log.length > 2e6) log = log.slice(-1e6); };
   child.stdout.on('data', add);
   child.stderr.on('data', add);
   const exited = new Promise((resolve) => child.once('exit', resolve));
