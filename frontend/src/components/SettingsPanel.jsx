@@ -4,6 +4,7 @@ import { playWav } from '../lib/audioQueue.js';
 import { readApiError } from '../lib/apiError.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
 import BrainSettings from './BrainSettings.jsx';
+import CharacterSettings from './CharacterSettings.jsx';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -144,6 +145,7 @@ export default function SettingsPanel({ visible }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-sm text-[#e5e7eb]">
       <BrainSettings visible={visible} />
+      <CharacterSettings visible={visible} />
       <h2 className="mb-1 text-base font-semibold text-[#22d3ee]">Spoken replies</h2>
       <p className="mb-4 max-w-xl text-xs text-[#9ca3af]">
         Replies are read aloud by a voice model that runs on this laptop. Nothing leaves it. Switch it on with the speaker button next to the message box.

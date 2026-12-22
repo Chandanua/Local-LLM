@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { greeting } from '../lib/character.js';
 import MessageList from './MessageList.jsx';
 import ChatInput from './ChatInput.jsx';
 import StreamingBubble from './StreamingBubble.jsx';
@@ -13,8 +14,7 @@ export default function ChatWindow({
   stream,
   onStop,
   onBarge,
-  mode = 'dev_buddy',
-  onModeChange,
+  layer = null,
   onRetry,
   onContinue,
   onEnsureChat,
@@ -57,6 +57,13 @@ export default function ChatWindow({
   }, [messageCount, lastRole, toBottom]);
 
   const hasMessages = chat && chat.messages && chat.messages.length > 0;
+  const [hello, setHello] = useState({ hi: '', line: '' }); // 1B.12: what he says on an empty page, new for every new chat
+  useEffect(() => {
+    if (hasMessages || !chatKey) return undefined;
+    let live = true;
+    greeting().then((g) => { if (live) setHello(g); });
+    return () => { live = false; };
+  }, [chatKey, hasMessages]);
 
   return (
     <div className="min-h-0 flex-1 flex flex-col bg-gradient-to-br from-[#050608] via-[#0a0a0a] to-[#050608]">
@@ -94,11 +101,9 @@ export default function ChatWindow({
             <div className="flex h-full items-center justify-center animate-fadeIn">
               <div className="max-w-xl text-center text-[#6b7280]">
                 <h2 className="mb-3 text-3xl font-bold bg-gradient-to-r from-[#22d3ee] to-[#0e7490] bg-clip-text text-transparent animate-shimmer">
-                  Start a new chat
+                  {hello.hi || 'Start a new chat'}
                 </h2>
-                <p className="mb-6 text-sm">
-                  Your private assistant, running on this laptop. Try one of these prompts:
-                </p>
+                <p className="mb-6 min-h-5 text-sm">{hello.line}</p>
                 <div className="grid gap-3 text-left text-sm md:grid-cols-2">
                   {[
                     'Explain React hooks like I am a beginner.',
@@ -139,8 +144,7 @@ export default function ChatWindow({
           onBarge={onBarge}
           lastReply={[...(chat?.messages ?? [])].reverse().find((m) => m.role === 'assistant')?.content ?? ''}
           autoFocus={true}
-          mode={mode}
-          onModeChange={onModeChange}
+          layer={layer}
         />
       </footer>
     </div>

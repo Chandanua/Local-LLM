@@ -4,6 +4,7 @@ import { useVoice } from '../lib/useVoice.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
 import { conversationState, decide, splitCode } from '../lib/conversation.js';
 import { useVoiceApprovals } from '../lib/useVoiceApprovals.js';
+import MindDot from './MindDot.jsx';
 import VoiceOverlay from './VoiceOverlay.jsx';
 
 // Words shown on an attachment chip after the upload.
@@ -28,14 +29,12 @@ export default function ChatInput({
   lastReply = '',
   autoFocus = false,
   onEnsureChat,
-  mode = 'dev_buddy',
-  onModeChange,
+  layer = null,
 }) {
   const [value, setValue] = useState('');
   const [isLocked, setIsLocked] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   // P2.7: when on, every question is treated as a question about this chat's files.
@@ -481,45 +480,7 @@ export default function ChatInput({
         )}
 
         <div className="flex w-full items-center gap-3 rounded-3xl border border-[#374151] bg-gradient-to-r from-[#0a0e14] via-[#0f1419] to-[#0a0e14] px-3 py-2 shadow-lg focus-within:border-[#22d3ee] focus-within:shadow-cyan transition-all duration-300">
-          {/* Model Selector Button - Inside Textbox */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
-              className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[#0f1419] border border-[#374151] text-[#9ca3af] text-xs hover:border-[#22d3ee] hover:text-[#22d3ee] transition-all duration-300"
-            >
-              <span className="max-w-[120px] truncate">{mode.replace('_', ' ')}</span>
-              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
-              </svg>
-            </button>
-            {isModelMenuOpen && (
-              <div className="absolute left-0 bottom-full mb-2 z-20 w-56 rounded-2xl border border-[#374151]/90 glass-effect-strong py-2 text-xs text-[#e5e7eb] shadow-elevated backdrop-blur-xl animate-scaleIn">
-                <div className="pointer-events-none absolute left-4 -bottom-1.5 h-3 w-3 rotate-45 border-l border-b border-[#374151]/80 glass-effect transform rotate-45" />
-                {[
-                  { value: 'mentor', label: 'Mentor Mode' },
-                  { value: 'code_reviewer', label: 'Code Reviewer Mode' },
-                  { value: 'debugger', label: 'Debugger Mode' },
-                  { value: 'optimizer', label: 'Optimizer Mode' },
-                  { value: 'dev_buddy', label: 'Dev Buddy Mode' }
-                ].map((model) => (
-                  <button
-                    key={model.value}
-                    type="button"
-                    onClick={() => {
-                      onModeChange?.(model.value);
-                      setIsModelMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-4 py-2 hover:bg-[#1a1f27] transition-colors ${mode === model.value ? 'bg-[#0f1419] text-[#22d3ee]' : ''
-                      }`}
-                  >
-                    {model.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
+          <MindDot busy={isGenerating} layer={layer} />
           <div className="relative">
             <button
               type="button"

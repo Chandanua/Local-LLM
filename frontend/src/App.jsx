@@ -15,6 +15,8 @@ import { streamChat } from './lib/streamChat.js';
 import { desktopBridge, isQuick, parseHash } from './lib/desktop.js';
 import { useBriefingVoice } from './lib/useBriefing.js';
 import { createStreamStore } from './lib/streamStore.js';
+import { loadBrain } from './lib/brain.js';
+import { lineFor, loadCharacter } from './lib/character.js';
 
 // A chat keeps one stable key in this browser session, even when a new chat gets its server id.
 const keyOf = (chat) => chat?.localKey ?? chat?.id;
@@ -42,7 +44,8 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
   const [view, setView] = useState('chat');
-  const [askBrain, setAskBrain] = useState(false); // I1B: the one question about big brains, after the first message ever
+  const [askBrain, setAskBrain] = useState(null); // I1B: the one question about big brains: { key, again } (again: a Yes asks the big one the same question)
+  const [layerByChat, setLayerByChat] = useState({}); // 1B.11: which layer thinks right now, per chat that is being answered
   // P4.2: pending facts per chat, for the "Remember this?" chips. The extraction job runs once a chat has been quiet
   // for a while, so the open chat is asked again every minute and when the window gets focus.
   const [pendingByChat, setPendingByChat] = useState({});
@@ -56,8 +59,6 @@ function App() {
       // not important: the chips simply do not show
     }
   };
-  // Persona is remembered per chat (audit H7); unknown chats use dev_buddy.
-  const [modeByChat, setModeByChat] = useState({});
   // draft key -> promise of the server id, so one draft is created only once
   const creatingRef = useRef(new Map());
 
@@ -353,7 +354,6 @@ function App() {
         url: '/api/chat',
         body: {
           message: text,
-          mode: modeByChat[key] ?? 'dev_buddy',
           chatId,
           ...(attachments.length ? { attachments: attachments.map((a) => a.fileId) } : {}),
           ...(askFiles ? { askFiles: true } : {}),
@@ -372,7 +372,7 @@ function App() {
             stream.setPhase(key, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
-            if (data.askBrain === true) setAskBrain(true);
+            if (data.askBrain === true) setAskBrain({ key, again: false });
             if (data.chat?.id) {
               setChats((prev) =>
                 prev.map((c) =>
@@ -389,10 +389,14 @@ function App() {
           } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
             speech.handle(name, data);
           } else if (name === 'ask_brain') {
-            setAskBrain(true); // a job waits for his Yes or No
+            setAskBrain({ key, again: false }); // a job waits for his Yes or No
+          } else if (name === 'brain') {
+            setLayerByChat((prev) => ({ ...prev, [key]: data.layer }));
           } else if (name === 'done') {
             done = data;
-            if (data.askBrain === true) setAskBrain(true); // the laptop did not know it
+            if (data.askBrain === true) setAskBrain({ key, again: !data.brainMode }); // the laptop did not know it, or he asked for the big one
+            if (data.brainMode) loadBrain(); // "go offline" typed or spoken: the dot and the settings follow
+            if (data.level) loadCharacter();
           } else if (name === 'error') {
             failure = data;
           }
@@ -416,10 +420,10 @@ function App() {
       } else if (done) {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
-        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId } } : {}) } });
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, joke: done.joke, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId } } : {}) } });
         // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
         // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
-        if (document.hidden) desktopBridge()?.notify({ title: 'Answer ready', body: 'Open Jarvis to read it.', chatId });
+        if (document.hidden && desktopBridge()) lineFor('answer_ready', chatId).then((line) => desktopBridge().notify({ title: 'Answer ready', body: `Open Jarvis to read it.${line ? ` ${line}` : ''}`, chatId }));
       } else {
         markFailed({ code: 'UPSTREAM', message: 'The answer broke off before it was finished' });
       }
@@ -431,6 +435,7 @@ function App() {
         controllersRef.current.delete(key);
         setBusy(key, false);
         stream.clear(key);
+        setLayerByChat(({ [key]: _, ...rest }) => rest);
       }
     }
   };
@@ -443,6 +448,13 @@ function App() {
   const handleSendMessage = async (content, knownChatId, extras) => {
     if (!activeChat || !content.trim()) return;
     await sendMessage(activeChat, content.trim(), knownChatId, extras);
+  };
+
+  // his answer on the card; after a Yes the question that was too hard goes to the big one
+  const handleBrainAnswer = (yes) => {
+    const { key, again } = askBrain;
+    setAskBrain(null);
+    if (yes && again && key === activeKey && !controllersRef.current.has(key)) handleSendMessage('Ask the big one for this.');
   };
 
   const handleStop = () => { speech.stop(); controllersRef.current.get(activeKey)?.abort(); };
@@ -484,7 +496,7 @@ function App() {
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!quick && <HealthBanner />}
-        {askBrain && <div className="px-3 pt-2"><BrainCard onDone={() => setAskBrain(false)} /></div>}
+        {askBrain && <div className="px-3 pt-2"><BrainCard onDone={handleBrainAnswer} /></div>}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
           {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['settings', 'Settings']].map(([value, label]) => (
@@ -526,12 +538,9 @@ function App() {
           stream={stream}
           onStop={handleStop}
           onBarge={handleBarge}
-          mode={modeByChat[activeKey] ?? 'dev_buddy'}
+          layer={layerByChat[activeKey] ?? null}
           pendingFacts={activeChatId ? pendingByChat[activeChatId] : undefined}
           onMemoryChanged={() => activeChatId && refreshPending(activeChatId)}
-          onModeChange={(value) => {
-            if (activeKey) setModeByChat((prev) => ({ ...prev, [activeKey]: value }));
-          }}
         />
         </div>
       </div>

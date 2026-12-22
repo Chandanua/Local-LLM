@@ -28,11 +28,15 @@ export default function MessageBubble({
   // P4.2 (book 8.6.6): what memory went into this answer is always visible.
   const memoryUsed = !isUser && Array.isArray(message.meta?.memoryUsed) ? message.meta.memoryUsed : [];
 
+  // 1B.12: his dry line stands apart from the answer
+  const joke = !isUser && message.meta?.joke && message.content.endsWith(message.meta.joke) ? message.meta.joke : '';
+  const answer = joke ? message.content.slice(0, -joke.length).trimEnd() : message.content;
+
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(message.content);
+      await navigator.clipboard.writeText(answer);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000); // Reset after 2 seconds
     } catch (err) {
@@ -64,7 +68,8 @@ export default function MessageBubble({
             : 'min-w-0 flex-1 bg-gradient-to-br from-[#0a0e14] to-[#0f1419] text-[#e5e7eb] border border-[#374151] hover:border-[#22d3ee]/50'
             }`}
         >
-          {isUser ? message.content : <MessageMarkdown content={message.content} />}
+          {isUser ? message.content : <MessageMarkdown content={answer} />}
+          {joke && <p className="mt-1.5 text-sm italic text-[#9ca3af]">{joke}</p>}
         </div>
       </div>
       {attachments.length > 0 && (
