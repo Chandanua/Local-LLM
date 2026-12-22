@@ -10,5 +10,5 @@ export const madeFromPrivate = (meta) => Boolean(meta && (meta.private || meta.s
 
 // Tools whose results a big brain may see in a job of its own folder. Everything else (memory, clipboard, screen, open windows, his documents, any
 // tool added later) makes the rest of the job private.
-const OPEN_TOOLS = new Set(['write_file', 'read_file', 'list_dir', 'grep', 'run_shell', 'apply_patch', 'finish', 'save_to', 'open_app', 'notify', 'media_key', 'open_path', 'clipboard_write']);
+const OPEN_TOOLS = new Set(['write_file', 'read_file', 'list_dir', 'grep', 'run_shell', 'apply_patch', 'finish', 'todo', 'save_to', 'open_app', 'notify', 'media_key', 'open_path', 'clipboard_write']);
 export const sawPrivate = (messages) => messages.some((m) => m.role === 'tool' && !OPEN_TOOLS.has(m.tool_name));

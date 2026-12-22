@@ -3,6 +3,10 @@
 // and the next one goes on from the same messages.
 import { BRAINS, LOCAL, pickBrains } from './brains.js';
 import { createOutgoing, mayHoldSecret } from './outgoing.js';
+import { filesText, readVerdict, reviewPrompt } from './review.js';
+
+// 1B.3: what a job may use when big brains think (the laptop brain keeps the small limits)
+export const STRONG_LIMITS = Object.freeze({ maxSteps: 60, maxMinutes: 60, maxCallsPerStep: 8, maxTokens: 2000000 });
 
 const MIN = 60000;
 // how long a brain rests after an error
@@ -23,20 +27,22 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
 
   // job: { kind, private, localOnly }. out: one createOutgoing() per job, so placeholders stay the same over all its steps.
   // handOver: when it is the laptop's turn, say so ({ handOver: true }) instead of asking it (the chat has its own way to the laptop model).
+  // avoid: brains that must not answer this one (a second opinion).
   // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
-  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart, handOver = false }) {
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart, handOver = false, avoid = [], trusted = false }) {
     signal?.throwIfAborted();
     const started = now();
     const s = settings();
     const images = messages.some((m) => m.images?.length);
     const chars = messages.reduce((n, m) => n + String(m.content ?? '').length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) + (tools ? JSON.stringify(tools).length : 0);
-    let list = pickBrains(job, { cloud: s.cloud === true, off: new Set(s.off ?? []), ready, brains, tokens: Math.ceil(chars / 3.5), images });
+    let list = pickBrains(job, { cloud: s.cloud === true, off: new Set([...(s.off ?? []), ...avoid]), ready, brains, tokens: Math.ceil(chars / 3.5), images });
     let clean; let filter; let kept = null;
     if (list.length > 1) {
       filter = out ?? createOutgoing({ owner: owner() });
       clean = filter.clean(messages);
       // what he typed (not tool results, which are mostly code): still about a secret after the cleaning -> it stays here
-      if (clean.some((m) => m.role === 'user' && mayHoldSecret(m.content))) { list = [LOCAL]; kept = 'may hold a secret'; }
+      // trusted: a text our own code wrote around tool results (the review); what he typed was checked when the job started
+      if (!trusted && clean.some((m) => m.role === 'user' && mayHoldSecret(m.content))) { list = [LOCAL]; kept = 'may hold a secret'; }
     }
     const tried = [];
     for (const id of list) {
@@ -79,7 +85,21 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
     // isPrivate(messages): from the first private thing the job has seen, only the laptop thinks.
     forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, isPrivate = () => false } = {}) {
       let locked = false;
-      return { model: 'brain', async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: { ...job, private: job.private || locked }, out }); onBrain?.(r); return r; } };
+      let last = null;
+      const strong = settings().cloud === true && !job.private && !job.localOnly;
+      return {
+        model: 'brain',
+        ...(strong ? { strong, limits: STRONG_LIMITS } : {}),
+        // a second brain looks at the result -> { ok, problems, reply } or null (nobody else there, private, or no readable answer)
+        async review({ goal, finish, files, evidence, messages, signal }) {
+          if (locked || isPrivate(messages) || !last || last === LOCAL) return null;
+          const content = reviewPrompt({ goal, summary: finish.summary, verification: finish.verification, files: filesText(files), evidence });
+          const reply = await think({ messages: [{ role: 'user', content }], signal, job, out, avoid: [last], handOver: true, temperature: 0, trusted: true });
+          const verdict = reply.handOver ? null : readVerdict(reply.message.content);
+          return verdict && { ...verdict, reply };
+        },
+        async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: { ...job, private: job.private || locked }, out }); last = r.brain; onBrain?.(r); return r; },
+      };
     },
     status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),
   };

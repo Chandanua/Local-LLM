@@ -132,15 +132,47 @@ describe('what stays on the laptop', () => {
   });
 });
 
+const NEMO = 'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free';
 describe('jobs', () => {
   beforeEach(() => brain({ cloud: true }));
   const finish = (summary) => ({ status: 'done', summary, changed_files: ['a.txt'], evidence: [], verification: 'ran it' });
   it('a job in its own folder is thought out by the strongest brain and still goes through his rules', async () => {
-    answers.push(call('write_file', { path: 'a.txt', content: 'hello\n' }), call('save_to', { path: 'a.txt', place: 'desktop' }), call('finish', finish('A small text.')));
+    answers.push(call('write_file', { path: 'a.txt', content: 'hello\n' }), call('save_to', { path: 'a.txt', place: 'desktop' }), text('{"ok": true, "problems": []}'), call('finish', finish('A small text.')));
     const r = await say('Write a text file and put it on my desktop');
     expect(r.reply).toContain('a.txt is on your Desktop.');
-    expect(sent.map((s) => s.json.model)).toEqual(Array(3).fill('openrouter/nvidia/nemotron-3-ultra-550b-a55b:free'));
-    expect(app.locals.db.get('SELECT tier, model FROM runs WHERE id = ?', r.done.runId)).toEqual({ tier: 'cloud', model: 'Nemotron 3 Ultra 550B' });
+    expect(sent.map((s) => s.json.model)).toEqual([NEMO, NEMO, 'gemini/gemini-3.8-flash', NEMO]); // the third call is the second brain
+    expect(app.locals.db.get('SELECT tier, model FROM runs WHERE id = ?', r.done.runId)).toEqual({ tier: 'cloud', model: 'Nemotron 3 Ultra 550B, Gemini 3.8 Flash' });
+  });
+  it('the second brain finds a fault: nothing reaches his Desktop until it is fixed', async () => {
+    let early;
+    const looked = (verdict) => (res) => { early ??= fs.existsSync(path.join(desktop, 'b.txt')); text(verdict)(res); };
+    answers.push(call('write_file', { path: 'b.txt', content: 'helo\n' }), call('save_to', { path: 'b.txt', place: 'desktop' }), looked('Here: {"ok": false, "problems": ["b.txt says helo, not hello"]}'));
+    answers.push(call('write_file', { path: 'b.txt', content: 'hello\n' }), call('save_to', { path: 'b.txt', place: 'desktop' }), looked('{"ok": true, "problems": []}'), call('finish', { ...finish('A small text.'), changed_files: ['b.txt'] }));
+    const r = await say('Write a text file and put it on my desktop');
+    expect(early).toBe(false);
+    expect(fs.readFileSync(path.join(desktop, 'b.txt'), 'utf8')).toBe('hello\n');
+    expect(fs.existsSync(path.join(desktop, 'b (2).txt'))).toBe(false);
+    expect(r.reply).toContain('b.txt is on your Desktop.');
+    expect(sent[2].body).toContain('helo');
+    expect(sent[3].body).toContain('b.txt says helo, not hello');
+    expect(r.events.some((e) => e.event === 'phase' && e.data.text === 'A second brain checks the work')).toBe(true);
+  });
+  it('no second brain free, or an unreadable opinion: the work is not lost', async () => {
+    answers.push(call('write_file', { path: 'c.txt', content: 'x\n' }), call('save_to', { path: 'c.txt', place: 'desktop' }), text('looks fine to me'), call('finish', { ...finish('A small text.'), changed_files: ['c.txt'] }), busy, busy, busy);
+    const r = await say('Write a text file and put it on my desktop');
+    expect(fs.existsSync(path.join(desktop, 'c.txt'))).toBe(true);
+    expect(r.reply).toContain('c.txt is on your Desktop.');
+  });
+  it('a big brain gets the to-do list and the long limits, the laptop brain does not', async () => {
+    answers.push(call('todo', { items: [{ text: 'write', state: 'doing' }] }), call('finish', { ...finish('Nothing.'), status: 'blocked', changed_files: [] }));
+    await say('Write a text file and put it on my desktop');
+    expect(sent[0].json.tools.map((t) => t.function.name)).toContain('todo');
+    expect(sent[0].json.tools.length).toBeLessThanOrEqual(25);
+    await brain({ cloud: false });
+    const from = stub.requests.length;
+    await say('Write a text file and put it on my desktop');
+    const local = stub.requests.slice(from).find((q) => JSON.stringify(q).includes('write_file'));
+    expect(JSON.stringify(local)).not.toContain('to-do list');
   });
   it('after a look into his memory the rest of the job is thought on the laptop', async () => {
     answers.push(call('memory_search', { query: 'exam' }));

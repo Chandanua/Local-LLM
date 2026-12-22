@@ -9,7 +9,7 @@
     { "id": "deny-rm-wide", "tools": ["run_shell"], "commandRegex": "\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*\\s+(/|~|\\.\\.|/mnt/[a-z]/?)(\\s|$)", "decision": "deny", "reason": "removing a whole drive or home folder" },
     { "id": "deny-network-install", "tools": ["run_shell"], "commandRegex": "\\b(curl|wget|pip\\s+install|npm\\s+install\\s+-g)\\b", "decision": "deny", "reason": "no downloads or global installs from the agent" },
     { "id": "allow-read", "tools": ["read_file", "list_dir", "grep", "memory_search", "search_workspace", "fs_read_text_file", "fs_list_directory", "fs_get_file_info"], "pathGlobs": ["**"], "decision": "allow" },
-    { "id": "allow-finish", "tools": ["finish"], "decision": "allow" },
+    { "id": "allow-finish", "tools": ["finish", "todo"], "decision": "allow" },
     { "id": "allow-verify", "tools": ["run_shell"], "commandRegex": "^(npm (test|run (lint|build|test:[\\w-]+))( --silent)?|npx (vitest|tsc|eslint)\\b[^;&|`$<>()\\n]*|node --check [^;&|`$<>()\\n]*)$", "decision": "allow" },
     { "id": "ask-writes", "tools": ["write_file", "apply_patch"], "pathGlobs": ["**"], "decision": "ask" },
     { "id": "ask-memory", "tools": ["memory_remember"], "decision": "ask", "reason": "a fact is saved only with your OK" },

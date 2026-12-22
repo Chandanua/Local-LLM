@@ -15,6 +15,7 @@ import { parseToolCalls, reaskPrompt, ToolFormatError } from './toolcalls.js';
 export const DEFAULT_BUDGET = Object.freeze({
   maxSteps: 25, maxCallsPerStep: 4, maxTokens: 300000, maxMinutes: 20, maxFormatFailures: 3, numCtx: 32768, fixRounds: 3,
 });
+const MAX_REVIEWS = 2;
 const FINISH_WHILE_FAILING = 'The last verification failed. Fix it, or call finish with status "partial" or "blocked" and say what is still broken.';
 // A test or lint command (P3.8). Once the app's own checks passed and nothing changed since, such a command is not
 // run again: small models re-run tests over and over, often from the wrong folder (live demo, 2026-12-14).
@@ -69,6 +70,7 @@ export function toolPhase(name, args) {
     case 'clipboard_read': return 'Reading the clipboard';
     case 'clipboard_write': return 'Copying to the clipboard';
     case 'list_windows': return 'Looking at the open windows';
+    case 'todo': return 'Planning the steps';
     case 'memory_search': return 'Checking what I remember';
     case 'memory_remember': return 'Noting something to remember';
     default: return String(name).startsWith('browser_') ? 'Using the web browser' : 'Working';
@@ -123,7 +125,7 @@ async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, ste
 // checks, note } (P3.8; without it nothing is checked). Returns the final status.
 export async function runAgent(run, deps) {
   const { llm, registry, trace, signal } = deps;
-  const budget = { ...DEFAULT_BUDGET, ...deps.budget };
+  const budget = { ...DEFAULT_BUDGET, ...deps.budget, ...llm.limits }; // 1B.3: big brains get longer jobs
   const deadline = Date.now() + budget.maxMinutes * 60000;
   let tokens = 0;
   const written = new Set(); // P3.7: paths the write tools (and P3.8: shell commands) really changed
@@ -131,6 +133,7 @@ export async function runAgent(run, deps) {
   let failedRounds = 0;
   let lastFailedChange = null;
   let finishRefused = false;
+  let review = null; // 1B.3: { by, rounds, open: problems the last look still found }
 
   const verified = () => {
     if (lastCheck) return { passed: lastCheck.passed, failedRounds, checks: lastCheck.checks };
@@ -175,11 +178,41 @@ export async function runAgent(run, deps) {
       { role: 'user', content: run.goal },
       { role: 'user', content: plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN },
     ];
-    const tools = registry.schemas(run.mode);
+    const tools = registry.schemas(run.mode).filter((t) => llm.strong || t.function.name !== 'todo');
+    let reviews = 0; // 1B.3: how often a second brain looked at the result
+    let reviewedOk = false;
     const resultIds = new Set();
     let failures = 0;
     let nudged = false;
     trace.status('running');
+
+    // 1B.3: a second brain looks at the files before the first of them is handed to him (save_to) and before "done". Files it was happy with are not
+    // looked at again until they change. True = the call is answered with what it found, and does not run.
+    const refusedByReview = async (call, toolCallId, step) => {
+      if (!llm.review || !written.size || reviewedOk || reviews >= MAX_REVIEWS) return false;
+      trace.phase?.('A second brain checks the work');
+      reviews += 1;
+      const files = [];
+      for (const f of [...written].slice(-12)) {
+        const r = await registry.call('read_file', { path: f }, { workspace: run.workspace, signal, sandbox: deps.sandbox, runId: run.id });
+        files.push({ path: f, content: r.ok && !r.result?.error ? r.result?.content : null });
+      }
+      const evidence = messages.filter((m) => m.role === 'tool').slice(-4).map((m) => `${m.tool_name}: ${String(m.content).slice(0, 1500)}`).join('\n');
+      const says = call.name === 'finish' ? call.args : { summary: `It is ready; ${call.args.path} is about to be saved for the owner.` };
+      let opinion = null;
+      try { opinion = await llm.review({ goal: run.goal, finish: says, files, evidence, messages, signal }); } catch { /* no opinion is no reason to lose the work */ }
+      if (!opinion || signal?.aborted) return false;
+      tokens += usage(opinion.reply);
+      trace.model(step, opinion.reply, { kind: 'review', validCall: null });
+      review = { by: opinion.reply.brainName, rounds: reviews, open: opinion.problems };
+      reviewedOk = opinion.ok;
+      if (opinion.ok) return false;
+      const result = { error: 'a second brain found problems, so this was not done yet', problems: opinion.problems, hint: 'Fix what is really wrong and test it again, then repeat this call. If a point is mistaken, repeat the call and say why in the summary.' };
+      resultIds.add(toolCallId);
+      trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
+      messages.push({ role: 'tool', tool_name: call.name, content: formatResult({ tool_result_id: toolCallId, ...result }) });
+      return true;
+    };
 
     for (let step = 1; step <= budget.maxSteps; step += 1) {
       if (signal?.aborted) return end('cancelled');
@@ -271,7 +304,9 @@ export async function runAgent(run, deps) {
             messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
             continue;
           }
-          return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence });
+          if (call.args.status === 'done' && await refusedByReview(call, toolCallId, step)) continue;
+          if (signal?.aborted) return end('cancelled');
+          return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence, ...(review ? { review } : {}) });
         }
         // P3.8: the app's own checks already ran after the last change and nothing changed since, so a test or lint
         // command would only repeat them (passed or failed); the model gets that result instead, with what to do next.
@@ -295,6 +330,7 @@ export async function runAgent(run, deps) {
           messages.push({ role: 'tool', tool_name: call.name, content: formatResult({ tool_result_id: toolCallId, ...result }) });
           continue;
         }
+        if (call.name === 'save_to' && await refusedByReview(call, toolCallId, step)) continue;
         // P3.6: the policy decides before anything runs; an "ask" waits here for your answer (book 8.4.3).
         const gate = deps.gate ? await deps.gate({ step, toolCallId, call }) : { allowed: true, decision: 'allow' };
         if (signal?.aborted) return end('cancelled');
@@ -308,7 +344,7 @@ export async function runAgent(run, deps) {
           if (outcome.ok && !outcome.result?.error) {
             const files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
               : registry.isWrite(call.name) && outcome.result?.path ? [outcome.result.path] : [];
-            for (const f of files) { written.add(f); touched.add(f); }
+            for (const f of files) { written.add(f); touched.add(f); reviewedOk = false; }
             if (files.length) changes.push(`${call.name} ${JSON.stringify(call.args)}`);
           }
         } else {

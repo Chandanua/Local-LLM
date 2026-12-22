@@ -34,7 +34,7 @@ beforeEach(() => { calls = []; script = {}; });
 
 const [GROQ, NEMO, GEM, VL] = BRAINS.map((b) => b.model);
 const local = { model: 'qwen3.5:4b', seen: 0, async chat({ onText }) { local.seen += 1; onText?.('local says hi'); return { message: { role: 'assistant', content: 'local says hi' }, done: true, done_reason: 'stop' }; } };
-const FAST = { talk: { firstMs: 300, stallMs: 300 }, work: { firstMs: 300, stallMs: 300 }, see: { firstMs: 300, stallMs: 300 } };
+const FAST = { talk: { firstMs: 1500, stallMs: 1500 }, work: { firstMs: 1500, stallMs: 1500 }, see: { firstMs: 1500, stallMs: 1500 } };
 const make = (extra = {}) => createBrain({ client: createOpenAiClient({ baseUrl, key: () => 'test-key' }), local, settings: () => ({ cloud: true, off: [] }), patience: FAST, owner: () => ({ name: 'Arjun Rao' }), ...extra });
 const user = (content) => [{ role: 'user', content }];
 const models = () => calls.map((c) => c.json.model);

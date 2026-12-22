@@ -171,4 +171,13 @@ export const finish = defineTool({
   execute: (args) => ({ accepted: true, status: args.status }),
 });
 
+// 1B.3: the list a strong brain keeps on a longer job. It changes nothing; it shows him where the job is. The small laptop brain never sees it.
+export const todo = defineTool({
+  name: 'todo',
+  description: 'Keep a short to-do list for a job of more than three steps: send the whole list each time, with one item "doing". Not needed for small jobs.',
+  inputSchema: z.object({ items: z.array(z.object({ text: z.string().min(1).max(120), state: z.enum(['open', 'doing', 'done']) })).min(1).max(20) }),
+  readOnly: true,
+  execute: ({ items }) => ({ saved: true, open: items.filter((i) => i.state !== 'done').length }),
+});
+
 export const READ_ONLY_TOOLS = [listDir, readFile, grep, finish];

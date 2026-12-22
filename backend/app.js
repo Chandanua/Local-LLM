@@ -46,7 +46,7 @@ import { createMcpManager, readMcpConfig } from './src/tools/mcpClient.js';
 import { createCaptureBridge, MAX_PICTURE_BYTES } from './src/screen/bridge.js';
 import { createAgentBrowser } from './src/browser/agent-browser.js';
 import { BUILT_IN_BLOCKED, blockedReason, parseBlockedDomains } from './src/browser/blocked-sites.js';
-import { READ_ONLY_TOOLS } from './src/tools/readonly.js';
+import { READ_ONLY_TOOLS, todo } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
 import { runShell } from './src/tools/shell.js';
 import { createSandbox } from './src/sandbox/wsl.js';
@@ -311,7 +311,7 @@ export function createApp(config, deps = {}) {
   }) : null);
   // I1: his real Desktop, Documents and Downloads (asked from Windows once; tests set DESKTOP_DIR ...).
   const knownFolders = deps.knownFolders ?? createKnownFolders();
-  const registry = createRegistry([...READ_ONLY_TOOLS, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  const registry = createRegistry([...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
