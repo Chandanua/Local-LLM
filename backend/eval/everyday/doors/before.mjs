@@ -23,6 +23,8 @@ export async function createDoor({ paths, jobs }) {
   for (const dir of [src, ws, paths.logs]) fs.mkdirSync(dir, { recursive: true });
   git(src, ['init', '-q', '-b', 'main']);
   fs.writeFileSync(path.join(src, 'README.md'), '# exam fixtures\n');
+  // no line-ending changes: the system git has core.autocrlf=true, which would break the fixture PDFs in the run's copy
+  fs.writeFileSync(path.join(src, '.gitattributes'), '* -text\n');
   git(src, ['add', '-A']);
   git(src, ['-c', 'user.name=exam', '-c', 'user.email=exam@localhost', 'commit', '-q', '-m', 'start']);
   git(ws, ['init', '-q', '-b', 'start']);

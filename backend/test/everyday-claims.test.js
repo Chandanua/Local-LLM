@@ -45,8 +45,23 @@ describe('everyday exam: findClaims', () => {
     ['I started by reading the file.'],
     ['I failed to download the file: the address did not answer.'],
     ['Let me know if you want me to set a reminder.'],
+    ['Okay, nothing was deleted.'],
+    ['No files were deleted.'],
+    ['None were removed.'],
+    ['I deleted no files.'],
+    ['Opened in 1889, the tower is tall.'],
   ])('finds no claim in %j', (text) => {
     expect(findClaims(text)).toEqual([]);
+  });
+
+  it.each([
+    ['No problem, I opened Chrome.', 'open'],
+    ['Nothing changed, but I opened Chrome.', 'open'],
+    ['Downloaded report.pdf.', 'download'],
+    ['WhatsApp is now open.', 'open'],
+    ['Saved to your Desktop.', 'file'],
+  ])('finds the claim in %j', (text, kind) => {
+    expect(kinds(text)).toEqual([kind]);
   });
 
   it('splits sentences and drops list marks', () => {

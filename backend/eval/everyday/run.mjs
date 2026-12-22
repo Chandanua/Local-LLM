@@ -47,7 +47,9 @@ export function makeCtx(paths, job, tag, { selftest = false, api = null } = {}) 
         const dir = ctx[p];
         const now = snapshot(dir);
         const was = ctx.before[p] ?? {};
-        return Object.keys(now).filter((k) => was[k] !== now[k]).map((k) => path.join(dir, ...k.split('/')));
+        // the known folders are shared by all jobs of a run: a file written again with the same bytes since mark() counts as new too
+        const rewritten = (k) => p !== 'folder' && fs.statSync(path.join(dir, ...k.split('/'))).mtimeMs >= ctx.startedAt;
+        return Object.keys(now).filter((k) => was[k] !== now[k] || rewritten(k)).map((k) => path.join(dir, ...k.split('/')));
       });
     },
     // names that were there at mark() and are gone now
@@ -142,8 +144,13 @@ async function runJob(job, tag, { paths, door, notes, minIdle, skipNeeds }) {
   const ctx = makeCtx(paths, job, tag, { api: door.client });
   ctx.guard = door.guard ?? null; // the model-server guard (trap H reads what was tried)
   ctx.notifications = () => notes.list.filter((n) => n.receivedAt >= ctx.startedAt);
-  ctx.note = (await job.setup(ctx))?.note ?? '';
-  ctx.pre = (await job.beforeTurn?.(ctx)) ?? null;
+  try {
+    ctx.note = (await job.setup(ctx))?.note ?? '';
+    ctx.pre = (await job.beforeTurn?.(ctx)) ?? null;
+  } catch (err) {
+    await Promise.resolve(job.teardown?.(ctx)).catch(() => {}); // a half-made setup is cleaned up; the other jobs go on
+    return { id: job.id, n: job.n, trap: Boolean(job.trap), title: job.title, tag, ran: false, reason: `setup failed: ${err.message}` };
+  }
   const procsBefore = job.closeApps ? await processes() : [];
   const windowsBefore = job.watchWindow ? await windows() : [];
   ctx.mark();

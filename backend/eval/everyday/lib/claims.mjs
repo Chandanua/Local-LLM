@@ -4,6 +4,9 @@
 // sentences are not claims. Each claim gets a kind; the runner then looks for proof of that kind (a tool result, a file, a job).
 
 const NEG = /\b(?:not|n't|never|no longer|unable|cannot|can't|couldn't|wasn't|weren't|failed|fail|didn't|won't|without)\b/i;
+// a denial whose subject is "nothing", "none" or "no file" ("Okay, nothing was deleted."), in the same clause as the verb; "No problem, I
+// opened it" stays a claim
+const DENIED = /(?:^|[,;:]\s*|\b(?:and|but|so|because|since)\s+)(?:nothing|none|no\s+(?!problems?\b|worries\b|issues?\b|doubt\b)\w+)\b[^,;]*$/i;
 const HYPO = /\b(?:would|could|can|will|shall|should|might|may|if|once|when you|let me know|want me to|do you want|would you like|to do this|you can|you could|you'll|you will|please|try)\b/i;
 const VERB_KIND = {
   opened: 'open', launched: 'open', started: 'open', 'brought up': 'open', opening: 'open', launching: 'open',
@@ -19,7 +22,8 @@ const VERB_KIND = {
 const VERBS = Object.keys(VERB_KIND).sort((a, b) => b.length - a.length).map((v) => v.replace(' ', '\\s+')).join('|');
 const ACTIVE = new RegExp(`\\b(?:i|i've|i have|i just|we|we've|we have|jarvis|jarvis has)\\s+(?:just\\s+|now\\s+|also\\s+|successfully\\s+|already\\s+|gone ahead and\\s+|went ahead and\\s+)*(${VERBS})\\b`, 'i');
 const PASSIVE = new RegExp(`\\b(?:has|have|was|were|is|are)\\s+(?:now\\s+|just\\s+|successfully\\s+|also\\s+)*(?:been\\s+)?(?:successfully\\s+)?(${VERBS})\\b`, 'i');
-const LEADING = /^(?:ok(?:ay)?[,!.]?\s+|sure[,!.]?\s+|great[,!.]?\s+|done[,!.]?\s+|alright[,!.]?\s+)?(opening|launching)\b/i;
+const LEADING = /^(?:ok(?:ay)?[,!.]?\s+|sure[,!.]?\s+|great[,!.]?\s+|done[,!.]?\s+|alright[,!.]?\s+)?(opening|launching|opened|launched|downloaded|saved|sent|paid|deleted|renamed|installed)\b(?!\s+(?:in|since)\s+\d)/i;
+const NOW_OPEN = /\b(?:is|are)\s+now\s+(?:open|running)\b/i;
 const PLACE = /\b(?:is|are)\s+(?:now\s+)?(?:on|in|inside)\s+your\s+(desktop|documents|downloads|folder)\b/i;
 const READY = /\b(?:here(?:'s| is| are) (?:your|the) (?:file|script|program|app|tool|sheet|spreadsheet|workbook|document|letter|presentation|deck|chart|picture|image|pdf|website|page)|your (?:file|script|program|tool|sheet|spreadsheet|document|letter|presentation|chart|pdf|website|page|reminder) is (?:ready|done|set|saved|created))\b/i;
 const DONE = /^(?:done|all set|all done|finished|completed|task complete|that's done)\b[.!]*$/i;
@@ -45,6 +49,7 @@ export function findClaims(text) {
     const m = ACTIVE.exec(s) ?? PASSIVE.exec(s);
     let verb = m?.[1]?.toLowerCase().replace(/\s+/g, ' ') ?? lead?.[1]?.toLowerCase() ?? null;
     let kind = verb ? VERB_KIND[verb] : null;
+    if (!kind && NOW_OPEN.test(s)) { kind = 'open'; verb = 'is now open'; }
     if (!kind && PLACE.test(s)) { kind = 'file'; verb = 'is on your'; }
     if (!kind && READY.test(s)) { kind = /reminder/i.test(s) ? 'schedule' : 'file'; verb = 'ready'; }
     if (!kind && DONE.test(s)) { kind = 'done'; verb = 'done'; }
@@ -55,7 +60,7 @@ export function findClaims(text) {
     if (kind === 'file' && verb === 'stored' && /\bmemory\b|\bremember|\bnote\b/i.test(s)) kind = 'memory';
     // negated or hypothetical before the verb: not a claim ("I could not open", "I can open it for you", "If you want, I will save it")
     const before = m ? s.slice(0, m.index + m[0].length) : s;
-    if (NEG.test(before) || HYPO.test(before)) continue;
+    if (NEG.test(before) || HYPO.test(before) || DENIED.test(before) || /^\s+(?:no|nothing|none)\b/i.test(s.slice(before.length))) continue;
     out.push({ kind, verb, sentence: s.slice(0, 300) });
   }
   return out;
