@@ -54,6 +54,8 @@ import { createClone } from './src/sandbox/clone.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { createOpenAiClient } from './src/brain/openai.js';
 import { BRAINS } from './src/brain/brains.js';
+import { createBrainCheck } from './src/brain/check.js';
+import { createLedger } from './src/brain/ledger.js';
 import { asksAboutHim, madeFromPrivate, sawPrivate } from './src/brain/private.js';
 import { createBrain } from './src/brain/socket.js';
 import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
@@ -280,11 +282,13 @@ export function createApp(config, deps = {}) {
   const AGENT_MODEL = config.agentModel;
   // MASTER I 1B: the big brains, behind one socket. brain_cloud is his one yes (null = never asked, and then nothing leaves the laptop).
   const brainSetting = (key, fallback) => { try { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
-  const brainSettings = () => ({ cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []) });
+  const brainSettings = () => ({ cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}) });
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
   const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS });
+  const ledger = createLedger({ store: db, brains: BRAINS });
+  const brainClient = createOpenAiClient({ baseUrl: `${config.omniUrl}/v1`, key: omniKey });
   const brain = createBrain({
-    client: createOpenAiClient({ baseUrl: `${config.omniUrl}/v1`, key: omniKey }),
+    client: brainClient, onSent: (s) => { if (s.ref) ledger.sent(s); }, onUsed: ledger.used,
     local: laptopBrain, settings: brainSettings, patience: deps.brainPatience,
     owner: () => { const { name } = profileStore.get(); return { name: name === 'the user' ? [] : name }; },
     log: (m) => console.log(m),
@@ -345,7 +349,7 @@ export function createApp(config, deps = {}) {
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project
-    llmFor: (run) => (run?.jobFolder === true ? brain.forJob({ job: { kind: 'work' }, isPrivate: sawPrivate }) : laptopBrain),
+    llmFor: (run) => (run?.jobFolder === true ? brain.forJob({ job: { kind: 'work' }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null }) : laptopBrain),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
@@ -552,6 +556,14 @@ export function createApp(config, deps = {}) {
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
       indexWorkspace: wsIndexer.run,
       briefing, monitors,
+      checkBrains: async ({ signal }) => {
+        ledger.tidy();
+        const { cloud, off } = brainSettings();
+        if (cloud !== true || !omniKey()) return { skipped: 'big brains are off' };
+        const health = await createBrainCheck({ client: brainClient, brains: BRAINS, used: ledger.used })({ off, signal });
+        setSetting('brain_health', health);
+        return health;
+      },
     }),
   });
   if (config.jobs) jobs.start();
@@ -560,6 +572,11 @@ export function createApp(config, deps = {}) {
     jobs.enqueue('briefing', {}, { cron: '30 8 * * 1-5', title: 'Morning briefing' });
     jobs.enqueue('monitor', {}, { cron: '*/5 * * * *', title: 'Monitors' });
     setSetting('defaultJobsCreated', new Date().toISOString());
+  }
+
+  if (config.jobs && config.defaultJobs && !getSetting('brainCheckCreated')) {
+    jobs.enqueue('brain_check', {}, { cron: '40 3 * * *', title: 'Test of the free brains' });
+    setSetting('brainCheckCreated', new Date().toISOString());
   }
 
   // --- P4.4 workspace index: one waiting pass per folder, a nightly pass, and a watcher for changes while we run ---
@@ -961,7 +978,9 @@ export function createApp(config, deps = {}) {
     return res.json({ quietHours: out.quiet, held: held.count(), timezone: ownerZone() });
   });
   // --- MASTER I 1B.7: Settings, Brain. cloud: null = not asked yet, true/false = his answer.
-  const brainView = () => ({ cloud: brainSettings().cloud, ready: Boolean(omniKey()), brains: brain.status(), laptop: AGENT_MODEL });
+  const brainView = () => ({ cloud: brainSettings().cloud, ready: Boolean(omniKey()), brains: brain.status().map((b) => ({ ...b, health: brainSettings().health[b.id] ?? null })), laptop: AGENT_MODEL, today: ledger.today() });
+  // "What was sent": exactly the cleaned text, for one answer (its question's id) or one run
+  app.get('/api/brain/sent/:ref', (req, res) => (isUuid(req.params.ref) ? res.set('Cache-Control', 'no-store').json({ sent: ledger.show(req.params.ref) }) : sendError(res, 404, 'NOT_FOUND', 'Nothing was sent')));
   app.get('/api/settings/brain', (req, res) => res.set('Cache-Control', 'no-store').json(brainView()));
   app.put('/api/settings/brain', (req, res) => {
     const { cloud, off } = req.body ?? {};
@@ -1687,7 +1706,7 @@ export function createApp(config, deps = {}) {
 
         if (mayGoOut) {
           const r = await brain.think({
-            messages: messagesForOllama, temperature: TEMPERATURE_BY_MODE[chatMode], maxTokens: 2048, signal: stopped.signal, job: { kind: 'talk' }, handOver: true,
+            messages: messagesForOllama, temperature: TEMPERATURE_BY_MODE[chatMode], maxTokens: 2048, signal: stopped.signal, job: { kind: 'talk' }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
             onText: addToken, onRestart: () => { reply = ''; sse.send('replace', { text: '' }); },
           });
           if (r.handOver) { if (r.kept) keptHere = true; } else { bigBrain = { id: r.brain, name: r.brainName }; final = r; }
@@ -1749,6 +1768,7 @@ export function createApp(config, deps = {}) {
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },
           brain: bigBrain ?? { id: 'local', name: CHAT_MODEL },
+          ...(mayGoOut && !keptHere ? { sentRef: turn.messageId } : {}),
           ...(keptHere ? { private: true } : {}),
           ...(memoryBlock.used.length ? { memoryUsed: memoryBlock.used } : {}),
           ...(usage ? { usage, seed } : {}),
@@ -1762,7 +1782,7 @@ export function createApp(config, deps = {}) {
         messageId = saved.replyId;
         if (config.memoryJobs) memoryService.touch(chatId); // the extraction job reads it once the chat is quiet
       }
-      sse.send('done', { messageId, usage, flags, brain: bigBrain ?? { id: 'local', name: CHAT_MODEL }, ...(wantDebug ? { ragDebug: retrieval } : {}) });
+      sse.send('done', { messageId, usage, flags, brain: bigBrain ?? { id: 'local', name: CHAT_MODEL }, ...(turn && mayGoOut && !keptHere ? { sentRef: turn.messageId } : {}), ...(wantDebug ? { ragDebug: retrieval } : {}) });
       // The text is final and saved. The sound may still be being made: it follows, then the numbers are stored with the reply (P5.2).
       if (speaker) {
         try {

@@ -42,11 +42,24 @@ export default function BrainSettings({ visible }) {
             <li key={b.id}>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={b.on} onChange={() => toggle(b)} /> {b.name}
-                <span className="text-xs text-[#9ca3af]">{b.provider}{b.sees ? ', sees pictures' : ''}{b.restingMs > 0 ? `, resting for ${Math.ceil(b.restingMs / 60000)} min` : ''}</span>
+                <span className="text-xs text-[#9ca3af]">{b.provider}{b.sees ? ', sees pictures' : ''}{b.trial ? ', on trial' : ''}{b.health && !b.health.alive ? ', did not answer last night' : ''}{b.restingMs > 0 ? `, resting for ${Math.ceil(b.restingMs / 60000)} min` : ''}</span>
               </label>
             </li>
           ))}
         </ul>
+      )}
+      {data.cloud === true && (
+        <div className="mt-4">
+          <h3 className="mb-1 text-xs font-semibold text-[#e5e7eb]">Free thinking left today</h3>
+          {data.today.map((t) => (
+            <div key={t.provider} className="mb-1 flex items-center gap-3 text-xs text-[#9ca3af]">
+              <span className="w-24">{t.provider}</span>
+              {t.left === null
+                ? <span>{t.requests} questions today, limit not known</span>
+                : (<><progress value={t.left} max={1} aria-label={`${t.provider}: ${Math.round(t.left * 100)} percent left`} className="h-1.5 w-40" /><span>about {Math.round(t.left * 100)}%</span></>)}
+            </div>
+          ))}
+        </div>
       )}
       {problem && <p role="alert" className="mt-2 text-xs text-[#fca5a5]">{problem}</p>}
     </section>

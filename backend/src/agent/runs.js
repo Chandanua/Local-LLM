@@ -356,7 +356,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       controllers.set(id, controller);
       const jobFolder = !workspace;
       const run = {
-        id, goal, mode, seed, planFirst: planFirst !== false, jobFolder,
+        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder,
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');

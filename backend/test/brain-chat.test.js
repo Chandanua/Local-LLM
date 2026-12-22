@@ -109,6 +109,16 @@ describe('what stays on the laptop', () => {
     expect((await say('Say hi to Arjun')).reply).toBe('Hi Arjun!');
     expect(wire()).not.toMatch(/arjun/i);
   });
+  it('"What was sent" shows exactly that, and goes away with the chat', async () => {
+    const r = await say('Hello, call me on 98450 12345');
+    const get = () => as(request(app).get(`/api/brain/sent/${r.done.sentRef}`)).then((x) => x.body.sent);
+    const [row] = await get();
+    expect(row).toMatchObject({ name: 'GPT-OSS 120B', calls: 1, replaced: 1 });
+    expect(row.messages.map((m) => m.content)).toEqual(sent[0].json.messages.map((m) => m.content));
+    expect((await as(request(app).get('/api/settings/brain'))).body.today.find((t) => t.provider === 'Groq').requests).toBe(1);
+    await as(request(app).delete(`/api/chats/${r.chatId}`));
+    expect(await get()).toEqual([]);
+  });
   it('a secret he types: this chat stays here, also later', async () => {
     const r = await say('my locker number lock is 7731');
     expect(r.reply).toBe('stub reply');
@@ -181,6 +191,8 @@ describe('jobs', () => {
     const yes = setInterval(() => { for (const p of app.locals.runs.pendingApprovals()) app.locals.runs.answer(p.runId, p.approvalId ?? p.id, 'allow', null); }, 50);
     const r = await say('Write a text file and put it on my desktop').finally(() => clearInterval(yes));
     expect(sent).toHaveLength(1);
+    expect((await as(request(app).get(`/api/brain/sent/${r.done.runId}`))).body.sent).toHaveLength(1);
+    expect(app.locals.db.get('SELECT chat_id FROM brain_sent WHERE ref = ?', r.done.runId).chat_id).toBe(r.chatId); // goes away with the chat
     // the log names who really thought
     const run = app.locals.db.get('SELECT tier, model FROM runs WHERE id = ?', r.done.runId);
     expect(run).toEqual({ tier: 'mixed', model: 'Nemotron 3 Ultra 550B, test-model' });

@@ -14,8 +14,16 @@ const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.lengt
 
 export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index', 'briefing', 'monitor']; // index_document is made by uploads
 
-export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors }) {
+export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains }) {
   return {
+    // MASTER I 1B.2: at night, which free brains are alive (internal: made once by the app)
+    brain_check: {
+      lane: 'light',
+      title: () => 'Test of the free brains',
+      validate: () => null,
+      run: (p, { signal }) => checkBrains({ signal }),
+    },
+
     reminder: {
       lane: 'light',
       title: (p) => `Reminder: ${String(p.text).slice(0, 60)}`,

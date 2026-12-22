@@ -21,7 +21,7 @@ const PATIENCE = { talk: { firstMs: 4000, stallMs: 8000 }, see: { firstMs: 20000
 
 // local: { model, chat({ messages, tools, format, temperature, seed, signal, onText }) } gives an Ollama reply.
 // settings(): { cloud: boolean, off: [ids] }, read on every call, so a switch works at once.
-export function createBrain({ client, local, settings, owner = () => ({}), brains = BRAINS, now = Date.now, patience = PATIENCE, onSent = () => {}, log = () => {} }) {
+export function createBrain({ client, local, settings, owner = () => ({}), brains = BRAINS, now = Date.now, patience = PATIENCE, onSent = () => {}, onUsed = () => {}, log = () => {} }) {
   const resting = new Map(); // id -> until
   const ready = (id) => (resting.get(id) ?? 0) <= now();
 
@@ -29,13 +29,13 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   // handOver: when it is the laptop's turn, say so ({ handOver: true }) instead of asking it (the chat has its own way to the laptop model).
   // avoid: brains that must not answer this one (a second opinion).
   // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
-  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart, handOver = false, avoid = [], trusted = false }) {
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart, handOver = false, avoid = [], trusted = false, ref = null, chatId = null }) {
     signal?.throwIfAborted();
     const started = now();
     const s = settings();
     const images = messages.some((m) => m.images?.length);
     const chars = messages.reduce((n, m) => n + String(m.content ?? '').length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) + (tools ? JSON.stringify(tools).length : 0);
-    let list = pickBrains(job, { cloud: s.cloud === true, off: new Set([...(s.off ?? []), ...avoid]), ready, brains, tokens: Math.ceil(chars / 3.5), images });
+    let list = pickBrains(job, { cloud: s.cloud === true, off: new Set([...(s.off ?? []), ...avoid]), ready, brains, tokens: Math.ceil(chars / 3.5), images, health: s.health ?? {} });
     let clean; let filter; let kept = null;
     if (list.length > 1) {
       filter = out ?? createOutgoing({ owner: owner() });
@@ -56,10 +56,12 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
       const brain = brains.find((b) => b.id === id);
       const text = filter.stream();
       const show = (piece) => { if (piece) { shown = true; onText?.(piece); } };
+      // what cannot be written down is not sent: he must always be able to see it
+      try { onSent({ ref, chatId, brain: id, name: brain.name, messages: clean, totals: filter.totals() }); } catch (err) { log(`[brain] not sent, the record failed: ${err.message}`); tried.push({ brain: id, code: 'NO_RECORD' }); continue; }
       try {
-        onSent({ brain: id, name: brain.name, messages: clean, totals: filter.totals() });
         const r = await client.chat({ model: brain.model, messages: clean, tools, format, temperature, maxTokens, signal, ...(patience[images ? 'see' : job.kind] ?? patience.work), onText: (t) => show(text.push(t)) });
         show(text.end());
+        onUsed(id, (r.usage?.prompt_tokens ?? Math.ceil(chars / 4)) + (r.usage?.completion_tokens ?? Math.ceil(r.content.length / 4)));
         return {
           message: { role: 'assistant', content: filter.restore(r.content), ...(r.toolCalls.length ? { tool_calls: filter.restore(r.toolCalls) } : {}) },
           done: true, done_reason: r.finish === 'length' ? 'length' : 'stop',
@@ -69,6 +71,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
       } catch (err) {
         if (signal?.aborted) throw err;
         if (!err?.code) throw err; // a bug of ours, not a tired brain
+        onUsed(id, 0);
         const rest = restFor(err);
         if (rest) resting.set(id, now() + rest);
         tried.push({ brain: id, code: err.code, ...(err.status ? { status: err.status } : {}) });
@@ -83,7 +86,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
     think,
     // for the agent loop: the same { model, chat } it always had
     // isPrivate(messages): from the first private thing the job has seen, only the laptop thinks.
-    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, isPrivate = () => false } = {}) {
+    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, isPrivate = () => false, ref = null, chatId = null } = {}) {
       let locked = false;
       let last = null;
       const strong = settings().cloud === true && !job.private && !job.localOnly;
@@ -94,13 +97,13 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         async review({ goal, finish, files, evidence, messages, signal }) {
           if (locked || isPrivate(messages) || !last || last === LOCAL) return null;
           const content = reviewPrompt({ goal, summary: finish.summary, verification: finish.verification, files: filesText(files), evidence });
-          const reply = await think({ messages: [{ role: 'user', content }], signal, job, out, avoid: [last], handOver: true, temperature: 0, trusted: true });
+          const reply = await think({ messages: [{ role: 'user', content }], signal, job, out, avoid: [last], handOver: true, temperature: 0, trusted: true, ref, chatId });
           const verdict = reply.handOver ? null : readVerdict(reply.message.content);
           return verdict && { ...verdict, reply };
         },
-        async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: { ...job, private: job.private || locked }, out }); last = r.brain; onBrain?.(r); return r; },
+        async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: { ...job, private: job.private || locked }, out, ref, chatId }); last = r.brain; onBrain?.(r); return r; },
       };
     },
-    status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),
+    status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, ...(b.trial ? { trial: true } : {}), on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),
   };
 }

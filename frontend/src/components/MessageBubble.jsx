@@ -1,3 +1,4 @@
+import SentDetails from './SentDetails.jsx';
 import { useState } from 'react';
 import MessageMarkdown from './MessageMarkdown.jsx';
 import { describeErrorCode } from '../lib/apiError.js';
@@ -93,6 +94,7 @@ export default function MessageBubble({
           {message.meta?.brain?.name && (
             <span className="px-1.5 py-0.5 text-[11px] text-[#6b7280]">{message.meta.brain.id === 'local' ? 'Answered on this laptop' : `Answered by ${message.meta.brain.name}`}</span>
           )}
+          {(message.meta?.sentRef || message.meta?.job?.runId) && <SentDetails refId={message.meta.sentRef ?? message.meta.job.runId} />}
         </div>
       )}
       {failed && (

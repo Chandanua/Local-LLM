@@ -413,7 +413,7 @@ function App() {
       } else if (done) {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
-        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, brain: done.brain } });
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId } } : {}) } });
         // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
         // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
         if (document.hidden) desktopBridge()?.notify({ title: 'Answer ready', body: 'Open Jarvis to read it.', chatId });
