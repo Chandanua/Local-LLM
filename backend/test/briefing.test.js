@@ -361,10 +361,13 @@ describe('P5.5 through the API (stub model)', () => {
     const meta = events.find((e) => e.event === 'meta').data;
     expect(meta.model).toBe('reminders');
     const text = events.filter((e) => e.event === 'token').map((e) => e.data.t).join('');
-    expect(text).toMatch(/^Reminder set for \d\d:\d\d today, in 3 minutes: stretch\.$/);
     const done = events.find((e) => e.event === 'done').data;
     expect(done.reminderJobId).toBeTruthy();
     const job = (await as(request(app).get(`/api/jobs/${done.reminderJobId}`))).body.job;
+    // three minutes before midnight the right word is "tomorrow" (the CI run of 22 December, 23:57)
+    const day = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: IST }).format(ms);
+    const word = day(Date.parse(job.runAt)) === day(before) ? 'today' : 'tomorrow';
+    expect(text).toMatch(new RegExp(`^Reminder set for \\d\\d:\\d\\d ${word}, in 3 minutes: stretch\\.$`));
     expect(job).toMatchObject({ type: 'reminder', status: 'queued', payload: { text: 'stretch' } });
     expect(Date.parse(job.runAt) - before).toBeGreaterThan(179000);
     expect(Date.parse(job.runAt) - before).toBeLessThan(185000);

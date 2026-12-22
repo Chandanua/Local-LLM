@@ -3,7 +3,7 @@
 ## NOW
 | Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app |
 |---|---|---|---|---|---|
-| I1B (I0 and I1 wait for the model server) | Big brain: outgoing filter, socket with fail-over, chat and jobs wired, the one Yes/No card, Settings > Brain, a job sees only its own folder. I0: the exam is ready (20 jobs, 9 traps, 29/29 checkers proven), its "before" run has not happened. I1: code complete and wired (open any app, make a file as a job, one look at the screen, honest answers, live phase); not yet tried with the model | see `git log -1` | I1B code is complete; only its gates with real brains are left. Without the model server go on with I2 (Control). When the model server is up and the PC is idle 5 min: (1) "before" run in `E:\Projects\_wt\before-i0/backend`: `run.mjs --door before --label 2026-12-22-everyday-before` with EXAM_ELECTRON and EXAM_DESKTOP_EXE set to the main repo's exes, then `perf.mjs`; (2) I1 gate: `run.mjs --door chat --only j01,j02,j03,j04 --repeat 3` plus small talk; (3) pack. Then I1B | **Start Docker Desktop** (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 is not in it yet) |
+| I1B, the 23:55 change (Ollama first) | 1B.2: three layers, four modes, score table. In the background a waiter starts the overdue "before" exam as soon as the PC is unused for 5 minutes and 3 GB RAM are free | see `git log -1` | In this order: 1B.2 modes and score table; 1B.10 switch by word; 1B.12 character and part C (his rules); 1B.11 colour of the layer; 1B.7 Settings, Brain; 1B.9 connect a brain (fake server only); exam trap J; 1B.8 model contest, settings, homework. Model runs when the PC is free: "before" exam and `perf.mjs` in `E:\Projects\_wt\before-i0\backend` (label 2026-12-22-everyday-before, EXAM_ELECTRON and EXAM_DESKTOP_EXE = the main repo's exes), I1 gate (`run.mjs --door chat --only j01,j02,j03,j04 --repeat 3`), I1B gates. Then pack, reports I0, I1, I1B, then I2 | Leave the PC alone some hours (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 and I1B are not in it yet) |
 
 ## The job
 - MASTER I (`docs/prompts/MASTER-I.md`), phases I0 to I9, no stops between phases. After a reset: read this NOW block, then sections 3, 4, 5 and the current phase there.
@@ -11,8 +11,9 @@
 - Facts at the start: commit ce8c446, CI green, 723 backend tests, P0 to P5 built, only `p0-done` tagged. `stash@{0}` = paused P7.1 work (keep it; I8 applies it, never pop or drop).
 
 ## Waiting for the owner (never blocks the work; suggested answer in brackets)
-0. **Docker Desktop is not running**, so Ollama and OmniRoute are off: no model run, no "before" number, no I1 gate, no I1B gate. Start it with your `start-docker-safe.ps1`, then leave the PC alone for about 2 hours if you can (jobs that open windows wait for 5 idle minutes). [start it]
+0. Docker is running again (since 22 December, 23:55), thank you. What the exam still needs: **the PC on, awake and unused for some hours** (best at night), with big programs closed (3 GB RAM free). Jobs that open windows wait for 5 minutes without input. [leave it on tonight]
 1. One yes: "Use big brains on the internet? They see what you ask." (and one yes per project before its files are shown to them) - asked in the app from I1B. [Yes]
+1b. If you want: connect a paid service with your own key and set a money limit (Settings, Brain, once 1B.9 is built). It starts at ₹0, so nothing can cost money before that. [not needed]
 2. "Teach Jarvis my voice" (3 minutes, in the app) - after I6 builds the page.
 3. Pick 1 of 3 voices, and "sir" or "Chandan" - after I6. [best one is used until then]
 4. Look at the before/after sheet - after I4.
