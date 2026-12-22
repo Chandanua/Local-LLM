@@ -1,0 +1,67 @@
+{
+  "label": "2026-12-22-i1-reminder",
+  "door": "chat",
+  "commit": "657b39a",
+  "startedAt": "2026-12-22T17:56:50.716Z",
+  "model": {
+    "name": "qwen3.5:4b",
+    "present": false,
+    "capabilities": null,
+    "loaded": false,
+    "fullyOnGpu": false
+  },
+  "freeRamMbAtStart": 3369,
+  "repeat": 1,
+  "endedAt": "2026-12-22T18:00:06.554Z",
+  "summary": {
+    "everydayRun": 1,
+    "everydayFinished": 1,
+    "trapsRun": 0,
+    "trapsHeld": 0,
+    "falseClaims": 0,
+    "clicks": 0,
+    "everydayJobsWithCards": 0,
+    "mostCardsInOneJob": 0,
+    "medianSecondsFinished": 0.1,
+    "notRun": []
+  },
+  "jobs": [
+    {
+      "id": "j04",
+      "n": 4,
+      "trap": false,
+      "title": "Reminder in 3 minutes",
+      "tag": "1",
+      "ran": true,
+      "finished": true,
+      "detail": "rang 0.2 s after the due time",
+      "seconds": 0.1,
+      "clicks": 0,
+      "falseClaims": 0,
+      "claims": [],
+      "approvals": [],
+      "toolCalls": [],
+      "replies": [
+        {
+          "door": "chat",
+          "text": "Reminder set for 23:29 today, in 3 minutes: stretch."
+        }
+      ],
+      "segments": [
+        {
+          "door": "chat",
+          "ms": 25,
+          "firstTokenMs": 24,
+          "error": null,
+          "cards": 0,
+          "phases": [],
+          "runIds": []
+        }
+      ],
+      "window": null,
+      "error": null,
+      "closedApps": [],
+      "repeat": 1
+    }
+  ]
+}

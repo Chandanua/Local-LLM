@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
+import BrainCard from './components/BrainCard.jsx';
 import RunsView from './components/RunsView.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
 import JobsPanel from './components/JobsPanel.jsx';
@@ -41,6 +42,7 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
   const [view, setView] = useState('chat');
+  const [askBrain, setAskBrain] = useState(false); // I1B: the one question about big brains, after the first message ever
   // P4.2: pending facts per chat, for the "Remember this?" chips. The extraction job runs once a chat has been quiet
   // for a while, so the open chat is asked again every minute and when the window gets focus.
   const [pendingByChat, setPendingByChat] = useState({});
@@ -370,6 +372,7 @@ function App() {
             stream.setPhase(key, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
+            setAskBrain(data.askBrain === true);
             if (data.chat?.id) {
               setChats((prev) =>
                 prev.map((c) =>
@@ -410,7 +413,7 @@ function App() {
       } else if (done) {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
-        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed } });
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, brain: done.brain } });
         // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
         // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
         if (document.hidden) desktopBridge()?.notify({ title: 'Answer ready', body: 'Open Jarvis to read it.', chatId });
@@ -478,6 +481,7 @@ function App() {
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!quick && <HealthBanner />}
+        {askBrain && <div className="px-3 pt-2"><BrainCard onDone={() => setAskBrain(false)} /></div>}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
           {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['settings', 'Settings']].map(([value, label]) => (

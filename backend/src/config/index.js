@@ -153,6 +153,8 @@ export function loadConfig(env = process.env) {
     workspaces: pathList(env, 'WORKSPACES'),
     // P3.3: agent runs (book 8.2.4 caps). The agent model defaults to the chat model.
     agentModel: str(env, 'AGENT_MODEL', str(env, 'CHAT_MODEL', 'qwen3.5:4b')),
+    // MASTER I 1B: OmniRoute on this PC, the one door to the big brains. Its key is read from the Windows user variable OMNIROUTE_API_KEY when needed.
+    omniUrl: loopbackUrl(env, 'OMNIROUTE_URL', 'http://127.0.0.1:20128'),
     agentMaxSteps: int(env, 'AGENT_MAX_STEPS', 25, { max: 200 }),
     agentMaxMinutes: int(env, 'AGENT_MAX_MINUTES', 20, { max: 240 }),
     agentMaxTokens: int(env, 'AGENT_MAX_TOKENS', 300000, { min: 1000 }),

@@ -90,6 +90,9 @@ export default function MessageBubble({
           >
             {copied ? 'Copied' : 'Copy message'}
           </button>
+          {message.meta?.brain?.name && (
+            <span className="px-1.5 py-0.5 text-[11px] text-[#6b7280]">{message.meta.brain.id === 'local' ? 'Answered on this laptop' : `Answered by ${message.meta.brain.name}`}</span>
+          )}
         </div>
       )}
       {failed && (

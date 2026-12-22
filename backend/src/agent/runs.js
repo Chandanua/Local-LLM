@@ -264,21 +264,30 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     let lastStep = 0;
     const countTokens = (reply) => store.run('UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE id = ?',
       reply?.prompt_eval_count ?? 0, reply?.eval_count ?? 0, run.id);
+    // 1B: which brain really did this step; the run's row says who took part (local, cloud or mixed)
+    const who = (reply) => (reply?.brainName ? { model: reply.brainName, tier: reply.brain === 'local' ? 'local' : 'cloud' } : { model, tier: 'local' });
+    const noteBrains = () => {
+      const seen = store.all('SELECT DISTINCT model, tier FROM steps WHERE run_id = ? AND tier IS NOT NULL', run.id);
+      const tiers = new Set(seen.map((s) => s.tier));
+      if (seen.length) store.run('UPDATE runs SET tier = ?, model = ? WHERE id = ?', tiers.size > 1 ? 'mixed' : [...tiers][0], [...new Set(seen.map((s) => s.model))].join(', '), run.id);
+    };
     return {
       status: (status) => setStatus(run.id, status),
       phase: (text) => setPhase(run.id, text),
       plan: (plan, reply) => {
         insertStep(run.id, 0, {
-          kind: 'plan', model, tier: 'local', result: plan, tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
+          kind: 'plan', ...who(reply), result: plan, tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
         });
+        noteBrains();
         countTokens(reply);
       },
       model: (step, reply, extra = {}) => {
         lastStep = step;
         insertStep(run.id, step, {
-          kind: 'model', model, tier: 'local', tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
+          kind: 'model', ...who(reply), tokensIn: reply?.prompt_eval_count, tokensOut: reply?.eval_count, latencyMs: reply?.latencyMs,
           doneReason: reply?.done_reason, validCall: extra.validCall ?? null, error: extra.error, result: extra.kind ? { kind: extra.kind } : undefined,
         });
+        noteBrains();
         countTokens(reply);
       },
       tool: (step, toolCallId, call, outcome, decision = 'allow') => {
@@ -409,7 +418,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
           await runAgent(run, {
-            llm: llmFor(), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
+            llm: llmFor(run), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
             sandbox, verify,
           });
         } catch (err) {

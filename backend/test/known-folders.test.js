@@ -176,7 +176,7 @@ describe('the script', () => {
       '$t = Get-Content -Raw -LiteralPath $env:JARVIS_FILE | ConvertFrom-Json; $e = $null; $tok = $null; [void][System.Management.Automation.Language.Parser]::ParseInput([string]$t.script, [ref]$tok, [ref]$e); "errors:$($e.Count)"'],
     { env: { ...childEnv(process.env), JARVIS_FILE: file }, encoding: 'utf8', windowsHide: true });
     expect(out.trim()).toBe('errors:0');
-  });
+  }, 30000); // starting PowerShell on a busy laptop takes longer than vitest's 5 s
 
   it('its output is read from the last line, with a byte-order mark or warnings before it', () => {
     expect(parseScriptOutput('{"desktop":"C:\\\\D","documents":null,"downloads":null}')).toEqual({ desktop: 'C:\\D', documents: null, downloads: null });

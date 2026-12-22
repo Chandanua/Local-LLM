@@ -22,8 +22,9 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   const ready = (id) => (resting.get(id) ?? 0) <= now();
 
   // job: { kind, private, localOnly }. out: one createOutgoing() per job, so placeholders stay the same over all its steps.
+  // handOver: when it is the laptop's turn, say so ({ handOver: true }) instead of asking it (the chat has its own way to the laptop model).
   // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
-  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart }) {
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'work' }, out, onText, onRestart, handOver = false }) {
     signal?.throwIfAborted();
     const started = now();
     const s = settings();
@@ -42,6 +43,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
       signal?.throwIfAborted();
       let shown = false;
       if (id === LOCAL) {
+        if (handOver) return { handOver: true, brain: LOCAL, tried, ...(kept ? { kept } : {}) };
         const reply = await local.chat({ messages, tools, format, temperature, seed, signal, onText });
         return { ...reply, latencyMs: now() - started, brain: LOCAL, brainName: local.model, tried, ...(kept ? { kept } : {}) };
       }
@@ -74,8 +76,10 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   return {
     think,
     // for the agent loop: the same { model, chat } it always had
-    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain } = {}) {
-      return { model: 'brain', async chat(args) { const r = await think({ ...args, job, out }); onBrain?.(r); return r; } };
+    // isPrivate(messages): from the first private thing the job has seen, only the laptop thinks.
+    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, isPrivate = () => false } = {}) {
+      let locked = false;
+      return { model: 'brain', async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: { ...job, private: job.private || locked }, out }); onBrain?.(r); return r; } };
     },
     status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),
   };
