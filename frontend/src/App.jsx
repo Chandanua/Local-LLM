@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
 import BrainCard from './components/BrainCard.jsx';
+import MoneyCard from './components/MoneyCard.jsx';
 import RunsView from './components/RunsView.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
 import JobsPanel from './components/JobsPanel.jsx';
@@ -45,6 +46,7 @@ function App() {
   // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
   const [view, setView] = useState('chat');
   const [askBrain, setAskBrain] = useState(null); // I1B: the one question about big brains: { key, again } (again: a Yes asks the big one the same question)
+  const [askMoney, setAskMoney] = useState([]); // 1B.9: open questions about an amount: { key, id, text }
   const [layerByChat, setLayerByChat] = useState({}); // 1B.11: which layer thinks right now, per chat that is being answered
   // P4.2: pending facts per chat, for the "Remember this?" chips. The extraction job runs once a chat has been quiet
   // for a while, so the open chat is asked again every minute and when the window gets focus.
@@ -390,6 +392,10 @@ function App() {
             speech.handle(name, data);
           } else if (name === 'ask_brain') {
             setAskBrain({ key, again: false }); // a job waits for his Yes or No
+          } else if (name === 'ask_money') {
+            setAskMoney((prev) => [...prev, { key, id: data.id, text: data.text }]);
+          } else if (name === 'ask_money_done') {
+            setAskMoney((prev) => prev.filter((q) => q.id !== data.id));
           } else if (name === 'brain') {
             setLayerByChat((prev) => ({ ...prev, [key]: data.layer }));
           } else if (name === 'done') {
@@ -436,6 +442,7 @@ function App() {
         setBusy(key, false);
         stream.clear(key);
         setLayerByChat(({ [key]: _, ...rest }) => rest);
+        setAskMoney((prev) => prev.filter((q) => q.key !== key));
       }
     }
   };
@@ -497,6 +504,7 @@ function App() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!quick && <HealthBanner />}
         {askBrain && <div className="px-3 pt-2"><BrainCard onDone={handleBrainAnswer} /></div>}
+        {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
           {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['settings', 'Settings']].map(([value, label]) => (

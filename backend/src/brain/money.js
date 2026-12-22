@@ -1,7 +1,8 @@
 // MASTER I 1B.9: his money. Code decides, never a brain:
 //   - the monthly limit starts at 0 rupees, so nothing can be spent before he sets one;
 //   - the worst case of a call has to fit into what is left of the month before it starts, so the limit is a hard stop;
-//   - an answer or a job that will probably pass 5 rupees gets one yes or no with the amount, and his Yes is good for that amount and no paisa more;
+//   - an answer or a job that will probably pass 5 rupees gets one yes or no with the amount (about, and at most), and his Yes is good for that much and
+//     no paisa more;
 //   - a call that broke off is booked by estimate, because the service counts it too.
 import { createHash } from 'node:crypto';
 import { dollars, isPrice } from './prices.js';
@@ -100,7 +101,7 @@ export function createMoney({ store, read, write, now = () => new Date(), timeZo
         const amount = Math.min(upTo(gone + Math.max(least, 1.3 * rest(price, size.likely, doing, purse.spent ? 7 : 14))), Math.floor(all) >= gone + least ? Math.floor(all) : all);
         const text = purse.spent
           ? `${service.name} has cost ${rupeeText(purse.spent)} for this so far. Go on, up to ${rupeeText(amount)} in all?`
-          : `Ask ${service.name} for this? It may cost up to ${rupeeText(amount)}.`;
+          : `Ask ${service.name} for this? About ${rupeeText(Math.ceil(more))}, at most ${rupeeText(amount)}.`;
         const yes = ask ? await ask({ text, amount, signal }) : false;
         signal?.throwIfAborted();
         if (yes !== true) { purse.no.add(service.id); return { refused: 'HE_SAID_NO' }; }

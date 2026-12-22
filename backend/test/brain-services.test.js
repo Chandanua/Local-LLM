@@ -148,7 +148,7 @@ describe('his money in the socket', () => {
     const askMoney = vi.fn(async () => false);
     const job = make('anthropic', { paid: services.paid }).forJob({ job: { kind: 'code' }, askMoney });
     const r = await job.chat({ messages: talk, tools: TOOLS });
-    expect(askMoney.mock.calls[0][0]).toMatchObject({ text: expect.stringMatching(/^Ask Claude Opus 5\.6 for this\? It may cost up to ₹\d+\.$/) });
+    expect(askMoney.mock.calls[0][0]).toMatchObject({ text: expect.stringMatching(/^Ask Claude Opus 5\.6 for this\? About ₹\d+, at most ₹\d+\.$/) });
     expect(r.tried[0]).toEqual({ brain: id.anthropic, code: 'HE_SAID_NO' });
     const asked = askMoney.mock.calls.length;
     await job.chat({ messages: talk, tools: TOOLS });

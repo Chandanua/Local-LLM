@@ -1,5 +1,5 @@
-// The only thing the page can reach in the desktop app. Two functions, each sends one checked message to the main process.
-// No file access, no process access, no way to read or set a token, no way to change the start-at-login setting.
+// The only thing the page can reach in the desktop app. Four functions, each sends one checked message to the main process.
+// No file access, no process access, no way to read or set a token or a key, no way to change the start-at-login setting.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
@@ -10,4 +10,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   },
   // brings the main window to the front on its Settings tab
   openSettings: () => { ipcRenderer.send('desktop:open-settings'); },
+  // opens the key window for a service { provider, address?, name? } -> { ok: true, id } | { ok: false, error } | { ok: false, closed: true }. The key itself never comes here.
+  connectBrain: (r) => ipcRenderer.invoke('desktop:connect-brain', { provider: String(r?.provider ?? ''), address: String(r?.address ?? ''), name: String(r?.name ?? '') }),
+  // forgets the key of a service -> { ok } | { ok: false, error }
+  removeBrain: (id) => ipcRenderer.invoke('desktop:remove-brain', String(id ?? '')),
 }));

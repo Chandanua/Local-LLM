@@ -7,15 +7,20 @@
 //  - Windows: contextIsolation on, nodeIntegration off, sandbox on, a preload with two functions, a strict Content-Security-Policy,
 //    navigation and new windows locked to our own pages (web links go to the normal browser), only the microphone may be asked for.
 //  - Start at login is OFF and changes only from the tray menu (the page cannot reach it).
-import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, net, powerMonitor, protocol, screen, session, shell } from 'electron';
+//  - His keys for connected services (MASTER I 1B.9): typed into a window of their own (openKeyWindow), encrypted by Windows (lib/keys.mjs), used only by
+//    the key door (lib/keydoor.mjs). The page may ask for that window and see the last 4 characters; neither it nor the backend ever gets a key.
+import { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, net, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createBackendManager, findNode } from './lib/backend.mjs';
+import { createConnector } from './lib/connect.mjs';
 import { readBackendSettings } from './lib/env.mjs';
 import { mimeOf, resolveStatic } from './lib/files.mjs';
+import { createKeyDoor } from './lib/keydoor.mjs';
+import { createKeyStore } from './lib/keys.mjs';
 import { cleanNotification, createRateLimiter, hashFor } from './lib/notify.mjs';
 import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './lib/proxy.mjs';
 import { allowPermission, isOwnUrl, safeExternalUrl, validHotkey } from './lib/security.mjs';
@@ -49,6 +54,8 @@ let startOpts = null;
 const restarts = [];
 let streamDown = false;
 let quickShownAt = 0;
+let connector = null; // his connected services (lib/connect.mjs)
+let keyWin = null;
 let pausedJobs = null; // ids of the jobs the tray's "Pause jobs" paused, so "Resume" touches only those
 const pendingHashes = [];
 const shownNotes = new Set();
@@ -175,6 +182,58 @@ function toggleQuick() {
   quickWin.webContents.executeJavaScript("window.dispatchEvent(new Event('jarvis:quick-open'))").catch(() => {});
 }
 
+// --- 1B.9: the key window. Its own page in its own session, kept in memory only: three files of ours, no /api/, no network, no developer tools, and no
+// picture of the screen shows it, not even one that Jarvis takes himself.
+const KEY_PAGE = 'app://keys/';
+const KEY_FILES = new Set(['index.html', 'keys.js', 'keys.css']);
+const KEY_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+function installKeySession() {
+  const ses = session.fromPartition('keys');
+  ses.protocol.handle('app', async (request) => {
+    const u = new URL(request.url);
+    const name = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
+    if (u.host !== 'keys' || request.method !== 'GET' || !KEY_FILES.has(name)) return new Response('Not found', { status: 404 });
+    const headers = { 'content-type': mimeOf(name), 'content-security-policy': KEY_CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
+    return new Response(await fs.promises.readFile(path.join(appDir, 'src', 'keys', name)), { headers });
+  });
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(KEY_PAGE) }));
+}
+function openKeyWindow({ onClosed }) {
+  const w = new BrowserWindow({
+    ...(win && !win.isDestroyed() && win.isVisible() ? { parent: win } : {}), width: 520, height: 470, useContentSize: true, center: true, show: false, icon: ICON, title: 'Connect a brain',
+    backgroundColor: '#151618', autoHideMenuBar: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    webPreferences: { ...WEB_PREFS, preload: path.join(appDir, 'src', 'keys-preload.cjs'), partition: 'keys', devTools: false },
+  });
+  keyWin = w;
+  w.removeMenu();
+  w.setContentProtection(true);
+  w.webContents.on('will-navigate', (e) => e.preventDefault()); // this window shows one page
+  w.once('ready-to-show', () => { w.show(); w.focus(); });
+  w.on('closed', () => { if (keyWin === w) keyWin = null; onClosed(); });
+  w.loadURL(KEY_PAGE).catch((err) => { log(`key window: ${err.message}`); if (!w.isDestroyed()) w.destroy(); });
+  return () => { if (!w.isDestroyed()) w.destroy(); };
+}
+async function tellBackend(body) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/desktop/brains`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...DESKTOP_HEADER }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) log(`connected services: HTTP ${res.status}`);
+    return res.ok;
+  } catch (err) { log(`connected services: ${err.message}`); return false; }
+}
+// Without it everything else still works: there are just no connected services then.
+async function startServices() {
+  try {
+    const store = createKeyStore({ file: path.join(app.getPath('userData'), 'services.json'), vault: safeStorage, log });
+    const door = createKeyDoor({ store, log });
+    await door.start();
+    connector = createConnector({ store, door, tell: tellBackend, openWindow: openKeyWindow, clipboard, log });
+  } catch (err) { log(`connected services: ${err.message}`); }
+}
+
 // --- notifications: from the backend's stream and from the page's window.desktop.notify
 // fromPage: the page's own window.desktop.notify is rate limited (a loop in a page must not flood the screen); the backend's stream is not (its items are
 // few, and every one that is dropped is a lost reminder: the backend skipped its Windows toast because this app was listening).
@@ -257,6 +316,7 @@ async function listenForCaptures() {
       if (!res.ok || !res.body) throw new Error(`stream answered ${res.status}`);
       wait = 1000;
       const parser = createSseParser((name, data) => {
+        if (name === 'ready') connector?.announce(); // a backend that has just started knows no connected service yet
         if (name !== 'capture') return;
         const req = cleanRequest(data);
         if (req) captureChain = captureChain.then(() => answerCapture(req));
@@ -371,6 +431,14 @@ function installSecurity() {
   const fromOurPage = (event) => isOwnUrl(event.senderFrame?.url ?? '', DEV_ORIGIN);
   ipcMain.on('desktop:notify', (event, payload) => { if (fromOurPage(event)) showNotification(payload, { fromPage: true }); });
   ipcMain.on('desktop:open-settings', (event) => { if (fromOurPage(event)) showMain('#view=settings'); });
+  const notNow = { ok: false, error: 'Connecting does not work right now. Start Jarvis again.' };
+  ipcMain.handle('desktop:connect-brain', (event, request) => (fromOurPage(event) && connector ? connector.connect(request) : notNow));
+  ipcMain.handle('desktop:remove-brain', (event, id) => (fromOurPage(event) && connector ? connector.remove(String(id)) : notNow));
+  const fromKeyWindow = (event) => Boolean(keyWin) && event.sender === keyWin.webContents && String(event.senderFrame?.url).startsWith(KEY_PAGE);
+  ipcMain.handle('keys:info', (event) => (fromKeyWindow(event) ? connector.info() : null));
+  ipcMain.handle('keys:save', (event, key) => (fromKeyWindow(event) ? connector.save(key) : { error: 'not from here' }));
+  ipcMain.on('keys:open-page', (event) => { const page = fromKeyWindow(event) ? connector.keyPage() : null; if (page) shell.openExternal(page); });
+  ipcMain.on('keys:cancel', (event) => { if (fromKeyWindow(event)) keyWin.close(); });
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -416,6 +484,7 @@ if (!app.requestSingleInstanceLock()) {
 
     protocol.handle('app', handleAppRequest);
     installSecurity();
+    installKeySession();
 
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
     tray.on('click', () => showMain());
@@ -434,6 +503,7 @@ if (!app.requestSingleInstanceLock()) {
     if (pendingOpen === 'quick') toggleQuick(); // asked for while starting (hotkey, tray or a second launch)
     pendingOpen = null;
     listenForNotifications();
+    await startServices(); // before the line to the backend opens: its first word is answered with the connected services
     listenForCaptures();
   }).catch((err) => fail(`Unexpected error while starting: ${err?.message ?? err}`));
 }

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConnector } from '../../desktop/src/lib/connect.mjs';
 import { createKeyDoor, cutter } from '../../desktop/src/lib/keydoor.mjs';
 import { createKeyStore } from '../../desktop/src/lib/keys.mjs';
 import { checkAddress, cleanKey, SERVICES } from '../../desktop/src/lib/services.mjs';
@@ -87,6 +88,96 @@ describe('the key store', () => {
     expect(createKeyStore({ file, vault: fakeVault(), log: (l) => lines.push(l) }).list()).toEqual([]);
     expect(fs.readdirSync(dir).some((f) => f.startsWith(path.basename(file)) && f.includes('unreadable'))).toBe(true);
     expect(lines).toHaveLength(1);
+  });
+});
+
+describe('connecting', () => {
+  const make = (over = {}) => {
+    const { store, file } = newStore(over.store);
+    const windows = []; const told = []; let board = 'something of his';
+    const clipboard = { readText: () => board, clear: () => { board = ''; } };
+    const logs = [];
+    const c = createConnector({
+      store, clipboard, log: (l) => logs.push(l), door: { address: () => ({ port: 4711, pass: 'p' }) }, tell: async (body) => { told.push(body); return over.told ?? true; },
+      openWindow: ({ onClosed }) => { const w = { closed: 0, onClosed }; windows.push(w); return () => { w.closed += 1; setTimeout(onClosed, 5); }; }, // Electron says "closed" a moment later
+    });
+    return { c, store, file, windows, told, logs, copy: (t) => { board = t; }, board: () => board };
+  };
+  const copied = `${KEY}\r\n`;
+
+  it('the page asks, he pastes, the backend is told; the key is nowhere but in the encrypted file', async () => {
+    const t = make();
+    const asked = t.c.connect({ provider: 'openai' });
+    expect(t.c.info()).toEqual({ name: 'OpenAI', host: 'api.openai.com', known: true, local: false });
+    expect(t.c.keyPage()).toBe('https://platform.openai.com/api-keys');
+    t.copy(copied);
+    expect(await t.c.save(copied)).toEqual({ ok: true });
+    const answer = await asked;
+    expect(answer).toEqual({ ok: true, id: expect.stringMatching(/^svc-/) });
+    expect(t.windows).toMatchObject([{ closed: 1 }]);
+    expect(t.told).toEqual([{ port: 4711, pass: 'p', gone: [], services: [{ id: answer.id, provider: 'openai', name: 'OpenAI', host: 'api.openai.com', last4: KEY.slice(-4) }] }]);
+    expect(t.board()).toBe('');
+    expect(JSON.stringify([answer, t.told, t.logs, t.c.info()])).not.toContain(KEY);
+    expect(fs.readFileSync(t.file, 'utf8')).not.toContain(KEY);
+  });
+  it('something else on the clipboard stays there', async () => {
+    const t = make(); t.c.connect({ provider: 'openai' });
+    await t.c.save(KEY);
+    expect(t.board()).toBe('something of his');
+  });
+  it('a bad key: the window stays and says why; closing it means nothing happened', async () => {
+    const t = make(); const asked = t.c.connect({ provider: 'openai' });
+    expect((await t.c.save('two words')).error).toMatch(/does not look like a key/);
+    expect(t.windows[0].closed).toBe(0);
+    t.windows[0].onClosed();
+    expect(await asked).toEqual({ ok: false, closed: true });
+    expect(t.c.info()).toBeNull();
+    expect((await t.c.save(KEY)).error).toBeTruthy(); // too late
+    expect([t.store.list(), t.told]).toEqual([[], []]);
+  });
+  it('two questions: the older window closes, and its late "closed" does not end the newer one', async () => {
+    const t = make();
+    const first = t.c.connect({ provider: 'openai' });
+    const second = t.c.connect({ provider: 'mistral' });
+    expect(await first).toEqual({ ok: false, closed: true });
+    await new Promise((r) => { setTimeout(r, 20); });
+    expect(t.c.info()).toMatchObject({ name: 'Mistral' });
+    await t.c.save(keyFor('mistral'));
+    expect((await second).ok).toBe(true);
+  });
+  it('pressed twice: connected once', async () => {
+    const t = make(); t.c.connect({ provider: 'openai' });
+    const [a, b] = await Promise.all([t.c.save(KEY), t.c.save(KEY)]);
+    expect([a.ok, Boolean(b.error)]).toEqual([true, true]);
+    expect(t.store.list()).toHaveLength(1);
+  });
+  it('an address Jarvis does not know is shown as it is, whatever the page calls it', () => {
+    const t = make(); t.c.connect({ provider: 'other', address: 'https://brain.example/v1', name: 'OpenAI' });
+    expect(t.c.info()).toEqual({ name: 'OpenAI', host: 'brain.example', known: false, local: false });
+    expect(t.c.keyPage()).toBeNull();
+  });
+  it('nonsense from the page opens no window', async () => {
+    const t = make();
+    for (const bad of [undefined, null, 'openai', {}, { provider: 'evil' }, { provider: 'other', address: 'http://brain.example' }, { provider: '__proto__' }]) expect(await t.c.connect(bad), JSON.stringify(bad)).toEqual({ ok: false, error: expect.any(String) });
+    expect(t.windows).toEqual([]);
+  });
+  it('one click removes it, and the backend hears which one is gone', async () => {
+    const t = make(); const asked = t.c.connect({ provider: 'openai' }); await t.c.save(KEY); const { id } = await asked;
+    expect(await t.c.remove(id)).toEqual({ ok: true });
+    expect(t.told.at(-1)).toMatchObject({ gone: [id], services: [] });
+    expect(await t.c.remove(id)).toMatchObject({ ok: false });
+  });
+  it('Windows refuses to encrypt: nothing is kept, and the log does not repeat what was said', async () => {
+    const encryptStringAsync = vi.fn(async (k) => { throw new Error(`cannot encrypt ${k}`); });
+    const t = make({ store: { vault: { ...fakeVault(), encryptStringAsync } } }); t.c.connect({ provider: 'openai' });
+    expect((await t.c.save(KEY)).error).toMatch(/could not be kept/);
+    expect(t.logs.join()).not.toContain(KEY);
+    expect(t.store.list()).toEqual([]);
+  });
+  it('the backend does not answer: said plainly, the key is kept', async () => {
+    const t = make({ told: false }); const asked = t.c.connect({ provider: 'openai' }); await t.c.save(KEY);
+    expect(await asked).toMatchObject({ ok: true, error: expect.stringContaining('Start Jarvis again') });
+    expect(t.store.list()).toHaveLength(1);
   });
 });
 

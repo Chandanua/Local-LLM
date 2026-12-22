@@ -1,0 +1,25 @@
+:root { color-scheme: dark light; --main: #151618; --raise: #222427; --hover: #2a2c30; --line: #ffffff24; --ink: #f5f6f7; --soft: #a9aeb6; --acc: #4fe0ff; --on: #04222b; --gold: #ffc857; --alert: #ff8f97; }
+@media (prefers-color-scheme: light) { :root { --main: #ffffff; --raise: #f1f2f4; --hover: #e6e8eb; --line: #0d111a2b; --ink: #15171b; --soft: #565d68; --acc: #007592; --on: #ffffff; --gold: #9a6200; --alert: #c2253a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--main); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; user-select: none; }
+main { padding: 26px 28px 22px; }
+h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+p { margin: 0; }
+#where { color: var(--soft); }
+#stranger { margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--gold); background: var(--raise); }
+form { margin-top: 20px; }
+label { display: block; margin-bottom: 6px; }
+input { width: 100%; padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--raise); color: var(--ink); font: 15px Consolas, monospace; }
+#hint { min-height: 24px; margin-top: 6px; color: var(--soft); font-size: 14px; }
+#hint.bad { color: var(--alert); }
+.row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+button { padding: 9px 18px; border: 1px solid var(--line); border-radius: 11px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+button:hover { background: var(--hover); }
+#save { border-color: transparent; background: var(--acc); color: var(--on); font-weight: 600; }
+#save:hover { filter: brightness(1.08); }
+#save:disabled { opacity: .55; cursor: default; }
+.link { margin-left: auto; padding: 9px 4px; border: 0; color: var(--acc); }
+.link:hover { background: none; text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+ul { margin: 18px 0 0; padding: 14px 0 0 18px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13.5px; }
+li { margin-bottom: 5px; }

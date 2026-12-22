@@ -2,9 +2,10 @@
 // connected. A click opens the four modes.
 import { useEffect, useRef, useState } from 'react';
 import { loadBrain, saveBrain, useBrain } from '../lib/brain.js';
+import { firstLayer } from '../lib/brainView.js';
 
 const COLOURS = { 1: '#22d3ee', 2: '#a78bfa', 3: '#ffc857' };
-const FIRST = { smart: 1, offline: 1, free: 2, online: 3 };
+const MEANS = { smart: 1, offline: 1, free: 2, online: 3 }; // the colours in the menu; the dot itself shows who would really be asked now
 export const layerColour = (layer) => COLOURS[layer] ?? COLOURS[1];
 const Dot = ({ layer, live }) => <i aria-hidden="true" className={`h-2 w-2 flex-shrink-0 rounded-full ${live ? 'animate-pulse' : ''}`} style={{ background: layerColour(layer), boxShadow: `0 0 8px ${layerColour(layer)}` }} />;
 
@@ -23,7 +24,7 @@ export default function MindDot({ busy = false, layer: atWork = null }) {
   }, [open]);
   if (!data) return null;
   const mode = data.modes.find((m) => m.id === data.mode);
-  const layer = (busy && atWork) || FIRST[data.mode];
+  const layer = (busy && atWork) || firstLayer(data);
   const who = { 1: 'Ollama on this laptop', 2: 'a free brain on the internet', 3: 'a service you connected' }[layer];
   return (
     <div ref={box} className="relative">
@@ -36,7 +37,7 @@ export default function MindDot({ busy = false, layer: atWork = null }) {
             const blocked = data.cloud === false && m.id !== 'offline';
             return (
               <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === data.mode} disabled={blocked} title={blocked ? 'Big brains on the internet are switched off in Settings, Brain' : undefined} onClick={async () => { if (await saveBrain({ mode: m.id })) setOpen(false); }} className={`flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-[#1a1f27] disabled:opacity-40 ${m.id === data.mode ? 'text-[#22d3ee]' : 'text-[#e5e7eb]'}`}>
-                <Dot layer={FIRST[m.id]} /><span className="w-14 font-medium">{m.name}</span><span className="text-[#9ca3af]">{m.does}</span>
+                <Dot layer={MEANS[m.id]} /><span className="w-14 font-medium">{m.name}</span><span className="text-[#9ca3af]">{m.does}</span>
               </button>
             );
           })}

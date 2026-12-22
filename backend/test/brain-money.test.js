@@ -138,7 +138,7 @@ describe('the limit', () => {
       const first = await job();
       expect(ask).toHaveBeenCalledTimes(1);
       const { text, amount } = ask.mock.calls[0][0];
-      expect(text).toBe(`Ask Claude Opus 5.6 for this? It may cost up to ₹${amount}.`);
+      expect(text).toBe(`Ask Claude Opus 5.6 for this? About ₹31, at most ₹${amount}.`);
       expect(amount).toBeGreaterThan(5);
       first.done({ in: 1500, out: 700 });
       let calls = 1; let read = 1500;

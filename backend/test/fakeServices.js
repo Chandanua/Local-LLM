@@ -74,7 +74,7 @@ const MODELS = {
 };
 
 export async function startFakeServices() {
-  const state = { calls: [], answers: [], keys: Object.fromEntries(Object.keys(ADDRESS).map((p) => [p, keyFor(p)])), status: null };
+  const state = { calls: [], total: 0, answers: [], keys: Object.fromEntries(Object.keys(ADDRESS).map((p) => [p, keyFor(p)])), status: null };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => { raw += d; });
@@ -83,6 +83,7 @@ export async function startFakeServices() {
       const body = raw ? JSON.parse(raw) : null;
       const claude = provider === 'anthropic';
       const no = (status, message, head = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...head }); res.end(JSON.stringify(claude ? { type: 'error', error: { type: 'x', message } } : { error: { message } })); };
+      state.total += 1;
       state.calls.push({ provider, path, method: req.method, headers: req.headers, body, raw });
       if (state.status) { no(state.status.code, state.status.message ?? 'no', state.status.headers); return; }
       const given = claude ? req.headers['x-api-key'] : /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];

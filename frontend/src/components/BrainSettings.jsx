@@ -1,6 +1,7 @@
 // MASTER I 1B.7: Settings, Brain. Who thinks (four modes), then the three layers: Ollama on this laptop, the free online brains, connected services.
 import { useEffect } from 'react';
 import { loadBrain, saveBrain, useBrain } from '../lib/brain.js';
+import ConnectedBrains from './ConnectedBrains.jsx';
 
 const minutes = (ms) => `${Math.ceil(ms / 60000)} min`;
 const Layer = ({ n, name, note, children }) => (
@@ -66,6 +67,11 @@ export default function BrainSettings({ visible }) {
               : (<><progress value={t.left} max={1} aria-label={`${t.provider}: ${Math.round(t.left * 100)} percent left`} className="h-1.5 w-40" /><span>about {Math.round(t.left * 100)}%</span></>)}
           </div>
         ))}
+      </Layer>
+
+      <Layer n={3} name="services with your own key" note="The strongest ones. They cost your money, only inside your limit, and they see what you ask them.">
+        {data.cloud !== true && data.layer3.services.length > 0 && <p className="mb-2 text-xs text-[#fbbf24]">They wait until “Think with a big brain on the internet” is on.</p>}
+        <ConnectedBrains data={data} />
       </Layer>
       {problem && <p role="alert" className="mt-2 text-xs text-[#fca5a5]">{problem}</p>}
     </section>
