@@ -77,6 +77,7 @@ describe('notification routes', () => {
       { notify: async (n) => { toasts.push(n); return { ok: true, method: 'balloon' }; } });
     server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     url = `http://127.0.0.1:${server.address().port}`;
+    await as(request(app).put('/api/settings/character')).send({ level: 'serious' }); // the way a notification travels is checked here, his jokes in character.test.js
   });
   afterAll(async () => {
     await new Promise((r) => server.close(r));

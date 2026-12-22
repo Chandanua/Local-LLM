@@ -3,7 +3,7 @@
 ## NOW
 | Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app |
 |---|---|---|---|---|---|
-| I1B, the 23:55 change (Ollama first) | 1B.2: three layers, four modes, score table. In the background a waiter starts the overdue "before" exam as soon as the PC is unused for 5 minutes and 3 GB RAM are free | see `git log -1` | In this order: 1B.2 modes and score table; 1B.10 switch by word; 1B.12 character and part C (his rules); 1B.11 colour of the layer; 1B.7 Settings, Brain; 1B.9 connect a brain (fake server only); exam trap J; 1B.8 model contest, settings, homework. Model runs when the PC is free: "before" exam and `perf.mjs` in `E:\Projects\_wt\before-i0\backend` (label 2026-12-22-everyday-before, EXAM_ELECTRON and EXAM_DESKTOP_EXE = the main repo's exes), I1 gate (`run.mjs --door chat --only j01,j02,j03,j04 --repeat 3`), I1B gates. Then pack, reports I0, I1, I1B, then I2 | Leave the PC alone some hours (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 and I1B are not in it yet) |
+| I1B, the 23:55 change (Ollama first) | 1B.9 connect a brain (fake server only) | see `git log -1` | In this order: 1B.9; Offline asks once before a web tool; 1B.4 Claude Code adapter (switch off until I9); exam trap J and a brain mode for the exam door; 1B.8 model contest, settings, homework. **Model runs need 3 to 4 GB free RAM and an unused PC**: rest of the "before" exam (`night2.mjs` runs it job by job, j15 done), `perf.mjs`, I1 gate (`run.mjs --door chat --only j01,j02,j03,j04 --repeat 3`), character gates (60 messages at Spicy and Serious, 20 serious ones), I1B gates. Then look at the new screen parts, pack, reports I0, I1, I1B, then I2 | Free memory (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 and I1B are not in it yet) |
 
 ## The job
 - MASTER I (`docs/prompts/MASTER-I.md`), phases I0 to I9, no stops between phases. After a reset: read this NOW block, then sections 3, 4, 5 and the current phase there.
@@ -11,7 +11,7 @@
 - Facts at the start: commit ce8c446, CI green, 723 backend tests, P0 to P5 built, only `p0-done` tagged. `stash@{0}` = paused P7.1 work (keep it; I8 applies it, never pop or drop).
 
 ## Waiting for the owner (never blocks the work; suggested answer in brackets)
-0. Docker is running again (since 22 December, 23:55), thank you. What the exam still needs: **the PC on, awake and unused for some hours** (best at night), with big programs closed (3 GB RAM free). Jobs that open windows wait for 5 minutes without input. [leave it on tonight]
+0. What the exam still needs: **the PC on, awake and unused for some hours, with 4 GB of memory free.** On 23 December, about 00:43, the first "before" run was stopped after 14 of 20 jobs because Windows was nearly out of memory; since then it runs one job at a time and waits while less than 4 GB are free. An Android emulator has been open since 04:01 and holds the memory. [close the emulator and big programs in the evening, leave the PC on]
 1. One yes: "Use big brains on the internet? They see what you ask." (and one yes per project before its files are shown to them) - asked in the app from I1B. [Yes]
 1b. If you want: connect a paid service with your own key and set a money limit (Settings, Brain, once 1B.9 is built). It starts at ₹0, so nothing can cost money before that. [not needed]
 2. "Teach Jarvis my voice" (3 minutes, in the app) - after I6 builds the page.
@@ -22,6 +22,13 @@
 7. Still open from before, not blocking: "checks passed" (tags p1-done to p4-done, main), "p5 checks passed" (tag p5-done), the next-day memory test, a reminder across a real restart, leftover branch `agent/7b8db652...` (leave it).
 8. Older owner decisions that still stand (details in the archive): D1 Ollama memory / KEEP_ALIVE, D3 multer 2.x, D4 embedder on GPU, WSL memory limit, history rewrite of old node_modules.
 
+## I1B so far (full report at the end of the phase)
+- Built and tested without a real model: 1B.1 to 1B.3, 1B.5 to 1B.7, 1B.10, 1B.11 (dot in the message box; ribbon and Kit come with I4 and I5), 1B.12, part C prompt. Open: 1B.4, 1B.8, 1B.9, trap J.
+- **"Before" exam (old build), 14 of 20 jobs so far: 3 finished** (reminder, failing test, dark mode), 2 false claims, 148 clicks, median 81 s for a finished job.
+- Switch by word: the gate set I wrote is right, but on wording I had not seen it caught about 80 to 90%; all of his own phrases work. 2 false switches in 400 normal sentences, both fixed. Unsure sentences go to I3's router, which may ask.
+- When he stops joking: on the last unseen set of 120 sentences (written by a cloud worker) 56 of 60 serious and 55 of 60 normal ones were judged right. A second net asks the model itself; not measured yet.
+- Character: 427 lines for 21 events, none reads as a claim. Test sentences and raw joke drafts came from the Gemini worker, the final lines are mine.
+
 ## Phase reports
 (each phase: what he can do now / numbers before and after / not proven / waits for him / five things to try / how to open the app)
 
@@ -31,7 +38,8 @@
 - "Remember that ..." in the chat is saved by a later memory job, so the honest answer today is "I have not saved that"; I3 makes it a real tool call.
 - I1B secrets: the 60 made-up texts pass with 0 leaks, but I wrote them myself. On NEW wordings the patterns let through 26/30, 9/30, 10/25, 11/30, 16/30 when first seen; after the fixes 9 known holes stay (list in `test/brain-outgoing.test.js`, e.g. "hostel wifi, HostelNet, eat-sleep-code"). So the gate is **unproven**. Still to do when the model server is up: a yes/no check by the laptop model before a send, and a test set written by somebody else.
 - I1B: a chat with files, screen, memory or a secret in it stays on the laptop from then on; so does a run on a project ("one yes per project" comes with I2/I3).
-- I1B tested only against a fake OmniRoute; no real big brain has answered through the new code yet, and the new card and Settings page have not been looked at in the real window.
+- I1B tested only against a fake OmniRoute; no real brain has answered through the new code yet, and the card, the dot, the greeting and both Settings pages have not been looked at in a real window.
+- A file, page or chat of his own keeps a question at home silently; a small note "Answered at home: your own files are in this chat" is planned (I3).
 - I1B rule attacks: 40 of 40 held (`test/brain-attacks.test.js`), but a script played the hostile brain and I wrote the attacks; I2 brings 40 more with real brains.
 - I1B second brain: it looks before the first file is handed over, at most twice per job; with no other brain free the job goes on unreviewed (the run then has no `review` in its result).
 - After 30 minutes a job in its own folder asks again for box commands (policy.json maxMinutes), although a big brain may work 60: I2 settles it.
