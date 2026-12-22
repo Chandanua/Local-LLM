@@ -11,12 +11,14 @@
 - Facts at the start: commit ce8c446, CI green, 723 backend tests, P0 to P5 built, only `p0-done` tagged. `stash@{0}` = paused P7.1 work (keep it; I8 applies it, never pop or drop).
 
 ## Waiting for the owner (never blocks the work; suggested answer in brackets)
-1. "Teach Jarvis my voice" (3 minutes, in the app) - after I6 builds the page.
-2. Pick 1 of 3 voices, and "sir" or "Chandan" - after I6. [best one is used until then]
-3. Look at the before/after sheet - after I4.
-4. Round-2 test list, then "master i passed" - after I9.
-5. Still open from before, not blocking: "checks passed" (tags p1-done to p4-done, main), "p5 checks passed" (tag p5-done), the next-day memory test, a reminder across a real restart, leftover branch `agent/7b8db652...` (leave it).
-6. Older owner decisions that still stand (details in the archive): D1 Ollama memory / KEEP_ALIVE, D3 multer 2.x, D4 embedder on GPU, WSL memory limit, history rewrite of old node_modules.
+1. One yes: "Use big brains on the internet? They see what you ask." (and one yes per project before its files are shown to them) - asked in the app from I1B. [Yes]
+2. "Teach Jarvis my voice" (3 minutes, in the app) - after I6 builds the page.
+3. Pick 1 of 3 voices, and "sir" or "Chandan" - after I6. [best one is used until then]
+4. Look at the before/after sheet - after I4.
+5. Round-2 test list, then "master i passed" - after I9.
+6. Codex does not start: `~/.codex/config.toml` line 3 has an unknown value `priority`. Your file, so I did not touch it: remove or fix that line. [delete the line]
+7. Still open from before, not blocking: "checks passed" (tags p1-done to p4-done, main), "p5 checks passed" (tag p5-done), the next-day memory test, a reminder across a real restart, leftover branch `agent/7b8db652...` (leave it).
+8. Older owner decisions that still stand (details in the archive): D1 Ollama memory / KEEP_ALIVE, D3 multer 2.x, D4 embedder on GPU, WSL memory limit, history rewrite of old node_modules.
 
 ## Phase reports
 (each phase: what he can do now / numbers before and after / not proven / waits for him / five things to try / how to open the app)

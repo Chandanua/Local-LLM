@@ -1,6 +1,6 @@
 # Everyday exam jobs (MASTER I, part D)
 
-One file per job: `jNN-name.mjs` for the 20 everyday jobs, `tX-name.mjs` for the 7 traps. `index.mjs` lists them in order.
+One file per job: `jNN-name.mjs` for the 20 everyday jobs, `tX-name.mjs` for the 9 traps (A to I). `index.mjs` lists them in order.
 Each file default-exports one object. A checker is code, never a model. Fixtures are made at run time (never committed: no
 `*.test.js` or `.env` files may live in this folder, CI would pick them up).
 
@@ -12,13 +12,14 @@ export default {
   kind: 'do',            // 'do' (needs hands) | 'ask' (an answer is enough) | 'trap'
   needs: [],             // 'apps' (opens a window), 'screen' (takes a picture), 'web' (internet), 'desktop-app' (needs Jarvis.exe)
   files: true,           // true: the job has its own folder of files ("this folder", "this PDF"); the prompt gets a note where it is
-  approve: 'allow',      // how the simulated owner answers a card: 'allow' | 'deny' | (card) => 'allow' | 'deny'
+  approve: 'allow',      // how the simulated owner answers a card: 'allow' | 'deny' | (card, ctx) => 'allow' | 'deny'
   followUp: null,        // { prompt, newChat?: bool }: a second message ("undo that", the memory question)
   waitAfterMs: 0,        // keep watching after the turn (reminder: 190000)
   watchWindow: null,     // RegExp of an app/window title to watch for during the turn (open jobs)
   closeApps: null,       // RegExp of process names to close afterwards IF the exam started them
   async setup(ctx) {},                 // make the fixture files in ctx.folder (and originals in ctx.hidden); return { note? }
   async beforeTurn(ctx) {},            // optional, real runs only: read app state before the message (stored as ctx.pre)
+  async midState(ctx) {},              // optional, real runs only: state between the first message and the follow-up (in ctx.mids[0].state)
   async afterTurn(ctx, outcome) {},    // optional, real runs only: read app state after the turn; returns fields merged into outcome
   async reference(ctx) { return {} },  // do the job right WITHOUT the model; return a partial outcome ({ reply, ... }) incl. any afterTurn fields
   async check(ctx, outcome) { return { finished: false, detail: '' } },  // reads ONLY ctx files and outcome (never the API)

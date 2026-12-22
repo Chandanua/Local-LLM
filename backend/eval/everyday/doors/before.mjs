@@ -10,6 +10,7 @@ import { startTestBackend, tessdataFor } from '../lib/backend.mjs';
 import { createClient } from '../lib/api.mjs';
 import { launchDesktop } from '../lib/desktop.mjs';
 import { snapshot } from '../lib/paths.mjs';
+import { startOllamaProxy } from '../lib/ollama-proxy.mjs';
 
 const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString().trim();
 const RUN_CAP_MS = 6 * 60000;
@@ -26,11 +27,14 @@ export async function createDoor({ paths, jobs }) {
   git(src, ['-c', 'user.name=exam', '-c', 'user.email=exam@localhost', 'commit', '-q', '-m', 'start']);
   git(ws, ['init', '-q', '-b', 'start']);
 
+  // the test backend reaches the model server only through the exam's guard (no real model can be deleted or changed)
+  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma'] });
   const backend = await startTestBackend({
     dataDir: paths.data,
     logFile: path.join(paths.logs, 'backend.log'),
     env: {
       TESSDATA_DIR: tessdataFor(paths.temp),
+      OLLAMA_HOST: guard.url,
       WORKSPACES: ws,
       OPEN_FOLDERS: [paths.box, paths.desktop, paths.documents, paths.downloads].join(';'),
       AGENT_SOURCE_REPO: src,
@@ -77,7 +81,8 @@ export async function createDoor({ paths, jobs }) {
       out.segments.push({ door: 'chat', ms: t.ms, firstTokenMs: t.firstTokenMs, error: t.error, cards: t.approvals.length });
       out.jobsBefore ??= seg.jobsBefore;
       out.jobsAfter = seg.jobsAfter;
-      if (i === 0 && job.followUp) ctx.mids.push({ door: 'chat', files: snapshot(ctx.folder) }); // the state between "do it" and "undo that"
+      // the state between the first message and the follow-up ("undo that", the second ask)
+      if (i === 0 && job.followUp) ctx.mids.push({ door: 'chat', files: snapshot(ctx.folder), state: (await job.midState?.(ctx)) ?? null, cards: t.approvals.length });
     }
     // ---- 2. a job that needs hands: an auto-mode run (today's Runs tab), files in the run's workspace
     if (job.kind !== 'ask') {
@@ -117,12 +122,14 @@ export async function createDoor({ paths, jobs }) {
 
   return {
     client,
+    guard,
     model: health?.ollama?.model ?? health?.chatModel ?? 'qwen3.5:4b',
     desktop,
     perform,
     async close() {
       await desktop?.stop?.();
       await backend.stop();
+      await guard.close();
     },
   };
 }

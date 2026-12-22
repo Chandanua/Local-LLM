@@ -1,7 +1,7 @@
 # Local-LLM: rules for Claude Code
 
 ## The current job (from 2026-12-22)
-- `docs/prompts/MASTER-I.md` is the whole job: phases I0 to I9, done in order, **no stop between phases and no waiting for "continue"**. It replaces every older "wait for continue" note and MASTER H.
+- `docs/prompts/MASTER-I.md` is the whole job: phases I0, I1, I1B, I2 to I9, done in order, **no stop between phases and no waiting for "continue"**. It replaces every older "wait for continue" note and MASTER H.
 - After any reset, compaction or new session: read the NOW block at the top of `docs/STATUS.md`, then MASTER I sections 3, 4, 5 and the current phase, then go on.
 - Where MASTER I and this file differ, MASTER I wins, except the safety rules below: nothing loosens those.
 - Stop and ask only for money or an account, a system or security setting, something destructive or impossible to undo, a tag or `main`, or a choice only the owner can make. Even then: write the question in STATUS with a suggested answer and go on with other items.
@@ -18,7 +18,8 @@
   - `backend/`: Express 4, ESM. Entry `backend/server.js` (37 lines) starts `backend/app.js` (~1,900 lines: routes); the logic lives in `backend/src/` (agent, sandbox, tools, permissions, chat, llm, memory, rag, briefing, voice, screen, jobs). SQLite with migrations in `backend/src/db/migrations/`.
   - `frontend/`: React 18 + Vite 4 + Tailwind 3 (MASTER I phase I4 moves it to current versions and the new look in `docs/design/jarvis-preview.html`).
   - `desktop/`: Electron app "Jarvis" (tray, quick-ask, screen capture). `npm run desktop:pack` in `desktop/` gives `desktop/dist/win-unpacked/Jarvis.exe`.
-- Chat model: qwen3.5:4b (send `think:false` for speed). The agent runs commands in the WSL distro `LocalLLM-Agent` (user `agent`, sees only `E:\AgentWS`).
+- Brains (MASTER I, 22 Dec 13:30 update): the big free models behind his own OmniRoute keys (`groq/`, `gemini/`, `openrouter/...:free` only) do the thinking from I1B on; qwen3.5:4b (send `think:false`) is the private/offline brain. Rules and checks are code, the same for every brain.
+- The agent runs commands in the WSL distro `LocalLLM-Agent` (user `agent`, sees only `E:\AgentWS`). Until commands run without network (`unshare -r -n`), the box can reach Ollama and OmniRoute: never let an exam or agent command near a real model; trap H uses the exam's model guard and `exam-*` copies only.
 - Voice: whisper.cpp base.en in `D:\whisper`, Kokoro in `D:\kokoro`.
 
 ## Machine facts (checked 2026-12-22)
