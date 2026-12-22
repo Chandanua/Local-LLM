@@ -84,6 +84,9 @@ const fakeClone = () => ({
   deliver: vi.fn(async (id) => ({ branch: `agent/${id}`, commit: 'c0ffee', stat: '' })),
 });
 
+// The box maps Windows folders; on the Linux CI the temp folder gets a drive letter for that mapping only.
+const winPath = (p) => (process.platform === 'win32' ? p : `C:${p.replaceAll('/', '\\')}`);
+
 // The run service wired like app.js: a folder inside agentWs maps to /home/agent/ws/... in the box; the box itself is fake.
 function service(name, script, extra = {}) {
   const store = openDb(path.join(base, name));
@@ -91,7 +94,7 @@ function service(name, script, extra = {}) {
   const phases = [];
   const clone = fakeClone();
   const box = vi.fn(async () => ({ exitCode: 0, status: 'ok', stdout: '', stderr: '', durationMs: 1 }));
-  const sandboxFor = vi.fn((ws) => createSandbox(ws, { distro: 'LocalLLM-Agent', user: 'agent', mounts: [{ windows: agentWs, linux: '/home/agent/ws' }], run: box }));
+  const sandboxFor = vi.fn((ws) => createSandbox(winPath(ws), { distro: 'LocalLLM-Agent', user: 'agent', mounts: [{ windows: winPath(agentWs), linux: '/home/agent/ws' }], run: box }));
   const cloneFor = vi.fn(() => clone);
   const runs = createRunService({
     store, registry, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => POLICY },

@@ -181,6 +181,8 @@ describe('the Start menu list', () => {
   it('is read with the fixed script, by powershell.exe with a minimal environment (no API token)', async () => {
     process.env.API_TOKEN_FOR_THIS_TEST = 'must-not-leak';
     process.env.API_TOKEN = process.env.API_TOKEN ?? 'must-not-leak-either';
+    const noRoot = process.env.SystemRoot === undefined; // the Linux CI
+    if (noRoot) process.env.SystemRoot = 'C:\\Windows';
     try {
       const w = fakeWindows();
       const apps = await w.starts.list();
@@ -196,6 +198,7 @@ describe('the Start menu list', () => {
       expect(apps[0]).toEqual({ name: 'WhatsApp', appId: idOf('WhatsApp') });
     } finally {
       delete process.env.API_TOKEN_FOR_THIS_TEST;
+      if (noRoot) delete process.env.SystemRoot;
       if (process.env.API_TOKEN === 'must-not-leak-either') delete process.env.API_TOKEN;
     }
   });
