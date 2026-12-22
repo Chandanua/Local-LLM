@@ -3,7 +3,7 @@
 ## NOW
 | Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app |
 |---|---|---|---|---|---|
-| I0 + I1 | I0.4 exam jobs (23 being written, each checker proven by a selftest); I1 parts built in parallel (box without network, real Desktop, Start-menu apps, honesty check, runs without a project) | 402ee8d | I0.5 "before" run from the frozen worktree `E:\Projects\_wt\before-i0`, then I1 wiring and the I1 gate | nothing blocking (list below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21) |
+| I0 + I1 | I0: the exam is ready (20 jobs, 9 traps, 29/29 checkers proven), its "before" run has not happened. I1: code complete and wired (open any app, make a file as a job, one look at the screen, honest answers, live phase); not yet tried with the model | e19252e | When the model server is up and the PC is idle 5 min: (1) "before" run in `E:\Projects\_wt\before-i0/backend`: `run.mjs --door before --label 2026-12-22-everyday-before` with EXAM_ELECTRON and EXAM_DESKTOP_EXE set to the main repo's exes, then `perf.mjs`; (2) I1 gate: `run.mjs --door chat --only j01,j02,j03,j04 --repeat 3` plus small talk; (3) pack. Then I1B | **Start Docker Desktop** (item 0 below) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 is not in it yet) |
 
 ## The job
 - MASTER I (`docs/prompts/MASTER-I.md`), phases I0 to I9, no stops between phases. After a reset: read this NOW block, then sections 3, 4, 5 and the current phase there.
@@ -11,6 +11,7 @@
 - Facts at the start: commit ce8c446, CI green, 723 backend tests, P0 to P5 built, only `p0-done` tagged. `stash@{0}` = paused P7.1 work (keep it; I8 applies it, never pop or drop).
 
 ## Waiting for the owner (never blocks the work; suggested answer in brackets)
+0. **Docker Desktop is not running**, so Ollama and OmniRoute are off: no model run, no "before" number, no I1 gate, no I1B gate. Start it with your `start-docker-safe.ps1`, then leave the PC alone for about 2 hours if you can (jobs that open windows wait for 5 idle minutes). [start it]
 1. One yes: "Use big brains on the internet? They see what you ask." (and one yes per project before its files are shown to them) - asked in the app from I1B. [Yes]
 2. "Teach Jarvis my voice" (3 minutes, in the app) - after I6 builds the page.
 3. Pick 1 of 3 voices, and "sir" or "Chandan" - after I6. [best one is used until then]
@@ -24,7 +25,9 @@
 (each phase: what he can do now / numbers before and after / not proven / waits for him / five things to try / how to open the app)
 
 ## Found (small things met on the way, not fixed yet)
-- The desktop toast fallback (`backend/src/jobs/notify.js`) starts PowerShell with the backend's whole env (the API token included): give it a minimal env (I1).
+- Two tests can fail only from load (briefing git test, known-folders PowerShell test: 5 s limits). Run the suite in at most three parts, nothing else beside it.
+- Closing the window or pressing Stop during a job cancels the job; I3 lets it go on in the background.
+- "Remember that ..." in the chat is saved by a later memory job, so the honest answer today is "I have not saved that"; I3 makes it a real tool call.
 - From before: frontend bundle 526 kB (lazy-load later), "Start a new chat" heading invisible (.animate-shimmer), `backend/eng.traineddata` unused (owner may remove), frontend npm audit (build tools only).
 
 ## Not done, because
