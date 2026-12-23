@@ -7,7 +7,7 @@ const BTN = 'rounded-lg border border-[#374151] px-3 py-1.5 text-xs hover:bg-[#1
 const NOT_HERE = 'You can change this in the Jarvis app. In a browser you can only look.';
 
 export async function stopEverything() {
-  window.dispatchEvent(new Event('jarvis:stop-everything')); // the voice stops at once
+  window.dispatchEvent(new window.Event('jarvis:stop-everything')); // the voice stops at once
   try { const res = await fetch('/api/stop-everything', { method: 'POST' }); return res.ok ? (await res.json()).control : null; } catch { return null; }
 }
 

@@ -92,6 +92,8 @@ describe('his one yes', () => {
     const up = await brain({ mode: 'smart' });
     expect(up).toMatchObject({ status: 409, body: { error: { code: 'CONTROL_SAYS_NO' } } });
     expect((await view()).mode).toBe('offline');
+    expect((await brain({ cloud: true })).body.error.code).toBe('CONTROL_SAYS_NO'); // after a No only his click in Control opens it again
+    app.locals.control.apply({ id: 'cloud', level: 2 });
     expect((await brain({ mode: 'free', cloud: true })).body.mode).toBe('free');
   });
   it('the switches take only what they know', async () => {

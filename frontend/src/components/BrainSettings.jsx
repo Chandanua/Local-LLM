@@ -33,9 +33,9 @@ export default function BrainSettings({ visible }) {
           ))}
         </div>
       </fieldset>
-      <label className="mt-3 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={data.cloud === true} onChange={(e) => saveBrain({ cloud: e.target.checked })} /> Think with a big brain on the internet
-      </label>
+      <p className="mt-3 text-sm">
+        {data.cloud === false ? 'Big brains on the internet are switched off.' : data.perJob ? 'He asks you for every job that needs a big brain on the internet.' : data.cloud === true ? 'Big brains on the internet may help.' : 'He asks you once, when a job first needs a big brain on the internet.'} You change this in Control.
+      </p>
       <p className="mt-1 text-xs text-[#9ca3af]">
         They see what you ask. Passwords and keys are hidden, your name is replaced, and everything with your files, your screen or your memory stays on this laptop.
       </p>

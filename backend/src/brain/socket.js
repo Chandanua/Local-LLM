@@ -37,7 +37,8 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   function pick(job, { tokens = 0, images = false, avoid = [], as = {} } = {}) {
     const s = { ...settings(), ...as };
     return pickBrains(job, {
-      mode: s.mode, cloud: s.cloud === true, off: new Set([...(s.off ?? []), ...avoid]), health: s.health ?? {}, ready, spare, brains: brains.filter(usable), tokens, images,
+      mode: s.mode, cloud: s.cloud === true || (job.yes === true && s.cloud !== false), // yes: his answer for this one job (Control on Ask)
+      off: new Set([...(s.off ?? []), ...avoid]), health: s.health ?? {}, ready, spare, brains: brains.filter(usable), tokens, images,
       first: s.first ?? null, paid: paid(job, { tokens, images }), can: (kind) => scores?.can(kind) ?? null, rate: (kind, id) => scores?.rate(kind, id) ?? null,
     });
   }
@@ -145,16 +146,25 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
     // for the agent loop: the same { model, chat } it always had, and strong/limits that follow whoever would think now.
     // isPrivate(messages): from the first private thing the job has seen, only the laptop thinks.
     // askHim({ signal }) -> true | false: his one yes, asked when the job is the first that needs a brain outside.
+    // mayShow(): may a brain outside see what this job works on (a project of his)? Until then only the laptop thinks. askShow({ signal }): the question, once.
     // onAsk: see think(), told only when it is somebody else than before. askMoney: see think().
-    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, onAsk, isPrivate = () => false, ref = null, chatId = null, askHim = null, askMoney = null } = {}) {
+    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, onAsk, isPrivate = () => false, ref = null, chatId = null, askHim = null, askMoney = null, mayShow = () => true, askShow = null } = {}) {
       const mineToo = { out, ref, chatId, askMoney, purse: createPurse(), carries: new Map() }; // one of each for the whole job
       let atWork = LOCAL;
       const asking = (b) => { if (b.id !== atWork) { atWork = b.id; onAsk?.(b); } };
       let locked = false;
       let last = null;
       let up = 0; // the highest layer that has already failed at this job
-      const mine = () => ({ ...job, doing: true, private: job.private || locked, up });
-      const outside = () => { const first = pick(mine())[0]; return first !== LOCAL && !isHere(first); };
+      let yes = job.yes === true;
+      const open = () => ({ ...job, yes, doing: true, private: job.private || locked, up });
+      const mine = () => { const j = open(); return { ...j, private: j.private || !mayShow() }; };
+      let askedShow = false;
+      const show = async (signal) => {
+        if (!mayShow() && !askedShow && askShow) { askedShow = true; await askShow({ signal }); }
+        return mayShow();
+      };
+      const goesOut = (j) => { const first = pick(j)[0]; return first !== LOCAL && !isHere(first); };
+      const outside = () => goesOut(mine());
       return {
         model: 'brain',
         get strong() { return outside(); },
@@ -164,21 +174,21 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
           locked ||= isPrivate(messages);
           if (locked || job.private || job.localOnly || settings().mode === 'offline') return false;
           const from = Math.max(up, layerOf(last ?? LOCAL));
-          const higher = (as) => { const first = pick({ ...mine(), up: from }, { as })[0]; return layerOf(first) > from; };
-          if (settings().cloud == null && higher({ cloud: true }) && !(await askHim?.({ signal }))) return false;
-          if (!higher()) return false;
+          const higher = (as) => { const first = pick({ ...open(), up: from }, { as })[0]; return layerOf(first) > from; };
+          if (settings().cloud == null && !yes && higher({ cloud: true })) { yes = (await askHim?.({ signal })) === true; if (!yes) return false; }
+          if (!higher() || !(await show(signal))) return false;
           up = from;
           return true;
         },
         // a second brain looks at the result -> { ok, problems, reply } or null (nobody else there, private, or no readable answer)
         async review({ goal, finish, files, evidence, messages, signal }) {
-          if (locked || isPrivate(messages) || !last || last === LOCAL) return null;
+          if (locked || isPrivate(messages) || !mayShow() || !last || last === LOCAL) return null;
           const content = reviewPrompt({ goal, summary: finish.summary, verification: finish.verification, files: filesText(files), evidence });
           const reply = await think({ messages: [{ role: 'user', content }], signal, job: { ...mine(), up: up || 1 }, avoid: [last], handOver: true, temperature: 0, trusted: true, onAsk: asking, ...mineToo });
           const verdict = reply.handOver ? null : readVerdict(reply.message.content);
           return verdict && { ...verdict, reply };
         },
-        async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: mine(), onAsk: asking, ...mineToo }); last = r.brain; onBrain?.(r); return r; },
+        async chat(args) { locked ||= isPrivate(args.messages); if (!mayShow() && goesOut(open())) await show(args.signal); const r = await think({ ...args, job: mine(), onAsk: asking, ...mineToo }); last = r.brain; onBrain?.(r); return r; },
         end() { for (const c of mineToo.carries.values()) c.end(); mineToo.carries.clear(); }, // the job is over
       };
     },

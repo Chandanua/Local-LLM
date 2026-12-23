@@ -16,6 +16,8 @@ import { loadConfig } from '../src/config/index.js';
 import { createKnownFolders } from '../src/sandbox/known-folders.js';
 import { startStubOllama } from './stubOllama.js';
 
+vi.setConfig({ testTimeout: 30000 }); // it starts real programs; on a busy PC that alone takes seconds
+
 const FAKE = fileURLToPath(new URL('./fakeClaude.mjs', import.meta.url));
 const AT = '\uFF20';
 let base; let fake; let folder; let store; let claude; let clock; let n = 0;

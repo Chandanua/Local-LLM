@@ -209,8 +209,27 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     const open = []; // { call, keys, later }: questions he has not answered yet
     const marks = createMarks({ wish: run.wish ?? run.goal, folder: run.jobFolder ? null : run.workspace || null });
     const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline, blockedDomains });
+    // "Show StayNet's files to the big brain?" -> true | false. No answer for a while: the laptop goes on alone; a later yes counts from then on.
+    const askShow = async () => {
+      const call = { name: 'show_project', args: { project: run.workspace } };
+      const d = gate.decide(call);
+      if (d.decision !== 'ask') return d.decision === 'allow';
+      const { question, ...card } = cardOf(d.asks);
+      const said = approvals.request({ runId: run.id, stepN: 0, toolCallId: 'project', tool: call.name, args: call.args, preview: run.workspace, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card }, { signal })
+        .then((answer) => {
+          const yes = ['allow', 'allow_run'].includes(answer.decision);
+          audit.record({ runId: run.id, stepN: 0, toolCallId: 'project', tool: call.name, mode: run.mode, ruleId: d.ruleId, args: call.args, decision: 'ask', resolution: yes ? 'allow' : answer.decision === 'timeout' ? 'timeout' : 'deny', resolvedBy: answer.resolvedBy, note: answer.note });
+          gate.answered(d.asks, yes);
+          return yes;
+        });
+      let timer;
+      const yes = await Promise.race([said, new Promise((resolve) => { timer = setTimeout(resolve, patienceMs, false); timer.unref?.(); })]);
+      clearTimeout(timer);
+      if (!signal?.aborted) setStatus(run.id, 'running');
+      return yes;
+    };
     const aloud = (call) => JSON.stringify([call.name, call.args]);
-    return async ({ step, toolCallId, call, rest = [] }) => {
+    const decide = async ({ step, toolCallId, call, rest = [] }) => {
       const ctx = { workspace: run.workspace };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
@@ -322,6 +341,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       write({ ruleId: 'keeps-changing', located: [] }, { decision: 'deny', resolvedBy: 'policy', note: 'it changed after every yes' });
       return refused('deny', { error: 'denied by policy', rule: 'keeps-changing', reason: 'what this would do kept changing after his yes', hint: HINT });
     };
+    return Object.assign(decide, { askShow });
   }
 
   function traceFor(run) {
@@ -526,9 +546,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           const known = practice ? { text: recipe } : run.jobFolder ? await Promise.resolve(recipeFor?.(run)).catch(() => null) : null; // 1B.8: how a job like this one was done before
           run.recipeId = known?.id ?? null;
           run.known = known?.learned === true; // the laptop brain did one alone
-          llm = llmFor(run, { tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
+          const gate = gateFor(run, controller.signal);
+          llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
-            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), park, lessons,
+            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons,
             sandbox, verify, recipe: known?.text ?? '',
           });
         } catch (err) {

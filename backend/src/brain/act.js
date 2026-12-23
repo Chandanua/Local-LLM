@@ -7,7 +7,7 @@ export const SERVICES = Object.freeze({ openai: 'ChatGPT', anthropic: 'Claude', 
 const FREE = { google: 'gemini-flash', groq: 'groq-120b', nemotron: 'nemotron', openrouter: 'nemotron' };
 const NEAREST = { ...FREE, openai: 'groq-120b' };
 
-export const REFUSED = 'Control keeps me offline. Switch on “Think with a big brain on the internet” in Settings, Brain first.';
+export const REFUSED = 'Control keeps me offline. Switch on “Think with a big brain on the internet” in Control first.';
 const LEVEL_SAYS = {
   serious: 'Serious mode. Only answers from now on.',
   mild: 'Mild it is. Friendly, with a small joke now and then.',

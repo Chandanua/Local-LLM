@@ -72,7 +72,7 @@ import { createRecipes, recipeText } from './src/homework/recipes.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
 import { createMoney } from './src/brain/money.js';
-import { asksAboutHim, privateParts, sawPrivate, showsMemory } from './src/brain/private.js';
+import { asksAboutHim, privateParts, sawPrivate, sawPrivateInProject, showsMemory } from './src/brain/private.js';
 import { resultsOf } from './src/brain/results.js';
 import { createScores, EXAM_SCORES } from './src/brain/scores.js';
 import { createServices } from './src/brain/services.js';
@@ -304,10 +304,22 @@ export function createApp(config, deps = {}) {
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
   const AGENT_MODEL = config.agentModel;
-  // MASTER I 1B: three layers of brains behind one socket, four modes (1B.2). brain_cloud is his one yes (null = never asked, and then nothing leaves
-  // the laptop); after a No every mode is Offline.
+  // MASTER I 1B: three layers of brains behind one socket, four modes (1B.2). The switch "Think with a big brain on the internet" in Control (I2) decides:
+  // Off = false, every mode is Offline. Free = his one yes (brain_cloud: true, or null = never asked, and then nothing leaves the laptop). Ask = always null:
+  // a question for every job, and a yes counts for that job only.
+  const cloudNow = () => { const level = control.level('cloud'); return level === 0 ? false : level === 1 || brainSetting('brain_cloud', null) !== true ? null : true; };
+  const perJob = () => control.level('cloud') === 1;
+  let bigYes = 0; // Ask: his yes on the card after an answer is for the very next "ask the big one for this"
+  const takeYes = () => { const ok = perJob() && Date.now() < bigYes; bigYes = 0; return ok; };
   const brainSetting = (key, fallback) => { try { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
-  const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: brainSetting('brain_cloud', null), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}), first: brainSetting('brain_first', null) });
+  // I2: Control. A saved setting that cannot be read must never look like "never set" (that would be Free): it is handed on as broken, and then everything is asked.
+  const control = deps.control ?? createControl({
+    get: () => { const r = db.get("SELECT value FROM app_settings WHERE key = 'control'"); if (!r) return undefined; try { return JSON.parse(r.value) ?? 'broken'; } catch { return 'broken'; } },
+    set: (value) => setSetting('control', value),
+  });
+  // his No from before there was a Control
+  if (brainSetting('brain_cloud', null) === false) { control.apply({ id: 'cloud', level: 0 }); setSetting('brain_cloud', null); }
+  const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: cloudNow(), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}), first: brainSetting('brain_first', null) });
   // 1B.12: his character. Code says its plain sentence through say(), which may put one line behind it.
   const character = createCharacter({ read: brainSetting, write: (key, value) => setSetting(key, value) });
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
@@ -335,13 +347,8 @@ export function createApp(config, deps = {}) {
     log: (m) => console.log(m),
   });
   // he was never asked, and this job would go to a brain outside: time for the one card
-  const wouldAsk = (job) => brainSettings().cloud === null && brain.pick(job, { as: { cloud: true } })[0] !== LOCAL;
+  const wouldAsk = (job) => brainSettings().cloud === null && job.yes !== true && brain.pick(job, { as: { cloud: true } })[0] !== LOCAL;
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
-  // I2: Control. A saved setting that cannot be read must never look like "never set" (that would be Free): it is handed on as broken, and then everything is asked.
-  const control = deps.control ?? createControl({
-    get: () => { const r = db.get("SELECT value FROM app_settings WHERE key = 'control'"); if (!r) return undefined; try { return JSON.parse(r.value) ?? 'broken'; } catch { return 'broken'; } },
-    set: (value) => setSetting('control', value),
-  });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
   // The sites the agent never visits (banking, payment): BLOCKED_DOMAINS in .env plus the ones you add in Settings. One live list: the policy, the
@@ -409,13 +416,14 @@ export function createApp(config, deps = {}) {
     jobsRoot: JOBS_ROOT,
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
-    // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project
-    llmFor: (run, { tell, phase }) => (run?.jobFolder === true ? brain.forJob({
-      job: { kind: run.kind ?? 'code', known: run.known === true, ...run.marks }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
+    // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project (2.2)
+    llmFor: (run, { tell, phase, askShow }) => (run?.practice ? laptopBrain : brain.forJob({
+      job: { kind: run.kind ?? 'code', known: run.known === true, ...run.marks }, isPrivate: run.jobFolder ? sawPrivate : sawPrivateInProject, ref: run.id,
+      ...(run.jobFolder ? {} : { mayShow: () => control.shown(run.workspace), askShow: async (o) => { phase('Waiting for your Yes or No'); return askShow(o); } }), chatId: run.chatId ?? null,
       onAsk: (b) => tell('brain', b),
       askHim: ({ signal }) => { tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
       askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell }); },
-    }) : laptopBrain),
+    })),
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
@@ -1100,7 +1108,7 @@ export function createApp(config, deps = {}) {
     recipes: recipes.list().map(({ id, wish, kind, madeBy, status, tries, note, used, createdAt, learnedAt }) => ({ id, wish: wish.slice(0, 200), kind, madeBy, status, tries, note, used, createdAt, learnedAt })),
   });
   const brainView = () => ({
-    mode: modeInForce(), modes: BRAIN_MODES, cloud: brainSettings().cloud, ready: Boolean(omniKey()), laptop: AGENT_MODEL,
+    mode: modeInForce(), modes: BRAIN_MODES, cloud: brainSettings().cloud, perJob: perJob(), ready: Boolean(omniKey()), laptop: AGENT_MODEL,
     brains: brain.status().map((b) => ({ ...b, health: brainSettings().health[b.id] ?? null })), today: ledger.today(), home: homeShare(db), scores: scores.table(),
     first: brainSettings().first, layer3: services.view(), homework: homeworkView(),
   });
@@ -1117,10 +1125,13 @@ export function createApp(config, deps = {}) {
     if (first !== undefined && first !== null && ![...BRAINS, ...services.list()].some((b) => b.id === first)) return sendError(res, 400, 'BAD_REQUEST', 'first must be a brain or a service you connected');
     if (limit !== undefined && !(Number.isFinite(limit) && limit >= 0 && limit <= 100000)) return sendError(res, 400, 'BAD_REQUEST', 'The money limit is a number of rupees between 0 and 100000');
     if (rate !== undefined && !(Number.isFinite(rate) && rate >= 10 && rate <= 1000)) return sendError(res, 400, 'BAD_REQUEST', 'Rupees for a dollar: a number between 10 and 1000');
+    if (cloud === true && cloudNow() === false) return sendError(res, 409, 'CONTROL_SAYS_NO', 'Big brains on the internet are switched off in Control. Only you can switch them on, there.');
     // Offline always works. Going up works only as far as he allowed big brains at all.
-    if (mode !== undefined && mode !== 'offline' && (cloud ?? brainSettings().cloud) === false) return sendError(res, 409, 'CONTROL_SAYS_NO', 'Big brains on the internet are switched off. Switch them on first.');
+    if (mode !== undefined && mode !== 'offline' && (cloud ?? brainSettings().cloud) === false) return sendError(res, 409, 'CONTROL_SAYS_NO', 'Big brains on the internet are switched off in Control. Switch them on there first.');
     if (mode !== undefined) setSetting('brain_mode', mode);
-    if (cloud !== undefined) { setSetting('brain_cloud', cloud); cloudAsk.answered(cloud); }
+    if (cloud === false && !perJob()) control.apply({ id: 'cloud', level: 0 }); // his No on the card: from now on only his click in Control opens it again
+    if (cloud === true && !perJob()) setSetting('brain_cloud', true);
+    if (cloud !== undefined && !cloudAsk.answered(cloud)) bigYes = cloud && perJob() ? Date.now() + 120000 : 0;
     if (off !== undefined) setSetting('brain_off', [...new Set(off)]);
     if (first !== undefined) setSetting('brain_first', first);
     if (limit !== undefined) money.setLimit(limit);
@@ -1215,6 +1226,7 @@ export function createApp(config, deps = {}) {
   app.post('/api/desktop/control', (req, res) => {
     if (!changeCode.check(req.body ?? {})) return sendError(res, 403, 'NOT_A_CLICK', 'Only your own click in the Jarvis app changes this');
     const out = control.apply(req.body.change);
+    if (out.ok && req.body.change.id === 'cloud' && req.body.change.level === 2 && !req.body.change.folder) setSetting('brain_cloud', true); // that click is his yes
     return out.ok ? res.json(controlView()) : sendError(res, 400, 'BAD_REQUEST', out.reason);
   });
   app.get('/api/control', (req, res) => res.set('Cache-Control', 'no-store').json(controlView()));
@@ -1703,7 +1715,9 @@ export function createApp(config, deps = {}) {
         mode: modeInForce(), cloud: brainSettings().cloud, ready: Boolean(omniKey()), services: services.list().filter((s) => s.on),
         last: before.findLast((m) => m.role === 'assistant' && m.meta?.brain)?.meta.brain ?? null, first: [...BRAINS, ...services.list()].find((b) => b.id === first)?.name ?? null,
       };
-      let out = order.once ? actOnce(order.once, state) : act(order, state);
+      const yes = Boolean(order.once) && !order.once.local && takeYes();
+      let out = order.once ? actOnce(order.once, yes ? { ...state, cloud: true } : state) : act(order, state);
+      if (yes && out.marks) out.marks = { ...out.marks, yes: true };
       if (out.marks) {
         const question = order.rest ? { text: order.rest, private: false } : questionBefore(before);
         if (!question) out = { text: 'Which question? Write it behind the colon: “Ask the big one: why is the sky blue?”', event: null };
@@ -1892,7 +1906,7 @@ export function createApp(config, deps = {}) {
       model: CHAT_MODEL,
       sources,
       memoryUsed: memoryBlock.used,
-      ...(wouldAsk(job) ? { askBrain: true } : {}), // the one card, the first time a bigger brain is needed
+      ...(!perJob() && wouldAsk(job) ? { askBrain: true } : {}), // the one card, the first time a bigger brain is needed
     };
     if (turn) meta.chat = turn.chat;
     sse.send('meta', meta);
@@ -2008,6 +2022,7 @@ export function createApp(config, deps = {}) {
         if (!(outsideFirst && await askOutside())) {
           try { await askLaptop(); } catch (err) { if (!(await goUp())) throw err; }
           if (!bigBrain && isThin(reply) && !(await goUp()) && wouldAsk({ ...job, up: 1 })) askBrainNow = true;
+          if (!bigBrain && perJob() && wouldAsk(job)) askBrainNow = true; // Control on Ask: the question comes with the answer from home
         }
 
         const promptChars = messagesForOllama.reduce((sum, m) => sum + m.content.length, 0);

@@ -153,7 +153,7 @@ export function createClaudeCode({ read, write, folder, find = findProgram, extr
   async function start({ model, system, tools, doing, shape }) {
     const program = find();
     if (!program) throw new BrainError('DOWN', 'Claude Code is not installed here');
-    if (!sessions.size) for (const old of fs.existsSync(folder) ? fs.readdirSync(folder) : []) if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(old)) fs.rmSync(path.join(folder, old), { recursive: true, force: true }); // left by a crash
+    if (!sessions.size) for (const old of fs.existsSync(folder) ? fs.readdirSync(folder) : []) if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(old)) { try { fs.rmSync(path.join(folder, old), { recursive: true, force: true }); } catch { /* still in use: the next start takes it */ } } // left by a crash
     const id = randomUUID(); const pass = randomBytes(32).toString('hex'); const dir = path.join(folder, id);
     fs.mkdirSync(path.join(dir, 'empty'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'system.txt'), noAt(system));

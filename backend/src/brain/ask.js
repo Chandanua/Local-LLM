@@ -15,7 +15,8 @@ export function createCloudAsk({ timeoutMs = 10 * 60000 } = {}) {
       signal?.addEventListener('abort', stop, { once: true });
       waiting.add(done);
     }),
-    answered: (value) => { for (const done of [...waiting]) done(value); },
+    // -> did a job wait for it
+    answered: (value) => { const jobs = [...waiting]; for (const done of jobs) done(value); return jobs.length > 0; },
   };
 }
 
