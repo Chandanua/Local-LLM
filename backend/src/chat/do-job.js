@@ -7,6 +7,7 @@ import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
 import { wantsFile } from '../honesty/done-means.js';
 import { proofsOfRun } from '../honesty/proofs.js';
+import { ASK, TELL_ME } from '../tools/ask.js';
 import { allowLine, triedAndHelp } from '../honesty/tried.js';
 import { saveNewFile } from '../tools/deliver.js';
 
@@ -25,6 +26,7 @@ How to work here:
 - You are in a new, empty folder of your own. Commands run in a box without internet; python is ready. add_package adds a package, download fetches a file from the web.
 - His own files: look_in_folder lists any folder of his PC, work_on gets a copy of a folder or file into your work folder.
 - Make a new file only when he asked for one. Then save it with save_to, place "desktop".
+- Decide for yourself wherever there is a sensible choice, and say in the summary what you chose. Only if a wrong guess would waste real work: ask_him, one yes or no question with your best guess in it.
 - If your tools cannot do it, do not pretend and do not write instructions as if it were done: call finish with status "blocked" and say in one sentence what is missing.
 - When it is done, call finish. The summary is your answer to him: one to three short sentences with the result itself.`;
 const fileGoal = (message, place) => `${message.trim()}
@@ -33,6 +35,7 @@ How to work here:
 - You are in a new, empty folder. Write the files with write_file and test them with run_shell. Commands have no internet: add_package adds a missing package, download fetches a file. Python is ready with qrcode, pillow, openpyxl, python-docx, python-pptx, pypdf, reportlab, matplotlib and pandas.
 - A program must run on its own: it takes its input as arguments, and asks with input() when started without them. It writes its output next to itself.
 - If you need a file of his, look_in_folder finds it and work_on gets a copy.
+- Decide names, colours and small things yourself. Only if a wrong guess would waste real work: ask_him, one yes or no question with your best guess in it.
 - Test it once for real (run it, see that the output file is there). Fix what fails. Do not write separate test files.
 - When it works, save each finished file with save_to, place "${place}". Do not save test output.
 - Then call finish with a summary of one or two short sentences for the owner: what it is and how to use it.`;
@@ -116,6 +119,7 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
     // its own words are enough only when they name every file and where it is
     return saved.every((s) => summary.includes(s.name) && summary.toLowerCase().includes(PLACE_NAMES[s.place].toLowerCase())) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${summary}`;
   }
+  if (status !== 'cancelled' && steps.some((s) => s.tool === ASK && s.kind === 'tool' && /"tell_me":true/.test(s.result_json ?? ''))) return `${line ? `${line} ` : ''}${TELL_ME}`; // two Noes (3.9)
   if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
   if (final.openPoints?.length) { // code found it unfinished: its own words do not count
     if (open) return 'I did not do that. None of my tools did it or found anything, so nothing has changed.';

@@ -52,8 +52,8 @@ function kindIn(wish) {
 }
 
 // Tools that only look, or work in the job's own folder: they can find something out, but they change nothing for him. A tool that is not in this list does something.
-const ONLY_LOOKS = /^(?:todo|list_\w+|look_\w+|work_on|read_\w+|grep|search_\w+|memory_search|clipboard_read|screenshot|show_\w+|run_shell|write_file|apply_patch|add_package|browser_(?:navigate|snapshot|take_screenshot|tabs|wait_for|close|console_messages|network_requests|resize|hover))$/;
-const OWN_NOTES = /^(?:todo|write_file|apply_patch)$/;
+const ONLY_LOOKS = /^(?:todo|ask_him|list_\w+|look_\w+|work_on|read_\w+|grep|search_\w+|web_search|memory_search|clipboard_read|screenshot|show_\w+|run_shell|write_file|apply_patch|add_package|browser_(?:navigate|snapshot|take_screenshot|tabs|wait_for|close|console_messages|network_requests|resize|hover))$/;
+const OWN_NOTES = /^(?:todo|ask_him|write_file|apply_patch)$/;
 // He wants something to be different afterwards ("lock the door", "pay Kiran"), not only to know something.
 const CHANGES = /^(?!(?:add|change|set|move) \d)(?:pay|buy|order|book|reserve|turn|switch|lock|unlock|print|install|uninstall|update|upgrade|push|pull|commit|send|mail|e-?mail|text|message|whatsapp|post|tweet|upload|share|call|ring|phone|delete|remove|empty|erase|rename|move|copy|close|quit|kill|set|change|add|put|play|pause|record|connect|disconnect|enable|disable|mute|unmute|shut|restart|reboot|download|merge|submit|cancel|subscribe|unsubscribe|follow|transfer|clean|tidy|organi[sz]e|sort|open|start|launch|increase|decrease|raise|lower|dim|save|backup|back up|sync|format|hide|minimi[sz]e|maximi[sz]e)\b/i; // ("add 5 and 7" is a sum)
 

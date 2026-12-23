@@ -69,6 +69,8 @@ export function toolPhase(name, args) {
     case 'work_on': return `Copying ${short(baseName(a.path)) || 'your files'} to work on`;
     case 'change_file': return `Bringing the changes back to ${short(baseName(a.path)) || 'your folder'}`;
     case 'offer_branch': return 'Putting the changes on a branch';
+    case 'web_search': return 'Looking it up';
+    case 'ask_him': return 'Asking you';
     case 'add_package': return `Adding ${short([a.names ?? []].flat().join(', ')) || 'a package'}`;
     case 'download': { let what = ''; try { what = decodeURIComponent(baseName(new URL(a.url).pathname)); } catch { /* no name in it */ } return `Downloading ${short(what) || 'a file'}`; }
     case 'use_app': return `Using ${short(String(a.app ?? '')) || 'an app'}`;
@@ -288,6 +290,7 @@ export async function runAgent(run, deps) {
         const started = Date.now();
         outcome = await registry.call(call.name, call.args, { workspace: run.workspace, places: run.places, signal, sandbox: deps.sandbox, runId: run.id, chatId: run.chatId ?? null, wish: run.wish ?? run.goal, facts: gate.facts });
         gate.executed?.(outcome, Date.now() - started);
+        if (outcome.result?.tell_me) refusedByRule = true; // 3.9: two Noes from him, nobody bigger is to guess again
         pictures.push(...takeImages(outcome.result));
         if (outcome.ok && !outcome.result?.error) {
           if (!outcome.result?.exitCode) did.push(outcome.result?.wouldMove === undefined ? call.name : 'look_in_folder' /* tidy_folder only showed its plan */);
@@ -556,10 +559,10 @@ export async function runAgent(run, deps) {
       const quiet = watch.step();
       const spent = watch.spent() ?? (quiet === 'stuck' && !open.length ? 'it went round in circles and nothing new came' : null);
       if (spent) {
-        if (deps.lookUp && !lookedUp && watch.lastError) {
+        if (deps.lookUp && !lookedUp && watch.shellError) {
           lookedUp = true;
           trace.phase?.('Looking up the error');
-          const found = await deps.lookUp(watch.lastError).catch(() => null);
+          const found = await deps.lookUp(watch.shellError).catch(() => null);
           if (signal?.aborted) return end('cancelled');
           if (found) {
             watch.helped();

@@ -21,6 +21,8 @@ export function createLiveJobs({ runs, onAway }) {
     stop(chatId) { const list = of(chatId); for (const j of list) { j.stopped = true; if (j.runId) runs.cancel(j.runId); } return list.length; },
     // his words for the newest job of this chat that can still hear them -> true when it will read them
     note: (chatId, text) => of(chatId).reverse().some((j) => j.runId && runs.note(j.runId, text)),
+    // his words as the answer to a question that a job of this chat is asking (3.9)
+    answer: (chatId, text) => of(chatId).reverse().some((j) => j.runId && runs.answerInWords(j.runId, text)),
     idle: () => Promise.allSettled([...live].map((j) => j.done)),
   };
 }

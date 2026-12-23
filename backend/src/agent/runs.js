@@ -15,6 +15,8 @@ import { createSlot } from '../lib/slot.js';
 import { doneMeans, openPoints, wantsChange, wantsFile } from '../honesty/done-means.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
+import { ASK, createQuestions, readAnswer } from '../tools/ask.js';
+import { errorQuery } from '../tools/web-search.js';
 import { cardOf, createGate } from '../permissions/gate.js';
 import { createMarks } from '../permissions/marks.js';
 import { createApprovals } from '../permissions/approvals.js';
@@ -240,8 +242,34 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       if (!signal?.aborted) setStatus(run.id, 'running');
       return yes;
     };
+    // 3.9: his one question about the job, answered with yes or no, or in his own words in the chat
+    const questions = createQuestions(); const given = new Map(); let cards = 0;
+    const askOnce = async ({ step, toolCallId, call, wait }) => {
+      const text = String(call.args?.question ?? '');
+      const go = (answer) => ({ allowed: true, decision: 'asked', facts: { answer } });
+      if (given.has(text)) return go(given.get(text));
+      const q = questions.look(text, { cards, practice: Boolean(run.practice) });
+      if (q.known) return go(q.known);
+      if (q.problem) return { allowed: false, decision: 'not asked', result: { error: 'he was not asked', hint: q.problem } };
+      const asked = Date.now(); cards += 1;
+      const said = approvals.request({ runId: run.id, stepN: step, toolCallId, tool: ASK, args: call.args, preview: null, ruleId: 'question', timeoutSec: policy.get().approvalTimeoutSec, once: true, question: q.question, card: { details: 'A question about this job. A yes here allows nothing else.' } }, { signal }).then((a) => {
+        const how = ['allow', 'allow_run'].includes(a.decision) ? 'yes' : a.decision === 'timeout' ? 'none' : 'no';
+        audit.record({ runId: run.id, stepN: step, toolCallId, tool: ASK, mode: run.mode, ruleId: 'question', args: call.args, decision: 'ask', resolution: how === 'yes' ? 'allow' : how === 'none' ? 'timeout' : 'deny', resolvedBy: a.resolvedBy, note: 'a question about the job, no permission' });
+        given.set(text, questions.answered(q.question, how, how === 'no' ? a.note ?? '' : ''));
+        return null;
+      });
+      let timer;
+      const early = await Promise.race([said.then(() => true), new Promise((resolve) => { timer = setTimeout(resolve, patienceMs, false); timer.unref?.(); })]);
+      clearTimeout(timer);
+      if (!early && wait) await said;
+      run.startedAt += Date.now() - asked;
+      if (early || wait) return go(given.get(text));
+      setStatus(run.id, 'running');
+      return { allowed: false, decision: 'waiting', result: { status: 'waiting for his answer', hint: WAITING_HINT }, later: said };
+    };
     const aloud = (call) => JSON.stringify([call.name, call.args]);
     const decide = async ({ step, toolCallId, call, rest = [], wait = single }) => {
+      if (call.name === ASK) return askOnce({ step, toolCallId, call, wait });
       const ctx = { workspace: run.workspace };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
@@ -331,7 +359,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           gate.answered(asks, answer.decision !== 'deny');
           return null;
         };
-        const asked = Date.now();
+        const asked = Date.now(); cards += 1;
         const later = approvals.request({
           runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card,
         }, { signal }).then(settled);
@@ -640,6 +668,15 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
+            // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
+            ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {
+              const query = errorQuery(error); const call = { name: 'web_search', args: { query } };
+              if (!query || (await gate.afterwards(call)) !== 'allow') return null;
+              const r = await registry.call(call.name, call.args, { workspace: run.workspace, signal: controller.signal, runId: id });
+              const list = r.ok && !r.result?.error ? r.result.results ?? [] : [];
+              insertStep(id, 0, { kind: 'tool', tool: call.name, args: call.args, decision: 'allow', result: { toolCallId: 'lookup', ok: list.length > 0, summary: `${list.length} found`, result: { query, results: list } } });
+              return list.length ? list.map((x) => `- ${x.title} (${x.link})\n${x.text}`).join('\n').slice(0, 2500) : null;
+            } } : {}),
             ...(run.jobFolder && run.wish ? {
               doneMeans: points.map((p) => p.text),
               openPoints: async ({ did }) => {
@@ -811,6 +848,14 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
 
     // MASTER I 3.1: his own words to a job that runs; it reads them before its next step, and does not finish before. -> false when it can no longer hear
     note(id, text) { const list = notes.get(id); if (!list || controllers.get(id)?.signal.aborted) return false; list.push(String(text).slice(0, 2000)); return true; },
+
+    // 3.9: a question of this job waits, and he types instead of tapping: "yes", "no", or how he wants it -> true when it was the answer
+    answerInWords(id, text) {
+      const open = approvals.listPending().find((p) => p.runId === id && p.tool === ASK);
+      if (!open) return false;
+      const a = readAnswer(text);
+      return approvals.answer(id, open.approvalId, a.yes ? 'allow' : 'deny', a.words).ok;
+    },
 
     // I2, "Stop everything": every job, single call and practice, now. -> how many
     stopAll() {

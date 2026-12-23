@@ -98,9 +98,9 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
   const seen = new Set(); // what the tools have answered so far
   let changed = 0; // goes up with everything that could make a failed call work now
   let quiet = 0; let fresh = false; let told = 0;
-  let last = '';
+  let last = ''; let shell = '';
   return {
-    get lastError() { return last; },
+    get shellError() { return shell; }, // the last error of a command: other errors are our own words, the web knows nothing about them
     // before a call: the same one failed and nothing has changed since -> what the model gets instead of running it again
     again(call) {
       const b = broken.get(keyOf(call));
@@ -118,6 +118,7 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
       if (!bad) { tries.delete(thing); return null; }
       const { kind, hint } = kindOf(outcome.result);
       last = errorLine(outcome.result);
+      if (call.name === 'run_shell') shell = last;
       broken.set(keyOf(call), { at: changed, error: last, hint });
       const t = tries.get(thing) ?? { n: 0, since: now() };
       t.n += 1;

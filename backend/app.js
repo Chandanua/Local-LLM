@@ -26,6 +26,8 @@ import { createUndo } from './src/files/undo.js';
 import { wantsChange, wantsFile } from './src/honesty/done-means.js';
 import { createFolders } from './src/tools/folders.js';
 import { createDownloadTool } from './src/tools/download.js';
+import { askHim } from './src/tools/ask.js';
+import { createLookup, createWebSearchTool, lookupReply } from './src/tools/web-search.js';
 import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
@@ -119,7 +121,7 @@ import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createDoJob } from './src/chat/do-job.js';
 import { createLiveJobs } from './src/chat/live-jobs.js';
-import { isNote } from './src/chat/note.js';
+import { isAnswer, isNote } from './src/chat/note.js';
 import { asksBack, honestReply, mergeProofs } from './src/honesty/reply.js';
 import { proofsOfRun } from './src/honesty/proofs.js';
 import { rewriteOnce } from './src/honesty/rewrite.js';
@@ -411,7 +413,17 @@ export function createApp(config, deps = {}) {
   const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
   const apps = createAppTools({ lock: lockPath, port: PORT, ...(deps.hands ? { hands: deps.hands } : config.hostActions ? {} : { platform: 'none' }) }); // use an open app like a person
   const skills = createSkills({ dir: fileURLToPath(new URL('./skills', import.meta.url)), own: path.join(DATA_DIR, 'skills'), state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, log: (m) => console.warn(m) }); // MASTER I 3.7
-  const registry = createRegistry([...folders.tools, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), ...apps.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
+  const homeTown = () => {
+    for (const f of db.all("SELECT predicate, object, quote FROM facts WHERE status = 'confirmed' ORDER BY created_at DESC LIMIT 500")) {
+      const m = /\b(?:live|lives|living|stay|stays|staying) in ([A-Z]\p{L}+(?: [A-Z]\p{L}+)?)/u.exec(`${f.object} | ${f.quote ?? ''}`);
+      if (m) return m[1];
+      if (/^(?:lives?_in|home_?town|city|town|home_city)$/.test(f.predicate) && /^\p{L}[\p{L} ]{1,30}$/u.test(f.object)) return f.object;
+    }
+    return null;
+  };
+  const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
+  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
@@ -504,6 +516,20 @@ export function createApp(config, deps = {}) {
     const r = await runs.runTool({ goal: `Open ${app1.name}`, name: 'open_app', args: { name: app1.name }, chatId, signal, asked: true, onEvent });
     return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
   };
+  // MASTER I 3.10: "weather in Mysuru?", "latest version of ffmpeg?", "euro rate", "news about ISRO": looked up by code, with the link, without waiting for a model
+  const factAnswer = async (question, { chatId, signal, onEvent, phase = () => {} }) => {
+    phase('Looking it up');
+    const r = await runs.runTool({ goal: question, name: 'web_search', args: { query: question }, chatId, signal, asked: true, onEvent });
+    const f = lookup.fact(question); const fact = { kind: f.kind, ...(f.kind === 'weather' ? { place: f.place ?? lookup.home() } : {}) };
+    const why = r.result?.error;
+    const reply = r.ok ? lookupReply(r.result)
+      : r.result?.rule === 'switched-off' ? `I may not look that up: ${r.result.reason}.`
+        : /offline/i.test(`${r.result?.note ?? ''}`) ? 'I am offline by your choice, so I did not look it up.'
+          : r.decision !== 'allow' && !why?.code ? 'Then I do not look it up.'
+            : ['NOT_FOUND', 'NO_PLACE'].includes(why?.code) ? why.message
+              : 'I could not look that up: the page with the answer did not reply. Is the internet on?';
+    return { reply, runId: r.runId, meta: { fact } };
+  };
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
   const placesFor = async (text, chosen = null) => {
@@ -572,7 +598,7 @@ export function createApp(config, deps = {}) {
       chatId: id, messageId: turn.messageId, text, planned: true,
       run: async ({ onEvent, started }) => {
         const pass = (name, data) => { if (name === 'parked') parked?.(data.parked); onEvent(name, data); };
-        const r = await (app1 ? openWish(app1, { chatId: id, signal, onEvent: pass }) : jobWish(text, { chatId: id, signal, onEvent: pass, onStart: started })).catch((err) => { failure = err; throw err; });
+        const r = await (app1 ? openWish(app1, { chatId: id, signal, onEvent: pass }) : lookup.fact(text) ? factAnswer(text, { chatId: id, signal, onEvent: pass }) : jobWish(text, { chatId: id, signal, onEvent: pass, onStart: started })).catch((err) => { failure = err; throw err; });
         chatStore.addReply(id, turn.messageId, r.reply, { prompt_version: PROMPT_VERSION, planned: true, ...r.meta });
         return r;
       },
@@ -1994,10 +2020,21 @@ export function createApp(config, deps = {}) {
       }
     }
 
+    if (turn && !again && !attached.length && isAnswer(asked) && liveJobs.answer(chatId, asked)) {
+      await answerByCode('jarvis', async () => ({ reply: 'Okay.' }));
+      return undefined;
+    }
+
     // While a job of this chat runs: "make it blue" is for that job. ("stop", questions and new wishes go through the door below.)
     if (turn && !again && !attached.length && isNote(asked) && liveJobs.note(chatId, asked)) {
       await answerByCode('jarvis', async () => ({ reply: 'Okay, I tell the job.' }));
       return undefined;
+    }
+
+    if (turn && !again && !attached.length && chatWorkspace === null && !marks.localOnly) {
+      const before = (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant')?.meta?.fact;
+      const question = lookup.fact(asked) ? asked : lookup.followUp(asked, before);
+      if (question) { await answerByCode('lookup', ({ phase, onEvent }) => factAnswer(question, { chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
     }
 
     // MASTER I 3.1, one door: clear cases by fixed rules, the rest by the laptop model with a forced answer. A question about the one before it is no new wish.

@@ -70,7 +70,7 @@ const TOOLS = Object.freeze({
   write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
   tidy_folder: (args, _run, facts) => (args?.try === true ? (facts?.chosen ? null : 'pc') : facts?.chosen ? 'edit' : 'any'),
   look_in_folder: (_a, _run, facts) => (facts?.chosen ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen ? null : 'pc'),
-  run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg',
+  run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg', ask_him: null /* a question about the job; a yes there allows nothing */,
   to_pdf: null, run_in_project: 'cmd',
   open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); return big ? [big, 'hand'] : 'hand'; },
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',

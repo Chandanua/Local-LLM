@@ -8,7 +8,7 @@ import { ACTS_WHEN_OPENED, isBig } from './switches.js';
 export const MAX_WORDS = 12;
 export const countWords = (text) => String(text).trim().split(/\s+/).filter(Boolean).length;
 // one line, no markup, no signs that turn the writing round
-const clean = (value) => String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').replace(/[`*<>[\]{}|]/g, '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
+export const clean = (value) => String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').replace(/[`*<>[\]{}|]/g, '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
 const cut = (value, words, chars) => {
   const all = clean(value).split(' ');
   let text = all.slice(0, words).join(' ');

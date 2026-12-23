@@ -10,6 +10,13 @@ const PART = /\b(?:the|a|an|my|more|less|fewer|bigger|smaller|only) ?(?:title|he
 const BARE = /^(?:not|without|with|in|only|less|more|bigger|smaller|shorter|longer|another|the .{2,40} (?:should|must|needs?|has to|is (?:too|wrong|missing)))\b/i;
 const NEW = /\b(?:make|create|build|write|draw|generate) (?:me )?(?:a|an|another|one) (?!bit\b|little\b|copy\b|different\b|new (?:title|name|colou?r)\b)/i;
 
+// He types while a question of the job waits: everything short that is not a question, an order to stop or another job is the answer.
+export function isAnswer(message) {
+  const text = String(message ?? '').trim();
+  if (!text || text.length > 600 || /\?\s*$/.test(text) || route(text).door === 'control') return false;
+  return isNote(text) || (text.split(/\s+/).length <= 15 && !parseDoRequest(text) && !NEW.test(text) && !/^(?:open|launch|remind|remember|forget|explain|tell me (?:about|why|how))\b/i.test(text));
+}
+
 export function isNote(message) {
   const text = String(message ?? '').trim();
   if (!text || text.length > 600 || /\?\s*$/.test(text)) return false;

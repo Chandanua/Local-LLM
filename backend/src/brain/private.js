@@ -47,7 +47,7 @@ export function showsMemory(reply, used = [], typed = '') {
 
 // Tools whose results a big brain may see in a job of its own folder. Everything else (memory, clipboard, screen, open windows, his documents, any
 // tool added later) makes the rest of the job private.
-const OPEN_TOOLS = new Set(['write_file', 'read_file', 'list_dir', 'grep', 'run_shell', 'apply_patch', 'finish', 'todo', 'save_to', 'open_app', 'notify', 'media_key', 'open_path', 'clipboard_write', 'add_package', 'download', 'set_level', 'power', 'change_windows', 'install_program', 'remove_program']);
+const OPEN_TOOLS = new Set(['ask_him', 'web_search', 'write_file', 'read_file', 'list_dir', 'grep', 'run_shell', 'apply_patch', 'finish', 'todo', 'save_to', 'open_app', 'notify', 'media_key', 'open_path', 'clipboard_write', 'add_package', 'download', 'set_level', 'power', 'change_windows', 'install_program', 'remove_program']);
 export const sawPrivate = (messages) => messages.some((m) => m.role === 'tool' && !OPEN_TOOLS.has(m.tool_name));
 // a job on a project he said yes for: looking through that project is part of that yes
 const PROJECT_TOOLS = new Set([...OPEN_TOOLS, 'search_workspace', 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info']);

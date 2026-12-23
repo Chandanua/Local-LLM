@@ -20,7 +20,8 @@ beforeEach(async () => {
     appNames: () => [], canOpenApps: () => true, checkTarget: () => ({}), checkApp: () => ({}),
     resolveApp: async (name) => ({ source: 'start', name }), openApp: async ({ name }) => { opened.push(name); return { opened: true, name, title: name, ms: 1 }; },
   };
-  w.make({ omniKey: '', host, boxFor: () => null, notify: async (n) => { told.push(n); return { ok: true, method: 'test' }; }, knownFolders: createKnownFolders({ env: { DESKTOP_DIR: desktop } }) }, { JOBS: 'true', DEFAULT_JOBS: 'false' });
+  const sources = { weather: async () => ({ kind: 'weather', answer: 'It is 24 degrees and dry.', results: [{ link: 'https://open-meteo.com/' }] }) };
+  w.make({ omniKey: '', host, boxFor: () => null, lookup: { sources, home: () => 'Mysuru' }, notify: async (n) => { told.push(n); return { ok: true, method: 'test' }; }, knownFolders: createKnownFolders({ env: { DESKTOP_DIR: desktop } }) }, { JOBS: 'true', DEFAULT_JOBS: 'false' });
   await w.as((await import('supertest')).default(w.app).put('/api/settings/character')).send({ level: 'serious' });
   chat = await w.newChat(); w.stub.requests.length = 0;
 });
@@ -82,7 +83,6 @@ describe('later, and again and again', () => {
     const r = await say('Every weekday at 8, tell me the weather');
     expect(r.reply).toBe('Planned, every weekday at 08:00: tell me the weather. The answer will be in this chat. You find it under Jobs.');
     const [job] = jobs(); expect(job).toMatchObject({ type: 'wish', cron: '0 8 * * 1-5', payload: { text: 'tell me the weather', chatId: chat } });
-    w.stub.state.agentScript.push(step(finish('It is 24 degrees and dry.')));
     await w.app.locals.jobs.runNow(job.id);
     await vi.waitFor(async () => { expect(JSON.stringify((await w.get(`/api/chats/${chat}`)).body)).toContain('It is 24 degrees and dry.'); }, 4000);
     await vi.waitFor(() => expect(told).toHaveLength(1), 2000); expect(JSON.stringify(told)).not.toContain('24 degrees'); // nothing private on the lock screen
