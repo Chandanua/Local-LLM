@@ -6,6 +6,7 @@ import { conversationState, decide, splitCode } from '../lib/conversation.js';
 import { useVoiceApprovals } from '../lib/useVoiceApprovals.js';
 import MindDot from './MindDot.jsx';
 import VoiceOverlay from './VoiceOverlay.jsx';
+import { stopEverything } from './ControlPanel.jsx';
 
 // Words shown on an attachment chip after the upload.
 // P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
@@ -30,6 +31,7 @@ export default function ChatInput({
   autoFocus = false,
   onEnsureChat,
   layer = null,
+  questions,
 }) {
   const [value, setValue] = useState('');
   const [isLocked, setIsLocked] = useState(false);
@@ -195,19 +197,26 @@ export default function ChatInput({
     const d = decide(text, { confidence, noSpeechProb }, { approvalWaiting: Boolean(waiting) });
     setHeard(text);
     setNotice('');
-    if (d.act === 'stop') {
+    if (d.act === 'stop_everything') {
+      setNotice('Stopping everything...');
+      stopEverything().then((control) => {
+        setNotice(control ? 'Everything is stopped. Control is on Tight.' : 'The voice and the answers here are stopped, but the backend did not answer.');
+        if (control) speechRef.current.say('Everything is stopped.');
+      });
+    } else if (d.act === 'stop') {
       onStop?.();
-      if (waiting) { approvalsRef.current.answer(waiting, 'deny'); approvalsRef.current.cancelRun(waiting.runId); }
-      setNotice(waiting ? 'Stopped. I said no to the waiting action and cancelled the run.' : 'Stopped.');
+      if (waiting?.runId) { approvalsRef.current.answer(waiting, 'deny'); approvalsRef.current.cancelRun(waiting.runId); }
+      waiting?.drop?.(); // "stop" is no answer to "Use big brains?": it does not switch them off
+      setNotice(waiting?.runId ? 'Stopped. I said no to the question and ended the job.' : 'Stopped.');
       if (d.text) sendWhenFree(d.text, meta);
     } else if (d.act === 'approve') {
       approvalsRef.current.answer(waiting, d.decision).then((err) => {
-        setNotice(err || (d.decision === 'allow' ? 'Allowed.' : 'Denied.'));
+        setNotice(err || (d.decision === 'allow' ? 'You said yes.' : 'You said no.'));
         if (!err) speechRef.current.say(d.decision === 'allow' ? 'Okay, going ahead.' : 'Okay, I will not do it.');
       });
     } else if (d.act === 'unsure') {
-      setNotice('I was not sure that was a yes or a no. Click Allow or Deny on the card.');
-      speechRef.current.say('I did not catch that. Please click Allow or Deny.');
+      setNotice('I was not sure that was a yes or a no. Say it again, or click Yes or No.');
+      speechRef.current.say('I did not catch that. Yes or no?');
     } else {
       sendWhenFree(d.text, meta);
     }
@@ -232,7 +241,7 @@ export default function ChatInput({
   voiceRef.current = voice;
   handsFreeRef.current = voice.handsFree;
   const { pressStart: voiceStart, pressEnd: voiceEnd } = voice;
-  const approvals = useVoiceApprovals({ active: voice.handsFree, say: (q) => speechRef.current.say(q) });
+  const approvals = useVoiceApprovals({ active: voice.handsFree, say: (q) => speechRef.current.say(q), questions });
   approvalsRef.current = approvals;
   const overlayState = conversationState({ handsFree: voice.handsFree, speaking: speech.speaking || speech.tail, busy: isGenerating, transcribing: voice.state === 'transcribing' });
   const code = splitCode(lastReply).code;

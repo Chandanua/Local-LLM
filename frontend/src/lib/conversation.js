@@ -50,6 +50,11 @@ const NO = new Set([
   'no dont', 'no do not', 'absolutely not', 'not now',
 ]);
 
+// "Stop everything" (MASTER I 2.5): every answer and job, and Control goes to Tight. Same words as backend/src/permissions/stop-words.js.
+const EVERYTHING = /^(?:stop (?:everything|it all|all|all of it|all jobs|everything (?:you are|youre) doing)|everything stop|emergency stop)$/;
+const called = (words) => words.replace(/^(?:(?:hey|ok|okay) )?jarvis /, '');
+export const saysStopEverything = (text) => EVERYTHING.test(called(plain(text)).replace(/^please /, '').replace(/(?: (?:please|now|right now|at once|jarvis))+$/, ''));
+
 // "Stop, make it shorter." -> stop, and "make it shorter" is the next thing to say. The comma (or another mark) right after the stop word
 // is required: "stop the docker container" is a request, not an interruption.
 const STOP_THEN = /^\s*(stop|cancel|wait|hold on)(\s+(it|that|please))?\s*[,.;:!?-]+\s*(\S[\s\S]*)$/i;
@@ -58,13 +63,15 @@ const STOP_THEN = /^\s*(stop|cancel|wait|hold on)(\s+(it|that|please))?\s*[,.;:!
 const STOP_THEN_PLAIN = /^\s*(stop|cancel)(\s+(it|that|please))?\s+((?:make|be|keep|say|try|give|speak|talk|but|and|now|can|could|tell|explain|summari[sz]e|repeat|shorter|simpler|slower|faster|shorten)\b[\s\S]*)$/i;
 
 // text: a transcript; meta: { confidence, noSpeechProb } as /api/stt sent them. -> { kind, rest?, trusted? }
+//   kind 'stop_everything': every answer and every job.
 //   kind 'stop'   : cancel the current reply or run. rest = what was said after it (may be empty).
 //   kind 'yes' | 'no' : only meaningful while an approval waits. trusted = speech to text was sure enough to act on it.
 //   kind 'message': everything else.
 export function classifyUtterance(text, { confidence = null, noSpeechProb = null } = {}) {
   const raw = String(text ?? '').trim();
-  const words = plain(raw);
+  const words = called(plain(raw)); // "Jarvis, yes"
   if (!words) return { kind: 'message' };
+  if (saysStopEverything(raw)) return { kind: 'stop_everything' };
   if (STOP.has(words)) return { kind: 'stop', rest: '' };
   const m = STOP_THEN.exec(raw) ?? STOP_THEN_PLAIN.exec(raw);
   if (m && STOP.has(plain(m[1] + (m[2] ?? '')))) {
@@ -80,10 +87,12 @@ export function classifyUtterance(text, { confidence = null, noSpeechProb = null
 // What to do with a transcript, given whether an approval waits. -> { act, ... }
 //   act 'send'     : say it to the assistant (text).
 //   act 'stop'     : cancel the reply (and the run that waits, if any); then send `text` when it is not empty.
+//   act 'stop_everything' : the same as the button in Control.
 //   act 'approve'  : answer the waiting approval with decision 'allow' or 'deny'.
 //   act 'unsure'   : it sounded like a yes or no but was not clear: leave the approval to the click, send nothing.
 export function decide(text, meta, { approvalWaiting = false } = {}) {
   const c = classifyUtterance(text, meta);
+  if (c.kind === 'stop_everything') return { act: 'stop_everything' };
   if (c.kind === 'stop') return { act: 'stop', text: c.rest ?? '' };
   if (approvalWaiting && (c.kind === 'yes' || c.kind === 'no')) {
     return c.trusted ? { act: 'approve', decision: c.kind === 'yes' ? 'allow' : 'deny' } : { act: 'unsure' };

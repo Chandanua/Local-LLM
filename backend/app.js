@@ -72,6 +72,7 @@ import { createRecipes, recipeText } from './src/homework/recipes.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
 import { createMoney } from './src/brain/money.js';
+import { saysStopEverything } from './src/permissions/stop-words.js';
 import { asksAboutHim, privateParts, sawPrivate, sawPrivateInProject, showsMemory } from './src/brain/private.js';
 import { resultsOf } from './src/brain/results.js';
 import { createScores, EXAM_SCORES } from './src/brain/scores.js';
@@ -1231,12 +1232,16 @@ export function createApp(config, deps = {}) {
   });
   app.get('/api/control', (req, res) => res.set('Cache-Control', 'no-store').json(controlView()));
   // Stopping needs no proof: it only ever makes things stricter.
-  app.post('/api/stop-everything', (req, res) => {
-    const answers = openAnswers.size;
-    for (const c of openAnswers) c.abort();
+  // self: the answer that says so stays
+  const stopEverything = (self = null) => {
+    const others = [...openAnswers].filter((c) => c !== self);
+    for (const c of others) c.abort();
     const jobs = runs.stopAll();
     control.stop();
-    res.json({ stopped: { answers, jobs }, control: controlView() });
+    return { answers: others.length, jobs };
+  };
+  app.post('/api/stop-everything', (req, res) => {
+    res.json({ stopped: stopEverything(), control: controlView() });
   });
   app.post('/api/desktop/capture/:id', express.json({ limit: `${Math.ceil(MAX_PICTURE_BYTES * 1.4)}b` }), (req, res) => {
     const known = captureBridge.answer(String(req.params.id), req.body);
@@ -1702,6 +1707,13 @@ export function createApp(config, deps = {}) {
       if (speak && saved?.replyId) await say(sse, saved, out.reply, joke);
       sse.close();
     };
+
+    // I2 (2.5): "Stop everything", typed. Before anything else, and without a brain.
+    if (turn && saysStopEverything(message)) {
+      stopEverything(stopped);
+      await answerByCode('jarvis', async () => ({ reply: 'Everything is stopped, and Control is on Tight. You can change that in Control.' }));
+      return undefined;
+    }
 
     // 1B.10: "Go offline", "who is thinking?", "ask the big one for this". Only his own message in this chat can do it.
     let asked = message; // the question the brains get

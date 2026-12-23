@@ -8,6 +8,7 @@ import StreamingBubble from './StreamingBubble.jsx';
 const FOLLOW_PX = 120;
 
 export default function ChatWindow({
+  questions,
   chat,
   onSendMessage,
   isBusy = false,
@@ -134,6 +135,7 @@ export default function ChatWindow({
 
       <footer className="border-t border-[#1f2933] glass-effect-strong backdrop-blur px-4 py-3 md:px-6 shadow-elevated">
         <ChatInput
+          questions={questions}
           // stays the same when a new chat gets its server id, so attached files are not lost
           key={chat?.localKey ?? chat?.id ?? 'no-chat'}
           onEnsureChat={onEnsureChat}

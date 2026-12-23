@@ -1,8 +1,9 @@
 // P5.3: the voice conversation screen. Shows who has the turn (listening, thinking, speaking), what you said, what is being said back, code
-// that is on screen instead of being read, and the approval card when a run waits for your OK. Esc or "Leave voice mode" closes it.
-import { useEffect, useState } from 'react';
+// that is on screen instead of being read, and the question that waits for your Yes or No. Esc or "Leave voice mode" closes it.
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import ApprovalCard from './ApprovalCard.jsx';
+import YesNo from './YesNo.jsx';
 
 const LABEL = {
   listening: 'Listening... just talk',
@@ -16,11 +17,6 @@ const RING = {
 };
 
 export default function VoiceOverlay({ state, heard, spoken, code, notice, error, pending, onStop, onLeave }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
   useEffect(() => {
     const key = (e) => { if (e.key === 'Escape') onLeave(); };
     window.addEventListener('keydown', key);
@@ -46,14 +42,15 @@ export default function VoiceOverlay({ state, heard, spoken, code, notice, error
 
       {first && (
         <div className="w-full max-w-2xl" data-testid="voice-approval">
-          {!first.yesNo && <p className="mb-2 text-center text-base text-[#fcd34d]">{first.question}</p>}
           <p className="mb-2 text-center text-xs text-[#9ca3af]">Say &quot;yes&quot; or &quot;no&quot;, or click a button.</p>
-          <ApprovalCard runId={first.runId} approval={first} now={now} />
+          {first.answer
+            ? <YesNo key={first.approvalId} text={first.question} onAnswer={(yes) => first.answer(yes, { spoken: true })} />
+            : <ApprovalCard key={first.approvalId} runId={first.runId} approval={first} />}
         </div>
       )}
 
       <div className="mt-auto flex flex-wrap items-center justify-center gap-3">
-        <button type="button" onClick={onStop} className="rounded-full border border-[#374151] px-4 py-2 text-sm text-[#e5e7eb] hover:border-[#22d3ee]">Stop (or say &quot;stop&quot;)</button>
+        <button type="button" onClick={onStop} className="rounded-full border border-[#374151] px-4 py-2 text-sm text-[#e5e7eb] hover:border-[#22d3ee]">Stop (or say &quot;stop&quot; or &quot;stop everything&quot;)</button>
         <button type="button" onClick={onLeave} className="rounded-full border border-[#374151] px-4 py-2 text-sm text-[#e5e7eb] hover:border-[#f87171]">Leave voice mode (Esc)</button>
       </div>
       <p className="max-w-md text-center text-xs text-[#6b7280]">Use a headset: without one the speaker can be heard by the microphone and interrupt the answer.</p>

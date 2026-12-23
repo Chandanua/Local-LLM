@@ -49,7 +49,7 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
         </div>
         {/* Plain text while it is being written; the finished message is shown as Markdown. */}
         {approval ? (
-          <div className="min-w-0 flex-1" data-testid="stream-approval"><ApprovalCard runId={approval.runId} approval={approval} now={now} /></div>
+          <div className="min-w-0 flex-1" data-testid="stream-approval"><ApprovalCard runId={approval.runId} approval={approval} /></div>
         ) : text ? (
           <div data-testid="streaming-text" className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
             {text}

@@ -216,7 +216,7 @@ export default function RunTimeline({ runId, onChanged }) {
 
       {pendingApprovals.length ? (
         <div className="sticky top-0 z-10 mb-6 space-y-3 bg-black/90 py-2 backdrop-blur">
-          {pendingApprovals.map((a) => <ApprovalCard key={a.approvalId} runId={runId} approval={a} now={now} />)}
+          {pendingApprovals.map((a) => <ApprovalCard key={a.approvalId} runId={runId} approval={a} />)}
         </div>
       ) : null}
 

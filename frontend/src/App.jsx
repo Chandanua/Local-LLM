@@ -1,9 +1,9 @@
 /* global Event */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
-import BrainCard from './components/BrainCard.jsx';
+import BrainCard, { BRAIN_QUESTION } from './components/BrainCard.jsx';
 import MoneyCard from './components/MoneyCard.jsx';
 import RunsView from './components/RunsView.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
@@ -17,7 +17,7 @@ import { streamChat } from './lib/streamChat.js';
 import { desktopBridge, isQuick, parseHash } from './lib/desktop.js';
 import { useBriefingVoice } from './lib/useBriefing.js';
 import { createStreamStore } from './lib/streamStore.js';
-import { loadBrain } from './lib/brain.js';
+import { answerMoney, brainProblem, loadBrain, saveBrain } from './lib/brain.js';
 import { lineFor, loadCharacter } from './lib/character.js';
 
 // A chat keeps one stable key in this browser session, even when a new chat gets its server id.
@@ -375,7 +375,7 @@ function App() {
             stream.setPhase(key, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
-            if (data.askBrain === true) setAskBrain({ key, again: false });
+            if (data.askBrain === true) setAskBrain({ n: Date.now(), key, again: false });
             if (data.chat?.id) {
               setChats((prev) =>
                 prev.map((c) =>
@@ -392,7 +392,7 @@ function App() {
           } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
             speech.handle(name, data);
           } else if (name === 'ask_brain') {
-            setAskBrain({ key, again: false }); // a job waits for his Yes or No
+            setAskBrain({ n: Date.now(), key, again: false, waits: true }); // a job waits for his Yes or No
           } else if (name === 'ask_money') {
             setAskMoney((prev) => [...prev, { key, id: data.id, text: data.text }]);
           } else if (name === 'ask_money_done') {
@@ -401,7 +401,7 @@ function App() {
             setLayerByChat((prev) => ({ ...prev, [key]: data.layer }));
           } else if (name === 'done') {
             done = data;
-            if (data.askBrain === true) setAskBrain({ key, again: !data.brainMode }); // the laptop did not know it, or he asked for the big one
+            if (data.askBrain === true) setAskBrain({ n: Date.now(), key, again: !data.brainMode }); // the laptop did not know it, or he asked for the big one
             if (data.brainMode) loadBrain(); // "go offline" typed or spoken: the dot and the settings follow
             if (data.level) loadCharacter();
           } else if (name === 'error') {
@@ -444,6 +444,7 @@ function App() {
         stream.clear(key);
         setLayerByChat(({ [key]: _, ...rest }) => rest);
         setAskMoney((prev) => prev.filter((q) => q.key !== key));
+        setAskBrain((prev) => (prev?.waits && prev.key === key ? null : prev)); // the job is over, nobody waits for it
       }
     }
   };
@@ -459,11 +460,20 @@ function App() {
   };
 
   // his answer on the card; after a Yes the question that was too hard goes to the big one
-  const handleBrainAnswer = (yes) => {
+  const handleBrainAnswer = async (yes, { spoken = false } = {}) => {
     const { key, again } = askBrain;
+    if (!(await saveBrain({ cloud: yes }))) return brainProblem();
     setAskBrain(null);
-    if (yes && again && key === activeKey && !controllersRef.current.has(key)) handleSendMessage('Ask the big one for this.');
+    if (yes && again && key === activeKey && !controllersRef.current.has(key)) handleSendMessage('Ask the big one for this.', undefined, spoken ? { conversation: true } : undefined);
+    return '';
   };
+  // the same questions for the voice mode: said aloud, answered by voice
+  const brainAnswerRef = useRef(null);
+  brainAnswerRef.current = handleBrainAnswer;
+  const questions = useMemo(() => [
+    ...(askBrain ? [{ approvalId: `brain-${askBrain.key}-${askBrain.n}`, question: BRAIN_QUESTION, answer: (yes, how) => brainAnswerRef.current(yes, how), drop: () => setAskBrain(null) }] : []),
+    ...askMoney.map((q) => ({ approvalId: q.id, question: q.text, answer: (yes) => answerMoney(q.id, yes) })),
+  ], [askBrain, askMoney]);
 
   // "Stop everything" from the page, the tray or the hotkey: the voice and every answer end here too
   useEffect(() => {
@@ -510,7 +520,7 @@ function App() {
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!quick && <HealthBanner />}
-        {askBrain && <div className="px-3 pt-2"><BrainCard onDone={handleBrainAnswer} /></div>}
+        {askBrain && <div className="px-3 pt-2"><BrainCard onAnswer={handleBrainAnswer} /></div>}
         {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
@@ -547,6 +557,7 @@ function App() {
         </>)}
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow
+          questions={questions}
           chat={activeChat}
           onSendMessage={handleSendMessage}
           onEnsureChat={() => ensureServerChat(activeChat)}

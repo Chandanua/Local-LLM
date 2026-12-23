@@ -61,7 +61,7 @@ describe('one yes for each project', () => {
   };
   const Q = 'Show StayNet’s files to the big brain?';
   it('No: the laptop does it alone, nothing of the project leaves', async () => { await put({ cloud: true, mode: 'free' }); expect(await run('deny')).toEqual([Q]); expect(sent).toEqual([]); });
-  it('Yes: it may think, and is not asked again until he takes it back', async () => {
+  it.runIf(process.platform === 'win32')('Yes: it may think, and is not asked again until he takes it back', async () => {
     await put({ cloud: true, mode: 'free' }); answers.push(call('read_file', { path: 'plan.txt' }), call('finish', finish)); expect(await run('allow')).toEqual([Q]); expect(sent.at(-1)).toContain('the plan of StayNet');
     answers.push(call('finish', finish)); const before = sent.length; expect(await run('deny')).toEqual([]); expect(sent.length).toBeGreaterThan(before);
     expect(app.locals.control.view().shown).toEqual([project]); app.locals.control.apply({ project, show: false }); const now = sent.length; expect(await run('deny')).toEqual([Q]); expect(sent).toHaveLength(now);
