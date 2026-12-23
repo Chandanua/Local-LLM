@@ -25,12 +25,12 @@ export function git(dir, args, { input, signal, timeoutMs = 60000, max = 32 * 10
   return new Promise((resolve, reject) => {
     const program = gitProgram(); if (!program) { reject(problem('NO_GIT_PROGRAM', 'Git is not installed on this PC.')); return; }
     if (signal?.aborted) { reject(signal.reason ?? new Error('stopped')); return; }
-    const child = spawn(program, ['-C', dir, ...SAFE, ...args], { cwd: path.dirname(program), windowsHide: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: gitEnv() });
+    const child = spawn(program, ['-C', dir, ...SAFE, ...args], { cwd: path.dirname(program), windowsHide: true, detached: !win, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: gitEnv() });
     const out = []; let size = 0; let err = ''; let why = null;
     // git starts helpers of its own (the one that talks to GitHub): all of them end, or a push would go on after his Stop
     const end = (reason) => {
       if (why || child.exitCode !== null) return; why = reason;
-      if (win && child.pid) spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill()); else child.kill('SIGKILL');
+      if (win && child.pid) spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill()); else try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } // (detached: a group of its own)
     };
     const timer = setTimeout(() => end(problem('TIMEOUT', 'git took too long')), timeoutMs); const stop = () => end(signal.reason ?? new Error('stopped')); signal?.addEventListener('abort', stop, { once: true });
     child.stdout.on('data', (d) => { if (why) return; if (onData) { try { if (onData(d) === false) end(problem('ENOUGH', 'enough was read')); } catch (e) { end(e); } return; } size += d.length; if (size > max) { end(problem('TOO_MUCH', 'git said too much')); return; } out.push(d); });
