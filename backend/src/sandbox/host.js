@@ -61,7 +61,7 @@ const ENV_KEEP = ['SystemRoot', 'windir', 'SystemDrive', 'PATH', 'PATHEXT', 'TEM
 const childEnv = () => Object.fromEntries(ENV_KEEP.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
 
 // Runs one fixed template with its values in the environment. -> the parsed JSON the script printed.
-function defaultRun(script, env, { timeoutMs = 20000, signal } = {}) {
+export function runFixed(script, env, { timeoutMs = 20000, signal } = {}) {
   return new Promise((resolve, reject) => {
     const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script];
     nodeExecFile(POWERSHELL(), args, { env: { ...childEnv(), ...env }, windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, signal, encoding: 'utf8' }, (err, stdout, stderr) => {
@@ -119,10 +119,10 @@ export function defaultApps({ exists = fs.existsSync, env = process.env } = {}) 
 
 // startApps (I1 B3): the Start menu list (createStartApps). Left out, it is on when this host runs the real PowerShell and off when a test
 // passes its own run(), so no test opens a real app by accident; null turns it off.
-export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = defaultRun, notify, ocr, platform = isWindows, startApps } = {}) {
+export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = runFixed, notify, ocr, platform = isWindows, startApps } = {}) {
   const winOnly = () => { if (!platform()) throw new HostError('UNSUPPORTED_PLATFORM', 'Windows actions need Windows'); };
   const folders = openFolders.map((f) => realOrNull(f) ?? path.resolve(f));
-  const starts = startApps !== undefined ? startApps : run === defaultRun ? createStartApps({ platform }) : null;
+  const starts = startApps !== undefined ? startApps : run === runFixed ? createStartApps({ platform }) : null;
 
   // ---- checks (pure of side effects; used by the tools' precheck and preview too)
   // -> { kind: 'url', href } | { kind: 'path', path } or throws HostError. A path must exist inside an allowed folder (symlinks and junctions

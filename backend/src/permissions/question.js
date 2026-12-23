@@ -78,7 +78,7 @@ const ABOUT = {
       details: name === 'run_shell' ? args.command : `${list('To', args.to) || 'To:\n'}${list('Cc', args.cc)}${list('Bcc', args.bcc)}${list('Files', files)}${args.subject ? `Subject: ${clean(args.subject)}\n` : ''}\n${args.text ?? ''}`,
     };
   },
-  inst: ({ name, args }, { facts }) => { const from = clean(facts?.publisher); return { say: (t) => (name === 'remove_program' ? `remove the program ${t(args.name, 7)}` : `install ${t(args.name, 5) || 'this program'}${from ? ` from ${t(from, 3)}` : ''}`), brief: name === 'remove_program' ? 'remove a program' : `install ${cut(args.name, 1, 20) || 'a program'}`, verb: name === 'remove_program' ? 'remove' : 'install', scope: same(args), details: args.command ?? facts?.id }; },
+  inst: ({ name, args }, { facts }) => { const from = clean(facts?.publisher); return { say: (t) => (name === 'remove_program' ? `remove the program ${t(facts?.name ?? args.name, 7)}` : `install ${t(facts?.name ?? args.name, 5) || 'this program'}${from ? ` from ${t(from, 3)}` : ''}`), brief: name === 'remove_program' ? 'remove a program' : `install ${cut(args.name, 1, 20) || 'a program'}`, verb: name === 'remove_program' ? 'remove' : 'install', scope: same(args), details: args.command ?? facts?.details ?? facts?.id }; },
   win: ({ args }, { facts }) => ({ say: (t) => (facts?.say ? t(facts.say, 12) || 'change this setting of Windows' : 'change this setting of Windows'), brief: 'change Windows', verb: 'change Windows', scope: same(args), details: args.command, open: true }),
   form: ({ name, args }, { facts }) => {
     const host = site(args.site ?? facts?.frame ?? facts?.url) || 'this page';

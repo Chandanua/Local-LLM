@@ -78,6 +78,13 @@ export function toolPhase(name, args) {
     case 'clipboard_read': return 'Reading the clipboard';
     case 'clipboard_write': return 'Copying to the clipboard';
     case 'list_windows': return 'Looking at the open windows';
+    case 'delete_files': return 'Moving files to the Recycle Bin';
+    case 'look_at_windows': return 'Looking at this PC';
+    case 'change_windows': return 'Changing a setting of Windows';
+    case 'install_program': return `Installing ${short(String(a.name ?? '')) || 'a program'}`;
+    case 'remove_program': return `Removing ${short(String(a.name ?? '')) || 'a program'}`;
+    case 'set_level': return 'Setting sound and brightness';
+    case 'power': return 'Telling Windows';
     case 'todo': return 'Planning the steps';
     case 'memory_search': return 'Checking what I remember';
     case 'memory_remember': return 'Noting something to remember';
@@ -266,7 +273,7 @@ export async function runAgent(run, deps) {
       if (gate.allowed) {
         trace.phase?.(toolPhase(call.name, call.args));
         const started = Date.now();
-        outcome = await registry.call(call.name, call.args, { workspace: run.workspace, places: run.places, signal, sandbox: deps.sandbox, runId: run.id, wish: run.wish ?? run.goal, facts: gate.facts });
+        outcome = await registry.call(call.name, call.args, { workspace: run.workspace, places: run.places, signal, sandbox: deps.sandbox, runId: run.id, chatId: run.chatId ?? null, wish: run.wish ?? run.goal, facts: gate.facts });
         gate.executed?.(outcome, Date.now() - started);
         pictures.push(...takeImages(outcome.result));
         if (outcome.ok && !outcome.result?.error) {

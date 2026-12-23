@@ -5,6 +5,7 @@
 // And the screen and the clipboard are looked at only when his own last message asks for it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { commandLines } from './commands.js';
 import { knownTools } from './switches.js';
 
 const words = (text) => (String(text ?? '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -125,6 +126,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
       if ((folder && OPENS_FILES.has(name)) || name === 'work_on') ownFiles = true;
       if (name === 'memory_search' && result.results?.length) add(personal, 'your memory');
       if (EYES[name] && name !== 'clipboard_write') add(personal, EYES[name][1]);
+      if (name === 'look_at_windows' && commandLines(args.command, { where: 'windows' }).length) add(personal, 'files on your PC');
       if (['look_in_folder', 'work_on', 'change_file'].includes(name)) for (const abs of files.length ? files : [String(args.path ?? '')]) if (!named(abs) && !inChosen(abs)) add(personal, path.win32.basename(abs) || abs);
     },
 

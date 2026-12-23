@@ -690,7 +690,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         if (gate.allowed) {
           setPhase(id, toolPhase(name, args));
           const started = Date.now();
-          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id, facts: gate.facts });
+          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id, chatId, wish: goal, facts: gate.facts });
           gate.executed?.(outcome, Date.now() - started);
         } else {
           outcome = { ok: false, args, result: gate.result };

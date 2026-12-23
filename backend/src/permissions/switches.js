@@ -72,9 +72,10 @@ const TOOLS = Object.freeze({
   open_app: 'apps', open_path: address, use_app: 'hand',
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
   browser_click: (_args, _run, facts) => clickLine(facts?.element), browser_type: 'click', download: (args) => (args?.place ? ['dl', 'desk'] : 'dl'),
+  look_at_windows: (args) => commandLines(args?.command, { where: 'windows' }), set_level: null,
   list_windows: 'scr', screenshot: 'scr', clipboard_read: 'clip', clipboard_write: 'clip', memory_remember: 'mem',
   delete_files: 'del', delete_model: 'mdl', replace_model: 'mdl', push_project: 'git', send_message: 'msg', send_mail: 'msg', install_program: 'inst', remove_program: 'inst',
-  change_windows: 'win', sign_in: 'form', send_form: 'form', show_project: 'cfile', power: 'pow',
+  change_windows: 'win', sign_in: 'form', send_form: 'form', show_project: 'cfile', power: (args) => (['lock', 'cancel'].includes(args?.action) ? null : 'pow'),
 });
 export const knownTools = () => Object.keys(TOOLS);
 

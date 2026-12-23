@@ -72,7 +72,7 @@ function proven(claim, proofs) {
     case 'open': return openProven(claim, proofs);
     case 'file': return madeProven(claim, proofs);
     case 'merge': return filesProven(names, proofs.merged, proofs.files);
-    case 'change': return filesProven(names, proofs.changed);
+    case 'change': return filesProven(names, proofs.changed) || (!names?.length && count(proofs.windows));
     case 'download': return filesProven(names, proofs.downloaded);
     case 'install': return installProven(claim, proofs);
     case 'schedule': return count(proofs.scheduled);

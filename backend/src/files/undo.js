@@ -34,7 +34,7 @@ async function makeFolders(root, dir) {
 }
 const freeName = (file) => { const { dir, name, ext } = path.parse(file); for (let n = 2; n < 1000; n += 1) { const p = path.join(dir, `${name} (${n})${ext}`); if (!fs.existsSync(p)) return p; } throw new Error('no free name'); };
 
-export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP }) {
+export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP, bin = null, command = null }) {
   const folderOf = (id) => { if (!ID.test(String(id))) throw new Error('bad id'); return path.join(dir, String(id)); };
   const listOf = (id) => path.join(folderOf(id), 'steps.json');
   const load = (id) => { try { return JSON.parse(fs.readFileSync(listOf(id), 'utf8')); } catch { return null; } };
@@ -108,6 +108,14 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     await fsp.mkdir(folderOf(id), { recursive: true }); await save(id, list);
   }
 
+  // What was not a file of the copy (MASTER I 3.6): { kind: 'bin', root, rel, kept } lies in the Recycle Bin; { kind: 'command', back: [commands] } was a change of Windows.
+  async function note({ id, title = '', chatId = null, steps }) {
+    const list = load(id) ?? { id, title, chatId, at: now(), state: 'done', steps: [] };
+    if (list.state !== 'done') return;
+    list.steps.push(...steps.map((s) => ({ root: '', rel: 'what I changed in Windows', ...s })));
+    await fsp.mkdir(folderOf(id), { recursive: true }); await save(id, list);
+  }
+
   // -> { undone: [rel], both: [{ rel, old }], failed: [{ rel, why }] } or null when there is nothing to undo.
   async function undo(id) {
     const list = load(id);
@@ -116,6 +124,8 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     for (const s of [...list.steps].reverse()) {
       if (s.undone) continue;
       try {
+        if (s.kind === 'bin') { await bin.back({ path: target(realPlace(s.root, { lock, write: true }).path, s.rel), kept: s.kept }); s.undone = true; out.undone.push(s.rel); continue; }
+        if (s.kind === 'command') { for (const c of s.back) await command(c); s.undone = true; if (!out.undone.includes(s.rel)) out.undone.push(s.rel); continue; }
         const place = realPlace(s.root, { lock, write: true }).path;
         const rel = s.mine ?? s.rel; const file = target(place, rel); const is = await hashOf(file);
         if (s.kind === 'changed') {
@@ -142,7 +152,7 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     return out;
   }
 
-  function info(id) { const l = load(id); return l ? { id, title: l.title, chatId: l.chatId ?? null, roots: [...new Set(l.steps.map((s) => s.root))], at: l.at, state: l.state, files: l.steps.filter((s) => !s.failed).length } : null; }
+  function info(id) { const l = load(id); return l ? { id, title: l.title, chatId: l.chatId ?? null, roots: [...new Set(l.steps.map((s) => s.root).filter(Boolean))], at: l.at, state: l.state, files: l.steps.filter((s) => !s.failed).length } : null; }
   function all() { let ids = []; try { ids = fs.readdirSync(dir).filter((n) => ID.test(n)); } catch { /* none yet */ } return ids.map(info).filter(Boolean).sort((a, b) => b.at - a.at); }
 
   // 30 days, 5 GB: the oldest go first. Only folders this file made itself (they have a list of steps).
@@ -155,5 +165,5 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     }
     return gone;
   }
-  return { bringBack, noteNew, undo, info, all, tidy };
+  return { bringBack, noteNew, note, undo, info, all, tidy };
 }

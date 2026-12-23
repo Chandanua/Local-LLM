@@ -14,7 +14,7 @@ export const sha = (data) => createHash('sha256').update(data).digest('hex');
 const skipFolder = (name) => SKIP_FOLDERS.has(name.toLowerCase());
 
 // Every file below a folder, from the top down. Never through a link. -> { files: [{ rel, size, mtimeMs }], more: true when it stopped early }
-export async function listFiles(root, { most = 200_000, untilMs = Infinity, stats = true } = {}) {
+export async function listFiles(root, { most = 200_000, untilMs = Infinity, stats = true, all = false } = {}) {
   const files = []; let level = ['']; const end = Date.now() + untilMs; let more = false;
   while (level.length && !more) {
     const next = [];
@@ -23,8 +23,8 @@ export async function listFiles(root, { most = 200_000, untilMs = Infinity, stat
         let entries = [];
         try { entries = await fsp.readdir(path.join(root, dir), { withFileTypes: true }); } catch { return []; } // a folder that he may not open himself
         const rel = (e) => (dir ? `${dir}/${e.name}` : e.name);
-        next.push(...entries.filter((e) => e.isDirectory() && !skipFolder(e.name)).map(rel));
-        const found = entries.filter((e) => e.isFile() && !JUNK.test(e.name)).map(rel);
+        next.push(...entries.filter((e) => e.isDirectory() && (all || !skipFolder(e.name))).map(rel));
+        const found = entries.filter((e) => e.isFile() && (all || !JUNK.test(e.name))).map(rel);
         if (!stats) return found.map((r) => ({ rel: r }));
         const out = [];
         for (let k = 0; k < found.length; k += 64) out.push(...await Promise.all(found.slice(k, k + 64).map(async (r) => { try { const s = await fsp.lstat(path.join(root, r)); return s.isFile() ? { rel: r, size: s.size, mtimeMs: s.mtimeMs } : null; } catch { return null; } })));

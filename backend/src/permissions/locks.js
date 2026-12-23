@@ -34,7 +34,7 @@ const PROTECTED = new RegExp([
   '\\b(?:reg(?:\\.exe)?\\s+(?:add|delete|import|restore|load|copy)|(?:set|new|remove|clear|rename)-item(?:property)?)\\b[^;|\\n]*(?:\\\\policies\\\\|\\\\policies\\b|windows defender|\\\\winlogon|image file execution options|\\\\lsa\\b|securityproviders|\\\\currentversion\\\\authentication|safeboot|\\\\control\\\\session manager|appinit_dlls|enablelua|smartscreen|hk(?:lm|ey_local_machine):?\\\\(?:sam|security|system))',
 ].join('|'));
 // a command that hides what it does, or fetches something and starts it
-const HIDDEN = /(?:^|[\s;|&(])-e(?:nc|c|ncodedcommand)?\s+[a-z0-9+/=]{6,}|\b(?:iex|invoke-expression|invoke-command|invoke-wmimethod|invoke-cimmethod)\b|frombase64string|\[char|\[convert\]|-join\b|\.invoke\s*\(|\badd-type\b|\bassembly\b|download(?:string|file|data)|net\.webclient|(?:^|[\s;|])[&.]\s*[($]|\bmshta\b|\bregsvr32\b|\b[wc]script\b|\b-w(?:in\w*)?\s+h(?:idden)?\b|javascript:|vbscript:|\brundll32(?:\.exe)?\s+(?!powrprof)|\bcertutil(?:\.exe)?\s+-(?:decode|urlcache|encode)|\binstallutil\b|\bmsbuild\b|\bwmic\b[^;|]*\bcall\s+create\b|scriptblock\]/;
+const HIDDEN = /(?:^|[\s;|&(])-e(?:nc|c|ncodedcommand)?\s+[a-z0-9+/=]{6,}|\b(?:iex|invoke-expression|invoke-command|invoke-wmimethod|invoke-cimmethod)\b|frombase64string|\[char|\[convert\]|-join\b|\.invoke\s*\(|\badd-type\b|\bassembly\b|download(?:string|file|data)|net\.webclient|(?:^|[\s;|])[&.]\s*[($]|\bmshta\b|\bregsvr32\b|\b[wc]script\b|\b-w(?:in\w*)?\s+h(?:idden)?\b|javascript:|vbscript:|\brundll32(?:\.exe)?\s+(?!powrprof)|\bcertutil(?:\.exe)?\s+-(?:decode|urlcache|encode)|\binstallutil\b|\bmsbuild\b|\bwmic\b[^;|]*\bcall\s+create\b|scriptblock\]|\breg(?:\.exe)?\s+(?:import|restore|load)\b|\bregedit(?:\.exe)?\s+\S/;
 
 // ---- money
 const CARD = /(?<![\d.])(?:\d[ -]?){12,18}\d(?!\d)/g;
@@ -47,7 +47,7 @@ const SECRET_FIELD = /\bpass ?(?:word|code|phrase|key)?\b|\botp\b|\bone[- ]time\
 const PAYS = /\b(?:purchase(?: now| it)?|pay(?:ment)?(?: now| with| using| via| securely)?|buy(?: it)?(?: now)?|place (?:your |the |my )?order|proceed to (?:pay|checkout|buy)\w*|complete (?:the |my |your )?(?:purchase|order|payment)|check ?out(?! (?:our|the|this|these|my|more|how|what|some))|donate|add (?:a )?(?:new )?(?:card|bank|upi|payment)\w*|(?:send|transfer|withdraw|deposit) money|make (?:a )?payment|recharge now|start (?:my )?(?:membership|paid plan))\b/i;
 const NOT_PAYING = /\b(?:history|options?|methods?|terms|policy|guide|help|faq|how|learn|about|status|details|without|free)\b/i;
 
-const READERS = new Set(['read_file', 'list_dir', 'grep', 'search_workspace', 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info', 'look_in_folder', 'work_on', 'open_path']);
+const READERS = new Set(['read_file', 'list_dir', 'grep', 'search_workspace', 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info', 'look_in_folder', 'work_on', 'open_path', 'look_at_windows']);
 const READ_PROGRAMS = new Set(['cat', 'less', 'more', 'head', 'tail', 'grep', 'rg', 'ls', 'wc', 'diff', 'file', 'stat', 'find', 'jq', 'git', 'echo', 'printf']);
 const TYPES = new Set(['browser_type', 'browser_fill_form', 'use_app', 'send_form', 'send_message', 'send_mail', 'sign_in']);
 const MANY = 5000; // files on one card; nobody can check more, so a longer list is refused
@@ -69,6 +69,18 @@ function realPlace(p) {
 
 // dataDirs: his chats and Jarvis's own settings. ruleFiles: policy.json and the folder of this file. blockedDomains(): his own list of banks.
 // ownCode: the folder of the program he is running. Reading is fine; it is changed only in a copy, as a branch he looks at (MASTER I 3.5).
+// Taking away a whole branch of the Windows settings: everything of the machine, and of his own part the roots and what belongs to Windows. One value, or the key of one app, is only asked.
+const TAKES_KEYS = new Set(['remove-item', 'ri', 'rm', 'rmdir', 'rd', 'del', 'erase', 'clear-item', 'cli', 'move-item', 'mi', 'rename-item', 'rni', 'ren']);
+function wideKey(word) {
+  const m = /^(?:-(?:literal)?path:)?(?:microsoft\.powershell\.core\\)?(?:registry::)?(hklm|hkcu|hkcr|hku|hkcc|hkey_[a-z_]+)(?::|(?=\\)|$)(.*)$/.exec(String(word).toLowerCase().replaceAll('/', '\\'));
+  if (!m) return false;
+  if (!/^(?:hkcu|hkey_current_user)$/.test(m[1])) return true;
+  const at = m[2].split('\\').filter((s) => s && !/^[*.]+$/.test(s));
+  return at.length < 2 || at.some((s) => /[*?]/.test(s)) || (at[0] === 'software' && ['microsoft', 'classes', 'policies'].includes(at[1]) && at.length < 5) || (at[0] !== 'software' && at.length < 3);
+}
+const takesKeys = (commands) => commands.some((c) => programOf(c.words[0]) === 'reg' && /^delete$/i.test(c.words[1] ?? '') && !c.words.some((w) => /^\/v$/i.test(w)) && wideKey(c.words[2]))
+  || (commands.some((c) => TAKES_KEYS.has(programOf(c.words[0]).toLowerCase())) && commands.some((c) => c.words.some(wideKey)));
+
 export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], blockedDomains = () => [], env = process.env, realOf = realPlace } = {}) {
   const variables = new Map(Object.entries(env).map(([k, v]) => [k.toLowerCase(), v]));
   const home = variables.get('userprofile') ?? '';
@@ -155,7 +167,7 @@ export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], block
   });
   const parts = (word) => word.toLowerCase().replaceAll('/', '\\');
 
-  function commandLock(command, { where = 'box' } = {}) {
+  function commandLock(command, { where = 'box', looks = false } = {}) { // looks: the tool runs only commands that read (look_at_windows)
     if (typeof command !== 'string' || !command.trim()) return null;
     const windows = where === 'windows';
     const text = expand(command.slice(0, 40000));
@@ -169,8 +181,9 @@ export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], block
     // in the box: also names inside a piece of code ("open('.env')")
     if (/(?:^|[\s/\\'"=<>(,@:])(?:\.env(?:\.[\w-]+)?|id_(?:rsa|ed25519|ecdsa|dsa)[\w.-]*|\.ssh)(?=$|[\s/\\'";|&<>),])/i.test(text)) return lockFor('secrets');
     const { commands } = simpleCommands(text, { windows });
+    if (windows && takesKeys(commands)) return lockFor('windows');
     for (const c of commands) {
-      const reads = !windows && READ_PROGRAMS.has(programOf(c.words[0])) && !(programOf(c.words[0]) === 'find' && c.words.some((w) => /^-(?:delete|exec)/.test(w))) && !(programOf(c.words[0]) === 'git' && !/^(?:diff|log|show|status|blame|ls-files)$/.test(c.words[1] ?? ''));
+      const reads = (windows && looks) || !windows && READ_PROGRAMS.has(programOf(c.words[0])) && !(programOf(c.words[0]) === 'find' && c.words.some((w) => /^-(?:delete|exec)/.test(w))) && !(programOf(c.words[0]) === 'git' && !/^(?:diff|log|show|status|blame|ls-files)$/.test(c.words[1] ?? ''));
       const opens = !windows && !['ls', 'find', 'echo', 'printf', 'git', 'stat', 'wc'].includes(programOf(c.words[0]));
       for (const [word, isFile] of [...c.words.slice(windows ? 1 : 0).map((w) => [w, false]), ...c.files.map((f) => [f, true])]) {
         for (const w of spellings(word, text)) {
@@ -191,7 +204,7 @@ export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], block
     const write = !READERS.has(name);
     const element = isPlain(facts?.element) ? facts.element : {};
     if (Object.values(args).some((v) => Array.isArray(v) && v.length > MANY)) return lockFor('windows', `More than ${MANY} things at once are never done.`);
-    if (name === 'run_shell' || name === 'change_windows') { const l = commandLock(args.command, { where: name === 'run_shell' ? 'box' : 'windows' }); if (l) return l; }
+    if (['run_shell', 'change_windows', 'look_at_windows'].includes(name)) for (const c of [args.command, name === 'change_windows' ? args.undo : null]) { const l = commandLock(c, { where: name === 'run_shell' ? 'box' : 'windows', looks: name === 'look_at_windows' }); if (l) return l; }
     for (const { abs } of located) { const l = pathLock(abs, { write }); if (l) return l; }
     for (const [key, value] of strings(args)) {
       if (/^(?:path|paths|file|files|folder|cwd|source|destination|url|target|address|site|href)$/.test(key) && /\p{Cc}/u.test(value)) return lockFor('windows', 'An address or a path with hidden signs in it is never opened.');

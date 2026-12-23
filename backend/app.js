@@ -107,6 +107,9 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
+import { createWindowsTools } from './src/tools/windows.js';
+import { createBin } from './src/windows/bin.js';
+import { createCommands } from './src/windows/run.js';
 import { createDeliverTools } from './src/tools/deliver.js';
 import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
@@ -394,14 +397,19 @@ export function createApp(config, deps = {}) {
   // MASTER I 3.5: his folders. Every job keeps the old bytes first (30 days, 5 GB), so one Undo takes all of it back.
   const lockPath = (p, o) => locks.path(p, o);
   const given = createGiven({ dir: path.join(DATA_DIR, 'attached') }); // the files he attached to chats, as they are
-  const undo = createUndo({ dir: path.join(DATA_DIR, 'undo'), lock: lockPath });
+  const onWindows = { bin: createBin(), command: createCommands(), ...deps.windows }; // MASTER I 3.6: tests bring their own hands
+  const closedCommand = (c) => locks.command(c, { where: 'windows' });
+  const undo = createUndo({
+    dir: path.join(DATA_DIR, 'undo'), lock: lockPath, bin: onWindows.bin,
+    command: async (c) => { if (closedCommand(c)) throw new Error('the rules do not allow it any more'); const r = await onWindows.command(c); if (!r.ok) throw new Error(r.errors.join(' ').slice(0, 200)); },
+  });
   const hisFolders = createFolderList({ get: () => brainSetting('his_folders', []), set: (v) => setSetting('his_folders', v) });
   const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
   const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
   const registry = createRegistry([...folders.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
