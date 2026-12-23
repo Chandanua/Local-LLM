@@ -123,6 +123,7 @@ export function createScheduler({
     let lastProgress = 0;
     const ctx = {
       job: toView(r), signal: controller.signal, attempt,
+      parked: (yes) => { entry.lane = yes ? 'light' : handler?.lane ?? 'model'; if (yes) schedule(0); }, // it only waits for his answer: other jobs may start
       progress: (done, total, note) => {
         const t = now();
         if (t - lastProgress < 500 && done < total) return; // a row write at most twice a second

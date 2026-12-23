@@ -28,6 +28,7 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
   }
 
   return {
+    keyOf: (a) => `${a.line} ${keyOf(a)}`, // two questions with the same key are the same question
     // facts: what the tool itself found out about this call (registry.facts). -> { decision, ruleId, reason, located, lines, asks }
     decide(call, facts) {
       const never = neverRule(policy(), call, run, { pathArgsOf: registry.pathArgsOf, blockedDomains });

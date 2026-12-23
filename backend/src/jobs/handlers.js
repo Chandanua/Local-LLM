@@ -76,16 +76,17 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
         const ws = resolveWorkspace(p.workspace);
         return ws.error ?? null;
       },
-      async run(p, { job, signal }) {
+      async run(p, { job, signal, parked }) {
         const { workspace } = resolveWorkspace(p.workspace);
         const { runId } = runs.start({ goal: p.goal.trim(), workspace, mode: p.mode ?? 'plan' });
         let asked = false;
         await new Promise((resolve) => {
           let unsubscribe = null;
           const onEvent = (name, data) => {
+            if (name === 'parked') parked?.(data.parked);
             if (name === 'approval_request' && !asked) {
               asked = true; // book: act jobs pause at the first approval and notify
-              notify({ title: 'Approval needed', body: `Job "${job.title}" waits for your OK: ${data?.tool ?? 'a tool call'}. Open Runs.`, runId });
+              notify({ title: 'Approval needed', body: `${data?.question ?? 'It needs your OK.'} (Job "${job.title}". Open Runs to answer.)`, runId });
             }
           };
           unsubscribe = runs.subscribe(runId, onEvent, () => { unsubscribe?.(); resolve(); });

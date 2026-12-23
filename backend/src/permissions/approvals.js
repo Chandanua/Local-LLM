@@ -61,6 +61,9 @@ export function createApprovals({ store, onRequest = () => {}, onResolve = () =>
       return { ok: true };
     },
 
+    // The job is over: nobody needs the answer any more.
+    close(runId) { for (const e of [...pending.values()]) if (e.runId === runId) e.settle('deny', 'the job ended first', 'policy'); },
+
     pendingCount: () => pending.size,
     // P5.3: what is waiting for an answer right now (oldest first), for the voice overlay and a spoken question.
     listPending: () => [...pending.values()].map((e) => e.info),

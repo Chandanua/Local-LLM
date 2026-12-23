@@ -88,7 +88,7 @@ export function askForAll(asks) {
   const n = asks.length;
   const list = (words) => `This needs ${n} things: ${and(words)}. OK?`;
   const question = [list(asks.map((a) => a.brief)), list(asks.map((a) => a.verb))].find((q) => n <= 3 && countWords(q) <= MAX_WORDS) ?? `This needs the ${n} things below. OK?`;
-  return { question, details: asks.map((a) => a.question.replace(/\?$/, '')).join('\n'), open: true, covers: 'Counts for exactly these.' };
+  return { question, details: asks.map((a) => [a.question.replace(/\?$/, ''), a.details].filter(Boolean).join('\n')).join('\n'), open: true, covers: 'Counts for exactly these.' };
 }
 
 // 1B.2: the one question of a job that needs the web while he is offline by choice.

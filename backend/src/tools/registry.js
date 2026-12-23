@@ -14,7 +14,7 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // denyScope(args, { note }) (P4.5, optional): what one "Deny" of this call covers for the rest of the run, as a text.
 // online (MASTER I 1B.2): this call reaches the internet: true, or online(args) -> boolean. In Offline mode he is asked once before the first one.
 // facts(args, ctx) (MASTER I, I2, optional): what this call would really touch, found out by the tool itself: { count, names, size, commits, element, url ... }.
-// The gate decides on it, and the numbers on the card come from it.
+// The gate decides on it, and the numbers on the card come from it. execute gets the very same facts as ctx.facts and touches nothing else.
 export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, denyScope, facts, execute, preview, precheck }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);

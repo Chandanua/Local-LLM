@@ -676,7 +676,7 @@ describe('runs API (book 4.3.5)', () => {
       workspaces: [path.resolve(workspace)],
       modes: ['plan', 'act', 'auto'],
       agentModel: 'test-model',
-      policy: { version: POLICY.version, approvalTimeoutSec: 300, error: null },
+      policy: { version: POLICY.version, approvalTimeoutSec: 86400, error: null },
     });
     expect((await as(request(bare).get('/api/workspaces'))).body.workspaces).toEqual([]);
   });

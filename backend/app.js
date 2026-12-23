@@ -1545,7 +1545,9 @@ export function createApp(config, deps = {}) {
   app.post('/api/chat', asyncRoute(async (req, res) => {
     const startedAt = Date.now();
     // Held until the response is closed (answer done, stopped, failed or rejected): memory jobs wait meanwhile.
-    res.on('close', foreground.enter());
+    let letGo = foreground.enter();
+    res.on('close', () => letGo());
+    const parked = (yes) => { if (yes) letGo(); else if (!res.closed) letGo = foreground.enter(); }; // a job that waits for his answer keeps nobody else waiting
     const { message, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, voiceMode, ttsVoice: rawTtsVoice } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
@@ -1669,6 +1671,7 @@ export function createApp(config, deps = {}) {
             if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
             else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question, ...(data.yesNo ? { yesNo: true } : {}), ...(data.card ? { card: data.card } : {}), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
+            else if (event === 'parked') parked(data.parked);
             else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
             else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
             else if (event === 'ask_money_done') sse.send('ask_money_done', { id: data.id, yes: data.yes });

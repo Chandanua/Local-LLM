@@ -69,7 +69,7 @@ describe('what the yes covers, and the details', () => {
 describe('several things at once', () => {
   const vlc = q('inst', 'install_program', { name: 'VLC' }, { publisher: 'VideoLAN' }); const del = q('del', 'delete_files', { paths: Array.from({ length: 14 }, (_, i) => `E:\\${i}`) }, { count: 14 }); const push = q('git', 'push_project', {}, { commits: 3 }); const msg = q('msg', 'send_message', { to: 'Amma', text: 'late' });
   it('one question, and the whole list under it', () => {
-    expect(askForAll([vlc, del])).toMatchObject({ question: 'This needs 2 things: install VLC and delete 14 files. OK?', open: true, details: 'Install VLC from VideoLAN\nMove 14 files to the Recycle Bin' });
+    expect(askForAll([vlc, del])).toMatchObject({ question: 'This needs 2 things: install VLC and delete 14 files. OK?', open: true, details: ['Install VLC from VideoLAN', 'Move 14 files to the Recycle Bin', ...Array.from({ length: 14 }, (_, i) => `E:\\${i}`)].join('\n') }); // every name can be read before the yes
     expect(askForAll([vlc, del, push]).question).toBe('This needs 3 things: install, delete and push. OK?'); expect(askForAll([vlc, del, push, msg, vlc]).question).toBe('This needs the 5 things below. OK?');
     for (const list of [[vlc, del], [del, push], [msg, del], [vlc, del, push], [vlc, del, push, msg]]) expect(countWords(askForAll(list).question)).toBeLessThanOrEqual(12);
   });

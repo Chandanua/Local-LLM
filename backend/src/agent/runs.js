@@ -11,6 +11,7 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent, takeImages, toolPhase } from './loop.js';
+import { createSlot } from '../lib/slot.js';
 import { cardOf, createGate } from '../permissions/gate.js';
 import { createMarks } from '../permissions/marks.js';
 import { createApprovals } from '../permissions/approvals.js';
@@ -29,6 +30,7 @@ const USER_HINT = 'The user said no. Do not make this change again with any tool
   + 'otherwise call finish with status "blocked" and say what you would have changed.';
 // 1B.8: what a practice job may touch: its own folder and the box. Nothing of his, no window, no web, no memory.
 const PRACTICE_TOOLS = new Set(['read_file', 'list_dir', 'grep', 'write_file', 'apply_patch', 'run_shell', 'save_to', 'finish']);
+const WAITING_HINT = 'He has not answered yet. Do the other parts of the job now. When nothing else is left, call finish: it waits for his answer, and you then see what came of this call. Do not repeat this call.';
 const OFFLINE_NOTE = 'He is offline by choice and did not want this looked up.';
 const OFFLINE_HINT = 'Use no web tool again in this job. Do what you can with what you know and what is on this PC, and say plainly what you did not look up.';
 
@@ -113,12 +115,13 @@ export function runNotes(store, runId) {
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, patienceMs = 60000 }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
   const audit = createAudit(store);
-  let queue = Promise.resolve();
+  const slot = createSlot(); // one job works at a time; one that waits for his answer gives its place away
+  const works = new Set(); // every job that has not ended
   const toolRuns = new Set(); // single tool calls (runTool) that are still running
 
   // A run that was queued or running when the server stopped can never finish: close it with a named reason.
@@ -194,15 +197,20 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     },
     onResolve: (o) => {
       insertStep(o.runId, o.stepN, { kind: 'approval', decision: o.decision, result: { phase: 'resolved', ...o } });
-      if (!controllers.get(o.runId)?.signal.aborted) setStatus(o.runId, 'running');
+      const controller = controllers.get(o.runId);
+      if (controller && !controller.signal.aborted && o.resolvedBy !== 'policy') setStatus(o.runId, 'running');
     },
   });
 
   // The decision for one tool call (I2: permissions/gate.js). The audit row is always written before the tool runs.
-  function gateFor(run, signal) {
+  // No answer after patienceMs: only that part waits (I2 2.4). The caller gets { decision: 'waiting', later }, goes on with the rest, and asks the gate about
+  // this call again when `later` resolves. single: there is no rest, so it waits right here.
+  function gateFor(run, signal, { single = false } = {}) {
+    const open = []; // { call, keys, later }: questions he has not answered yet
     const marks = createMarks({ wish: run.wish ?? run.goal, folder: run.jobFolder ? null : run.workspace || null });
     const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline, blockedDomains });
-    return async ({ step, toolCallId, call }) => {
+    const aloud = (call) => JSON.stringify([call.name, call.args]);
+    return async ({ step, toolCallId, call, rest = [] }) => {
       const ctx = { workspace: run.workspace };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
@@ -229,6 +237,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             : d.byHim ? { decision: 'ask', resolution: 'allow', resolvedBy: 'user', note: 'he said yes to this earlier in this job' } : { decision: 'allow', resolvedBy: 'policy', note: d.reason });
           return {
             allowed: true,
+            facts, // the tool does what the card counted, not what it finds later
             decision: answer ? 'approved' : d.byHim ? 'allowed (this run)' : 'allow',
             executed: (outcome, durationMs) => {
               audit.executed(id, { durationMs, bytesOut: JSON.stringify(outcome.result ?? {}).length, exitCode: outcome.result?.exitCode ?? null });
@@ -252,24 +261,63 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           write(d, { decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: redact(`not asked: ${blocked.error?.message ?? 'the call cannot work'}`) });
           return refused('not asked', blocked);
         }
-        const { question, ...card } = cardOf(d.asks);
-        const preview = await registry.preview(call.name, call.args, ctx).catch((err) => `preview failed: ${err.message}`);
-        answer = await approvals.request({
-          runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card,
-        }, { signal });
-        if (answer.decision === 'timeout') {
-          write(d, { decision: 'ask', resolution: 'timeout', resolvedBy: 'timeout', note: answer.note });
-          if (d.asks[0].line === 'offline') { // 1B.2: no answer is a No for this job
-            gate.answered(d.asks, false);
-            return refused('timeout', { error: 'denied by the user', note: OFFLINE_NOTE, hint: OFFLINE_HINT });
+        const waits = (later) => ({ ...refused('waiting', { status: 'waiting for his answer', hint: WAITING_HINT }), ...(later ? { later } : {}) });
+        if (open.some((o) => o.call === aloud(call))) return waits(); // the same call again: it is already on a card
+        const covered = open.find((o) => d.asks.every((a) => o.keys.includes(gate.keyOf(a))));
+        if (covered) return waits(covered.later);
+        // What the other calls of this step need goes onto the same card: one question instead of several.
+        const asks = [...d.asks];
+        if (asks[0].line !== 'offline') {
+          for (const other of rest) {
+            if (other.name === 'finish') break;
+            try {
+              const more = gate.decide(other, await registry.facts(other.name, other.args, ctx));
+              if (more.decision !== 'ask' || more.ruleId === 'offline' || await registry.precheck(other.name, other.args, ctx)) continue;
+              for (const a of more.asks) if (!asks.some((x) => gate.keyOf(x) === gate.keyOf(a))) asks.push(a);
+            } catch { /* it is looked at again when its turn comes */ }
           }
-          return refused('timeout', { error: 'approval timed out', note: answer.note ?? undefined, hint: HINT });
         }
-        if (signal?.aborted) {
-          write(d, { decision: 'ask', resolution: 'deny', resolvedBy: answer.resolvedBy, note: answer.note });
-          return refused('rejected', { error: 'denied by the user', note: answer.note ?? undefined, hint: USER_HINT });
+        const { question, ...card } = cardOf(asks);
+        const preview = await registry.preview(call.name, call.args, ctx).catch((err) => `preview failed: ${err.message}`);
+        // his answer -> what the call gets, or null: look again (a yes, or a no that the gate now knows)
+        const settled = (said) => {
+          answer = said;
+          if (answer.decision === 'timeout') {
+            write(d, { decision: 'ask', resolution: 'timeout', resolvedBy: 'timeout', note: answer.note });
+            if (d.asks[0].line === 'offline') { // 1B.2: no answer is a No for this job
+              gate.answered(asks, false);
+              return refused('timeout', { error: 'denied by the user', note: OFFLINE_NOTE, hint: OFFLINE_HINT });
+            }
+            return refused('timeout', { error: 'approval timed out', note: answer.note ?? undefined, hint: HINT });
+          }
+          if (signal?.aborted) {
+            write(d, { decision: 'ask', resolution: 'deny', resolvedBy: answer.resolvedBy, note: answer.note });
+            return refused('rejected', { error: 'denied by the user', note: answer.note ?? undefined, hint: USER_HINT });
+          }
+          gate.answered(asks, answer.decision !== 'deny');
+          return null;
+        };
+        const asked = Date.now();
+        const later = approvals.request({
+          runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card,
+        }, { signal }).then(settled);
+        let timer;
+        const patience = new Promise((resolve) => { timer = setTimeout(resolve, patienceMs, 'patience'); timer.unref?.(); });
+        let out = await Promise.race([later, patience]);
+        clearTimeout(timer);
+        if (out === 'patience' && single) {
+          emit(run.id, 'parked', { runId: run.id, parked: true });
+          out = await later;
+          emit(run.id, 'parked', { runId: run.id, parked: false });
         }
-        gate.answered(d.asks, answer.decision !== 'deny');
+        run.startedAt += Date.now() - asked; // his thinking time is not the job's working time
+        if (out === 'patience') {
+          const entry = { call: aloud(call), keys: asks.map(gate.keyOf), later: later.then((r) => { open.splice(open.indexOf(entry), 1); return r; }) };
+          open.push(entry);
+          setStatus(run.id, 'running');
+          return waits(entry.later);
+        }
+        if (out) return out;
       }
       write({ ruleId: 'keeps-changing', located: [] }, { decision: 'deny', resolvedBy: 'policy', note: 'it changed after every yes' });
       return refused('deny', { error: 'denied by policy', rule: 'keeps-changing', reason: 'what this would do kept changing after his yes', hint: HINT });
@@ -313,6 +361,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       },
       reflect: (step, check) => insertStep(run.id, step, { kind: 'reflect', result: { passed: check.passed, checks: check.checks, note: check.note } }),
       final: async (status, details) => {
+        approvals.close(run.id);
         // P3.8: in the agent's clone, whatever changed is committed on agent/<runId> (any end status: work is kept).
         let handoff = null;
         if (run.clone) handoff = await run.clone.handOff(run.id, run.goal).catch((err) => ({ branch: null, files: [], error: err.message }));
@@ -389,11 +438,13 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       };
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');
       lined += 1;
-      queue = queue.then(async () => {
+      const work = (async () => {
+        let free = await slot.take();
         if (controller.signal.aborted) {
           try {
             return await traceFor(run).final('cancelled', {});
           } finally {
+            free();
             controllers.delete(id);
             practising.delete(id);
             lined -= 1;
@@ -403,7 +454,27 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         // P4.2 owner rule: a working run holds the foreground, so memory jobs wait (the lesson job included: it
         // is queued from final() and starts once this run lets go below).
         // (practice does not hold it: it is background work itself)
-        const release = (practice ? null : foreground?.enter()) ?? (() => {});
+        const hold = () => (practice ? null : foreground?.enter()) ?? (() => {});
+        let release = hold();
+        // Nothing is left to do but wait for his answer: somebody else may work meanwhile. It comes back when `until` resolves or the job is stopped.
+        const park = async (until) => {
+          release(); free(); lined -= 1;
+          setStatus(id, 'waiting');
+          setPhase(id, 'Waiting for your OK');
+          emit(id, 'parked', { runId: id, parked: true });
+          const since = Date.now();
+          let stop;
+          await Promise.race([until, new Promise((resolve) => { stop = resolve; if (controller.signal.aborted) resolve(); controller.signal.addEventListener('abort', resolve, { once: true }); })]);
+          controller.signal.removeEventListener('abort', stop);
+          lined += 1;
+          if (controller.signal.aborted) return;
+          if (slot.busy()) setPhase(id, 'Waiting for another job to finish');
+          free = await slot.take();
+          release = hold();
+          run.startedAt += Date.now() - since;
+          emit(id, 'parked', { runId: id, parked: false });
+          if (!controller.signal.aborted) setStatus(id, 'running');
+        };
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
         let llm = null;
@@ -457,7 +528,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           run.known = known?.learned === true; // the laptop brain did one alone
           llm = llmFor(run, { tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
-            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
+            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), park, lessons,
             sandbox, verify, recipe: known?.text ?? '',
           });
         } catch (err) {
@@ -469,8 +540,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           controllers.delete(id);
           practising.delete(id);
           release();
+          free();
         }
-      });
+      })();
+      works.add(work);
+      work.finally(() => works.delete(work)).catch(() => {});
       return { runId: id, status: 'queued', ...(jobFolder ? { jobFolder: true, workspace: run.workspace } : {}) };
     },
 
@@ -496,12 +570,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const trace = traceFor(run);
       const call = { name, args };
       try {
-        const gate = await gateFor(run, sig)({ step: 1, toolCallId: 't1.1', call });
+        const gate = await gateFor(run, sig, { single: true })({ step: 1, toolCallId: 't1.1', call });
         let outcome;
         if (gate.allowed) {
           setPhase(id, toolPhase(name, args));
           const started = Date.now();
-          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id });
+          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id, facts: gate.facts });
           gate.executed?.(outcome, Date.now() - started);
         } else {
           outcome = { ok: false, args, result: gate.result };
@@ -614,12 +688,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     },
 
     // Waits for every queued and running run (tests).
-    idle: () => queue,
+    idle: () => Promise.all([...works]),
 
     // Cancels everything and waits until each run has written its final row (before the db closes).
     shutdown() {
       for (const controller of controllers.values()) controller.abort();
-      return Promise.allSettled([queue, ...toolRuns]);
+      return Promise.allSettled([...works, ...toolRuns]);
     },
   };
 }
