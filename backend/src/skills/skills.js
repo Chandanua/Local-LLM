@@ -9,6 +9,11 @@ export const tokensOf = (text) => Math.ceil(Buffer.byteLength(String(text), 'utf
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
 const list = (v) => String(v ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A "not:" word counts in the request itself, not in what the thing is for or about: "a QR code for my python page" is a picture, "a QR code maker" a program.
+// "in python" and the like count wherever they stand.
+const LINK = /(?<=\S)\s(?:for|of|from|about|on|to|with|showing|that\s+(?:links?|points?|leads?|goes))(?!\p{L})/iu;
+const HOW = /^(?:in|with|using)\s/i;
+const request = (text) => { const m = LINK.exec(text); return m ? text.slice(0, m.index + m[0].length) : text; };
 // "quiz" also finds "quizzes", "chart" finds "charts"; a phrase may have any space or dash inside
 const finder = (phrase) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(phrase).replace(/[ -]+/g, '[\\s-]+')}(?:s|es|zes)?(?![\\p{L}\\p{N}])`, 'iu');
 
@@ -17,7 +22,7 @@ export function parseSkill(raw) {
   if (!m) throw new Error('a skill starts with its head between two lines of ---');
   const head = Object.fromEntries(m[1].split(/\r?\n/).map((l) => /^([a-z]+):\s*(.*)$/.exec(l)).filter(Boolean).map(([, k, v]) => [k, v.trim()]));
   if (!head.title || !head.about || !head.when) throw new Error('title, about and when are needed');
-  return { title: head.title, about: head.about, when: list(head.when), maybe: list(head.maybe), files: list(head.files), scripts: list(head.scripts), text: m[2].replace(/\r\n/g, '\n').trim() };
+  return { title: head.title, about: head.about, when: list(head.when), maybe: list(head.maybe), not: list(head.not), files: list(head.files), scripts: list(head.scripts), text: m[2].replace(/\r\n/g, '\n').trim() };
 }
 
 // dir: the skills that came with Jarvis. own: where his changed texts lie. state: { get(), set(v) } = { [name]: { off, used, lastUsed } }
@@ -27,7 +32,7 @@ export function createSkills({ dir, own, state, log = () => {} }) {
     try {
       const s = parseSkill(fs.readFileSync(path.join(dir, name, 'SKILL.md'), 'utf8'));
       const scripts = s.scripts.map((f) => ({ name: path.posix.basename(f), text: fs.readFileSync(path.join(dir, name, f), 'utf8') }));
-      all.set(name, { name, ...s, scripts, find: s.when.map(finder), perhaps: s.maybe.map(finder) });
+      all.set(name, { name, ...s, scripts, find: s.when.map(finder), perhaps: s.maybe.map(finder), rules: s.not.map((w) => ({ re: finder(w), anywhere: HOW.test(w) })) });
     } catch (err) { log(`[skills] ${name} is left out: ${err.message}`); }
   }
   const ownFile = (name) => path.join(own, `${name}.md`);
@@ -39,9 +44,10 @@ export function createSkills({ dir, own, state, log = () => {} }) {
   // wish: his words; files: names he gave with it. -> the skills that fit, best first, at most two
   function match(wish, { files = [] } = {}) {
     const text = String(wish ?? '').slice(0, 4000); const ends = new Set(files.map((f) => path.extname(String(f)).toLowerCase()));
-    const found = [];
+    const found = []; const first = request(text);
     for (const s of all.values()) {
       if (stateOf(s.name).off === true) continue;
+      if (s.rules.some((r) => r.re.test(r.anywhere ? text : first))) continue;
       let score = 0;
       s.find.forEach((re, i) => { if (re.test(text)) score += s.when[i].split(/[ -]/).length; });
       s.perhaps.forEach((re) => { if (re.test(text)) score += 0.5; });
@@ -56,7 +62,11 @@ export function createSkills({ dir, own, state, log = () => {} }) {
     const chosen = names.map((n) => all.get(n)).filter(Boolean).slice(0, MOST);
     if (!chosen.length) return '';
     const to = path.join(workspace, '.skills');
-    for (const s of chosen) for (const f of s.scripts) { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, f.name), f.text); }
+    const scripts = chosen.flatMap((s) => s.scripts);
+    if (scripts.length) {
+      fs.mkdirSync(to, { recursive: true }); for (const f of scripts) fs.writeFileSync(path.join(to, f.name), f.text);
+      fs.writeFileSync(path.join(to, 'tz.txt'), String(-new Date(now).getTimezoneOffset())); // the box runs on UTC: <today> is his day
+    }
     if (counts) for (const s of chosen) change(s.name, { used: (stateOf(s.name).used ?? 0) + 1, lastUsed: now });
     return `How this kind of work is done well here. The scripts named below are ready in .skills and tested; use them instead of writing your own. What he asked for comes first.\n\n${chosen.map((s) => `## ${s.title}\n${hisText(s.name) ?? s.text}`).join('\n\n')}`;
   }

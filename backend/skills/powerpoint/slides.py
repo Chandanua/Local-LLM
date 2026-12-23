@@ -1,7 +1,9 @@
 """PowerPoint. make slides.md out.pptx [color like 1F4E78] | read in.pptx
 slides.md: "# Title" and "## subtitle words" first, then for every slide "## Title", lines with "- point" ("  - smaller"), "![](picture.png)",
 "chart: bar; Jan=5, Feb=8" (bar, line or pie), "notes: what to say"."""
-import re, sys
+import os, re, sys
+sys.dont_write_bytecode = True
+import jarvis_say as say
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
@@ -57,10 +59,21 @@ def parse(text):
     return title, sub, slides
 
 
+USE = {'make': 'python .skills/slides.py make slides.md out.pptx', 'read': 'python .skills/slides.py read in.pptx'}
+
+
 def make(src, out, color='1F4E78'):
-    title, sub, slides = parse(open(src, encoding='utf-8-sig').read())
+    text = say.text(src, USE['make'], 'make turns a text into slides')
+    say.out(out, ('.pptx',), USE['make'], src)
+    say.refuse(text, where=src)
+    if not re.fullmatch(r'#?[0-9A-Fa-f]{6}', color):
+        say.stop(f'A colour is six letters and digits like C2445A, not {color}; leave it out to get blue.')
+    title, sub, slides = parse(text)
     if not slides:
-        sys.exit('No slides: every slide starts with "## Title".')
+        sys.exit(f'No slides: every slide in {src} starts with a line "## " and its title.')
+    for d in slides:
+        for pic in d['pics']:
+            say.need(pic, ('.png', '.jpg', '.jpeg', '.gif', '.bmp'), USE['make'])
     prs, main = Presentation(), RGBColor.from_string(color.lstrip('#').upper())
     prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 
@@ -141,10 +154,23 @@ def make(src, out, color='1F4E78'):
         if d['notes']:
             s.notes_slide.notes_text_frame.text = '\n'.join(d['notes'])
     prs.save(out)
-    print(f'{out}: {len(prs.slides)} slides')
+    made = len(Presentation(out).slides)  # it opens
+    first = 2 if title else 1
+    names = ([title] if title else []) + [d['title'] for d in slides]
+    line = f'{out}: {made} slides (' + ' | '.join(f'{n} {say.short(t, 30)}' for n, t in enumerate(names, 1)) + ')'
+    for n, d in enumerate(slides, first):
+        if d['chart']:
+            line += f', chart on slide {n}'
+        if d['pics']:
+            line += f', picture on slide {n}'
+    empty = [str(n) for n, d in enumerate(slides, first) if not (d['points'] or d['chart'] or d['pics'])]
+    if empty:
+        line += f'. Slide {", ".join(empty)} has only a title'
+    print(line + f'. It opens. {say.SAVE}')
 
 
 def read(src):
+    say.need(src, ('.pptx',), USE['read'])
     for n, s in enumerate(Presentation(src).slides, 1):
         print(f'## Slide {n}')
         for shape in s.shapes:
@@ -152,10 +178,14 @@ def read(src):
                 print(shape.text_frame.text)
 
 
-if __name__ == '__main__':
+def main():
     if len(sys.argv) in (4, 5) and sys.argv[1] == 'make':
         make(*sys.argv[2:])
     elif len(sys.argv) == 3 and sys.argv[1] == 'read':
         read(sys.argv[2])
     else:
-        sys.exit(__doc__)
+        say.stop(f'make needs the text file and the new .pptx; use: {USE["make"]}', 2)
+
+
+if __name__ == '__main__':
+    say.run(main, USE['make'])

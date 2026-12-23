@@ -9,9 +9,9 @@ files: .py, .js, .ts, .java, .c, .cpp
 2. Read that place and who calls it. Say to yourself in one sentence why it happens. If you cannot, look further, do not guess.
 3. Repair the cause with the smallest change (apply_patch). Do not hide it: no empty `except`, no deleted or changed test, no number put in so that the test passes.
 4. Run the same thing again. Then all tests, if there are any.
-5. Another error now: that is a new round, start at 1. The same error twice after your change: your reason was wrong, take another one.
+5. Another error now: a new round, start at 1. The same error twice after your change: your reason was wrong, take another one.
 
-- Keep his style, names and comments. Do not tidy up what is not broken; mention it in the summary instead.
+- Keep his style, names and comments. Do not tidy up what is not broken; mention it in the summary.
 - A package is missing: add_package. A project with its own list of packages has them already.
 - No Java or C compiler in the box: say that you could not run it.
 - The summary: what was wrong, what you changed (file and line), and what you ran to see that it works. If it was not run, say that.

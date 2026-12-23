@@ -3,23 +3,24 @@ title: Pictures and QR codes
 about: Resize, crop, convert and shrink pictures. Make QR codes
 when: qr, qr code, passport size, collage, jpg, jpeg, png, webp, resize, crop, compress the picture, compress the photo
 maybe: picture, photo, image, compress, convert, smaller, rotate
+not: in python, with python, using python, python, program, script, maker, generator, app, tool that, tool to
 files: .jpg, .jpeg, .png, .webp, .bmp, .gif
-scripts: pictures.py
+scripts: pictures.py, ../_shared/jarvis_say.py
 ---
-One script does it:
-- `python .skills/pictures.py info a.jpg` first: size and kind
-- `... resize a.jpg out.jpg 800` (width, height follows) or `800x600` (cut to fit)
-- `... shrink a.jpg out.jpg 200` at most 200 KB
-- `... convert a.webp out.png`
-- `... crop a.jpg out.jpg 10,20,300,400` left, top, width, height
-- `... square`, `... rotate a.jpg out.jpg 90` (to the right), `... gray`
-- `... side out.jpg a.jpg b.jpg` next to each other
-- `... text a.jpg out.jpg "Happy birthday"`
-- `... qr "https://example.com" out.png`
+1. A QR code: `python .skills/pictures.py qr "<link or text for the code>" qr.png`
+2. A picture of his: `python .skills/pictures.py info "<his picture>"`, then one of these:
+- `... resize "<his picture>" out.jpg <width in pixels>` (or `<width>x<height>` to cut to fit)
+- `... shrink "<his picture>" out.jpg <most kilobytes allowed>`
+- `... convert "<his picture>" out.png`
+- `... crop "<his picture>" out.jpg <left,top,width,height in pixels>`
+- `... square`, `... rotate "<his picture>" out.jpg 90` (to the right), `... gray`
+- `... side out.jpg "<first picture>" "<second picture>"` next to each other
+- `... text "<his picture>" out.jpg "<the words on it>"`
 
-Good to know:
-- `text` cannot write Kannada, Hindi or other Indian scripts: make a web page or a Word file instead.
-- A photo for a form in India is 35 mm wide and 45 mm high: `resize a.jpg out.jpg 413x531`.
-- Many pictures: a loop in the shell over `*.jpg`, the results in a new folder.
-- He wants a QR code: make the picture. He wants a program that makes QR codes: write the program (package qrcode).
+Replace everything in <...>.
+
+- A photo for a form in India is 35 mm wide and 45 mm high: size `413x531`.
+- `text` cannot write Kannada, Hindi or other Indian scripts: make a web page or a Word file.
 - You cannot see what is on a picture. If he asks what it shows, say so.
+- Many pictures: a loop in the shell over `*.jpg`, the results in a new folder.
+- If he asks for a program that makes codes: write the program itself (package qrcode). It must not use files from .skills.

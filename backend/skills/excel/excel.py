@@ -1,11 +1,14 @@
-"""Excel files. make data.json out.xlsx | read in.xlsx | edit in.xlsx changes.json out.xlsx"""
-import json, re, sys
+"""Excel files. from list.csv out.xlsx [--sum Amount[,Other]] [--by Category] [--chart bar|line|pie] [--title "..."]
+| make data.json out.xlsx | read in.xlsx | edit in.xlsx changes.json out.xlsx"""
+import argparse, ast, csv, datetime, io, json, operator, os, re, sys, zipfile
 from copy import copy
+sys.dont_write_bytecode = True
+import jarvis_say as say
 from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, LineChart, PieChart, Reference
 from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.drawing.line import LineProperties
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
 
@@ -120,8 +123,135 @@ def add_row(book, ws, values):
             c.number_format = '0.0%'
 
 
+USE = {
+    'from': 'python .skills/excel.py from list.csv out.xlsx --by <column to group by>',
+    'make': 'python .skills/excel.py make data.json out.xlsx',
+    'read': 'python .skills/excel.py read in.xlsx',
+    'edit': 'python .skills/excel.py edit in.xlsx changes.json out.xlsx',
+}
+HEAD = ('1F4E78', 'FFFFFF')
+
+
+def load_json(path, use):
+    try:
+        return json.loads(say.text(path, use, listed=('.json',)))
+    except json.JSONDecodeError as e:
+        say.stop(f'{path} is not valid JSON (line {e.lineno}: {e.msg}); write it again with write_file, then: {use}')
+
+
+OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+
+def worked_out(ws, formula, seen=()):
+    """The value of a simple formula (+ - * / and SUM, AVERAGE, MIN, MAX, COUNT), or None when it is not that simple."""
+    def cell(ref):
+        ref = ref.replace('$', '')
+        v = ws[ref].value
+        if isinstance(v, str) and v.startswith('='):
+            return None if ref in seen else worked_out(ws, v, seen + (ref,))
+        return v if isinstance(v, (int, float)) else 0 if v is None else None
+
+    def spread(m):
+        cells = [c for row in ws[m.group(2).replace('$', '')] for c in row]
+        got = [cell(c.coordinate) if isinstance(c.value, str) and c.value.startswith('=') else c.value for c in cells]
+        got = [v for v in got if isinstance(v, (int, float))]
+        name = m.group(1).upper()
+        if not got:
+            return '0'
+        return repr({'SUM': sum(got), 'MIN': min(got), 'MAX': max(got), 'COUNT': len(got), 'AVERAGE': sum(got) / len(got)}[name])
+
+    def one(m):
+        v = cell(m.group(0))
+        return 'None' if v is None else f'({v!r})'
+
+    def calc(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in OPS:
+            return OPS[type(n.op)](calc(n.left), calc(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            return -calc(n.operand)
+        raise ValueError(n)
+
+    try:
+        t = re.sub(r'(?i)\b(SUM|AVERAGE|MIN|MAX|COUNT)\((\$?[A-Z]+\$?[0-9]+:\$?[A-Z]+\$?[0-9]+)\)', spread, formula[1:])
+        t = re.sub(r'\$?\b[A-Z]{1,3}\$?[0-9]+\b', one, t)
+        return calc(ast.parse(t, mode='eval').body)
+    except Exception:  # noqa: left for Excel to work out
+        return None
+
+
+def keep_values(out, known):
+    """openpyxl writes formulas without their values; programs that do not calculate would show empty cells. known: {(sheet number, cell): value}"""
+    if not known:
+        return
+    with zipfile.ZipFile(out) as z:
+        files = [(i, z.read(i.filename)) for i in z.infolist()]
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for info, raw in files:
+            m = re.fullmatch(r'xl/worksheets/sheet([0-9]+)\.xml', info.filename)
+            if m:
+                n = int(m.group(1))
+                def put(c):
+                    v = known.get((n, c.group(2)))
+                    return c.group(0) if v is None else f'{c.group(1)}<v>{int(v) if float(v).is_integer() else v!r}</v></c>'
+                raw = re.sub(r'(<c r="([A-Z]+[0-9]+)"[^>]*><f>[^<]*</f>)(?:<v\s*/>|<v></v>)?</c>', put, raw.decode('utf-8')).encode('utf-8')
+            z.writestr(info, raw)
+
+
+def report(book, out, known, extra=''):
+    """Everything worth checking in one line."""
+    parts = []
+    for n, ws in enumerate(book, 1):
+        sums = [f'{c} = {say.number(v)}' for (k, c), v in known.items() if k == n and str(ws[c].value).upper().startswith('=SUM(')]
+        f = sum(isinstance(c.value, str) and c.value.startswith('=') for row in ws.iter_rows() for c in row)
+        parts.append(f'sheet "{ws.title}" {ws.max_row - 1} rows' + (f', totals (formulas) {", ".join(sums[:6])}' if sums else f', {f} formulas' if f else '')
+                     + (', chart' if ws._charts else ''))
+    print(f'{out}: ' + '; '.join(parts) + f'. {extra}{say.SAVE}')
+
+
+def formula_values(book):
+    got = {}
+    for n, ws in enumerate(book, 1):
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and c.value.startswith('='):
+                    v = worked_out(ws, c.value, (c.coordinate,))
+                    if v is not None:
+                        got[n, c.coordinate] = round(v, 10)
+    return got
+
+
+def chart_of(kind, title, ws, x_col, y_cols, last):
+    c = {'line': LineChart, 'pie': PieChart}.get(kind, BarChart)()
+    c.title = title
+    c.title.overlay = False
+    for k in y_cols:
+        c.add_data(Reference(ws, min_col=k, min_row=1, max_row=last), titles_from_data=True)
+    c.set_categories(Reference(ws, min_col=x_col, min_row=2, max_row=last))
+    if kind != 'pie':  # openpyxl hides the axes in new Excel versions unless told so
+        c.x_axis.delete = c.y_axis.delete = False
+        c.y_axis.majorGridlines.spPr = GraphicalProperties(ln=LineProperties(solidFill='D9D9D9'))
+    if kind == 'pie' or len(y_cols) > 1:
+        c.legend.position, c.legend.overlay = 'b', False
+    else:
+        c.legend = None
+    c.width, c.height = 18, 9
+    return c
+
+
+def page(ws, wide):
+    ws.page_setup.orientation, ws.page_setup.paperSize = 'landscape' if wide else 'portrait', 9
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+
+
 def make(src, out):
-    data = json.load(open(src, encoding='utf-8-sig'))
+    if os.path.splitext(src)[1].lower() in ('.csv', '.xlsx', '.tsv'):
+        say.stop(f'make takes a data.json, and {src} is a list; use: python .skills/excel.py from "{src}" out.xlsx')
+    say.out(out, ('.xlsx',), USE['make'], src)
+    data = load_json(src, USE['make'])
+    say.refuse(json.dumps(data, ensure_ascii=False), where=src)
     sheets = data['sheets'] if isinstance(data, dict) and 'sheets' in data else [data]
     book = Workbook()
     book.remove(book.active)
@@ -144,41 +274,270 @@ def make(src, out):
                 L = get_column_letter(k)
                 ws.cell(last + 1, k, f'=SUM({L}2:{L}{last})').font = Font(bold=True)
         for c in ws[1]:
-            c.font, c.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1F4E78')
+            c.font, c.fill = Font(bold=True, color=HEAD[1]), PatternFill('solid', fgColor=HEAD[0])
             under = ws.cell(2, c.column).value
             if isinstance(under, (int, float)) or str(under).startswith('='):
                 c.alignment = Alignment(horizontal='right')
         for k in range(1, len(cols) + 1):
             longest = max((len(str(c.value)) for c in ws[get_column_letter(k)] if c.value is not None and not str(c.value).startswith('=')), default=8)
             ws.column_dimensions[get_column_letter(k)].width = min(60, max(10, longest + 3))
-        ws.page_setup.orientation, ws.page_setup.paperSize = 'landscape' if s.get('chart') or len(cols) > 6 else 'portrait', 9
-        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
-        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        page(ws, s.get('chart') or len(cols) > 6)
         ws.freeze_panes = 'A2'
         ws.auto_filter.ref = f'A1:{get_column_letter(len(cols))}{last}'
         ch = s.get('chart')
         if ch:
-            c = {'line': LineChart, 'pie': PieChart}.get(ch.get('type'), BarChart)()
-            c.title = ch.get('title') or s.get('name')
-            c.title.overlay = False
-            for y in [ch['y']] if isinstance(ch['y'], str) else ch['y']:
-                k = cols.index(y) + 1
-                c.add_data(Reference(ws, min_col=k, min_row=1, max_row=last), titles_from_data=True)
-            c.set_categories(Reference(ws, min_col=cols.index(ch['x']) + 1, min_row=2, max_row=last))
-            if ch.get('type') != 'pie':  # openpyxl hides the axes in new Excel versions unless told so
-                c.x_axis.delete = c.y_axis.delete = False
-                c.y_axis.majorGridlines.spPr = GraphicalProperties(ln=LineProperties(solidFill='D9D9D9'))
-            if ch.get('type') == 'pie' or not isinstance(ch['y'], str) and len(ch['y']) > 1:
-                c.legend.position, c.legend.overlay = 'b', False
-            else:
-                c.legend = None
-            c.width, c.height = 18, 9
-            ws.add_chart(c, f'{get_column_letter(len(cols) + 2)}2')
+            ys = [ch['y']] if isinstance(ch['y'], str) else ch['y']
+            for name in [ch['x'], *ys]:
+                if name not in cols:
+                    say.stop(f'The chart names a column "{name}" that is not there; the columns are: {", ".join(map(str, cols))}.')
+            ws.add_chart(chart_of(ch.get('type'), ch.get('title') or s.get('name'), ws, cols.index(ch['x']) + 1, [cols.index(y) + 1 for y in ys], last),
+                         f'{get_column_letter(len(cols) + 2)}2')
     book.save(out)
-    print(f'{out}: ' + ', '.join(f'{w.title} ({w.max_row - 1} rows{", chart" if w._charts else ""})' for w in book))
+    known = formula_values(book)
+    keep_values(out, known)
+    report(book, out, known)
+
+
+# ---- from: a finished table out of a list
+CURRENCY = re.compile(r'^(-)?\s*(?:(\u20b9|rs\.?|inr|\$|\u20ac|\u00a3)\s*)?(-)?\s*([0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+)\s*(?:/-|(\u20b9|rs\.?|inr))?$', re.I)
+DATES = ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y', '%d %b %Y', '%d %B %Y', '%d-%b-%Y', '%b %d, %Y', '%B %d, %Y', '%m/%d/%Y', '%d/%m/%y')
+NOT_SUMMED = re.compile(r'(?i)(?<![a-z])(year|id|no|number|num|phone|mobile|contact|roll|reg|pin|code|sl|sno|s\.no|serial|age|rank|zip|account|a/c|aadhaar|rate)(?![a-z])|#')
+
+
+def amount(t):
+    """A cell of a list as a number: "1,250.50", "\u20b9 85.50", "Rs. 40", "-200". -> (number, "money"|"percent"|"") or None"""
+    t = t.strip()
+    if t.endswith('%'):
+        v = value(t)
+        return (v, 'percent') if not isinstance(v, str) else None
+    m = CURRENCY.match(t)
+    if not m:
+        return None
+    v = value(m.group(4) if m.group(4)[0] != '.' else '0' + m.group(4))
+    if isinstance(v, str) or (m.group(1) or m.group(3)) and m.group(1) == m.group(3):
+        return None
+    money = m.group(2) or m.group(5)
+    return (-v if m.group(1) or m.group(3) else v), 'money' if money else ''
+
+
+def dates(column):
+    """All cells of a column as dates, read the same way (day first, as in India), or None."""
+    for fmt in DATES:
+        try:
+            return [datetime.datetime.strptime(t, fmt).date() if t else None for t in column]
+        except ValueError:
+            pass
+    return None
+
+
+def rows_of(src):
+    if src.lower().endswith(('.xlsx', '.xlsm')):
+        ws = load_workbook(src, data_only=True).worksheets[0]
+        rows = [['' if v is None else v.strftime('%Y-%m-%d') if isinstance(v, datetime.date) else str(v).strip() for v in r] for r in ws.iter_rows(values_only=True)]
+    else:
+        text = say.text(src, USE['from'], listed=('.csv',))
+        head = next((x for x in text.splitlines() if x.strip()), '')
+        sep = max((',', ';', '\t'), key=lambda s: len(next(csv.reader([head], delimiter=s), [])))
+        rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text, newline=''), delimiter=sep, skipinitialspace=True)]
+    rows = [r for r in rows if any(r)]
+    if len(rows) < 2:
+        say.stop(f'{src} has no list: it needs a head line and at least one row under it.')
+    wide = max(len(r) for r in rows)
+    rows = [r + [''] * (wide - len(r)) for r in rows]
+    keep = [k for k in range(wide) if any(r[k] for r in rows)]
+    rows = [[r[k] for k in keep] for r in rows]
+    head = []
+    for k, h in enumerate(rows[0], 1):
+        h = ' '.join(h.split()) or f'Column {k}'
+        while h.lower() in [x.lower() for x in head]:
+            h += f' {k}'
+        head.append(h)
+    return head, rows[1:]
+
+
+def column_of(head, name, src):
+    for k, h in enumerate(head):
+        if h.lower() == name.strip().lower():
+            return k
+    say.stop(f'There is no column "{name.strip()}" in {src}; the columns are: {", ".join(head)}.')
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        say.stop(f'{message[0].upper()}{message[1:]}; use: {USE["from"]}', 2)
+
+
+def from_list(*args):
+    p = Parser(add_help=False)
+    p.add_argument('src')
+    p.add_argument('out')
+    p.add_argument('--sum')
+    p.add_argument('--by')
+    p.add_argument('--chart', choices=['bar', 'line', 'pie'])
+    p.add_argument('--title', default='')
+    a = p.parse_args(args)
+    say.need(a.src, ('.csv', '.tsv', '.txt', '.xlsx', '.xlsm'), USE['from'])
+    say.out(a.out, ('.xlsx',), USE['from'], a.src)
+    head, rows = rows_of(a.src)
+    say.refuse(*head, *(c for r in rows for c in r), where=a.src)
+    old_total = [r for r in rows if next(c for c in r if c).rstrip(':').strip().lower() in ('total', 'grand total')]
+    rows = [r for r in rows if r not in old_total]
+    if not rows:
+        say.stop(f'{a.src} has no rows besides its total.')
+    named = [column_of(head, n, a.src) for n in a.sum.split(',') if n.strip()] if a.sum else []
+    by = column_of(head, a.by, a.src) if a.by else None
+
+    cells, kinds, notes = [], [], []
+    for k, h in enumerate(head):
+        col = [r[k] for r in rows]
+        full = [t for t in col if t]
+        nums = [amount(t) if t else None for t in col]
+        got = [n for n in nums if n]
+        days = dates(col) if full else None
+        if days and k not in named:
+            cells.append(days)
+            kinds.append('date')
+        elif got and (k in named or len(got) >= 0.8 * len(full)) and k != by:
+            cells.append([n[0] if n else (t or None) for t, n in zip(col, nums)])
+            kinds.append('money' if any(n[1] == 'money' for n in got) else 'percent' if all(n[1] == 'percent' for n in got) else 'number')
+            odd = [f'row {i + 2} "{say.short(t, 20)}"' for i, (t, n) in enumerate(zip(col, nums)) if t and not n]
+            if odd:
+                notes.append(f'NOT COUNTED in {h}, not a number: {", ".join(odd[:4])}{" ..." if len(odd) > 4 else ""} (tell him)')
+        else:
+            if k in named:
+                say.stop(f'The column "{h}" holds no numbers, so it cannot be added up; leave it out of --sum.')
+            cells.append([t or None for t in col])
+            kinds.append('text')
+
+    def adds(k):
+        got = [v for v in cells[k] if isinstance(v, (int, float))]
+        years = all(isinstance(v, int) and 1900 <= v <= 2100 for v in got)
+        counting = len(got) > 2 and got == list(range(1, len(got) + 1))
+        return kinds[k] in ('number', 'money') and (kinds[k] == 'money' or not (NOT_SUMMED.search(head[k]) or years or counting))
+    sums = named or [k for k in range(len(head)) if k != by and adds(k)]
+
+    def shown(k, v):
+        if kinds[k] == 'percent':
+            return '0.0%'
+        fraction = any(isinstance(x, float) and not x.is_integer() for x in cells[k])
+        return ('"\u20b9" ' if kinds[k] == 'money' else '') + ('#,##0.00' if fraction else '#,##0')
+
+    book = Workbook()
+    ws = book.active
+    ws.title = 'List'
+    ws.append(head)
+    for i in range(len(rows)):
+        ws.append([cells[k][i] for k in range(len(head))])
+        for k, c in enumerate(ws[ws.max_row]):
+            if isinstance(c.value, str):
+                c.data_type = 's'  # text of his file is never a formula
+            elif kinds[k] == 'date':
+                c.number_format = 'd mmm yyyy'
+            elif kinds[k] != 'text' and not NOT_SUMMED.search(head[k]):
+                c.number_format = shown(k, c.value)
+    last = ws.max_row
+    known = {}
+    if sums:
+        label = next((k for k in range(len(head)) if k not in sums), None)
+        if label is not None:
+            ws.cell(last + 1, label + 1, 'Total')
+        for k in sums:
+            L = get_column_letter(k + 1)
+            c = ws.cell(last + 1, k + 1, f'=SUM({L}2:{L}{last})')
+            c.number_format = shown(k, 0)
+            known[1, c.coordinate] = round(sum(v for v in cells[k] if isinstance(v, (int, float))), 10)
+        for c in ws[last + 1]:
+            c.font, c.fill, c.border = Font(bold=True), PatternFill('solid', fgColor='DCE6F1'), Border(top=Side('thin', color=HEAD[0]))
+
+    groups = []
+    if by is not None:
+        second = book.create_sheet(say.short(re.sub(r'[\\/*?:\[\]\x27]', ' ', f'By {head[by]}'), 31))
+        second.append([head[by], 'Count'] + [head[k] for k in sums])
+        keys = {}
+        for i, v in enumerate(cells[by]):
+            keys.setdefault(str(v if v is not None else '').lower(), [v, []])[1].append(i)
+        B = get_column_letter(by + 1)
+        area = f"'List'!${B}$2:${B}${last}"
+        for r, (v, at) in enumerate(keys.values(), 2):
+            second.cell(r, 1, '(empty)' if v is None else v)
+            if isinstance(v, str):
+                second.cell(r, 1).data_type = 's'
+            elif kinds[by] == 'date':
+                second.cell(r, 1).number_format = 'd mmm yyyy'
+            # SUMIF reads * ? and a leading < > = as orders, and finds no empty cell: then the plain comparison is used
+            plain = v is None or isinstance(v, str) and (re.search(r'[*?~]', v) or v[:1] in '<>=')
+            same = f'--({area}="")' if v is None else f'--({area}=A{r})'
+            second.cell(r, 2, f'=SUMPRODUCT({same})' if plain else f'=COUNTIF({area},A{r})')
+            known[2, f'B{r}'] = len(at)
+            for n, k in enumerate(sums, 3):
+                L = get_column_letter(k + 1)
+                c = second.cell(r, n, f"=SUMPRODUCT({same},'List'!${L}$2:${L}${last})" if plain else f"=SUMIF({area},A{r},'List'!${L}$2:${L}${last})")
+                c.number_format = shown(k, 0)
+                known[2, c.coordinate] = round(sum(cells[k][i] for i in at if isinstance(cells[k][i], (int, float))), 10)
+            groups.append(('(empty)' if v is None else str(v), known[2, f'C{r}'] if sums else len(at)))
+        end = second.max_row
+        second.cell(end + 1, 1, 'Grand total')
+        for n in range(2, 3 + len(sums)):
+            L = get_column_letter(n)
+            c = second.cell(end + 1, n, f'=SUM({L}2:{L}{end})')
+            c.number_format = shown(sums[n - 3], 0) if n > 2 else '#,##0'
+            known[2, c.coordinate] = round(sum(known[2, f'{L}{r}'] for r in range(2, end + 1)), 10)
+        for c in second[end + 1]:
+            c.font, c.fill, c.border = Font(bold=True), PatternFill('solid', fgColor='DCE6F1'), Border(top=Side('thin', color=HEAD[0]))
+
+    drawn = ''
+    if a.chart:
+        if by is not None:
+            sheet, x, ys, till = second, 1, [3] if sums else [2], second.max_row - 1
+        elif sums:
+            x = next((k + 1 for k in range(len(head)) if kinds[k] == 'text'), next((k + 1 for k in range(len(head)) if k not in sums), 1))
+            sheet, ys, till = ws, [k + 1 for k in sums], last
+        else:
+            say.stop('A chart needs numbers: name the column with --sum, or group with --by.')
+        if a.chart == 'pie':
+            ys = ys[:1]
+        title = a.title or f'{sheet.cell(1, ys[0]).value} by {sheet.cell(1, x).value}'
+        sheet.add_chart(chart_of(a.chart, title, sheet, x, ys, till), f'{get_column_letter(sheet.max_column + 2)}2')
+        drawn = sheet.title
+
+    for n, w in enumerate(book, 1):
+        for c in w[1]:
+            c.font, c.fill = Font(bold=True, color=HEAD[1]), PatternFill('solid', fgColor=HEAD[0])
+            under = w.cell(2, c.column).value
+            c.alignment = Alignment(vertical='center', wrap_text=True, horizontal='right' if isinstance(under, (int, float, datetime.date)) or str(under).startswith('=') else None)
+        for k in range(1, w.max_column + 1):
+            L = get_column_letter(k)
+            def long(c):
+                v = known.get((n, c.coordinate), c.value)
+                if isinstance(v, (int, float)):
+                    return len(f'{v:,.2f}') + 2
+                return 12 if isinstance(v, datetime.date) else len(str(v or ''))
+            longest = max(long(c) for c in w[L])
+            w.column_dimensions[L].width = min(45, max(10, longest + 3))
+            if longest > 42:
+                for c in w[L][1:]:
+                    c.alignment = Alignment(wrap_text=True, vertical='top')
+        w.freeze_panes = 'A2'
+        w.auto_filter.ref = f'A1:{get_column_letter(w.max_column)}{len(rows) + 1 if n == 1 else w.max_row - 1}'
+        page(w, w.max_column > 6 or bool(w._charts))
+        if a.title:
+            w.oddHeader.center.text = a.title.replace('&', 'and')
+    book.save(a.out)
+    keep_values(a.out, known)
+
+    totals = [f'{ws.cell(last + 1, k + 1).coordinate} {head[k]} = {say.number(known[1, ws.cell(last + 1, k + 1).coordinate])}' for k in sums]
+    line = f'{a.out}: sheet "List" {len(rows)} rows, ' + (f'totals (formulas) {", ".join(totals)}' if totals else 'no column of numbers to add up')
+    if by is not None:
+        line += f'; sheet "{second.title}" {len(groups)} groups (formulas): ' + ', '.join(f'{say.short(g, 20)} {say.number(v)}' for g, v in groups[:8]) + (' ...' if len(groups) > 8 else '')
+    if drawn:
+        line += f'; {a.chart} chart on sheet "{drawn}"'
+    if old_total:
+        line += '; the old total row of the list was left out, the total is a formula now'
+    print(line + '. ' + ''.join(f'{x}. ' for x in notes) + say.SAVE)
 
 
 def read(src):
+    say.need(src, ('.xlsx', '.xlsm'), USE['read'])
     for ws in load_workbook(src):
         print(f'## {ws.title}: {ws.max_row} rows, {ws.max_column} columns')
         for row in ws.iter_rows(max_row=200):
@@ -190,8 +549,14 @@ def read(src):
 def edit(src, changes, out):
     if src.lower().endswith('.xlsm'):
         sys.exit('A file with macros is not changed this way.')
+    say.need(src, ('.xlsx',), USE['edit'])
+    say.out(out, ('.xlsx',), USE['edit'])
+    todo = load_json(changes, USE['edit'])
+    say.refuse(json.dumps(todo, ensure_ascii=False), where=changes)
     book = load_workbook(src)
-    for ch in json.load(open(changes, encoding='utf-8-sig')):
+    for ch in todo:
+        if ch.get('sheet') and ch['sheet'] not in book.sheetnames:
+            say.stop(f'There is no sheet "{ch["sheet"]}" in {src}; the sheets are: {", ".join(book.sheetnames)}. Nothing was changed.')
         ws = book[ch['sheet']] if ch.get('sheet') else book.worksheets[0]
         if ch.get('row'):
             add_row(book, ws, ch['row'])
@@ -200,10 +565,20 @@ def edit(src, changes, out):
             ws[ch['cell']] = value(ch['value'])
             print(f'{ws.title}!{ch["cell"]}: {old} -> {ch["value"]}')
     book.save(out)
+    known = formula_values(book)
+    keep_values(out, known)
+    report(book, out, known, 'Tell him every WARNING line above. ')
+
+
+def main():
+    jobs = {'from': (from_list, 2, 99), 'make': (make, 2, 2), 'read': (read, 1, 1), 'edit': (edit, 3, 3)}
+    name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
+    if name not in jobs:
+        say.stop('Say what to do; use: ' + USE['from'] + '  (or make, read, edit)', 2)
+    if not jobs[name][1] <= len(a) <= jobs[name][2]:
+        say.stop(f'"{name}" got {len(a)} words and needs other ones; use: {USE[name]}', 2)
+    jobs[name][0](*a)
 
 
 if __name__ == '__main__':
-    jobs = {'make': (make, 2), 'read': (read, 1), 'edit': (edit, 3)}
-    if len(sys.argv) < 3 or sys.argv[1] not in jobs or len(sys.argv) - 2 != jobs[sys.argv[1]][1]:
-        sys.exit(__doc__)
-    jobs[sys.argv[1]][0](*sys.argv[2:])
+    say.run(main, USE['from'])

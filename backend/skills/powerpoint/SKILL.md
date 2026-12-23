@@ -3,28 +3,28 @@ title: PowerPoint slides
 about: Clean slides with charts and speaker notes
 when: powerpoint, power point, pptx, ppt, slides, slide deck, presentation
 maybe: seminar
+not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to
 files: .pptx
-scripts: slides.py
+scripts: slides.py, ../_shared/jarvis_say.py
 ---
-Do not write python-pptx code yourself. Write the words, let the script build the slides.
-
+Do not write python-pptx code yourself.
 1. write_file `slides.md`:
 ```
-# Solar Energy
-Class 10 seminar
-## Why the sun
-- Free after the panels are paid
-- No smoke, no noise
-notes: Start with the electricity bill at home.
-## Power through the day
-- Most around noon
-chart: bar; 8am=1.2, 12pm=4.8, 4pm=2.1
+# <title of the talk>
+<name and class of the speaker>
+## <title of one slide>
+- <one short point>
+- <another short point>
+notes: <what to say on this slide>
 ```
-2. `python .skills/slides.py make slides.md "Solar Energy.pptx"` (a colour can follow: `1F4E78`)
+2. `python .skills/slides.py make slides.md "<title of the talk>.pptx"`
+3. Its line lists the slides. Nothing more to check: save it.
 
-What makes it good:
+Replace everything in <...>. Leave out a line you have nothing for.
+
 - As many slides as he said. If he said nothing: a title and five to seven.
 - One idea on a slide, three to five points, at most ten words each. The long version goes into `notes:`.
-- A chart only with numbers from him, from his file or from a page you have read; name the source in the notes. Never invent numbers. Example numbers are called "example" on the slide.
-- A picture: `![](file.png)` alone on its line. One picture or chart on a slide.
-- He gave you slides: `python .skills/slides.py read in.pptx`.
+- A chart only with numbers from him, his file or a page you have read, on its own line: `chart: bar; <first name>=<first number>, <second name>=<second number>`. Name the source in the notes. Never invent numbers; numbers made up to show the idea are called "example".
+- A picture: `![](<picture file name>)` alone on its line. One picture or chart on a slide.
+- Only if he gave you slides: `python .skills/slides.py read "<his slides>.pptx"` first.
+- If he asks for a colour: add its code after the file name (such as C2445A).

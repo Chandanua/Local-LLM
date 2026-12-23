@@ -1,6 +1,11 @@
-"""Cuts a long text into parts that can be read one after the other. parts.py file [LETTERS per part, 9000]  -> part_01.txt, part_02.txt ...     (.pdf .docx .pptx .txt .md .html .srt)
-A second file goes on with the next numbers."""
+"""Gets the text of a file ready for reading. parts.py file [LETTERS per part]    (.pdf .docx .pptx .txt .md .html .srt)
+A short text becomes one file text.txt, a long one part_01.txt, part_02.txt ... A second file never writes over the first."""
 import os, re, sys
+sys.dont_write_bytecode = True
+import jarvis_say as say
+
+ONE = 24000  # letters: about six thousand tokens, which fit beside the job
+USE = 'python .skills/parts.py "file.pdf"'
 
 
 def slides_of(f):
@@ -30,7 +35,7 @@ def plain(f):
     if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
         t = raw.decode('utf-16', errors='replace')
     elif raw.startswith((b'PK\x03\x04', b'\xd0\xcf\x11\xe0', b'%PDF')) or b'\0' in raw:
-        sys.exit(f'This kind of file cannot be read here: {os.path.basename(f)}. It takes .pdf, .docx, .pptx and text files.')
+        say.stop(f'This kind of file cannot be read here: {os.path.basename(f)}; it takes .pdf, .docx, .pptx and text files: {USE}')
     else:
         t = raw.decode('utf-8-sig', errors='replace')
     return t.replace('\r\n', '\n').replace('\r', '\n')
@@ -59,13 +64,34 @@ def text_of(f):
     return t
 
 
-if __name__ == '__main__':
+def wrapped(text, most=2000):
+    """Very long lines cannot be read in pieces: they are broken at a space."""
+    return '\n'.join(re.sub(rf'(.{{1,{most}}})(?: |$)', r'\1\n', line).rstrip('\n') if len(line) > most else line for line in text.split('\n'))
+
+
+def free(name):
+    stem, ext = os.path.splitext(name)
+    n = 2
+    while os.path.exists(name):
+        name, n = f'{stem}_{n}{ext}', n + 1
+    return name
+
+
+def main():
     if len(sys.argv) not in (2, 3):
-        sys.exit(__doc__)
-    most = int(sys.argv[2]) if len(sys.argv) == 3 else 9000
-    text = text_of(sys.argv[1]).strip()
+        say.stop(f'It takes one file; use: {USE}', 2)
+    f = say.need(sys.argv[1], (), USE)
+    text = text_of(f).strip()
     if len(re.sub(r'\[(page|slide) \d+\]|\s', '', text)) < 20:
-        sys.exit('There is no text in this file (a scan?).')
+        say.stop(f'There is no text in {f}: it is a scan, its pages are pictures, there are no words in it. Tell him that.'
+                 if f.lower().endswith('.pdf') else f'There is no text in {f}. Tell him that.')
+    words = len(text.split())
+    if len(sys.argv) == 2 and len(text) <= ONE:
+        name = free('text.txt')
+        open(name, 'x', encoding='utf-8').write(wrapped(text))
+        print(f'{words} words, short enough for one reading: {name} (page marks like [page 2] are in it). Now read_file {name}; if it says it shows only a part, read on with startLine.')
+        return
+    most = int(sys.argv[2]) if len(sys.argv) == 3 else 9000
     parts, now = [], ''
     for par in re.split(r'\n\s*\n', text):
         for bit in [par[i:i + most] for i in range(0, len(par), most)] or ['']:
@@ -79,4 +105,8 @@ if __name__ == '__main__':
     names = [f'part_{n:02}.txt' for n in range(max(taken, default=0) + 1, max(taken, default=0) + 1 + len(parts))]
     for name, t in zip(names, parts):
         open(name, 'x', encoding='utf-8').write(t)
-    print(f'{len(text.split())} words in {len(parts)} parts: {names[0]}' + (f' to {names[-1]}' if len(parts) > 1 else ''))
+    print(f'{words} words in {len(parts)} parts: {names[0]}' + (f' to {names[-1]}' if len(parts) > 1 else '') + '. Now read_file each part in order.')
+
+
+if __name__ == '__main__':
+    say.run(main, USE)

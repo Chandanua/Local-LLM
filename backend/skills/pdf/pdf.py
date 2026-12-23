@@ -1,13 +1,29 @@
-"""PDF files. make text.md out.pdf | read in.pdf [pages like 1-3,7] | merge out.pdf a.pdf b.pdf ... | pages in.pdf 1-3,7 out.pdf | rotate in.pdf 90 out.pdf | pictures out.pdf a.png b.jpg ..."""
-import re, sys, unicodedata
+"""PDF files. make text.md out.pdf | read in.pdf [pages like 1-3,7] | merge out.pdf a.pdf b.pdf ... [--number] | number in.pdf out.pdf [--style "Page 1 of 6"]
+| pages in.pdf 1-3,7 out.pdf | rotate in.pdf 90 out.pdf | pictures out.pdf a.png b.jpg ..."""
+import io, os, re, sys, unicodedata
 from html import escape
+sys.dont_write_bytecode = True
+import jarvis_say as say
 from pypdf import PdfReader, PdfWriter
+
+
+USE = {
+    'make': 'python .skills/pdf.py make text.md out.pdf',
+    'read': 'python .skills/pdf.py read in.pdf',
+    'merge': 'python .skills/pdf.py merge out.pdf a.pdf b.pdf',
+    'number': 'python .skills/pdf.py number in.pdf out.pdf',
+    'pages': 'python .skills/pdf.py pages in.pdf 1-3 out.pdf',
+    'rotate': 'python .skills/pdf.py rotate in.pdf 90 out.pdf',
+    'pictures': 'python .skills/pdf.py pictures out.pdf a.jpg b.jpg',
+}
 
 
 def which(text, n):
     out = []
     for part in text.split(','):
         a, _, b = part.strip().partition('-')
+        if not (a.strip().isdigit() and (not b or b.strip().isdigit())):
+            say.stop(f'"{text}" is not a list of pages; write it like 1-3,7.')
         a, b = int(a), int(b or a)
         if not 1 <= a <= b <= n:
             sys.exit(f'The file has pages 1 to {n}, not {part}.')
@@ -15,17 +31,22 @@ def which(text, n):
     return out
 
 
-def opened(src):
+def opened(src, use):
+    say.need(src, ('.pdf',), use)
     r = PdfReader(src)
     if r.is_encrypted and not r.decrypt(''):
         sys.exit(f'{src} has a password. Only its owner can open it.')
     return r
 
 
-def save(w, out):
+def count(n):
+    return f'{n} page' + ('' if n == 1 else 's')
+
+
+def save(w, out, extra=''):
     with open(out, 'wb') as f:
         w.write(f)
-    print(f'{out}: {len(PdfReader(out).pages)} pages')
+    print(f'{out}: {count(len(PdfReader(out).pages))}{extra}. {say.SAVE}')
 
 
 def need(text, has):
@@ -40,6 +61,11 @@ def need(text, has):
 
 
 def make(src, out):
+    if not os.path.isfile(src) and out.lower().endswith('.pdf') and os.path.isfile(out):
+        say.stop(f'There is no file {src}, and {out} is a PDF already; to read it: python .skills/pdf.py read "{out}"')
+    text = say.text(src, USE['make'], 'make turns a text into a PDF')
+    say.out(out, ('.pdf',), USE['make'], src)
+    say.refuse(text, where=src)
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
@@ -63,7 +89,7 @@ def make(src, out):
         t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', escape(t, quote=False))
         return re.sub(r'(?<!\*)\*([^*\s][^*]*)\*', r'<i>\1</i>', t)
 
-    flow, lines, i = [], open(src, encoding='utf-8-sig').read().replace('\r\n', '\n').split('\n'), 0
+    flow, lines, i = [], text.replace('\r\n', '\n').split('\n'), 0
     while i < len(lines):
         s = lines[i].strip()
         i += 1
@@ -75,6 +101,7 @@ def make(src, out):
         elif re.fullmatch(r'-{3,}', s):
             flow.append(PageBreak())
         elif pic:
+            say.need(pic.group(1), ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'), USE['make'])
             w, h = ImageReader(pic.group(1)).getSize()
             k = min(16 * cm / w, 20 * cm / h, 1)
             flow.append(Image(pic.group(1), w * k, h * k))
@@ -99,11 +126,11 @@ def make(src, out):
         c.setFont('D', 8)
         c.drawCentredString(A4[0] / 2, 1 * cm, str(d.page))
     SimpleDocTemplate(out, pagesize=A4, leftMargin=2.4 * cm, rightMargin=2.4 * cm, topMargin=2 * cm, bottomMargin=2 * cm).build(flow, onFirstPage=foot, onLaterPages=foot)
-    print(f'{out}: {len(PdfReader(out).pages)} pages')
+    print(f'{out}: {count(len(PdfReader(out).pages))}. {say.SAVE}')
 
 
 def read(src, pages=None):
-    r = opened(src)
+    r = opened(src, USE['read'])
     empty = 0
     for n in which(pages, len(r.pages)) if pages else range(len(r.pages)):
         t = (r.pages[n].extract_text() or '').strip()
@@ -113,41 +140,124 @@ def read(src, pages=None):
         print(f'({empty} pages have no text: they are pictures, a scan)')
 
 
-def merge(out, *files):
+def stamp(w, style):
+    """Writes the page number small at the bottom centre of what is seen, whatever the size and however the page is turned."""
+    from reportlab.pdfgen import canvas
+    parts = re.split(r'([0-9]+)', style)
+    spots = [i for i in range(1, len(parts), 2)]
+    if not spots or re.search(r'[^\x20-\x7e]', style):
+        say.stop('The --style needs a 1 where the page number goes, in plain English letters, like "Page 1 of 6".')
+    total = len(w.pages)
+    for n, p in enumerate(w.pages, 1):
+        for k, i in enumerate(spots[:2]):
+            parts[i] = str(n if k == 0 else total)
+        box, turn = p.cropbox, p.rotation % 360
+        left, low, right, top = float(box.left), float(box.bottom), float(box.right), float(box.top)
+        wide, high = right - left, top - low
+        seen_wide, seen_high = (high, wide) if turn in (90, 270) else (wide, high)
+        small = min(seen_wide, seen_high)
+        size, up = max(6, min(14, small / 60)), max(8, min(30, seen_high / 36))
+        # the spot "middle, a little above the bottom" of the page as it is shown, in the page's own coordinates
+        x, y = {0: (wide / 2, up), 90: (wide - up, high / 2), 180: (wide / 2, high - up), 270: (up, high / 2)}[turn]
+        sheet = io.BytesIO()
+        c = canvas.Canvas(sheet, pagesize=(max(right, 1), max(top, 1)))
+        c.translate(left + x, low + y)
+        c.rotate(turn)
+        c.setFont('Helvetica', size)
+        c.drawCentredString(0, 0, ''.join(parts))
+        c.save()
+        p.merge_page(PdfReader(io.BytesIO(sheet.getvalue())).pages[0])
+
+
+def options(args, use):
+    """Takes --number and --style "..." out of the file names."""
+    files, numbered, style, i = [], False, None, 0
+    while i < len(args):
+        if args[i] == '--number':
+            numbered = True
+        elif args[i] == '--style' and i + 1 < len(args):
+            style, i = args[i + 1], i + 1
+        elif args[i].startswith('--'):
+            say.stop(f'There is no option {args[i]}; use: {use}', 2)
+        else:
+            files.append(args[i])
+        i += 1
+    return files, numbered, style
+
+
+def merge(*args):
+    files, numbered, style = options(args, USE['merge'] + ' --number')
+    if len(files) < 3:
+        say.stop(f'merge needs the new file first and at least two files to join; use: {USE["merge"]}', 2)
+    out, files = files[0], files[1:]
+    readers = [opened(f, USE['merge']) for f in files]
+    say.out(out, ('.pdf',), USE['merge'], *files)
+    if os.path.exists(out) and not out.lower().startswith(('merged', 'all', 'joined', 'out')):
+        say.stop(f'{out} is there already, and the first name is the NEW file; use: python .skills/pdf.py merge merged.pdf {out} {" ".join(files)}')
     w = PdfWriter()
-    for f in files:
-        for p in opened(f).pages:
+    for r in readers:
+        for p in r.pages:
             w.add_page(p)
-    save(w, out)
+    if numbered or style:
+        stamp(w, style or '1')
+    save(w, out, f' from {len(files)} files, numbered at the bottom' if numbered or style else f' from {len(files)} files')
+
+
+def number(*args):
+    files, _, style = options(args, USE['number'] + ' --style "Page 1 of 6"')
+    if len(files) != 2:
+        say.stop(f'number needs the PDF and the new file; use: {USE["number"]}', 2)
+    src, out = files
+    r = opened(src, USE['number'])
+    say.out(out, ('.pdf',), USE['number'], src)
+    w = PdfWriter()
+    for p in r.pages:
+        w.add_page(p)
+    stamp(w, style or '1')
+    save(w, out, ', numbered at the bottom')
 
 
 def pages(src, text, out):
-    r, w = opened(src), PdfWriter()
+    r, w = opened(src, USE['pages']), PdfWriter()
+    say.out(out, ('.pdf',), USE['pages'], src)
     for n in which(text, len(r.pages)):
         w.add_page(r.pages[n])
     save(w, out)
 
 
 def rotate(src, by, out):
+    if by.lstrip('-') not in ('90', '180', '270'):
+        say.stop(f'A page is turned by 90, 180 or 270, not by {by}; use: {USE["rotate"]}')
+    r = opened(src, USE['rotate'])
+    say.out(out, ('.pdf',), USE['rotate'], src)
     w = PdfWriter()
-    for p in opened(src).pages:
+    for p in r.pages:
         w.add_page(p.rotate(int(by)))
     save(w, out)
 
 
 def pictures(out, *files):
     from PIL import Image, ImageOps
+    for f in files:
+        say.need(f, ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'), USE['pictures'])
+    say.out(out, ('.pdf',), USE['pictures'])
     def on_white(f):  # see-through parts would turn black
         im = ImageOps.exif_transpose(Image.open(f)).convert('RGBA')
         return Image.alpha_composite(Image.new('RGBA', im.size, 'white'), im).convert('RGB')
     all_ = [on_white(f) for f in files]
     all_[0].save(out, save_all=True, append_images=all_[1:], resolution=150)
-    print(f'{out}: {len(all_)} pages')
+    print(f'{out}: {count(len(all_))}. {say.SAVE}')
+
+
+def main():
+    jobs = {'make': (make, 2, 2), 'read': (read, 1, 2), 'merge': (merge, 3, 999), 'number': (number, 2, 4), 'pages': (pages, 3, 3), 'rotate': (rotate, 3, 3), 'pictures': (pictures, 2, 999)}
+    name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
+    if name not in jobs:
+        say.stop('Say what to do; use: ' + USE['read'] + '  (or make, merge, number, pages, rotate, pictures)', 2)
+    if not jobs[name][1] <= len(a) <= jobs[name][2]:
+        say.stop(f'"{name}" got {len(a)} words and needs other ones; use: {USE[name]}', 2)
+    jobs[name][0](*a)
 
 
 if __name__ == '__main__':
-    jobs = {'make': (make, 2, 2), 'read': (read, 1, 2), 'merge': (merge, 3, 999), 'pages': (pages, 3, 3), 'rotate': (rotate, 3, 3), 'pictures': (pictures, 2, 999)}
-    a = sys.argv[2:]
-    if len(sys.argv) < 3 or sys.argv[1] not in jobs or not jobs[sys.argv[1]][1] <= len(a) <= jobs[sys.argv[1]][2]:
-        sys.exit(__doc__)
-    jobs[sys.argv[1]][0](*a)
+    say.run(main, USE['read'])

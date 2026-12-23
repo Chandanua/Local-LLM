@@ -2,6 +2,8 @@
 questions.json: {"title": "...", "questions": [{"q": "...", "a": "the right answer", "wrong": ["...", "...", "..."], "why": "one sentence", "from": "page 3"}]}     without "wrong" it becomes a card to turn.
 cards.csv can be brought into Anki."""
 import csv, html, json, random, sys
+sys.dont_write_bytecode = True
+import jarvis_say as say
 
 PAGE = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@TITLE@</title><style>
 :root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;max-width:680px;margin:0 auto;padding:24px 18px}h1{font-size:24px}#bar{height:6px;border-radius:3px;background:#8884}#bar i{display:block;height:100%;width:0;border-radius:3px;background:#2f7fd1;transition:width .2s}
@@ -18,25 +20,43 @@ else{const b=el('button','Show the answer','go');b.onclick=()=>{b.remove();const
 function end(){m.append(el('div',`${right} of ${list.length} right`,'q'));if(missed.length){const b=el('button',`Only the ${missed.length} you missed`,'go'),l=missed;b.onclick=()=>begin(l);m.append(b)}const b=el('button','All again');b.onclick=()=>begin(ALL);m.append(b)}
 begin(ALL)</script></body></html>'''
 
-if len(sys.argv) not in (3, 4):
-    sys.exit(__doc__)
-data = json.load(open(sys.argv[1], encoding='utf-8-sig'))
-title, qs = (data.get('title') or 'Quiz', data['questions']) if isinstance(data, dict) else ('Quiz', data)
-bad = []
-for n, x in enumerate(qs, 1):
-    wrong = x['wrong'] = [str(w) for w in x.get('wrong') or []]
-    x['q'], x['a'] = str(x.get('q') or '').strip(), str(x.get('a') or '').strip()
-    if not x['q'] or not x['a']:
-        bad.append(f'question {n} has no question or no answer')
-    if x['a'].lower() in [w.lower() for w in wrong] or len({w.lower() for w in wrong}) != len(wrong):
-        bad.append(f'question {n}: a wrong answer is the right one, or is there twice')
-if len({x['q'].lower() for x in qs}) != len(qs):
-    bad.append('a question is there twice')
-if bad or not qs:
-    sys.exit('\n'.join(bad) or 'no questions')
-safe = json.dumps(qs, ensure_ascii=False).replace('<', '\\u003c').replace('\u2028', ' ').replace('\u2029', ' ')
-open(sys.argv[2], 'w', encoding='utf-8').write(PAGE.replace('@TITLE@', html.escape(title)).replace('@DATA@', safe))
-if len(sys.argv) == 4:
-    with open(sys.argv[3], 'w', encoding='utf-8-sig', newline='') as f:
-        csv.writer(f).writerows([x['q'], x['a'] + (f' ({x["why"]})' if x.get('why') else '')] for x in qs)
-print(f'{sys.argv[2]}: {len(qs)} questions' + (f', {sys.argv[3]} for Anki' if len(sys.argv) == 4 else ''))
+USE = 'python .skills/cards.py questions.json quiz.html cards.csv'
+
+
+def main():
+    if len(sys.argv) not in (3, 4):
+        say.stop(f'It needs the questions file and the new page; use: {USE}', 2)
+    try:
+        data = json.loads(say.text(sys.argv[1], USE, listed=('.json',)))
+    except json.JSONDecodeError as e:
+        say.stop(f'{sys.argv[1]} is not valid JSON (line {e.lineno}: {e.msg}); write it again with write_file, then: {USE}')
+    say.out(sys.argv[2], ('.html', '.htm'), USE, sys.argv[1])
+    if len(sys.argv) == 4:
+        say.out(sys.argv[3], ('.csv',), USE, sys.argv[1])
+    say.refuse(json.dumps(data, ensure_ascii=False), where=sys.argv[1])
+    if not (isinstance(data, list) or isinstance(data, dict) and isinstance(data.get('questions'), list)):
+        say.stop(f'{sys.argv[1]} has no list "questions"; write it again with write_file, then: {USE}')
+    title, qs = (data.get('title') or 'Quiz', data['questions']) if isinstance(data, dict) else ('Quiz', data)
+    bad = []
+    for n, x in enumerate(qs, 1):
+        wrong = x['wrong'] = [str(w) for w in x.get('wrong') or []]
+        x['q'], x['a'] = str(x.get('q') or '').strip(), str(x.get('a') or '').strip()
+        if not x['q'] or not x['a']:
+            bad.append(f'question {n} has no question or no answer')
+        if x['a'].lower() in [w.lower() for w in wrong] or len({w.lower() for w in wrong}) != len(wrong):
+            bad.append(f'question {n}: a wrong answer is the right one, or is there twice')
+    if len({x['q'].lower() for x in qs}) != len(qs):
+        bad.append('a question is there twice')
+    if bad or not qs:
+        sys.exit('\n'.join(bad) or 'no questions')
+    safe = json.dumps(qs, ensure_ascii=False).replace('<', '\\u003c').replace('\u2028', ' ').replace('\u2029', ' ')
+    open(sys.argv[2], 'w', encoding='utf-8').write(PAGE.replace('@TITLE@', html.escape(title)).replace('@DATA@', safe))
+    if len(sys.argv) == 4:
+        with open(sys.argv[3], 'w', encoding='utf-8-sig', newline='') as f:
+            csv.writer(f).writerows([x['q'], x['a'] + (f' ({x["why"]})' if x.get('why') else '')] for x in qs)
+    quiz = sum(1 for x in qs if x['wrong'])
+    print(f'{sys.argv[2]}: {len(qs)} questions ({quiz} with answers to pick, {len(qs) - quiz} cards to turn)' + (f', {sys.argv[3]} for Anki' if len(sys.argv) == 4 else '') + f'. {say.SAVE}')
+
+
+if __name__ == '__main__':
+    say.run(main, USE)
