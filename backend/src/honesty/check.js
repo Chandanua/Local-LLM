@@ -3,6 +3,8 @@
 // that were seen, jobs that were made) and passes the result as `proofs`:
 //   { opened: [app names], files: [names or paths], scheduled: n, remembered: bool, sent: bool, installed: [names], downloaded: [names or
 //     paths], saved: [{ name, place }] (when given, "on your Desktop" needs a file saved there, not one in a work folder), deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
+import fs from 'node:fs';
+import path from 'node:path';
 import { findClaims, sentenceSpans } from './claims.js';
 
 export const HONEST = Object.freeze({
@@ -33,6 +35,9 @@ function filesProven(names, ...proofLists) {
 }
 
 const PLACE = /\b(?:on|to|in|into|onto|inside)\s+(?:your|the)\s+(desktop|documents|downloads)\b/i;
+// "I sorted 40 files into Pictures": tidy_folder moved something, and each file or folder that is named is really there now.
+const MOVES = /^(?:moved|put|placed|sorted|organi[sz]ed|tidied|cleaned)$/;
+const movedProven = (claim, proofs) => MOVES.test(claim.verb) && list(proofs.movedTo).length > 0 && (claim.names ?? []).every((n) => proofs.movedTo.some((d) => plain(path.basename(d)) === plain(n) || fs.existsSync(path.join(d, path.basename(String(n))))));
 function madeProven(claim, proofs) {
   const place = PLACE.exec(claim.sentence)?.[1]?.toLowerCase();
   if (place && Array.isArray(proofs.saved)) return filesProven(claim.names ?? [], proofs.saved.filter((s) => s.place === place).map((s) => s.name));
@@ -70,9 +75,9 @@ function proven(claim, proofs) {
   const names = claim.names ?? [];
   switch (claim.kind) {
     case 'open': return openProven(claim, proofs);
-    case 'file': return madeProven(claim, proofs);
+    case 'file': return madeProven(claim, proofs) || movedProven(claim, proofs);
     case 'merge': return filesProven(names, proofs.merged, proofs.files);
-    case 'change': return filesProven(names, proofs.changed) || (!names?.length && count(proofs.windows));
+    case 'change': return filesProven(names, proofs.changed) || (!names?.length && count(proofs.windows)) || movedProven(claim, proofs);
     case 'download': return filesProven(names, proofs.downloaded);
     case 'install': return installProven(claim, proofs);
     case 'schedule': return count(proofs.scheduled);

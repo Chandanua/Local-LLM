@@ -107,7 +107,9 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
+import { createSkills } from './src/skills/skills.js';
 import { createAppTools } from './src/tools/apps.js';
+import { createTidy } from './src/tools/tidy.js';
 import { createWindowsTools } from './src/tools/windows.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
@@ -408,7 +410,8 @@ export function createApp(config, deps = {}) {
   const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
   const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
   const apps = createAppTools({ lock: lockPath, port: PORT, ...(deps.hands ? { hands: deps.hands } : config.hostActions ? {} : { platform: 'none' }) }); // use an open app like a person
-  const registry = createRegistry([...folders.tools, ...apps.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  const skills = createSkills({ dir: fileURLToPath(new URL('./skills', import.meta.url)), own: path.join(DATA_DIR, 'skills'), state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, log: (m) => console.warn(m) }); // MASTER I 3.7
+  const registry = createRegistry([...folders.tools, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), ...apps.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
@@ -429,6 +432,7 @@ export function createApp(config, deps = {}) {
   const recipes = createRecipes({ store: db, name: async (wish) => readThing(await laptopSays(thingPrompt(wish), { format: THING_FORMAT, temperature: 0, penalty: 0 })), log: (m) => console.warn(m) });
   const runs = createRunService({
     apps,
+    skills,
     store: db,
     foreground,
     mcp,
@@ -1257,6 +1261,15 @@ export function createApp(config, deps = {}) {
     return res.status(201).json({ id: item.id, delivered: hub.listeners });
   });
 
+  // --- MASTER I 3.7: the Skills page. { on } switches one, { text } is his own version of it, { text: null } brings the original back.
+  app.get('/api/skills', (req, res) => res.set('Cache-Control', 'no-store').json({ skills: skills.list() }));
+  app.put('/api/skills/:name', (req, res) => {
+    const { on, text } = req.body ?? {};
+    if ((on !== undefined && typeof on !== 'boolean') || (text !== undefined && text !== null && typeof text !== 'string') || (on === undefined && text === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'send on (true or false) or text');
+    const out = skills.set(req.params.name, { on, text });
+    if (!out) return sendError(res, 404, 'NOT_FOUND', 'There is no such skill');
+    return out.problem ? sendError(res, 400, 'BAD_REQUEST', out.problem) : res.json({ skill: out });
+  });
   // --- P5.5 quiet hours, presence ("at the desk") and the held-back notifications.
   app.get('/api/settings/notifications', (req, res) => res.set('Cache-Control', 'no-store').json({ quietHours: getQuiet(), held: held.count(), timezone: ownerZone() }));
   app.put('/api/settings/notifications', (req, res) => {

@@ -48,7 +48,7 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     const place = realPlace(root, { lock, write: true }).path;
     const out = { done: [], both: [], failed: [] };
     const list = load(id) ?? { id, title, chatId, at: now(), state: 'done', steps: [] };
-    if (list.state !== 'done' || list.steps.some((s) => s.root === place && s.kind !== 'new')) throw new Error('this job has already brought its changes back');
+    if (list.state !== 'done' || list.steps.some((s) => s.root === place && ['changed', 'added', 'renamed', 'both'].includes(s.kind))) throw new Error('this job has already brought its changes back');
     const first = list.steps.length; const steps = [];
     const add = async (rel, make) => { try { if (isSecretPath(rel)) throw new Error('a file that may hold passwords is never written'); const s = await make(); if (s) steps.push({ root: place, rel, ...s }); } catch (err) { out.failed.push({ rel, why: why(err) }); } };
     await fsp.mkdir(folderOf(id), { recursive: true });
@@ -127,6 +127,15 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
         if (s.kind === 'bin') { await bin.back({ path: target(realPlace(s.root, { lock, write: true }).path, s.rel), kept: s.kept }); s.undone = true; out.undone.push(s.rel); continue; }
         if (s.kind === 'command') { for (const c of s.back) await command(c); s.undone = true; if (!out.undone.includes(s.rel)) out.undone.push(s.rel); continue; }
         const place = realPlace(s.root, { lock, write: true }).path;
+        if (s.kind === 'moved') { // tidy_folder: known by size and time, for files can be huge. The step was written down before the move, so it may never have happened.
+          const it = target(place, s.rel); const back = target(place, s.from);
+          if (!fs.existsSync(it)) { if (!fs.existsSync(back)) throw new Error('it is not there any more'); s.undone = true; continue; }
+          if (fs.existsSync(back)) throw new Error('there is a file with the old name again');
+          const st = await fsp.lstat(it); if (!st.isFile() || (st.size !== s.size && st.mtimeMs === s.mtimeMs)) throw new Error('it is another file now');
+          await fsp.rename(it, back); out.undone.push(s.from);
+          for (const d of [...(s.made ?? [])].reverse()) { try { await fsp.rmdir(insidePlace(place, path.relative(place, d))); } catch { /* something is still in it */ } }
+          s.undone = true; continue;
+        }
         const rel = s.mine ?? s.rel; const file = target(place, rel); const is = await hashOf(file);
         if (s.kind === 'changed') {
           if (is === s.before) { s.undone = true; continue; }

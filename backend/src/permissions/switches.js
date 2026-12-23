@@ -68,6 +68,7 @@ const TOOLS = Object.freeze({
   read_file: null, list_dir: null, grep: null, search_workspace: null, fs_read_text_file: null, fs_list_directory: null, fs_get_file_info: null, memory_search: null,
   finish: null, todo: null, notify: null, media_key: null,
   write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
+  tidy_folder: (args, _run, facts) => (args?.try === true ? (facts?.chosen ? null : 'pc') : facts?.chosen ? 'edit' : 'any'),
   look_in_folder: (_a, _run, facts) => (facts?.chosen ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen ? null : 'pc'),
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg',
   to_pdf: null, run_in_project: 'cmd',

@@ -221,6 +221,13 @@ describe('Smart: Ollama first (23:55)', () => {
       for (let k = 0; k < 3; k += 1) { seen.push((await llm.chat({ messages: user('go') })).brain); if (!(await llm.goUp({}))) break; }
       expect(seen).toEqual(['local', 'nemotron', 'svc-openai']);
     });
+    const rounds = async (llm, messages) => { let ups = 0; for (let k = 0; k < 20; k += 1) { expect((await llm.chat({ messages })).brain).toBe('local'); if (!(await llm.goUp({ messages }))) break; ups += 1; } return ups; };
+    it('kept at home because it may hold a secret: not handed up again and again without end', async () => {
+      all(ok(text('from outside'))); expect(await rounds(smart().forJob({ job: { kind: 'code' } }), user('my locker number lock is 7731'))).toBeLessThanOrEqual(1); expect(calls).toHaveLength(0);
+    });
+    it('nobody outside answers: the laptop tries again a few times, then it ends', async () => {
+      let t = 0; /* no script: every brain outside answers 503 */ expect(await rounds(smart({}, { now: () => { t += 3600000; return t; } }).forJob({ job: { kind: 'code' } }), user('go'))).toBeLessThanOrEqual(3);
+    });
     it('"go offline" in the middle of a job: the next step is the laptop\'s', async () => {
       all(ok(text('free')));
       let mode = 'free';

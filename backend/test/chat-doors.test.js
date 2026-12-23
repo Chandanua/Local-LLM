@@ -119,6 +119,7 @@ describe('remember', () => {
 describe('control words', () => {
   it('nothing runs: he is told so, and no model is asked', async () => {
     for (const [said, reply] of [['stop', /^Nothing is running\.$/], ['undo that', /nothing in this chat that I can undo/i], ['continue', /^Nothing is waiting/]]) expect((await say(said)).reply, said).toMatch(reply);
-    expect(w.stub.requests.filter((q) => q.path === '/api/chat')).toHaveLength(0);
+    // (the test before may still be finishing something of its own, so only what holds one of these three sentences counts)
+    expect(w.stub.requests.filter((q) => q.path === '/api/chat' && /"(?:stop|undo that|continue)"/.test(JSON.stringify(q)))).toHaveLength(0);
   });
 });

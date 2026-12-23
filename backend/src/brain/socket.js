@@ -155,6 +155,8 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
       let locked = false;
       let last = null;
       let up = 0; // the highest layer that has already failed at this job
+      let kept = false; // the filter kept this job here: going up would end at the laptop again, for ever
+      const wentUp = new Map(); // layer that failed -> how often the job was handed on from it
       let yes = job.yes === true;
       const open = () => ({ ...job, yes, doing: true, private: job.private || locked, up });
       const mine = () => { const j = open(); return { ...j, private: j.private || !mayShow() }; };
@@ -174,12 +176,13 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         // 1B.2, point 5: this brain could not do it. -> true when one of a higher layer goes on with the job.
         async goUp({ messages = [], signal } = {}) {
           locked ||= isPrivate(messages);
-          if (locked || job.private || job.localOnly || settings().mode === 'offline') return false;
+          if (locked || job.private || job.localOnly || settings().mode === 'offline' || kept) return false;
           const from = Math.max(up, layerOf(last ?? LOCAL));
+          if ((wentUp.get(from) ?? 0) >= 2) return false; // nobody up there answers: that is the honest end
           const higher = (as) => { const first = pick({ ...open(), up: from }, { as })[0]; return layerOf(first) > from; };
           if (settings().cloud == null && !yes && higher({ cloud: true })) { yes = (await askHim?.({ signal })) === true; if (!yes) return false; }
           if (!higher() || !(await show(signal))) return false;
-          up = from;
+          up = from; wentUp.set(from, (wentUp.get(from) ?? 0) + 1);
           return true;
         },
         // a second brain looks at the result -> { ok, problems, reply } or null (nobody else there, private, or no readable answer)
@@ -190,7 +193,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
           const verdict = reply.handOver ? null : readVerdict(reply.message.content);
           return verdict && { ...verdict, reply };
         },
-        async chat(args) { locked ||= isPrivate(args.messages); if (!mayShow() && goesOut(open())) await show(args.signal); const r = await think({ ...args, job: mine(), onAsk: asking, ...mineToo }); last = r.brain; onBrain?.(r); return r; },
+        async chat(args) { locked ||= isPrivate(args.messages); if (!mayShow() && goesOut(open())) await show(args.signal); const r = await think({ ...args, job: mine(), onAsk: asking, ...mineToo }); last = r.brain; if (r.kept) kept = true; onBrain?.(r); return r; },
         end() { for (const c of mineToo.carries.values()) c.end(); mineToo.carries.clear(); }, // the job is over
       };
     },

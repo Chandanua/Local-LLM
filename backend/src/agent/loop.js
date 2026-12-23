@@ -81,6 +81,7 @@ export function toolPhase(name, args) {
     case 'list_windows': return 'Looking at the open windows';
     case 'to_pdf': return 'Making a PDF';
     case 'run_in_project': return `Running ${short(String(a.run ?? '')) || 'your project'}`;
+    case 'tidy_folder': return a.try ? `Looking in ${short(baseName(a.path)) || 'a folder'}` : `Sorting ${short(baseName(a.path)) || 'a folder'}`;
     case 'delete_files': return 'Moving files to the Recycle Bin';
     case 'look_at_windows': return 'Looking at this PC';
     case 'change_windows': return 'Changing a setting of Windows';
@@ -215,6 +216,7 @@ export async function runAgent(run, deps) {
     });
     messages = [
       { role: 'system', content: system },
+      ...(deps.skills ? [{ role: 'user', content: deps.skills }] : []), // MASTER I 3.7: how this kind of work is done well
       // P4.2: lessons you confirmed from earlier runs, as user-role data (never system authority).
       ...(deps.lessons ? [{ role: 'user', content: deps.lessons, home: true }] : []), // from his memory: only the laptop brain sees it
       ...(deps.recipe ? [{ role: 'user', content: deps.recipe, home: true }] : []), // 1B.8: how a job like this one was done before; the same rule
@@ -280,7 +282,7 @@ export async function runAgent(run, deps) {
         gate.executed?.(outcome, Date.now() - started);
         pictures.push(...takeImages(outcome.result));
         if (outcome.ok && !outcome.result?.error) {
-          if (!outcome.result?.exitCode) did.push(call.name);
+          if (!outcome.result?.exitCode) did.push(outcome.result?.wouldMove === undefined ? call.name : 'look_in_folder' /* tidy_folder only showed its plan */);
           const files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
             : registry.isWrite(call.name) && outcome.result?.path ? [outcome.result.path] : [];
           for (const f of files) { written.add(f); touched.add(f); reviewedOk = false; }

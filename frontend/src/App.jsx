@@ -10,6 +10,7 @@ import MemoryPanel from './components/MemoryPanel.jsx';
 import JobsPanel from './components/JobsPanel.jsx';
 import SettingsPanel from './components/SettingsPanel.jsx';
 import ControlPanel from './components/ControlPanel.jsx';
+import SkillsPanel from './components/SkillsPanel.jsx';
 import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
@@ -587,7 +588,7 @@ function App() {
         {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
+          {[['chat', 'Chat'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['skills', 'Skills'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -612,6 +613,9 @@ function App() {
               <RunTimeline key={shownRun} runId={shownRun} onChanged={() => {}} />
             </>
           ) : <JobsPanel visible={view === 'jobs'} />}
+        </div>
+        <div className={view === 'skills' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <SkillsPanel visible={view === 'skills'} />
         </div>
         <div className={view === 'control' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <ControlPanel visible={view === 'control'} />

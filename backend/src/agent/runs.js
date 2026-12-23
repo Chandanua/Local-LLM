@@ -119,7 +119,7 @@ export function runNotes(store, runId) {
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // folders: tools/folders.js (MASTER I 3.5), the private copies of his folders a job works on.
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, patienceMs = 60000 }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, skills = null, patienceMs = 60000 }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
@@ -527,7 +527,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const asGiven = []; const stillGiven = () => asGiven.filter((f) => { try { const s = fs.statSync(path.join(run.workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => path.join(run.workspace, f.name));
         let llm = null;
         try {
-          let sandbox = null;
+          let sandbox = null; let fits = []; let skillText = '';
           if (run.jobFolder) {
             // I1 (MASTER I 3.3): a job without a project starts at once in a new empty folder that the box also sees
             // (/home/agent/ws/jobs/...). No clone, so no git, no npm ci, no hand-off and nothing to deliver.
@@ -551,8 +551,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               const to = path.join(run.workspace, name); fs.copyFileSync(f.path, to); const s = fs.statSync(to);
               asGiven.push({ name, size: s.size, mtimeMs: s.mtimeMs });
             }
+            // MASTER I 3.7: how this kind of work is done well, with its scripts. Without them the job goes on as before.
+            try { fits = run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
-            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(asGiven.length ? { given: asGiven } : {}), ...(points.length ? { doneMeans: points.map((p) => p.text) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.length ? { doneMeans: points.map((p) => p.text) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.
@@ -604,7 +606,14 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             return outcome;
           };
           const notesOnFiles = [];
-          for (const [n, p] of takes.entries()) { // MASTER I 3.5: his folder or file, as a private copy
+          // A folder he wants tidied is not copied: tidy_folder moves the files where they are, however big they are.
+          const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+          const sorts = fits.some((s) => s.name === 'tidy-folder') ? takes.filter(isFolder) : [];
+          if (sorts.length) {
+            run.goal = `${run.goal}\n\nThe folder he means: ${sorts.join(' and ')}. It is not copied; use tidy_folder with this path.`;
+            points.push({ text: 'the files in his folder are really sorted', check: ({ did }) => (did.some((t) => ['tidy_folder', 'delete_files'].includes(t)) ? '' : 'nothing in the folder has moved yet') });
+          }
+          for (const [n, p] of takes.filter((t) => !sorts.includes(t)).entries()) { // MASTER I 3.5: his folder or file, as a private copy
             const r = await byCode('work_on', { path: p }, 0, n + 1);
             if (controller.signal.aborted) return await trace.final('cancelled', {});
             if (!r.ok || r.result?.error) {
@@ -629,7 +638,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
-            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons,
+            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
             ...(run.jobFolder && run.wish ? {
               doneMeans: points.map((p) => p.text),

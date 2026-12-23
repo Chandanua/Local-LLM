@@ -1,0 +1,142 @@
+"""PowerPoint. make slides.md out.pptx [color like 1F4E78] | read in.pptx
+slides.md: "# Title" and "## subtitle words" first, then for every slide "## Title", lines with "- point" ("  - smaller"), "![](picture.png)",
+"chart: bar; Jan=5, Feb=8" (bar, line or pie), "notes: what to say"."""
+import re, sys
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.util import Inches, Pt
+
+KIND = {'bar': XL_CHART_TYPE.COLUMN_CLUSTERED, 'line': XL_CHART_TYPE.LINE_MARKERS, 'pie': XL_CHART_TYPE.PIE}
+
+
+def parse(text):
+    title, sub, slides = '', '', []
+    for line in text.replace('\r\n', '\n').split('\n'):
+        s = line.strip()
+        if s.startswith('# ') and not title:
+            title = s[2:].strip()
+        elif re.match(r'#{2,3} ', s):
+            slides.append({'title': s.lstrip('#').strip(), 'points': [], 'pics': [], 'chart': None, 'notes': []})
+        elif not s or s == '---':
+            continue
+        elif not slides:
+            sub = (sub + ' ' + s.lstrip('- ')).strip()
+        elif s.lower().startswith('notes:'):
+            slides[-1]['notes'].append(s[6:].strip())
+        elif s.lower().startswith('chart:'):
+            kind, _, rest = s[6:].partition(';')
+            pairs = [p.rsplit('=', 1) for p in rest.split(',') if '=' in p]
+            slides[-1]['chart'] = (kind.strip().lower(), [(a.strip(), float(b.strip().rstrip('%'))) for a, b in pairs])
+        elif re.match(r'!\[[^\]]*\]\(([^)]+)\)', s):
+            slides[-1]['pics'].append(re.match(r'!\[[^\]]*\]\(([^)]+)\)', s).group(1))
+        else:
+            deep = 1 if re.match(r'(\s{2,}|\t)[-*]', line) else 0
+            slides[-1]['points'].append((deep, re.sub(r'^([-*]|\d+[.)])\s+', '', s).replace('**', '')))
+    return title, sub, slides
+
+
+def make(src, out, color='1F4E78'):
+    title, sub, slides = parse(open(src, encoding='utf-8-sig').read())
+    if not slides:
+        sys.exit('No slides: every slide starts with "## Title".')
+    prs, main = Presentation(), RGBColor.from_string(color.lstrip('#').upper())
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+
+    def bar(slide, h):
+        b = slide.shapes.add_shape(1, 0, 0, prs.slide_width, h)
+        b.fill.solid()
+        b.fill.fore_color.rgb = main
+        b.line.fill.background()
+        slide.shapes._spTree.remove(b._element)
+        slide.shapes._spTree.insert(2, b._element)
+
+    def place(shape, x, y, w, h):
+        shape.left, shape.top, shape.width, shape.height = (Inches(v) for v in (x, y, w, h))
+
+    if title:
+        s = prs.slides.add_slide(prs.slide_layouts[0])
+        bar(s, prs.slide_height)
+        place(s.shapes.title, 1, 2.3, 11.3, 1.6)
+        place(s.placeholders[1], 1, 4.1, 11.3, 1.2)
+        s.shapes.title.text, s.placeholders[1].text = title, sub
+        for shape, size in ((s.shapes.title, 44), (s.placeholders[1], 22)):
+            for p in shape.text_frame.paragraphs:
+                p.font.size, p.font.color.rgb, p.font.bold = Pt(size), RGBColor(255, 255, 255), size == 44
+    for d in slides:
+        s = prs.slides.add_slide(prs.slide_layouts[1])
+        bar(s, Inches(0.18))
+        side = bool(d['pics'] or d['chart'])
+        place(s.shapes.title, 0.7, 0.4, 11.9, 1.1)
+        s.shapes.title.text = d['title']
+        s.shapes.title.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+        s.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        for p in s.shapes.title.text_frame.paragraphs:
+            p.alignment = PP_ALIGN.LEFT
+            p.font.size, p.font.bold, p.font.color.rgb = Pt(32 if len(d['title']) < 50 else 26), True, main
+        body = s.placeholders[1]
+        if d['points']:
+            place(body, 0.7, 1.7, 5.6 if side else 11.9, 5.2)
+            letters = sum(len(t) for _, t in d['points'])
+            size = 24 if letters < (180 if side else 420) and len(d['points']) < 7 else 18 if letters < 800 else 14
+            for k, (deep, t) in enumerate(d['points']):
+                p = body.text_frame.paragraphs[0] if k == 0 else body.text_frame.add_paragraph()
+                p.text, p.level, p.font.size, p.space_after = t, deep, Pt(size - 4 * deep), Pt(8)
+        else:
+            body._element.getparent().remove(body._element)
+        x, w = (6.7, 5.9) if d['points'] else (1.5, 10.3)
+        if d['chart']:
+            kind, pairs = d['chart']
+            data = CategoryChartData()
+            data.categories = [a for a, _ in pairs]
+            data.add_series(d['title'], [b for _, b in pairs])
+            c = s.shapes.add_chart(KIND.get(kind, KIND['bar']), Inches(x), Inches(1.7), Inches(w), Inches(5), data).chart
+            c.has_legend, c.has_title = kind == 'pie', False
+            c.font.size = Pt(14)
+            plot = c.plots[0]
+            plot.has_data_labels = kind == 'pie' or len(pairs) < 13
+            if kind == 'pie':
+                plot.data_labels.show_percentage, plot.data_labels.show_value = True, False
+                plot.data_labels.font.color.rgb = RGBColor(255, 255, 255)
+            else:
+                plot.vary_by_categories = False
+                c.value_axis.major_gridlines.format.line.color.rgb = RGBColor(217, 217, 217)
+                c.value_axis.format.line.fill.background()
+                look = plot.series[0].format
+                look.line.color.rgb = main
+                if kind != 'line':
+                    look.fill.solid()
+                    look.fill.fore_color.rgb = main
+                    plot.gap_width = 60
+                else:
+                    look.line.width = Pt(3)
+                    plot.series[0].smooth = False
+                    if plot.has_data_labels:
+                        plot.data_labels.position = XL_LABEL_POSITION.ABOVE
+        for pic in d['pics'][:1]:
+            im = s.shapes.add_picture(pic, Inches(x), Inches(1.7), width=Inches(w))
+            if im.height > Inches(5.2):
+                im.width, im.height = int(im.width * Inches(5.2) / im.height), Inches(5.2)
+        if d['notes']:
+            s.notes_slide.notes_text_frame.text = '\n'.join(d['notes'])
+    prs.save(out)
+    print(f'{out}: {len(prs.slides)} slides')
+
+
+def read(src):
+    for n, s in enumerate(Presentation(src).slides, 1):
+        print(f'## Slide {n}')
+        for shape in s.shapes:
+            if shape.has_text_frame and shape.text_frame.text.strip():
+                print(shape.text_frame.text)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) in (4, 5) and sys.argv[1] == 'make':
+        make(*sys.argv[2:])
+    elif len(sys.argv) == 3 and sys.argv[1] == 'read':
+        read(sys.argv[2])
+    else:
+        sys.exit(__doc__)

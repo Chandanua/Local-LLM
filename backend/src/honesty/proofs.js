@@ -8,7 +8,7 @@ const realFile = (p) => { try { const st = fs.statSync(p); return st.isFile() &&
 
 // run: { steps } from runs.get(id) -> proofs, plus saved: [{ name, path, place }] and workspace.
 export function proofsOfRun(run) {
-  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], deleted: 0, windows: 0 };
+  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], deleted: 0, windows: 0, movedTo: [] };
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json) ?? {};
   for (const step of steps) {
@@ -25,6 +25,7 @@ export function proofsOfRun(run) {
     else if (step.tool === 'download' && r.downloaded === true) { proofs.downloaded.push(r.name); if (r.place && realFile(r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place }); }
     else if (step.tool === 'add_package' && r.added) proofs.installed.push(...r.added);
     else if (step.tool === 'work_on' && r.copied) proofs.took.push(r.from);
+    else if (step.tool === 'tidy_folder' && r.moved > 0) proofs.movedTo.push(...Object.keys(r.into ?? {}).map((d) => path.join(r.folder, d)));
     else if (step.tool === 'delete_files' && r.deleted) proofs.deleted += r.deleted.length;
     else if (step.tool === 'install_program' && r.installed) proofs.installed.push(r.installed, r.id);
     else if (step.tool === 'remove_program' && r.uninstalled) { proofs.installed.push(r.uninstalled, r.id); proofs.deleted += 1; }

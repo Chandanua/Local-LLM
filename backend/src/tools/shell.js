@@ -18,7 +18,7 @@ export function forModel(text, root) {
 
 // Files under the workspace changed since $MARK, without .git, node_modules and git-ignored files (run at the root).
 export const CHANGED_SINCE = [
-  'list=$(find . -newer "$MARK" -type f -not -path "./.git/*" -not -path "*/node_modules/*" -not -path "./.packages/*" -printf "%P\\n" 2>/dev/null | head -n 500)',
+  'list=$(find . -newer "$MARK" -type f -not -path "./.git/*" -not -path "*/node_modules/*" -not -path "./.packages/*" -not -path "./.skills/*" -printf "%P\\n" 2>/dev/null | head -n 500)',
   'rm -f "$MARK"',
   '[ -z "$list" ] && exit 0',
   'ign=$(printf "%s\\n" "$list" | git check-ignore --stdin 2>/dev/null)',

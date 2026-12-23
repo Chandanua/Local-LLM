@@ -44,10 +44,12 @@ const PLACE = { desktop: 'Desktop', documents: 'Documents', downloads: 'Download
 const JOB = 'Counts for this job.';
 const ONE = 'Counts for this one only.';
 
+const tidying = ({ args }, facts) => { const n = facts?.plan?.length ?? 0; const f = facts?.root ?? String(args.path ?? ''); return { say: (t) => `sort ${n ? many(n, 'file') : 'the files'} in ${t(base(f), 5) || 'this folder'} into folders`, brief: 'sort files', verb: 'sort files', scope: same([args, n]), covers: ONE, details: facts?.names?.join('\n') ?? f }; };
+
 // line -> { say(t): the sentence without "?", t(text, words) shortens a name; brief: the few words for a list of several; verb; scope; covers; details; open }
 const ABOUT = {
-  edit: (_c, { run, facts }) => { const f = base(facts?.root ?? run.workspace); return { say: (t) => `change files in ${t(f, 5) || 'this folder'} for this job`, verb: 'change files', scope: 'job', covers: JOB }; },
-  any: ({ args }, { facts }) => { const dir = resolved(facts?.root ?? path.win32.dirname(resolved(args.path))); return { say: (t) => `change files in your folder ${t(base(dir), 7) || 'there'}`, verb: 'change files', scope: folderKey(dir), covers: 'Counts for this folder in this job.', details: facts?.names?.join('\n') ?? args.path }; },
+  edit: (c, { run, facts }) => { if (c.name === 'tidy_folder') return tidying(c, facts); const f = base(facts?.root ?? run.workspace); return { say: (t) => `change files in ${t(f, 5) || 'this folder'} for this job`, verb: 'change files', scope: 'job', covers: JOB }; },
+  any: (c, { facts }) => { const { args } = c; if (c.name === 'tidy_folder') return tidying(c, facts); const dir = resolved(facts?.root ?? path.win32.dirname(resolved(args.path))); return { say: (t) => `change files in your folder ${t(base(dir), 7) || 'there'}`, verb: 'change files', scope: folderKey(dir), covers: 'Counts for this folder in this job.', details: facts?.names?.join('\n') ?? args.path }; },
   desk: ({ args }) => { const place = PLACE[String(args.place ?? '').toLowerCase()] ?? 'Desktop'; return { say: (t) => `save ${t(clean(args.name) || base(args.path), 7) || 'the file'} to your ${place}`, verb: 'save files', scope: place, covers: 'Counts for new files there in this job.' }; },
   pc: ({ args }) => { const p = String(args.path ?? ''); return { say: (t) => `read your folder ${t(base(p), 8) || 'there'}`, verb: 'read a folder', scope: folderKey(p), covers: 'Counts for this folder in this job.', details: p }; },
   cmd: ({ name, args }, { facts }) => (name === 'run_in_project' ? { say: () => facts?.say ?? 'run a command of your project outside my safe box', verb: 'run your project', scope: folderKey(String(facts?.dir ?? args.path)), covers: 'Counts for this project in this job.', details: `${args.run}\n${facts?.dir ?? args.path}` } : { say: () => 'run code in my safe box for this job', verb: 'run code', scope: 'job', covers: JOB, details: args.command }),
