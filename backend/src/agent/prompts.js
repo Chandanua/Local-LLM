@@ -21,4 +21,5 @@ export const agentPrompt = (file, values) => fillTemplate(TEXT[file], values);
 export const runSystem = ({ assistantName, name }) => agentPrompt('run_system.md', { rules: fillTemplate(promptText('base.md'), { assistantName, name }) });
 runSystem({ assistantName: 'a', name: 'n' });
 // What changes stands at the end of the first messages (3.11).
-export const runNow = ({ workspace, mode, date, more = [] }) => `Now: ${date}. Your work folder: ${workspace} (all paths are relative to it). Mode: ${mode}.${more.length ? `\n${moreTools(more)}` : ''}`;
+// days: what "5 to 7 January" in his wish means (briefing/days-said.js)
+export const runNow = ({ workspace, mode, date, more = [], days = [] }) => `Now: ${date}.${days.length ? ` In his words: ${days.join('; ')}.` : ''} Your work folder: ${workspace} (all paths are relative to it). Mode: ${mode}.${more.length ? `\n${moreTools(more)}` : ''}`;

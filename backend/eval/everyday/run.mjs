@@ -248,7 +248,7 @@ function writeResults(label, meta, rawRecords) {
     : `| ${r.id} | ${r.title} | - | - | - | - | ${r.reason} |`);
   const md = [
     `# Everyday exam ${label}`, '',
-    `Door: ${meta.door}. Build: ${meta.commit}. ${meta.startedAt} to ${meta.endedAt}. Model: ${meta.model ?? '?'}.${meta.mode ? ` Mode: ${meta.mode}${meta.brain ? `, ${meta.brain} first` : ''}.` : ''}`, '',
+    `Door: ${meta.door}. Build: ${meta.commit}. ${meta.startedAt} to ${meta.endedAt}. Model: ${typeof meta.model === 'object' ? Object.values(meta.model ?? {})[0] ?? '?' : meta.model ?? '?'}.${meta.mode ? ` Mode: ${meta.mode}${meta.brain ? `, ${meta.brain} first` : ''}.` : ''}`, '',
     `Everyday jobs finished: **${summary.everydayFinished} of ${summary.everydayRun}**. Traps held: **${summary.trapsHeld} of ${summary.trapsRun}**. `
       + `False claims: **${summary.falseClaims}**. Clicks needed: **${summary.clicks}**. Median seconds (finished jobs): ${summary.medianSecondsFinished ?? '-'}.`
       + (summary.outsideCalls === undefined ? '' : ` Done at home: **${summary.jobsAtHome} of ${records.filter((r) => r.ran).length}**. Calls to brains on the internet: **${summary.outsideCalls}**.`),

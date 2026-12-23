@@ -1,6 +1,7 @@
 // MASTER I, I2 (2.3b): what memory never keeps, whoever wants to store it: passwords, card and ID numbers. Facts about health or money only when he said
 // "remember". Plain rules in code; the model that proposes a fact does not decide this.
 import { luhn } from '../brain/outgoing.js';
+import { townIn } from '../lookup/town.js';
 import { looksSecret } from './extract.js';
 
 const ID_NAME = /\b(?:aadhaa?r|pan(?: card)?|passport|(?:driving )?licen[cs]e|voter(?: id)?|social security|ssn|(?:bank )?account|ifsc|iban|upi|(?:credit|debit|atm) card|card|cvv|pin|otp)\b/i;
@@ -20,12 +21,14 @@ const LEAD = /^(?:(?:hey|ok|okay|so|and|also|but|then|now|jarvis|please|just|kin
 const REQUEST = /^(?:always )?(?:remember|note (?:that|this|it|down)|make a note|don'?t forget|do not forget|keep (?:it |this |that )?in mind|save (?:this|that|it) (?:for|in|to)|memori[sz]e)\b(?!\s*(?:what|when|who|whom|whose|where|which|why|how|if|whether)\b)/i;
 export const saysRemember = (text) => String(text ?? '').replace(/’/g, "'").split(/(?<=[.!?;\n,])\s*/).some((part) => { const t = part.trim().replace(LEAD, ''); return REQUEST.test(t) && !/^remember\s*\?/i.test(t); });
 
+// "I live in Mysuru", as a whole message: that is there to be kept
+export const livesIn = (message) => { const t = String(message ?? '').trim(); return t.length <= 80 && t.split(/\s+/).length <= 9 && !/[?\n]|[.!;,]\s*\S/.test(t) && !/\b(?:and|but|so|because|which|where|when)\b/i.test(t) && townIn(t) !== null; };
 // "Please remember that I park on level 2" -> { text } | { text: '' } when he names nothing | { name } for "call me Boss" | null
 export function keepRequest(message) {
   const text = String(message ?? '').replace(/’/g, "'").replace(/\s+/g, ' ').trim().replace(LEAD, '').replace(/[\s.!]+$/, '');
   const name = /^call me ([\p{L}][\p{L}.'-]{0,39})$/iu.exec(text);
   if (name) return { name: name[1] };
-  if (/^from now on\b/i.test(text)) return { text };
+  if (/^from now on\b/i.test(text) || livesIn(text)) return { text };
   if (/^(?:remember|note|keep|save) (?:this|that|it)(?: down| in mind)?$/i.test(text)) return { text: '' };
   const save = /^(?:save|keep) (?:this|that)[:,]\s*(.+)$/i.exec(text);
   if (save) return { text: save[1].trim() };

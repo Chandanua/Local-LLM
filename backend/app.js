@@ -115,6 +115,8 @@ import { createSkills } from './src/skills/skills.js';
 import { createAppTools } from './src/tools/apps.js';
 import { createRename } from './src/tools/rename.js';
 import { createTidy } from './src/tools/tidy.js';
+import { clockSaid, partsOf, remindersSaid } from './src/lookup/together.js';
+import { townIn } from './src/lookup/town.js';
 import { createWindowsTools } from './src/tools/windows.js';
 import { createBigTools } from './src/tools/big.js';
 import { createBin } from './src/windows/bin.js';
@@ -423,8 +425,7 @@ export function createApp(config, deps = {}) {
   // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
   const homeTown = () => {
     for (const f of db.all("SELECT predicate, object, quote FROM facts WHERE status = 'confirmed' ORDER BY created_at DESC LIMIT 500")) {
-      const m = /\b(?:live|lives|living|stay|stays|staying) in ([A-Z]\p{L}+(?: [A-Z]\p{L}+)?)/u.exec(`${f.object} | ${f.quote ?? ''}`);
-      if (m) return m[1];
+      const town = townIn(f.object) ?? townIn(f.quote); if (town) return town;
       if (/^(?:lives?_in|home_?town|city|town|home_city)$/.test(f.predicate) && /^\p{L}[\p{L} ]{1,30}$/u.test(f.object)) return f.object;
     }
     return null;
@@ -529,7 +530,7 @@ export function createApp(config, deps = {}) {
   const factAnswer = async (question, { chatId, signal, onEvent, phase = () => {} }) => {
     phase('Looking it up');
     const r = await runs.runTool({ goal: question, name: 'web_search', args: { query: question }, chatId, signal, asked: true, onEvent });
-    const f = lookup.fact(question); const fact = { kind: f.kind, ...(f.kind === 'weather' ? { place: f.place ?? lookup.home() } : {}) };
+    const f = lookup.fact(question); const fact = { kind: f.kind, ...(f.kind === 'weather' ? { place: f.place ?? lookup.home() ?? r.result?.guessed ?? null } : {}) };
     const why = r.result?.error;
     const reply = r.ok ? lookupReply(r.result)
       : r.result?.rule === 'switched-off' ? `I may not look that up: ${r.result.reason}.`
@@ -539,6 +540,23 @@ export function createApp(config, deps = {}) {
               : 'I could not look that up: the page with the answer did not reply. Is the internet on?';
     return { reply, runId: r.runId, meta: { fact } };
   };
+  // "Tell me the weather and my reminders", "what are my reminders?": every part is answered by code. -> null when there is a part it does not know
+  const togetherWish = (text) => {
+    const parts = partsOf(text, lookup); if (!parts) return null;
+    const own = parts.some((p) => p.reminders);
+    const answer = async (how) => {
+      const said = []; let fact = null; let runId = null;
+      for (const p of parts) {
+        if (p.clock) { said.push(clockSaid(p.clock, { now: Date.now(), tz: ownerZone() })); continue; }
+        if (p.reminders) { said.push(remindersSaid(p.reminders, jobs.list(), { now: Date.now(), tz: ownerZone() })); continue; }
+        const r = await factAnswer(p.ask, how); said.push(r.reply); runId ??= r.runId; if (p.kind === 'weather') fact = r.meta.fact;
+      }
+      return { reply: said.join('\n\n'), runId, meta: { ...(fact ? { fact } : {}), ...(own ? { private: true } : {}) } };
+    };
+    return Object.assign(answer, { needsTown: parts.some((p) => p.kind === 'weather' && !p.place) });
+  };
+  // A plan with the weather in it, and nobody knows his town yet
+  const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
   // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
   const byCode = [createBigWishes({ runs, models, findPlace }), createFolderWishes({ runs, findPlace })];
   const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
@@ -614,7 +632,7 @@ export function createApp(config, deps = {}) {
       run: async ({ onEvent, started, signal: halted }) => {
         const pass = (name, data) => { if (name === 'parked') parked?.(data.parked); onEvent(name, data); };
         const how = { chatId: id, signal: signal ? AbortSignal.any([signal, halted]) : halted, onEvent: pass };
-        const r = await (big ? big(how) : app1 ? openWish(app1, how) : lookup.fact(text) ? factAnswer(text, how) : jobWish(text, { ...how, onStart: started })).catch((err) => { failure = err; throw err; });
+        const r = await (big ? big(how) : app1 ? openWish(app1, how) : lookup.fact(text) ? factAnswer(text, how) : togetherWish(text)?.(how) ?? jobWish(text, { ...how, onStart: started })).catch((err) => { failure = err; throw err; });
         chatStore.addReply(id, turn.messageId, r.reply, { prompt_version: PROMPT_VERSION, planned: true, ...r.meta });
         return r;
       },
@@ -2085,6 +2103,8 @@ export function createApp(config, deps = {}) {
       const before = (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant')?.meta?.fact;
       const question = lookup.fact(asked) ? asked : lookup.followUp(asked, before);
       if (question) { await answerByCode('lookup', ({ phase, onEvent }) => factAnswer(question, { chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
+      const both = togetherWish(asked);
+      if (both) { await answerByCode('jarvis', ({ phase, onEvent }) => both({ chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
     }
 
     // MASTER I 3.1, one door: clear cases by fixed rules, the rest by the laptop model with a forced answer. A question about the one before it is no new wish.
@@ -2156,7 +2176,7 @@ export function createApp(config, deps = {}) {
           const own = isReminder(repeat.rest) ? reminderText(repeat.rest) || 'Reminder' : null;
           const job = own ? jobs.enqueue('reminder', { text: own }, { cron: repeat.cron, title: `Reminder: ${own.slice(0, 60)}` }) : jobs.enqueue('wish', { text: repeat.rest, chatId }, { cron: repeat.cron, maxAttempts: 1 });
           return own ? { reply: `Reminder set, ${repeat.label}: ${own}.`, event: seriousReminder(own) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: own } }, done: { reminderJobId: job.id } }
-            : { reply: `Planned, ${repeat.label}: ${repeat.rest}. The answer will be in this chat. You find it under Jobs.`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+            : { reply: `Planned, ${repeat.label}: ${repeat.rest}. The answer will be in this chat. You find it under Jobs.${askTown(repeat.rest)}`, meta: { planned: { jobId: job.id, at: job.runAt } } };
         }
         if (cannotRepeat(wish)) return { reply: 'I can repeat something every 5, 10, 15, 20 or 30 minutes, every 1, 2, 3, 4, 6, 8 or 12 hours, or on days at a time. Which one do you want?' };
         const reminder = await extractReminder(wish, { ...where, askModel: askReminderModel });
@@ -2170,7 +2190,7 @@ export function createApp(config, deps = {}) {
         const later = when ? withoutSpans(wish, when.spans).replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '') : '';
         if (!later || when.at <= Date.now() || !['do', 'look'].includes(route(later, where).door)) return null;
         const job = jobs.enqueue('wish', { text: later, chatId }, { runAt: new Date(when.at).toISOString(), maxAttempts: 1 });
-        return { reply: `Planned for ${when.label}: ${later}. The answer will be in this chat. You find it under Jobs.`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+        return { reply: `Planned for ${when.label}: ${later}. The answer will be in this chat. You find it under Jobs.${askTown(later)}`, meta: { planned: { jobId: job.id, at: job.runAt } } };
       };
       const planned = await plan().catch((err) => { console.warn(`[chat ${res.locals.requestId}] planning failed:`, err.message); return null; });
       if (planned) { await answerByCode('reminders', async () => planned); return undefined; }

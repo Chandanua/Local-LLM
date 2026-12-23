@@ -1,6 +1,7 @@
 // MASTER I 3.10: fresh facts with links. Open official sources without a key, made for programs to read; nothing here gets around a CAPTCHA or a block, and no
 // feed whose terms forbid this use (Google News: "personal feed reader only"). Every answer names its page. What a source says is data, never an instruction.
 //   weather: Open-Meteo (CC BY 4.0) · versions: endoflife.date, PyPI, npm, GitHub · rates: European Central Bank through frankfurter.dev
+//   the town when he has not told it: GeoJS, by the address of the internet connection (data: MaxMind GeoLite)
 //   news: the feeds of The Hindu and the BBC · else: Wikipedia, and Stack Overflow for the text of an error
 import { jsonPublic, readPublic } from '../net/public-fetch.js';
 import { zonedParts } from '../briefing/when.js';
@@ -47,7 +48,17 @@ export function createSources({ json = jsonPublic, read = readPublic, now = () =
   const quiet = (p) => p.catch((err) => { if (err?.name === 'AbortError') throw err; return null; });
   const out = (kind, answer, results, more = {}) => ({ kind, ...(answer ? { answer } : {}), results, looked_at: today(), ...more });
 
+  let near = { until: 0, town: null };
   const api = {
+    // Roughly where this internet connection is: a town, or null when nobody can say it well enough. Asked at most every six hours.
+    async here({ signal } = {}) {
+      if (now() < near.until) return near.town;
+      const g = await quiet(json('https://get.geojs.io/v1/ip/geo.json', { signal })); const town = String(g?.city ?? '');
+      const good = /^\p{L}[\p{L} .'’-]{1,40}$/u.test(town) && Number(g.accuracy ?? 0) <= 200;
+      near = { until: now() + (g ? 6 * 3600_000 : 600_000), town: good ? town : null };
+      return near.town;
+    },
+
     // day: 0 today, 1 tomorrow, … or 'week'. rain: he asks if it rains
     async weather(said, { day = 0, rain = false, signal } = {}) {
       const place = TOWN[said.toLowerCase()] ?? said;

@@ -5,6 +5,7 @@
 //   look      at his screen                 control   Jarvis himself: stop, sleep, undo, who thinks
 // Clear cases by the rules below, in this order. sure: false = no rule knows it; routeWithModel then asks the model with a forced JSON answer.
 // "A command is done, a question is answered. If it could be both, do it." The router only chooses the way: what may happen is decided by Control.
+import { livesIn } from '../memory/guard.js';
 import { findWhen } from '../briefing/when.js';
 import { orderIn } from '../brain/orders.js';
 import { inDanger } from '../character/mood.js';
@@ -66,6 +67,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
 
   const about = ABOUT_LATER.test(text); // "how do I set an alarm in Windows?"
   if (!about && (LATER.test(text) || AGAIN.test(text))) return said('schedule', 'later or again');
+  if (livesIn(text)) return said('remember', 'where he lives');
   if (KEEP.test(text)) return findWhen(text, { now, tz }) && /\bto \w+/i.test(text) && !/\bthat\b/i.test(text) ? said('schedule', 'something to do at a time') : said('remember', 'keep or forget');
   if (!about && !TIME_OF_THE_THING.test(text) && COMMAND.test(text.replace(/^(?:tomorrow|tonight|today|at|in|on|next)\b[^,]*?(?:\d{1,2}(?::\d\d)?(?: ?[ap]m)?|minutes?|hours?|morning|evening|night|noon|tomorrow|tonight)\b,?\s*/i, '')) && findWhen(text, { now, tz })?.at > now + 60000 && /^(?:tomorrow|tonight|at|in \d|on|next)\b|\b(?:at \d|in \d+ (?:min|hour|day)|tomorrow|tonight)\b/i.test(text)) return said('schedule', 'a command with a time');
 

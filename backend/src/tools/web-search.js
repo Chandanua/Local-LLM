@@ -17,7 +17,11 @@ export function createLookup({ sources = null, home = () => null, now = () => Da
   // -> { kind, answer?, results, looked_at, note? }; throws with code NOT_FOUND | NO_PLACE | NOT_REACHED
   const search = async (query, { signal } = {}) => {
     const f = fact(query);
-    if (f?.kind === 'weather') { const place = f.place ?? home(); if (!place) throw Object.assign(new Error(NO_PLACE), { code: 'NO_PLACE' }); return from.weather(place, { day: f.day, rain: f.rain, signal }); }
+    if (f?.kind === 'weather') {
+      const known = f.place ?? home(); const place = known ?? await from.here?.({ signal }); if (!place) throw Object.assign(new Error(NO_PLACE), { code: 'NO_PLACE' });
+      const r = await from.weather(place, { day: f.day, rain: f.rain, signal });
+      return known ? r : { ...r, guessed: place, answer: `${r.answer}\n${place} is my guess from your internet connection. Tell me once “I live in …”, and I take your town.` };
+    }
     if (f?.kind === 'version') return from.version(f.name, { kind: f.registry, lts: f.lts === true, signal });
     if (f?.kind === 'rate') return from.rate(f.from, f.to, { amount: f.amount, signal });
     if (f?.kind === 'news') return from.news(f.topic, { signal });

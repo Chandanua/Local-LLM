@@ -73,6 +73,20 @@ export function findAgain(message) {
   return out(`${minute} ${hour} * * ${what === 'weekday' ? '1-5' : '*'}`, `every ${what === 'weekday' ? 'weekday' : 'day'} at ${clock}`);
 }
 
+// "0 8 * * 1-5" -> "every weekday at 08:00": the plans findAgain makes, in words again. Any other pattern -> ''
+export function cronSaid(cron) {
+  const [mi, h, d, m, wd] = String(cron ?? '').trim().split(/\s+/); if (m !== '*' || !wd) return '';
+  const step = (x) => /^\*\/(\d+)$/.exec(x)?.[1];
+  if (d === '*' && wd === '*') { if (h === '*') return mi === '0' ? 'every hour' : step(mi) ? `every ${step(mi)} minutes` : ''; if (step(h) && mi === '0') return `every ${step(h)} hours`; }
+  if (!/^\d+$/.test(mi) || !/^\d+$/.test(h)) return '';
+  const clock = `at ${pad(h)}:${pad(mi)}`;
+  if (d !== '*') return /^\d+$/.test(d) && wd === '*' ? `on the ${nth(Number(d))} of every month ${clock}` : '';
+  if (wd === '*' || wd === '1-5') return `every ${wd === '*' ? 'day' : 'weekday'} ${clock}`;
+  if (!/^[0-6](?:,[0-6])*$/.test(wd)) return '';
+  const names = wd.split(',').map(Number).sort((a, b) => (a || 7) - (b || 7)).map(NAME);
+  return `every ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} ${clock}`;
+}
+
 // "every 7 minutes": a wish to repeat something, in steps the planner does not have
 export const cannotRepeat = (message) => { const t = stripPolite(message); return !NO_WISH.test(t) && Boolean(EVERY.exec(t)?.[1]) && !findAgain(t); };
 

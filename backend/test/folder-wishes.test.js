@@ -116,6 +116,10 @@ describe('wishes about a folder that code understands completely', () => {
     expect(parseFolderLook('Find the 10 biggest files in this folder and any duplicate files. (The files are in E:\\Old stuff\\x.)')).toEqual({ top: { by: 'size', n: 10 }, same: true }); expect(parseFolderLook('How many files are in my Downloads?')).toEqual({ count: true }); expect(parseFolderLook('how big is my Downloads folder')).toEqual({ count: true });
     expect(parseFolderLook('list the three largest pdfs in my documents folder')).toEqual({ top: { by: 'size', n: 3 }, only: '*.pdf' });
   });
+  it('one is one, and other words for the same', () => {
+    expect(parseFolderLook('Show the newest PDF in my Downloads')).toEqual({ top: { by: 'date', n: 1 }, only: '*.pdf' }); expect(parseFolderLook('Find the biggest file in E:\\Old')).toEqual({ top: { by: 'size', n: 1 } });
+    for (const w of ['Which files in my Downloads are the biggest?', "What's taking up the most space in my Downloads?", 'what takes the most space in this folder']) expect(parseFolderLook(w), w).toEqual({ top: { by: 'size', n: 10 } });
+  });
   it('anything more is for the brain', () => {
     for (const w of ['Find the 10 biggest files in this folder and delete them', 'Find duplicate files in this folder and remove the older ones', 'Find the biggest number in this folder', 'Find the biggest files', 'What are the biggest cities in India?', 'How many pages are in my report', 'Which file in my Downloads is about solar energy?', 'Find the newest version of Node', 'Make a list of the 10 biggest files in my Downloads in Excel', 'how big is the moon', 'Find the 3 biggest files in my Downloads that I have not used this year']) expect(parseFolderLook(w), w).toBeNull();
   });

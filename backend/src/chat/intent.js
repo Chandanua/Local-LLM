@@ -3,7 +3,7 @@
 //   parseDoRequest("Make a QR code maker in Python and put it on my Desktop.") -> { place: 'desktop', placeSaid: true } or null
 // Anything unclear is null: the message is then an ordinary chat message.
 
-const POLITE = /^(?:(?:hey|hi|hello|ok|okay|yo|so|and|now|please|kindly|quickly|just|jarvis)[\s,!.:]+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|kindly\s+|just\s+|quickly\s+)*|i\s+(?:want|need)\s+you\s+to\s+|i(?:'d| would)\s+like\s+you\s+to\s+|go\s+ahead\s+and\s+)/i;
+const POLITE = /^(?:(?:hey|hi|hello|ok|okay|yo|so|and|now|please|kindly|quickly|just|jarvis|good (?:morning|afternoon|evening))[\s,!.:]+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|kindly\s+|just\s+|quickly\s+)*|i\s+(?:want|need)\s+you\s+to\s+|i(?:'d| would)\s+like\s+you\s+to\s+|go\s+ahead\s+and\s+)/i;
 const TAIL = /(?:[\s,]+(?:please|now|for\s+me|quickly|right\s+now|thanks|thank\s+you|jarvis|sir|again|on\s+(?:my|this|the)\s+(?:pc|laptop|computer)))+$/i;
 
 export function stripPolite(message) {

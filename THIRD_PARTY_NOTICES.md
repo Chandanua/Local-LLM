@@ -10,9 +10,23 @@ These models are downloaded by the user through Ollama. They are not part of thi
 | Model | Used for | Licence |
 |-------|----------|---------|
 | `qwen3.5:4b` | Chat model | Apache License 2.0 (as shown by `ollama show qwen3.5:4b --license`) |
+| `qwen3.5:9b`, `granite4.2:3b`, `gemma4:e2b-it-qat` | Tried out in the contest of MASTER I 1B.8 (qwen3.5:9b only partly fits on the graphics card) | Apache License 2.0 (as shown by `ollama show <model> --license`, 24 December 2026) |
 | `embeddinggemma` | Embeddings for RAG | Gemma Terms of Use, last modified March 24, 2025 (as shown by `ollama show embeddinggemma --license`). Read the full terms before redistributing the model. |
 
 If Meta Llama 3 is ever configured, its licence requires the notice "Built with Meta Llama 3".
+
+## Pages that are asked for fresh facts (MASTER I 3.10)
+
+Only when he asks for such a fact, and never with anything but the words of the question. The answer names the page.
+
+| Source | What for | Terms |
+|--------|----------|-------|
+| Open-Meteo (api.open-meteo.com) | Weather, places | Data under CC BY 4.0; free for non-commercial use |
+| GeoJS (get.geojs.io) | The town of the internet connection, only when he has not told his; at most every six hours. It sees only the internet address | Free of charge, no key, "you must not use an excessive amount"; its data comes from MaxMind's GeoLite database |
+| endoflife.date, PyPI, npm, GitHub | Version numbers | Open interfaces, no key |
+| frankfurter.dev | Bank rates of the European Central Bank | Open interface, no key |
+| The Hindu, BBC | News, from their public RSS feeds: title and link | For personal reading |
+| Wikipedia, Stack Overflow | Facts, the text of an error | Texts under CC BY-SA 4.0 |
 
 ## OCR language data
 

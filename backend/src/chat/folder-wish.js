@@ -8,9 +8,9 @@ const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, e
 const N = `(\\d{1,2}|${Object.keys(NUMBER).join('|')})`;
 const ASKS = '(?:(?:find|list|show(?: me)?|give me|tell me|get(?: me)?|search for|look for|check for|are there|is there|do i have|what are|what is|which are|what|which)\\s+)?';
 const THINGS = '(files?|things?|items?|photos?|pictures?|images?|videos?|movies?|songs?|documents?|pdfs?)';
-const IN_IT = new RegExp(`\\s+(?:in|inside|from|of|on|within)\\s+${PLACE}(?=\\s*(?:$|[,;]|and\\b|plus\\b|as well\\b))`, 'i');
+const IN_IT = new RegExp(`\\s+(?:in|inside|from|of|on|within)\\s+${PLACE}(?=\\s*(?:$|[,;]|and\\b|plus\\b|as well\\b|(?:are|is) (?:the )?(?:biggest|largest|heaviest|newest|latest)\\b))`, 'i');
 const BIGGEST = '(biggest|largest|heaviest|newest|latest|most recent)';
-const TOP = new RegExp(`^${ASKS}(?:all )?(?:the |my )?(?:${N}\\s+)?${BIGGEST}(?:\\s+${N})?(?:\\s+${THINGS})?$|^which\\s+${THINGS}\\s+(?:are|is)\\s+(?:the )?${BIGGEST}$`, 'i');
+const TOP = new RegExp(`^${ASKS}(?:all )?(?:the |my )?(?:${N}\\s+)?${BIGGEST}(?:\\s+${N})?(?:\\s+${THINGS})?$|^which\\s+${THINGS}\\s+(?:are|is)\\s+(?:the )?${BIGGEST}$|^what(?:'s| is|)\\s+(?:taking|takes|using|uses|eating)(?: up)? (?:the )?most (?:of the )?space$`, 'i');
 const SAME = new RegExp(`^${ASKS}(?:if there are |whether there are )?(?:any |all the |all |the )?(?:(?:duplicated?|identical|double|doubled)(?:\\s+${THINGS})?|duplicates|${THINGS} (?:that|which) are (?:there )?(?:twice|double|the same|identical|duplicates))$`, 'i');
 const COUNT = new RegExp(`^how many ${THINGS}(?: are(?: there)?| do i have| have i)?$`, 'i');
 const SIZE = new RegExp(`^(?:how (?:big|large) is|what(?:'s| is) the (?:total )?size of|how much (?:space|room) does)\\s+${PLACE}(?:\\s+(?:take|use|need|have)(?: up)?)?$`, 'i');
@@ -27,7 +27,7 @@ export function parseFolderLook(message) {
     for (const p of parts) {
       const top = TOP.exec(p); const same = top ? null : SAME.exec(p); const count = top || same ? null : COUNT.exec(p); const m = top ?? same ?? count;
       if (!m || (top && out.top) || (same && out.same)) { whole = false; break; }
-      if (top) { const n = top[1] ?? top[3]; out.top = { by: /big|larg|heav/i.test(top[2] ?? top[6]) ? 'size' : 'date', n: n ? NUMBER[n.toLowerCase()] ?? Number(n) : 10 }; only.add(onlyOf(top[4] ?? top[5])); }
+      if (top) { const n = top[1] ?? top[3]; const one = /^(?!.*s$)\w/i.test(top[4] ?? ''); out.top = { by: /newest|latest|recent/i.test(top[2] ?? top[6] ?? '') ? 'date' : 'size', n: n ? NUMBER[n.toLowerCase()] ?? Number(n) : one ? 1 : 10 }; only.add(onlyOf(top[4] ?? top[5])); }
       if (same) { out.same = true; only.add(onlyOf(same[1] ?? same[2])); }
       if (count) { out.count = true; only.add(onlyOf(count[1])); }
     }

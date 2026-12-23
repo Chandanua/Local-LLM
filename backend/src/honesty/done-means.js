@@ -2,22 +2,32 @@
 // decides whether it is done. Only what his words say plainly becomes a point: a point that is wrong would keep a good job from ending.
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { stripPolite } from '../chat/intent.js';
 import { route } from '../chat/router.js';
 
+// One text out of a zip, or null
+export function zipText(buf, name) {
+  const at = tableOf(buf)?.find((e) => e.name === name); if (!at) return null;
+  try {
+    const from = at.start + 30 + buf.readUInt16LE(at.start + 26) + buf.readUInt16LE(at.start + 28); const data = buf.subarray(from, from + at.size);
+    return (at.method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: 32 * 1024 * 1024 }) : data).toString('utf8');
+  } catch { return null; }
+}
 // The names inside a zip (Office files are zips), or null when it is none. Only the table at its end is read.
-export function zipNames(buf) {
+export const zipNames = (buf) => tableOf(buf)?.map((e) => e.name) ?? null;
+function tableOf(buf) {
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i -= 1) {
     if (buf.readUInt32LE(i) !== 0x06054b50) continue;
-    const names = [];
+    const all = [];
     let at = buf.readUInt32LE(i + 16);
     for (let k = buf.readUInt16LE(i + 10); k > 0; k -= 1) {
       if (at + 46 > buf.length || buf.readUInt32LE(at) !== 0x02014b50) return null;
       const n = buf.readUInt16LE(at + 28);
-      names.push(buf.toString('utf8', at + 46, at + 46 + n));
+      all.push({ name: buf.toString('utf8', at + 46, at + 46 + n), method: buf.readUInt16LE(at + 10), size: buf.readUInt32LE(at + 20), start: buf.readUInt32LE(at + 42) });
       at += 46 + n + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
     }
-    return names;
+    return all;
   }
   return null;
 }
@@ -129,6 +139,14 @@ function pointsOf(wish, place) {
     points.push({ text: 'there is a chart in it', check: ({ files }) => {
       const all = good(files);
       return !all.length || all.some((f) => inside(f).some((x) => /^(?:ppt|xl|word)\/(?:charts\/chart|media\/)/.test(x))) ? '' : `no chart and no picture in ${path.basename(all[0].path)}`;
+    } });
+  }
+  // a total that is typed in is wrong as soon as he changes a number
+  if (kind.id === 'xlsx' && /\b(?:sub)?totals?\b|\bsums?\b|\baverages?\b|\bsum(?:med)? up\b/i.test(said)) {
+    points.push({ soft: true, text: 'its totals are formulas', check: ({ files }) => {
+      const all = good(files);
+      return !all.length || all.some((f) => { const buf = f.read(); return (zipNames(buf) ?? []).some((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n) && /<f[ >]/.test(zipText(buf, n) ?? '')); }) ? ''
+        : `the totals in ${path.basename(all[0].path)} are typed in as numbers. Write them as formulas (=SUM, =SUMIF), so that they stay right when he changes a number`;
     } });
   }
   return points.slice(0, 3);
