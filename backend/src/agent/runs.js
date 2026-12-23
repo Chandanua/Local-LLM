@@ -28,7 +28,7 @@ const now = () => new Date().toISOString();
 export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
 const clip = (text, max = 32 * 1024) => (text.length <= max ? text : JSON.stringify({ truncated: true, partial: text.slice(0, max - 60) }));
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
-const HINT = 'Choose another approach, or call finish with status "blocked" and say what is needed.';
+const HINT = 'This is a rule, not a fault: do not look for a way around it. Do the other parts, or call finish with status "blocked" and say what was not allowed.';
 const USER_HINT = 'The user said no. Do not make this change again with any tool. If their note asks for something else, do that; '
   + 'otherwise call finish with status "blocked" and say what you would have changed.';
 // 1B.8: what a practice job may touch: its own folder and the box. Nothing of his, no window, no web, no memory.

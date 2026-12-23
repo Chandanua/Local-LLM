@@ -160,6 +160,7 @@ const STATUS = {
   step_cap: ['Stopped: step limit', 'warn'],
   token_cap: ['Stopped: token limit', 'warn'],
   time_cap: ['Stopped: time limit', 'warn'],
+  stuck: ['Stopped: tried several ways', 'warn'],
   format_failure: ['Failed: bad tool calls', 'bad'],
   provider_error: ['Failed: model error', 'bad'],
   verify_failed: ['Stopped: checks still failing', 'bad'],

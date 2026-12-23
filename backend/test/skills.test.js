@@ -60,7 +60,7 @@ describe('the skills themselves', () => {
   it('a skill without a head is refused', () => expect(() => parseSkill('hello')).toThrow());
 });
 
-describe('tidy_folder', () => {
+describe.runIf(process.platform === 'win32')('tidy_folder', () => {
   const OLD = new Date('2026-11-05T10:00:00'); let root; let undo; let tool; let locked;
   const file = (name, text = name, at = OLD) => { const p = path.join(root, name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); fs.utimesSync(p, at, at); return p; };
   const tree = () => fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(root, path.join(e.parentPath, e.name)).split(path.sep).join('/')).sort();

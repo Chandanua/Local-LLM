@@ -11,7 +11,7 @@ import { createRegistry, defineTool } from '../src/tools/registry.js';
 import { STUB_PLAN, toolCall } from './stubOllama.js';
 
 let ws;
-beforeAll(() => { ws = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-up-')); fs.writeFileSync(path.join(ws, 'a.txt'), 'the answer is 42\n'); });
+beforeAll(() => { ws = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-up-')); fs.writeFileSync(path.join(ws, 'a.txt'), Array.from({ length: 40 }, (_, k) => `the answer is 42 (${k})\n`).join('')); });
 afterAll(() => fs.rmSync(ws, { recursive: true, force: true }));
 
 const write = defineTool({
@@ -22,7 +22,8 @@ const registry = createRegistry([...READ_ONLY_TOOLS, write, todo]);
 const calls = (...list) => ({ message: { role: 'assistant', content: '', tool_calls: list } });
 const talk = (content) => ({ message: { role: 'assistant', content } });
 const finish = (status = 'done', summary = 'It is done.') => calls(toolCall('finish', { status, summary, changed_files: [], evidence: [], verification: 'not_run', next_steps: [] }));
-const read = () => calls(toolCall('read_file', { path: 'a.txt' }));
+let line = 0; // every read is of another part: the same one again and again would be going in circles (3.8)
+const read = () => calls(toolCall('read_file', { path: 'a.txt', startLine: (line = (line % 40) + 1) }));
 const put = (content = 'x') => calls(toolCall('write_file', { path: 'out.txt', content }));
 
 let asked; let trace;

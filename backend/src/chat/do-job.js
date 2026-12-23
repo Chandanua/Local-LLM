@@ -7,7 +7,7 @@ import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
 import { wantsFile } from '../honesty/done-means.js';
 import { proofsOfRun } from '../honesty/proofs.js';
-import { triedAndHelp } from '../honesty/tried.js';
+import { allowLine, triedAndHelp } from '../honesty/tried.js';
 import { saveNewFile } from '../tools/deliver.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
@@ -46,6 +46,7 @@ const WHY = {
   provider_error: 'my model did not answer',
   sandbox_error: 'my work box did not start',
   verify_failed: 'the checks kept failing',
+  stuck: 'I tried it in several ways and none worked',
 };
 
 const and = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
@@ -124,7 +125,8 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
   }
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
-  const tried = own ? '' : ` ${triedAndHelp(status, steps)}`.trimEnd(); // what was tried, and what would help
+  const allow = final.refused && !/\bControl\b|you said no/i.test(own ?? '') ? allowLine(steps) : ''; // a rule or his No: one line, what would allow it
+  const tried = (own ? ` ${allow}` : ` ${triedAndHelp(status, steps)}${allow && ` ${allow}`}`).trimEnd(); // what was tried, and what would help
   if (line) return `${line} But it is not fully checked. ${why}${tried}`;
   return `${why}${own || open ? '' : ' Nothing was saved.'}${tried}`;
 }
