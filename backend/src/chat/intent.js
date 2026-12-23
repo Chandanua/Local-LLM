@@ -26,7 +26,7 @@ export function parseOpenApp(message) {
   const m = OPEN.exec(text);
   if (!m) return null;
   const verb = m[1].toLowerCase().split(' ')[0];
-  const name = m[2].replace(/^(?:the|my)\s+/i, '').replace(/\s+(?:app|application|program)$/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();
+  const name = m[2].replace(/^(?:the|my)\s+/i, '').replace(/^(?:program|app|application)\s+(?=\S)/i, '').replace(/\s+(?:app|application|program)$/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();
   if (!name || name.length > 60 || name.split(' ').length > 5) return null;
   // more than one wish, an address, a path or a file name is not "open an app"
   if (/[,;:/\\]|\b(?:and|then|or|in|on|at|for)\b/i.test(name) || /\.(?!NET\b)[a-z0-9]{1,5}$/i.test(name) || NOT_APP.test(m[2]) || NOT_APP.test(name)) return null;
@@ -37,8 +37,8 @@ export function parseOpenApp(message) {
 const MAKE = /^(?:make|create|build|generate|write|design|draw|prepare|produce|develop|code|plot|turn|convert)\s+(?:me\s+|us\s+)?(.+)$/is;
 const FILE_KIND = '(?:excel|spreadsheet|workbook|xlsx|csv|powerpoint|ppt|pptx|slides?|slide\\s?deck|presentation|word|docx|pdf|png|jpe?g|svg|zip|qr\\s?codes?|(?:line|bar|pie)\\s?charts?)';
 const PROGRAM = '(?:script|program|app|application|tool|maker|generator|calculator|game|website|web\\s?site|web\\s?page|landing\\s?page|site|bot|converter|tracker|downloader|editor)';
-const HEAD_KIND = new RegExp(`\\b(?:${FILE_KIND}|${PROGRAM})(?:\\s+(?:files?|documents?|docs?|sheets?|app|tool|program|script|website|presentation|deck))?$`, 'i');
-const AS_KIND = new RegExp(`\\b(?:in|as|into|to)\\s+(?:a\\s+|an\\s+|my\\s+)?(?:new\\s+)?(?:microsoft\\s+|ms\\s+)?${FILE_KIND}\\b`, 'i');
+const HEAD_KIND = new RegExp(`\\b(?:${FILE_KIND}|${PROGRAM})(?:\\s+(?:files?|documents?|docs?|sheets?|app|tool|program|script|website|presentation|deck))?$|\\btext\\s?file$|\\b(?:pdf|excel|powerpoint)\\s+\\w+$`, 'i');
+const AS_KIND = new RegExp(`\\b(?:in|as|into|to)\\s+(?:a\\s+|an\\s+|my\\s+)?(?:new\\s+)?(?:microsoft\\s+|ms\\s+)?(?:${FILE_KIND}|text\\s?file)\\b`, 'i');
 const PLACE = /\b(?:on|onto|to|in|into|inside)\s+(?:my|the|your)\s+(desktop|documents|downloads)\b/i;
 const HEAD_END = /\s+(?:for|about|of|that|which|who|to|with|from|using|in|on|and|so|where|when|as|because|showing|based)\b|[,.;:!?\n]/i;
 const SPOKEN_SCRIPT = /\bscript\b[\s\S]*\b(?:video|youtube|reel|play|drama|film|movie|speech|podcast|skit)\b|\b(?:video|youtube|reel|play|drama|film|movie|speech|podcast|skit)\s+script\b/i;

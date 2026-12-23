@@ -30,7 +30,7 @@ const TALK = new RegExp(`^${w("tell|explain|describe|teach|define|compare|discus
 // what makes a thing out of the words: a file, a program, a place on the PC, something in his folders
 const FILE = /\b(?:files?|folders?|pdfs?|docx?|xlsx?|csv|pptx?|excel|spreadsheets?|power ?points?|slides?|presentation|word (?:file|document)|(?:in|as|into|for) (?:ms |microsoft )?word|zip|png|jpe?g|svg|qr ?codes?|desktop|documents|downloads|drive|usb|recycle bin)\b|\.[a-z0-9]{2,5}\b(?=[\s,.!?]|$)|\b[a-z]:[\\/]|\b[c-h]: ?$|\b[c-h]:? drive\b|\bcolumn [a-z]\b/i;
 const PROGRAM = /\b(?:python|node|java|javascript|c\+\+|bash|powershell)?\s?(?:script|program|app|game|website|web ?site|web ?page|tool|bot)\b/i;
-const ACT = w('pay|buy|order|make|create|build|generate|design|draw|prepare|produce|develop|code|plot|turn|convert|open|launch|start|run|close|quit|kill|move|copy|rename|sort|tidy|clean|organi[sz]e|delete|remove|empty|find|search|look (?:up|for)|locate|download|install|uninstall|update|upgrade|save|put|add|edit|change|fix|repair|correct|debug|test|check|send|mail|email|text|message|post|upload|push|pull|commit|clone|play|pause|skip|mute|unmute|shut ?down|restart|reboot|lock|take|record|print|zip|unzip|extract|merge|split|resize|crop|compress|set|switch|increase|decrease|raise|lower|connect|disconnect|scan|book|fill|sign|submit|share|back ?up|sync|show|get|fetch|google|browse|watch|monitor|measure|count|replace|undo|finish|do|use|hide|minimi[sz]e|maximi[sz]e|dim|brighten|type|click|scroll|paste|refactor|deploy|format|translate|summari[sz]e|rewrite|clear|bold|highlight|dim|adjust|insert|duplicate|repeat');
+const ACT = w('pay|buy|order|book|reserve|make|create|build|generate|design|draw|prepare|produce|develop|code|plot|turn|convert|open|launch|start|run|close|quit|kill|move|copy|rename|sort|tidy|clean|organi[sz]e|delete|remove|empty|find|search|look (?:up|for)|locate|download|install|uninstall|update|upgrade|save|put|add|edit|change|fix|repair|correct|debug|test|check|send|mail|email|text|message|post|upload|push|pull|commit|clone|play|pause|skip|mute|unmute|shut ?down|restart|reboot|lock|take|record|print|zip|unzip|extract|merge|split|resize|crop|compress|set|switch|increase|decrease|raise|lower|connect|disconnect|scan|book|fill|sign|submit|share|back ?up|sync|show|get|fetch|google|browse|watch|monitor|measure|count|replace|undo|finish|do|use|hide|minimi[sz]e|maximi[sz]e|dim|brighten|type|click|scroll|paste|refactor|deploy|format|translate|summari[sz]e|rewrite|clear|bold|highlight|dim|adjust|insert|duplicate|repeat');
 const COMMAND = new RegExp(`^${ACT}\\b`, 'i');
 // "chrome is slow, please close it", "the login test fails, repair it"
 const THEN = new RegExp(`(?:[,.;:!]|\\band|\\bso|\\bthen)\\s+(?:please |just |can you |could you |now )*${w('fix|repair|correct|close|open|delete|remove|install|clean|sort|move|save|run|restart|send|download|solve this|do it|make (?:it|one|a|an)')}\\b(?!.*\\?$)|\\b(?:dim|fix|close|restart|reboot|delete|remove|open) (?:it|them)$`, 'i');
@@ -48,6 +48,9 @@ const ABOUT_NOW = /\bin (?:business|general|history|simple words)\b|\bmean(?:s|i
 const ON_TEXT = /^(?:check|fix|correct|improve|review|edit|debug|test|format|refactor|change|convert|turn|finish)\b.{0,50}?\b(?:(?:this|these|the following) (?:[\w+#.]+ ){0,2}?(?:function|code|snippet|query|regex|loop|class|method|error|text|story|essay|sentences?|paragraphs?|e-?mail|letter|message|poem|grammar|spelling|words?)|my (?:text|story|essay|sentences?|paragraphs?|poem|grammar|spelling))\b(?!.*\b(?:pdf|docx?|xlsx?|csv|excel|desktop|documents|downloads)\b)/i;
 const OPINION = /\bis (?:that|this|it) (?:really )?(?:a |an )?(?:good|bad|ok|okay|safe|strong|right|correct|true|normal|enough|worth)\b[^.!]*\?$/i;
 
+// "book me a train tomorrow", "add a meeting on Friday at 3": the time belongs to the thing; the wish is for now
+const TIME_OF_THE_THING = /^(?:book|reserve|buy|order)\b|^(?:add|put|create|make)\b.*\b(?:calendar|meeting|appointment|event)\b/i;
+
 const plain = (message) => stripPolite(message).replace(/[\s.!]+$/, '').trim();
 
 // -> { door, sure, why }
@@ -64,7 +67,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   const about = ABOUT_LATER.test(text); // "how do I set an alarm in Windows?"
   if (!about && (LATER.test(text) || AGAIN.test(text))) return said('schedule', 'later or again');
   if (KEEP.test(text)) return findWhen(text, { now, tz }) && /\bto \w+/i.test(text) && !/\bthat\b/i.test(text) ? said('schedule', 'something to do at a time') : said('remember', 'keep or forget');
-  if (!about && COMMAND.test(text.replace(/^(?:tomorrow|tonight|today|at|in|on|next)\b[^,]*?(?:\d{1,2}(?::\d\d)?(?: ?[ap]m)?|minutes?|hours?|morning|evening|night|noon|tomorrow|tonight)\b,?\s*/i, '')) && findWhen(text, { now, tz })?.at > now + 60000 && /^(?:tomorrow|tonight|at|in \d|on|next)\b|\b(?:at \d|in \d+ (?:min|hour|day)|tomorrow|tonight)\b/i.test(text)) return said('schedule', 'a command with a time');
+  if (!about && !TIME_OF_THE_THING.test(text) && COMMAND.test(text.replace(/^(?:tomorrow|tonight|today|at|in|on|next)\b[^,]*?(?:\d{1,2}(?::\d\d)?(?: ?[ap]m)?|minutes?|hours?|morning|evening|night|noon|tomorrow|tonight)\b,?\s*/i, '')) && findWhen(text, { now, tz })?.at > now + 60000 && /^(?:tomorrow|tonight|at|in \d|on|next)\b|\b(?:at \d|in \d+ (?:min|hour|day)|tomorrow|tonight)\b/i.test(text)) return said('schedule', 'a command with a time');
 
   if (isScreenQuestion(raw) || SCREEN.test(text)) return said('look', 'his screen');
 

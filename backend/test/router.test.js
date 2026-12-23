@@ -38,3 +38,8 @@ it('sentences a cloud worker wrote for another test: at least 95% (first run, be
   const wrong = unseen.filter(([text, doors]) => !doors.includes(route(text, ctx).door)).map(([text]) => text);
   expect(wrong.length, wrong.join('\n')).toBeLessThanOrEqual(6);
 });
+
+describe('the time of the thing is not the time of the job', () => {
+  it.each(['Book me a train to Mysuru tomorrow', 'Add a meeting with Sunil to my calendar for Friday at 3', 'Reserve a table for two tonight'])('%s: now', (text) => { expect(route(text).door).toBe('do'); });
+  it.each(['Tomorrow at 9 clean my downloads folder', 'Delete the temp files tomorrow at 8'])('%s: later', (text) => { expect(route(text).door).toBe('schedule'); });
+});

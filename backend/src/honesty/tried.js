@@ -6,7 +6,7 @@ const HELP = {
   step_cap: 'a smaller wish, or “ask the big one: …” with the same words', token_cap: 'a smaller wish, or “ask the big one: …” with the same words', time_cap: 'a smaller wish, or “ask the big one: …” with the same words',
   format_failure: 'say it in other words, or “ask the big one: …”', no_tool_call: 'say it in other words, or “ask the big one: …”',
   provider_error: 'look if the model server is running (Docker Desktop), then say it again', sandbox_error: 'restart Jarvis; if it stays like this, the reason is under “Show details”',
-  verify_failed: 'tell me what matters most in it, and I try again',
+  verify_failed: 'say it again, or “ask the big one: …” with the same words',
 };
 // the line of an error that says what is wrong
 const problemIn = (r) => {

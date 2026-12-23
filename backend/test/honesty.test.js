@@ -346,3 +346,7 @@ describe('honesty: speed', () => {
     expect(median).toBeLessThan(2);
   });
 });
+
+describe('honesty: a claim behind an ordinary verb', () => {
+  it.each([['I looked it up and saved the answer to your notes.', 1], ['I found three hotels and sent them to Ravi.', 1], ['I checked the list and deleted the old files.', 1], ['I looked it up and it is Tokyo.', 0], ['I have not looked and saved nothing.', 0], ['I thought about it and saved you a joke.', 1]])('%s', (text, n) => { expect(findClaims(text).length > 0 ? 1 : 0).toBe(n); });
+});

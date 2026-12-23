@@ -39,7 +39,7 @@ describe('what "done" means, from his words', () => {
 });
 
 describe('the points against the world', () => {
-  const open = (wish, files, place = 'desktop', worked = 1) => openPoints(doneMeans(wish, place), { workspace: folder(files), worked }).map((p) => p.why);
+  const open = (wish, files, place = 'desktop', did = ['list_dir']) => openPoints(doneMeans(wish, place), { workspace: folder(files), did }).map((p) => p.why);
   it('a real file passes, a wrong, empty or broken one does not', () => {
     const w = 'Make a 3-slide PowerPoint with a chart';
     expect(open(w, { 'a.pptx': slides(3, ['ppt/charts/chart1.xml']) })).toEqual([]);
@@ -52,11 +52,12 @@ describe('the points against the world', () => {
     expect(open('Make a PDF about cats', { 'c.pdf': '%PDF-1.4\n...%%EOF\n' })).toEqual([]); expect(open('Make a PDF about cats', { 'c.pdf': 'hello' })).toHaveLength(1);
     expect(open('Make an Excel sheet of my expenses', { 'e.xlsx': zip(['xl/workbook.xml', 'xl/worksheets/sheet1.xml']) })).toEqual([]); expect(open('Make a QR code for my name', { 'q.png': Buffer.from('89504e470d0a1a0a00', 'hex') })).toEqual([]);
     expect(open('Make a file called plan.txt', { 'plan2.txt': 'x' })).toEqual(['there is no file named plan.txt in the work folder']); expect(open('Make a website for a shop', { 'index.html': '<!doctype html><html></html>' })).toEqual([]);
-    expect(open('Find the biggest file on my laptop', {}, null, 0)).toEqual(['no tool did or found anything yet']); expect(open('Find the biggest file on my laptop', {}, null, 1)).toEqual([]);
+    expect(open('Find the biggest file on my laptop', {}, null, ['write_file'])).toEqual(['no tool did or found anything yet']); expect(open('Find the biggest file on my laptop', {}, null)).toEqual([]);
+    for (const wish of ['Lock the front door', 'please pay 200 rupees to Kiran', 'Turn off the lights', 'Push my project to GitHub']) { expect(open(wish, {}, null, ['list_dir', 'run_shell', 'screenshot', 'browser_navigate']), wish).toHaveLength(1); expect(open(wish, {}, null, ['list_dir', 'use_app']), wish).toEqual([]); }
   });
   it('a file two folders down counts; hidden folders and packages do not', () => {
-    const dir = folder({}); fs.mkdirSync(path.join(dir, 'out')); fs.writeFileSync(path.join(dir, 'out', 'a.pptx'), slides(1)); expect(openPoints(doneMeans('Make a PowerPoint about birds', 'desktop'), { workspace: dir, worked: 1 })).toEqual([]);
-    const other = folder({}); fs.mkdirSync(path.join(other, 'node_modules')); fs.writeFileSync(path.join(other, 'node_modules', 'a.pptx'), slides(1)); expect(openPoints(doneMeans('Make a PowerPoint about birds', 'desktop'), { workspace: other, worked: 1 })).toHaveLength(1);
+    const dir = folder({}); fs.mkdirSync(path.join(dir, 'out')); fs.writeFileSync(path.join(dir, 'out', 'a.pptx'), slides(1)); expect(openPoints(doneMeans('Make a PowerPoint about birds', 'desktop'), { workspace: dir, did: [] })).toEqual([]);
+    const other = folder({}); fs.mkdirSync(path.join(other, 'node_modules')); fs.writeFileSync(path.join(other, 'node_modules', 'a.pptx'), slides(1)); expect(openPoints(doneMeans('Make a PowerPoint about birds', 'desktop'), { workspace: other, did: [] })).toHaveLength(1);
   });
   it('a broken zip does not break the check', () => { expect(zipNames(Buffer.from('PK\u0003\u0004 nonsense'))).toBeNull(); expect(zipNames(zip(['a', 'b/c']))).toEqual(['a', 'b/c']); });
 });

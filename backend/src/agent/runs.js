@@ -579,7 +579,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
             ...(run.jobFolder && run.wish ? {
               doneMeans: points.map((p) => p.text),
-              openPoints: ({ worked }) => openPoints(points, { workspace: run.workspace, worked }).map((p) => p.why),
+              openPoints: ({ did }) => openPoints(points, { workspace: run.workspace, did }).map((p) => p.why),
               unproven: (summary, written) => {
                 const proofs = proofsOfRun({ steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) });
                 const files = written.map((f) => path.resolve(run.workspace, f));

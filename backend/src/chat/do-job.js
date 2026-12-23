@@ -90,8 +90,10 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
   }
   if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
   if (final.openPoints?.length) { // code found it unfinished: its own words do not count
-    const what = `It is not all of what you asked for: ${final.openPoints.join('; ')}.`;
-    return `${line ? `${line} But it` : 'It'}${what.slice(2)}${line || open ? '' : ` What I have is in my work folder: ${final.workspace}`} ${triedAndHelp('verify_failed', steps)}`;
+    if (open) return 'I did not do that. None of my tools did it or found anything, so nothing has changed.';
+    const missing = final.openPoints.join('; ').replace(/ \(\.\w+\)/g, '').replace(/ in the work folder/g, '');
+    const rest = line || !proofs.changed.length ? '' : ` What I have so far is in my work folder: ${final.workspace}`;
+    return `${line ? `${line} But it is not all of what you asked for` : proofs.changed.length ? 'That is not what you asked for yet' : 'I did not get it done'}: ${missing}.${rest} ${triedAndHelp('verify_failed', steps)}`;
   }
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;

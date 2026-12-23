@@ -177,7 +177,7 @@ describe('in the chat', () => {
     const lie = { tool_calls: [toolCall('finish', { status: 'done', summary: 'I created qr.py on your Desktop!', changed_files: ['qr.py'], evidence: [], verification: 'none' })] };
     stub.state.agentScript.push(lie, lie, lie);
     const r = await say('Make a QR code maker in Python');
-    expect(r.reply).toMatch(/^It is not all of what you asked for: there is no Python program \(\.py\) in the work folder\. What I have is in my work folder: .+ What would help: /);
+    expect(r.reply).toMatch(/^I did not get it done: there is no Python program\. What would help: /);
   });
   it('sent back once, it does what was missing', async () => {
     const write = (name) => ({ tool_calls: [toolCall('write_file', { path: name, content: 'print(1)\n' })] });

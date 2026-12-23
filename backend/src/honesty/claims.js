@@ -45,6 +45,7 @@ const ACTIVE = new RegExp(`\\b(?:i|i've|i have|i had|we|we've|we have|jarvis|jar
 const PROGRESSIVE = /\b(?:i'm|i am|we're|we are)\s+(?:now\s+|just\s+|also\s+)?(opening|launching|starting)\b/g;
 const LEAD = new RegExp(`^(?:(?:ok(?:ay)?|sure(?: thing)?|great|alright|all right|right|done|yes|yep|perfect|got it|no problem|certainly|of course|absolutely|bilkul|haan|ji|ho gaya|just|also|and|then|now)[,!.]*\\s+)*(${VERBS})\\b`);
 const HEADLINE = new RegExp(`^((?:[\\w'@#.+-]+\\s+){0,4}?[\\w'@#.+-]+)\\s+(${VERBS})(?=\\s*$|\\s*[.!:,;)]|\\s+(?:to|in|into|on|onto|at|for|from|as|with|under|inside|successfully|now|and|just|already|correctly|properly|fine|ok|here|there)\\b)`);
+const ANY_DEED = new RegExp(`\\b(?:i|i've|i have|we|we've|we have)\\s+${ADV}(?:(?!need|used)\\w{2,}ed|found|got|went|did|took|ran|read|wrote|thought|chose|picked)\\b`, 'g');
 const COORD = new RegExp(`(?:,\\s*(?:and\\s+|then\\s+)?|\\band\\s+(?:then\\s+)?|\\bthen\\s+)(?:also\\s+)?(${VERBS})\\b`, 'g');
 const PASSIVE_EVENT = new RegExp(`\\b(?:has|have|had|it's|that's|they've|everything's)\\s+${ADV}been\\s+${ADV}(${VERBS})\\b|\\b(?:was|were)\\s+${ADV}(${VERBS})\\b`, 'g');
 const PASSIVE_STATE = new RegExp(`\\b(is|are|it's|that's|they're|everything's)\\s+${ADV}(${VERBS})\\b`, 'g');
@@ -260,6 +261,8 @@ function claimsIn(c, names, hasCode) {
       heads.push({ from: m.index, end: ve });
     }
   }
+  // ("I looked it up and saved it to your notes": the first verb is no claim, the second one is)
+  for (const m of l.matchAll(ANY_DEED)) if (free(m.index, m.index + m[0].length)) heads.push({ from: m.index, end: m.index + m[0].length });
   // 2. nobody named, as in lists and short spoken replies: "Opened WhatsApp", "Sure, opening Calculator", "File saved to your Desktop"
   const lead = LEAD.exec(l);
   if (lead) {

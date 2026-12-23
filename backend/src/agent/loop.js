@@ -143,7 +143,7 @@ export async function runAgent(run, deps) {
   let finishRefused = false;
   let failures = 0; // answers in a row that could not be used
   let nudged = false;
-  let worked = 0; // tool calls that really did or found something
+  const did = []; // names of the tools that really did or found something
   let sentBack = 0; // MASTER I 3.2: how often "done" was refused because a point was still open
   let claimsSentBack = false;
   let review = null; // 1B.3: { by, rounds, open: problems the last look still found }
@@ -154,7 +154,7 @@ export async function runAgent(run, deps) {
     return { passed: null, reason: deps.verify ? 'no checks ran' : 'no sandbox, so no checks could run' };
   };
   const end = async (status, details = {}) => {
-    const left = sentBack && !['finished', 'cancelled'].includes(status) ? deps.openPoints?.({ worked }) ?? [] : [];
+    const left = sentBack && !['finished', 'cancelled'].includes(status) ? deps.openPoints?.({ did }) ?? [] : [];
     await trace.final(status, { ...(left.length ? { openPoints: left } : {}), tokens, writtenFiles: [...written], verified: verified(), ...(ups.length ? { up: ups } : {}), ...(thinkers.size ? { brains: [...thinkers.values()] } : {}), refused: refusedByRule, ...details });
     return status;
   };
@@ -264,7 +264,7 @@ export async function runAgent(run, deps) {
         gate.executed?.(outcome, Date.now() - started);
         pictures.push(...takeImages(outcome.result));
         if (outcome.ok && !outcome.result?.error) {
-          if (!['todo', 'write_file', 'apply_patch'].includes(call.name) && !outcome.result?.exitCode) worked += 1;
+          if (!outcome.result?.exitCode) did.push(call.name);
           const files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
             : registry.isWrite(call.name) && outcome.result?.path ? [outcome.result.path] : [];
           for (const f of files) { written.add(f); touched.add(f); reviewedOk = false; }
@@ -426,7 +426,7 @@ export async function runAgent(run, deps) {
               trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
               messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
             };
-            const left = deps.openPoints?.({ worked }) ?? [];
+            const left = deps.openPoints?.({ did }) ?? [];
             if (left.length && sentBack >= 2) {
               if (!refusedByRule && await goUp(`the result is not what was asked for: ${left.join('; ')}`, step)) { handed = true; break; }
               deps.deaf?.();
