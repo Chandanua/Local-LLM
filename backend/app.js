@@ -102,6 +102,8 @@ import { createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createDoJob } from './src/chat/do-job.js';
+import { createLiveJobs } from './src/chat/live-jobs.js';
+import { isNote } from './src/chat/note.js';
 import { asksBack, honestReply, mergeProofs } from './src/honesty/reply.js';
 import { proofsOfRun } from './src/honesty/proofs.js';
 import { openReply } from './src/chat/open-reply.js';
@@ -453,18 +455,21 @@ export function createApp(config, deps = {}) {
     offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
   });
   const doJob = createDoJob({ runs, knownFolders });
-  // MASTER I 3.1: his own words, done: an app is opened by one tool call, everything else is a job. -> what answerByCode writes down, or null: this is no command
-  // ("start coding" when no app has that name). open: false = only look for an app.
-  const openWish = async (text, { chatId, signal, onEvent, phase = () => {} }) => {
+  // MASTER I 3.1: his own words, done: an app is opened by one tool call, everything else is a job. -> what answerByCode writes down.
+  // wantedApp: null when this is no wish for an app ("start coding" when no app has that name)
+  const wantedApp = async (text) => {
     const app1 = registry.get('open_app') && host?.resolveApp ? parseOpenApp(text) : null;
     // "start coding", "run a marathon": those verbs count only when an app has that name; "open X" always gets a clear answer
     if (!app1 || !(app1.verb === 'open' || app1.verb === 'launch' || await host.resolveApp(app1.name).then(() => true, () => false))) return null;
+    return app1;
+  };
+  const openWish = async (app1, { chatId, signal, onEvent, phase = () => {} }) => {
     phase(`Opening ${app1.name}`);
     const r = await runs.runTool({ goal: `Open ${app1.name}`, name: 'open_app', args: { name: app1.name }, chatId, signal, asked: true, onEvent });
     return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
   };
-  const jobWish = async (text, { chatId, marks = {}, signal, onEvent }) => {
-    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, chatId, marks, signal, onEvent });
+  const jobWish = async (text, { chatId, marks = {}, signal, onEvent, onStart }) => {
+    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, chatId, marks, signal, onEvent, onStart });
     const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
     const cost = money.costOf(r.runId);
     return {
@@ -476,6 +481,14 @@ export function createApp(config, deps = {}) {
       },
     };
   };
+  // The jobs of the chats that run now. Nobody looks: he gets a sign on the desktop when one asks something or is finished (never what it says).
+  const liveJobs = createLiveJobs({
+    runs,
+    onAway: (job, name, data) => {
+      if (['approval_request', 'ask_brain', 'ask_money'].includes(name)) notify({ title: 'Jarvis has a question', body: 'Open the chat to answer Yes or No.', chatId: job.chatId, runId: data.runId, urgent: true });
+      else if (name === 'finished' && !job.stopped) notify({ title: 'Job finished', body: 'The answer is in the chat.', chatId: job.chatId });
+    },
+  });
   // A planned wish that is due: done like a message of his, and answered in the chat it was planned in.
   const doWish = async ({ text, chatId }, { title, signal, parked }) => {
     const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one)
@@ -487,7 +500,8 @@ export function createApp(config, deps = {}) {
       notify({ title: 'Jarvis has a question', body: `${data.question ?? 'It needs your OK.'} Open Runs to answer.`, runId: data.runId, urgent: true });
     };
     const turn = chatStore.addUserMessage(id, text, { planned: true });
-    const out = await openWish(text, { chatId: id, signal, onEvent }) ?? await jobWish(text, { chatId: id, signal, onEvent });
+    const app1 = await wantedApp(text);
+    const out = app1 ? await openWish(app1, { chatId: id, signal, onEvent }) : await jobWish(text, { chatId: id, signal, onEvent });
     chatStore.addReply(id, turn.messageId, out.reply, { prompt_version: PROMPT_VERSION, planned: true, ...out.meta });
     // he asked for this time, so quiet hours do not hold it; the answer itself stays out of the notification
     await notify({ title: 'Planned job', body: `${title.slice(0, 120)}: the answer is in the chat.`, chatId: id, urgent: true });
@@ -1453,7 +1467,7 @@ export function createApp(config, deps = {}) {
       return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
     }
 
-    return res.json(chat);
+    return res.json({ ...chat, jobs: liveJobs.view(id) });
   });
 
   app.post('/api/chats', (req, res) => {
@@ -1500,6 +1514,7 @@ export function createApp(config, deps = {}) {
       return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
     }
 
+    liveJobs.stop(id);
     chatStore.remove(id);
     resetRag(id);
     memory.detachChat(id); // P4.2: its facts and episodes stay, shown as "source deleted"
@@ -1743,6 +1758,46 @@ export function createApp(config, deps = {}) {
       sse.send('speech_done', speech);
     };
 
+    // What a job says while it works, for the page
+    const passOn = (sse) => (event, data) => {
+      if (event === 'job') sse.send('job', data);
+      else if (event === 'parked') parked(data.parked);
+      else if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
+      else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question, ...(data.yesNo ? { yesNo: true } : {}), ...(data.card ? { card: data.card } : {}), preview: data.preview, expiresAt: data.expiresAt });
+      else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
+      else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId, id: data.id });
+      else if (event === 'ask_brain_done') sse.send('ask_brain_done', { id: data.id });
+      else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
+      else if (event === 'ask_money_done') sse.send('ask_money_done', { id: data.id, yes: data.yes });
+      else if (event === 'brain') sse.send('brain', { id: data.id, name: data.name, layer: data.layer });
+    };
+    // The answer written from what really happened, saved in the chat. -> { text, joke, saved, done: the done event }
+    const writeDown = (out) => {
+      const { text, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
+      const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(joke ? { joke } : {}) });
+      return { text, plain: out.reply, joke, saved, done: { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) } };
+    };
+    const failedText = (err) => `That did not work: ${String(err?.message ?? err).slice(0, 160)}`;
+
+    // A job: this answer only listens to it. Closing the window does not stop it (his Stop, "stop" and "Stop everything" do).
+    const answerByJob = async (text) => {
+      const sse = openSse(res);
+      sse.send('meta', { chatId, userMessageId: turn.messageId, model: AGENT_MODEL, sources: [], chat: turn.chat });
+      const job = liveJobs.start({
+        chatId, messageId: turn.messageId, text,
+        run: async ({ onEvent, started }) => writeDown(await jobWish(text, { chatId, marks, onEvent, onStart: started }).catch((err) => { logFailure(err); return { reply: failedText(err) }; })),
+      });
+      const tell = passOn(sse);
+      const deaf = liveJobs.listen(job, (name, data) => tell(name, data));
+      const gone = new Promise((resolve) => { res.on('close', () => { deaf(); resolve(null); }); });
+      const out = await Promise.race([job.done, gone]);
+      if (!out) { sse.close(); return; }
+      sse.send('token', { t: out.text });
+      sse.send('done', out.done);
+      if (speak && out.saved?.replyId) await say(sse, out.saved, out.plain, out.joke);
+      sse.close();
+    };
+
     // MASTER I 3.1 (I1): clear wishes are done by code, not talked about. Each answer is written from what really happened.
     // work({ phase, onEvent }) -> { reply, event: a line of his character may follow (character/lines.js), runId, meta, done: more for the done event }
     const answerByCode = async (model, work) => {
@@ -1752,27 +1807,16 @@ export function createApp(config, deps = {}) {
       try {
         out = await work({
           phase: (text, since = new Date().toISOString()) => sse.send('phase', { text, since }),
-          onEvent: (event, data) => {
-            if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
-            else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question, ...(data.yesNo ? { yesNo: true } : {}), ...(data.card ? { card: data.card } : {}), preview: data.preview, expiresAt: data.expiresAt });
-            else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
-            else if (event === 'parked') parked(data.parked);
-            else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId, id: data.id });
-            else if (event === 'ask_brain_done') sse.send('ask_brain_done', { id: data.id });
-            else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
-            else if (event === 'ask_money_done') sse.send('ask_money_done', { id: data.id, yes: data.yes });
-            else if (event === 'brain') sse.send('brain', { id: data.id, name: data.name, layer: data.layer });
-          },
+          onEvent: passOn(sse),
         });
       } catch (err) {
         if (!stopped.signal.aborted) logFailure(err);
-        out = { reply: `That did not work: ${String(err?.message ?? err).slice(0, 160)}` };
+        out = { reply: failedText(err) };
       }
       if (stopped.signal.aborted) { markFailed('STOPPED'); sse.close(); return; }
-      const { text, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
+      const { text, joke, saved, done } = writeDown(out);
       sse.send('token', { t: text });
-      const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(joke ? { joke } : {}) });
-      sse.send('done', { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) });
+      sse.send('done', done);
       if (speak && saved?.replyId) await say(sse, saved, out.reply, joke);
       sse.close();
     };
@@ -1814,6 +1858,12 @@ export function createApp(config, deps = {}) {
       }
     }
 
+    // While a job of this chat runs: "make it blue" is for that job. ("stop", questions and new wishes go through the door below.)
+    if (turn && !again && !attached.length && isNote(asked) && liveJobs.note(chatId, asked)) {
+      await answerByCode('jarvis', async () => ({ reply: 'Okay, I tell the job.' }));
+      return undefined;
+    }
+
     // MASTER I 3.1, one door: clear cases by fixed rules, the rest by the laptop model with a forced answer. A question about the one before it is no new wish.
     const askRouter = (prompt, format) => memoryGenerate(prompt, format, { numPredict: 20, signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(4000)]) });
     const where = { now: Date.now(), tz: ownerZone() };
@@ -1849,9 +1899,8 @@ export function createApp(config, deps = {}) {
         if (/\b(?:continue|resume|go on)\b/.test(word)) return { reply: 'Nothing is waiting to go on. Tell me what to do.' };
         if (/\bwake up\b/.test(word)) return { reply: 'I am here.' };
         if (/\b(?:sleep|night|quiet|silent|shut|mute|talking|listening)\b/.test(word)) return { reply: 'Okay. I say nothing until you write or call.' };
-        const active = runs.list({ limit: 50 }).filter((r) => r.session_id === chatId && ['queued', 'planning', 'running', 'waiting', 'verifying'].includes(r.status));
-        for (const r of active) runs.cancel(r.id);
-        return { reply: active.length ? 'Stopped.' : 'Nothing is running.' };
+        if (!liveJobs.stop(chatId)) return { reply: 'Nothing is running.' };
+        return { reply: 'Stopped.' };
       });
       return undefined;
     }
@@ -1892,10 +1941,9 @@ export function createApp(config, deps = {}) {
 
     // "Open WhatsApp", "Make a QR code maker and put it on my Desktop", "Find the biggest file": done, not talked about.
     if (door === 'do' && !(withThings && !parseOpenApp(asked))) {
-      await answerByCode(AGENT_MODEL, async ({ phase, onEvent }) => {
-        const how = { chatId, marks, signal: stopped.signal, onEvent, phase };
-        return await openWish(asked, how) ?? jobWish(asked, how);
-      });
+      const app1 = await wantedApp(asked);
+      if (app1) await answerByCode('apps', ({ phase, onEvent }) => openWish(app1, { chatId, signal: stopped.signal, onEvent, phase }));
+      else await answerByJob(asked);
       return undefined;
     }
 
@@ -2458,7 +2506,8 @@ export function createApp(config, deps = {}) {
     await ocr.shutdown();
     stt.stop();
     tts.stop();
-    await runs.shutdown(); // every run writes its final row before the db closes
+    await runs.shutdown();
+    await liveJobs.idle(); // every run writes its final row before the db closes
     claudeCode.close();
     await mcp?.stop();
     policy.close();

@@ -281,6 +281,17 @@ export async function runAgent(run, deps) {
         if (signal?.aborted) return;
       }
     };
+    // MASTER I 3.1: what he said while the job runs
+    const hear = () => { for (const text of deps.notes?.() ?? []) messages.push({ role: 'user', content: `He says while you work: ${text}\nThis is part of the job now. Change what it asks for, then go on.` }); };
+    const heardMore = (call, toolCallId, step) => { // at the finish line: he has added something, so it is not finished
+      const said = deps.notes?.() ?? [];
+      if (!said.length) return false;
+      const result = { error: 'he has just added something, so the job is not finished yet', he_says: said, hint: 'Do that too, then call finish again.' };
+      resultIds.add(toolCallId);
+      trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'waiting');
+      messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
+      return true;
+    };
     const waitForHim = async () => {
       const since = Date.now();
       const until = Promise.race(open.map((p) => p.answer));
@@ -294,6 +305,7 @@ export async function runAgent(run, deps) {
       if (step - from.step > budget.maxSteps && !(await goUp('it took too many steps', step - 1))) return end('step_cap');
       if (Date.now() - from.at > budget.maxMinutes * 60000 && !(await goUp('it took too long', step - 1))) return end('time_cap');
       await answeredParts(step);
+      hear();
       if (signal?.aborted) return end('cancelled');
       const tools = registry.schemas(run.mode).filter((t) => (strong || t.function.name !== 'todo') && (!run.tools || run.tools.has(t.function.name)));
       trace.phase?.('Thinking');
@@ -385,6 +397,7 @@ export async function runAgent(run, deps) {
           handed = true;
           break;
         }
+        if (call.name === 'finish' && heardMore(call, toolCallId, step)) continue;
         if (call.name === 'finish') {
           if (deps.verify && touched.size) {
             const stop = await verifyStep();
@@ -404,6 +417,8 @@ export async function runAgent(run, deps) {
           if (signal?.aborted) return end('cancelled');
           // a rule or his No is not a failure: nobody bigger is asked to get around it (3.8)
           if (call.args.status !== 'done' && !refusedByRule && await goUp(`it gave up (${short(String(call.args.summary ?? ''), 300)})`, step)) { handed = true; break; }
+          if (heardMore(call, toolCallId, step)) continue;
+          deps.deaf?.(); // from here on a note would come too late, and he is told so
           return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence, ...(review ? { review } : {}) });
         }
         // P3.8: the app's own checks already ran after the last change and nothing changed since, so a test or lint

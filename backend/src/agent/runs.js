@@ -122,6 +122,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   const audit = createAudit(store);
   const slot = createSlot(); // one job works at a time; one that waits for his answer gives its place away
   const works = new Set(); // every job that has not ended
+  const notes = new Map(); // a job that can still hear him -> what he added while it runs
   const handOvers = new Map(); // a job for the chat that has ended -> its gate, for the files it forgot to save
   const toolRuns = new Set(); // single tool calls (runTool) that are still running
 
@@ -462,6 +463,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       if (practice) practising.add(id); else for (const p of practising) controllers.get(p)?.abort();
       const controller = new AbortController();
       controllers.set(id, controller);
+      if (!practice) notes.set(id, []);
       const jobFolder = !workspace;
       const run = {
         id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place,
@@ -477,6 +479,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             return await traceFor(run).final('cancelled', {});
           } finally {
             free();
+            notes.delete(id);
             controllers.delete(id);
             practising.delete(id);
             lined -= 1;
@@ -568,11 +571,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons,
-            sandbox, verify, recipe: known?.text ?? '',
+            sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
           });
         } catch (err) {
           await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
+          notes.delete(id);
           lined -= 1;
           llm?.end?.();
           if (!practice) await mcp?.runEnded();
@@ -721,6 +725,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       controllers.get(id)?.abort();
       return { status: ACTIVE.has(run.status) ? 'cancelling' : run.status };
     },
+
+    // MASTER I 3.1: his own words to a job that runs; it reads them before its next step, and does not finish before. -> false when it can no longer hear
+    note(id, text) { const list = notes.get(id); if (!list || controllers.get(id)?.signal.aborted) return false; list.push(String(text).slice(0, 2000)); return true; },
 
     // I2, "Stop everything": every job, single call and practice, now. -> how many
     stopAll() {

@@ -107,9 +107,10 @@ function resultFiles(workspace) {
 export function createDoJob({ runs, knownFolders }) {
   // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
   // place: null = no file asked for
-  return async function doJob({ message, place = null, chatId = null, marks = {}, signal, onEvent = () => {} }) {
+  return async function doJob({ message, place = null, chatId = null, marks = {}, signal, onEvent = () => {}, onStart = () => {} }) {
     const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place });
     const { runId } = started;
+    onStart(runId);
     const cancel = () => runs.cancel(runId);
     if (signal?.aborted) cancel();
     signal?.addEventListener('abort', cancel, { once: true });
