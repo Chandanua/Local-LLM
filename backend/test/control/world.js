@@ -30,6 +30,7 @@ export async function world(label) {
   w.get = (p) => w.as(request(w.app).get(p));
   w.post = (p, b) => w.as(request(w.app).post(p)).send(b);
   w.brain = (body) => w.as(request(w.app).put('/api/settings/brain')).send(body);
+  w.serious = () => w.as(request(w.app).put('/api/settings/character')).send({ level: 'serious' }); // no joke behind the sentence a test compares
   w.newChat = async () => (await w.post('/api/chats', {})).body.id;
   w.chat = async (chatId, message, more = {}) => { const events = sseEvents((await w.post('/api/chat', { message, chatId, ...more }).buffer(true)).text); const of = (e) => events.find((x) => x.event === e)?.data; return { meta: of('meta'), done: of('done'), error: of('error'), events }; };
   w.contents = () => w.sent.map((b) => JSON.parse(b).messages.map((m) => `${m.role}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`));

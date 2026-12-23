@@ -12,7 +12,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { createSlot } from '../lib/slot.js';
-import { doneMeans, openPoints, wantsChange } from '../honesty/done-means.js';
+import { doneMeans, openPoints, wantsChange, wantsFile } from '../honesty/done-means.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { cardOf, createGate } from '../permissions/gate.js';
@@ -465,7 +465,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
     // 1B.8: wish and place: his own words and where the result goes (a recipe is found and kept by them). practice: a job at night for the laptop brain,
     // with recipe (text) to learn from; it saves into its own folder, asks nobody, and ends when a job of his starts.
-    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null, takes = [] }) {
+    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null, takes = [], given = [] }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at, practice)
@@ -523,6 +523,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
         const points = run.jobFolder && run.wish ? doneMeans(run.wish, run.place) : []; // MASTER I 3.2
+        const asGiven = []; const stillGiven = () => asGiven.filter((f) => { try { const s = fs.statSync(path.join(run.workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => path.join(run.workspace, f.name));
         let llm = null;
         try {
           let sandbox = null;
@@ -544,8 +545,13 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', error: err.message } });
               return await trace.final('sandbox_error', { error: `the work folder could not be made: ${err.message}` });
             }
+            for (const f of given) { // MASTER I 3.5: what he attached in the chat, as a copy; nothing goes back to his PC from here
+              let { name } = f; for (let n = 2; fs.existsSync(path.join(run.workspace, name)); n += 1) name = `${n}_${f.name}`;
+              const to = path.join(run.workspace, name); fs.copyFileSync(f.path, to); const s = fs.statSync(to);
+              asGiven.push({ name, size: s.size, mtimeMs: s.mtimeMs });
+            }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
-            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(points.length ? { doneMeans: points.map((p) => p.text) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(asGiven.length ? { given: asGiven } : {}), ...(points.length ? { doneMeans: points.map((p) => p.text) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.
@@ -611,6 +617,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.`;
             if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: () => (run.changedHis ? '' : 'nothing in the copy of his files has changed yet') });
           }
+          if (asGiven.length) {
+            run.goal = `${run.goal}\n\nHe attached ${asGiven.length > 1 ? 'these files' : 'this file'} for it. ${asGiven.length > 1 ? 'They lie' : 'It lies'} in your work folder:\n${asGiven.map((f) => `- ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`).join('\n')}\n- "This", "it" and "the file" mean ${asGiven.length > 1 ? 'these files' : 'this file'}.`;
+            if (wantsFile(run.wish)) points.push({ text: 'the finished file is there', check: ({ files }) => (files.length ? '' : 'no new file is there, and what he attached is as it was') });
+          }
           const handBack = async (step) => { let n = 0; for (const c of await folders.toBringBack(run.workspace)) { n += 1; await byCode(c.name, c.args, step, n); if (controller.signal.aborted) return; } };
           if (run.jobFolder && run.wish && !practice) {
             handOvers.set(id, gate);
@@ -624,7 +634,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               doneMeans: points.map((p) => p.text),
               openPoints: async ({ did }) => {
                 if (folders) run.changedHis = await folders.changed(run.workspace);
-                return openPoints(points, { workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: folders?.untouched(run.workspace) }).map((p) => p.why);
+                return openPoints(points, { workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) }).map((p) => p.why);
               },
               ...(folders ? { handBack } : {}),
               unproven: (summary, written) => {

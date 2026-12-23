@@ -26,6 +26,10 @@ for (const ext of ['.zip', '.rar', '.7z', '.gz', '.tar']) NOT_YET[ext] = 'Archiv
 for (const ext of ['.mp3', '.wav', '.mp4', '.mov', '.avi', '.mkv', '.flac', '.ogg']) NOT_YET[ext] = 'Audio and video cannot be read';
 for (const ext of ['.exe', '.dll', '.msi', '.bin', '.iso', '.so', '.dylib']) NOT_YET[ext] = 'Programs and disk images cannot be read';
 
+// Files a job can work on although the chat cannot read them (MASTER I 3.5): they are kept as they are.
+const WORK_EXT = new Set(['.xlsx', '.pptx', '.odt', '.ods', '.odp', '.rtf', '.zip']);
+export const onlyForWork = (name) => WORK_EXT.has(extensionOf(name));
+
 export function extensionOf(name) {
   const m = String(name ?? '').toLowerCase().match(/(\.[a-z0-9]+)$/);
   return m ? m[1] : '';
@@ -35,7 +39,7 @@ export function extensionOf(name) {
 // Files without an extension (Dockerfile, Makefile) are accepted and must then pass as UTF-8 text.
 export function uploadVerdict(name) {
   const ext = extensionOf(name);
-  if (!ext || TEXT_EXT.has(ext) || IMAGE_EXT.has(ext) || DOCUMENT_EXT.has(ext)) return null;
+  if (!ext || WORK_EXT.has(ext) || TEXT_EXT.has(ext) || IMAGE_EXT.has(ext) || DOCUMENT_EXT.has(ext)) return null;
   return NOT_YET[ext] ?? `This file type (${ext}) is not supported`;
 }
 

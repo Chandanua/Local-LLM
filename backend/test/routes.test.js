@@ -367,9 +367,9 @@ describe('uploads (P2.10)', () => {
     const byName = Object.fromEntries(res.body.files.map((f) => [f.name, f]));
     expect(res.body.files.map((f) => f.name)).toEqual(['handbook.docx', 'deck.pptx', 'thing.xyz', 'scan.pdf', 'menu.txt', 'notes.md']);
     expect(byName['handbook.docx']).toMatchObject({ status: 'indexed', chunks: expect.any(Number) });
-    expect(byName['deck.pptx']).toMatchObject({ status: 'unsupported', warnings: [expect.stringMatching(/PowerPoint/)] });
+    expect(byName['deck.pptx']).toMatchObject({ status: 'kept', warnings: [expect.stringMatching(/can work on it/)] }); // MASTER I 3.5
     expect(byName['thing.xyz']).toMatchObject({ status: 'unsupported', warnings: ['This file type (.xyz) is not supported'] });
-    expect(byName['scan.pdf']).toMatchObject({ status: 'empty', warnings: [expect.stringMatching(/scanned PDF/)] });
+    expect(byName['scan.pdf']).toMatchObject({ status: 'kept', warnings: [expect.stringMatching(/scanned PDF/)] });
     expect(byName['menu.txt']).toMatchObject({ status: 'unsupported', warnings: [expect.stringMatching(/UTF-8/)] });
     expect(byName['notes.md']).toMatchObject({ status: 'indexed', chunks: 1 });
 

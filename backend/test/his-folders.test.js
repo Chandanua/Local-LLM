@@ -13,7 +13,7 @@ describe.runIf(win)('his folders in the chat', () => {
     fs.writeFileSync(path.join(drive, 'StayNet', 'src', 'app.js'), 'let color = "red";\n'); fs.writeFileSync(path.join(drive, 'StayNet', '.env'), 'KEY=SECRET-1234'); fs.writeFileSync(path.join(drive, 'letter.txt'), 'Dear Sir, I will be abesnt.');
     app = w.make({ omniKey: '', boxFor: () => null, knownFolders: { get: async () => ({ desktop: desk, documents: path.join(at, 'none'), downloads: path.join(at, 'none') }) }, drives: () => [drive], ...deps });
   };
-  beforeEach(async () => { make(); await w.as((await import('supertest')).default(app).put('/api/settings/brain')).send({ character: 'serious' }).catch(() => {}); });
+  beforeEach(async () => { make(); await w.serious(); });
   const chatOf = async (...a) => { const r = await w.chat(...a); let text = ''; for (const e of r.events) { if (e.event === 'token') text += e.data.t; if (e.event === 'replace') text = e.data.t ?? e.data.text ?? text; } return { ...r, text }; };
   const say = (...list) => { for (const c of list) w.stub.state.agentScript.push({ tool_calls: [c] }); };
   const done = (summary, more = {}) => toolCall('finish', { ...FINISH, summary, ...more });

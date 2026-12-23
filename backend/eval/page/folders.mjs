@@ -29,6 +29,10 @@ try {
   await ask('Change the color to green'); check('a wish without a name works in it', await until(async () => read() === 'green'));
   await page.reload(); await box.waitFor(); await page.getByRole('button', { name: 'Expand sidebar' }).click().catch(() => {}); await page.getByText(/Change the color to blue/).first().click(); await until(async () => await page.getByRole('button', { name: 'Undo', exact: true }).count() > 0);
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click(); check('after a reload Undo still works', await until(async () => read() === 'red'));
+  // an attached file (3.5): work on it, the result lies on the Desktop
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'letter.txt', mimeType: 'text/plain', buffer: Buffer.from('I will be abesnt.') });
+  w.script(['write_file', { path: 'letter.txt', content: 'I will be absent.' }], ['finish', { ...w.FINISH, summary: 'The typo is fixed.' }]); await ask('Fix the typos in this');
+  check('an attached file is worked on, the result is on the Desktop', await until(async () => /letter\.txt is on your Desktop\./.test(await text())), (await text()).slice(-200).replace(/\s+/g, ' ')); await shot('f5-attached');
   check('no error in the page', w.problems.length === 0, w.problems.slice(0, 4).join(' | '));
 } catch (err) { check(`broke off: ${err.message.split('\n')[0]}`, false, (await page.evaluate(() => document.body.innerText)).slice(-300)); await shot('f9-broke-off'); } finally { await w.close(); }
 log(`${results.filter(Boolean).length} of ${results.length}`);

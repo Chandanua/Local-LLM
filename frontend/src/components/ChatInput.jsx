@@ -12,10 +12,11 @@ import { stopEverything } from './ControlPanel.jsx';
 
 // Words shown on an attachment chip after the upload.
 // P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
-const READY = new Set(['indexed', 'indexing']);
+const READY = new Set(['indexed', 'indexing', 'kept']);
 const FILE_STATUS = {
   indexed: 'ready',
   indexing: 'indexing in the background',
+  kept: 'ready to work on',
   empty: 'no text',
   unsupported: 'not supported',
   failed: 'failed',

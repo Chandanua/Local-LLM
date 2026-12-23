@@ -8,10 +8,11 @@ const realFile = (p) => { try { const st = fs.statSync(p); return st.isFile() &&
 
 // run: { steps } from runs.get(id) -> proofs, plus saved: [{ name, path, place }] and workspace.
 export function proofsOfRun(run) {
-  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [] };
+  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [] };
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json) ?? {};
   for (const step of steps) {
+    if (step.kind === 'sandbox') proofs.given.push(...(parse(step.result_json)?.given ?? [])); // what he attached, as it was at the start
     if (step.kind !== 'tool') continue;
     const row = parse(step.result_json);
     if (step.tool === 'change_file' || step.tool === 'offer_branch') { proofs.back.push(row?.ok && row.result && !row.result.error ? row.result : { refused: row?.result?.error?.message ?? row?.result?.reason ?? String(row?.result?.error ?? 'it did not work'), said: row?.result?.error === 'denied by the user' ? 'no' : row?.result?.rule ?? null }); if (!row?.ok || row.result?.error) continue; }

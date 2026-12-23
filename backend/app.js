@@ -21,8 +21,9 @@ import { createCardWatch } from './src/llm/card.js';
 import { createFinder, drivesHere, namesIn } from './src/files/find.js';
 import { realPlace } from './src/files/place.js';
 import { createFolderList } from './src/files/his-folders.js';
+import { createGiven } from './src/files/given.js';
 import { createUndo } from './src/files/undo.js';
-import { wantsChange } from './src/honesty/done-means.js';
+import { wantsChange, wantsFile } from './src/honesty/done-means.js';
 import { createFolders } from './src/tools/folders.js';
 import { createDownloadTool } from './src/tools/download.js';
 import { createPackageTool } from './src/tools/packages.js';
@@ -49,7 +50,7 @@ import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
 import { createSqlIndexStore, INDEX_FORMAT, isFileId } from './src/rag/sql-index-store.js';
 import { importJsonIndexes } from './src/db/import-json-index.js';
 import { prefixFor } from './src/rag/prefix.js';
-import { decodeText, detectType, docxToText, uploadVerdict } from './src/rag/extract.js';
+import { decodeText, detectType, docxToText, onlyForWork, sniff, uploadVerdict } from './src/rag/extract.js';
 import { openDb } from './src/db/index.js';
 import { createRegistry } from './src/tools/registry.js';
 import { createMcpManager, readMcpConfig } from './src/tools/mcpClient.js';
@@ -392,6 +393,7 @@ export function createApp(config, deps = {}) {
   const knownFolders = deps.knownFolders ?? createKnownFolders();
   // MASTER I 3.5: his folders. Every job keeps the old bytes first (30 days, 5 GB), so one Undo takes all of it back.
   const lockPath = (p, o) => locks.path(p, o);
+  const given = createGiven({ dir: path.join(DATA_DIR, 'attached') }); // the files he attached to chats, as they are
   const undo = createUndo({ dir: path.join(DATA_DIR, 'undo'), lock: lockPath });
   const hisFolders = createFolderList({ get: () => brainSetting('his_folders', []), set: (v) => setSetting('his_folders', v) });
   const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
@@ -510,18 +512,28 @@ export function createApp(config, deps = {}) {
     const names = (l) => (l.length > 4 ? `${l.length} files` : l.join(', '));
     return [r.undone.length ? `Undone: ${names(r.undone)} ${r.undone.length > 1 ? 'are' : 'is'} as before.` : '', r.both.length ? `You changed ${names(r.both.map((b) => b.rel))} afterwards, so I left yours and put the old version beside it: ${names(r.both.map((b) => b.old))}.` : '', ...r.failed.slice(0, 4).map((f) => `${f.rel} stays: ${f.why}.`)].filter(Boolean).join(' ') || 'Everything was already as before.';
   };
-  const jobWish = async (text, { chatId, marks = {}, signal, onEvent, onStart, chosen = null }) => {
-    const at = await placesFor(text, chosen);
+  // "Now make it a PDF": the files of his last message that had some, as long as no job has made something since.
+  const lastGiven = (chatId, text) => {
+    if (!wantsFile(text) || !/\b(?:it|this|that|these|those|them|the (?:files?|pdfs?|documents?|pictures?|images?|photos?|sheets?|tables?|slides?))\b/i.test(text) || namesIn(text).paths.length) return [];
+    for (const m of (chatStore.load(chatId)?.messages ?? []).slice(-9).reverse()) {
+      if (m.meta?.job) return [];
+      if (m.meta?.attachments?.length) return m.meta.attachments.map((f) => given.get(chatId, f.fileId)).filter(Boolean);
+    }
+    return [];
+  };
+  const jobWish = async (text, { chatId, marks = {}, signal, onEvent, onStart, chosen = null, files = null }) => {
+    const his = files?.length ? files : chosen ? [] : lastGiven(chatId, text);
+    const at = his.length ? { takes: [], others: [] } : await placesFor(text, chosen);
     if (at.reply) return { reply: at.reply, event: null, runId: null, meta: { private: true } };
     for (const p of at.takes) hisFolders.used(fs.statSync(p).isDirectory() ? p : path.dirname(p));
-    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, takes: at.takes, chatId, marks, signal, onEvent, onStart });
+    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, takes: at.takes, given: his, chatId, marks: his.length ? { ...marks, private: true } : marks /* what he attached stays on this laptop, like in the chat */, signal, onEvent, onStart });
     const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
     const cost = money.costOf(r.runId);
     return {
       reply: at.others.length && r.took.length ? `${r.reply}\nI took ${r.took[0]}. There ${at.others.length > 1 ? 'are others' : 'is another one'} with that name: ${at.others.slice(0, 3).join(', ')}` : r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
       meta: {
         job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })), ...(r.undo ? { undo: true } : {}) },
-        private: sawPrivate(r.tools.map((name) => ({ role: 'tool', tool_name: name }))) || hideSecrets(text).text !== text || mayHoldSecret(text),
+        private: his.length > 0 || sawPrivate(r.tools.map((name) => ({ role: 'tool', tool_name: name }))) || hideSecrets(text).text !== text || mayHoldSecret(text),
         ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id), ...(cost ? { cost } : {}) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
       },
     };
@@ -594,6 +606,7 @@ export function createApp(config, deps = {}) {
 
   function resetRag(chatId) {
     indexStore.remove(chatId);
+    given.removeChat(chatId);
   }
 
   // pdf-parse's own page renderer, but the text is kept per page so chunks carry page numbers (M25).
@@ -954,10 +967,19 @@ export function createApp(config, deps = {}) {
         continue;
       }
 
+      try { given.keep(chatId, file.originalname, file.buffer); } catch (err) { console.warn('[given] not kept:', err.message); }
+      const canWork = () => { if (!given.get(chatId, fileId)) return false; report.status = 'kept'; return true; };
+      if (onlyForWork(file.originalname)) {
+        if (sniff(file.buffer) !== 'zip' && !/\.rtf$/i.test(file.originalname)) { given.remove(chatId, fileId); report.status = 'unsupported'; report.warnings.push('This is not really a file of that type'); continue; }
+        if (canWork()) report.warnings.push('I can work on it, but not search in it'); else { report.status = 'failed'; report.warnings.push('It could not be kept'); }
+        continue;
+      }
       const sourceKind = inferSourceKind(file);
       const extracted = await extractTextFromFile(file);
       if (extracted.status) {
         report.status = extracted.status;
+        if (extracted.status === 'empty' && ['image', 'pdf'].includes(sniff(file.buffer))) canWork(); // a photo, a scan: no text, but a job can still do something with it
+        else given.remove(chatId, fileId);
         report.warnings.push(extracted.warning);
         continue;
       }
@@ -968,7 +990,7 @@ export function createApp(config, deps = {}) {
         pages: extracted.pages,
       });
       if (!chunkObjects.length) {
-        report.status = 'empty';
+        if (sniff(file.buffer) !== 'image' || !canWork()) report.status = 'empty';
         report.warnings.push('No text was found in this file');
         continue;
       }
@@ -1673,7 +1695,9 @@ export function createApp(config, deps = {}) {
     if (!isFileId(fileId) || !isUuid(chatId)) {
       return sendError(res, 400, 'BAD_REQUEST', 'Needs a file id and ?chatId=<chat id>');
     }
-    if (!indexStore.removeFile(chatId, fileId)) return sendError(res, 404, 'NOT_FOUND', 'File not found in this chat');
+    const kept = given.get(chatId, fileId);
+    given.remove(chatId, fileId);
+    if (!indexStore.removeFile(chatId, fileId) && !kept) return sendError(res, 404, 'NOT_FOUND', 'File not found in this chat');
     return res.status(204).send();
   });
 
@@ -1790,7 +1814,7 @@ export function createApp(config, deps = {}) {
 
     const indexedFiles = chatId ? indexStore.listFiles(chatId) : [];
     const attached = (rawAttachments ?? [])
-      .map((fileId) => indexedFiles.find((f) => f.fileId === fileId))
+      .map((fileId) => indexedFiles.find((f) => f.fileId === fileId) ?? given.get(chatId, fileId))
       .filter(Boolean)
       .map(({ fileId, name }) => ({ fileId, name }));
 
@@ -1873,7 +1897,7 @@ export function createApp(config, deps = {}) {
       sse.send('meta', { chatId, userMessageId: turn.messageId, model: AGENT_MODEL, sources: [], chat: turn.chat });
       const job = liveJobs.start({
         chatId, messageId: turn.messageId, text,
-        run: async ({ onEvent, started }) => writeDown(await jobWish(text, { chatId, marks, onEvent, onStart: started, chosen: chosenFolder }).catch((err) => { logFailure(err); return { reply: failedText(err) }; })),
+        run: async ({ onEvent, started }) => writeDown(await jobWish(text, { chatId, marks, onEvent, onStart: started, chosen: chosenFolder, files: attached.map((f) => given.get(chatId, f.fileId)).filter(Boolean) }).catch((err) => { logFailure(err); return { reply: failedText(err) }; })),
       });
       const tell = passOn(sse);
       const deaf = liveJobs.listen(job, (name, data) => tell(name, data));
@@ -1955,9 +1979,14 @@ export function createApp(config, deps = {}) {
     // MASTER I 3.1, one door: clear cases by fixed rules, the rest by the laptop model with a forced answer. A question about the one before it is no new wish.
     const askRouter = (prompt, format) => memoryGenerate(prompt, format, { numPredict: 20, signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(4000)]) });
     const where = { now: Date.now(), tz: ownerZone() };
-    const withThings = attached.length > 0 || chatWorkspace !== null; // about attached files or a workspace: a chat answer (3.5 joins them)
+    const withThings = attached.length > 0 || chatWorkspace !== null; // about attached files or a project to search in: fixed rules only
     let door = !turn || again ? 'answer' : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
     if (stopped.signal.aborted) return markFailed('STOPPED');
+    // MASTER I 3.5: with files attached. Something is to come out of them, or the chat cannot read them: a job. Else the answer stands in the chat.
+    if (attached.length && turn && !again && ['do', 'answer', 'control'].includes(door)) {
+      const unread = attached.every((f) => !indexedFiles.some((x) => x.fileId === f.fileId));
+      door = attached.some((f) => given.get(chatId, f.fileId)) && (unread || (door === 'do' && wantsFile(asked))) ? 'do' : door === 'do' && parseOpenApp(asked) ? 'do' : 'answer';
+    }
     // MASTER I 3.5: a question about a file or folder of his that is really there is a job: somebody has to look ("what does my notes.txt say?")
     if (door === 'answer' && turn && !again && !withThings && asksAboutPlace(asked)) { const at = await placesFor(asked).catch(() => null); if (at?.takes?.length || (!at?.reply && namesIn(asked).known)) door = 'do'; }
 
@@ -2034,7 +2063,7 @@ export function createApp(config, deps = {}) {
     }
 
     // "Open WhatsApp", "Make a QR code maker and put it on my Desktop", "Find the biggest file": done, not talked about.
-    if (door === 'do' && !(withThings && !parseOpenApp(asked))) {
+    if (door === 'do' && !(chatWorkspace && !attached.length && !parseOpenApp(asked))) {
       const app1 = await wantedApp(asked);
       if (app1) await answerByCode('apps', ({ phase, onEvent }) => openWish(app1, { chatId, signal: stopped.signal, onEvent, phase }));
       else await answerByJob(asked);

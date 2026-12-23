@@ -15,10 +15,11 @@ describe('uploadVerdict (checked before a file is read into memory)', () => {
     }
   });
 
-  it('refuses known unreadable types with a reason, and unknown ones in general terms', () => {
-    expect(uploadVerdict('slides.pptx')).toMatch(/PowerPoint/);
+  it('refuses known unreadable types with a reason (some are kept for a job), and unknown ones in general terms', () => {
+    expect(uploadVerdict('slides.pptx')).toBe(null); // kept for a job (MASTER I 3.5)
     expect(uploadVerdict('old.doc')).toMatch(/Old Office/);
-    expect(uploadVerdict('a.zip')).toMatch(/Archives/);
+    expect(uploadVerdict('a.zip')).toBe(null);
+    expect(uploadVerdict('a.7z')).toMatch(/Archives/);
     expect(uploadVerdict('song.mp3')).toMatch(/Audio/);
     expect(uploadVerdict('thing.xyz')).toBe('This file type (.xyz) is not supported');
   });

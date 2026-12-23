@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
+import { wantsFile } from '../honesty/done-means.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { triedAndHelp } from '../honesty/tried.js';
 import { saveNewFile } from '../tools/deliver.js';
@@ -128,21 +129,27 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
   return `${why}${own || open ? '' : ' Nothing was saved.'}${tried}`;
 }
 
+// Of the files he attached, those that are still as he gave them.
+const unchanged = (workspace, given) => given.filter((f) => { try { const s = fs.statSync(path.join(workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => f.name);
+
 // The files of a finished job that never reached his folder, newest last: what a person would call the result.
-function resultFiles(workspace, given) {
+// attached: he gave files to work on, so the result is a document or a changed file; the little programs that made it are not.
+function resultFiles(workspace, given, attached = null) {
   if (!workspace) return [];
   let entries;
   try { entries = fs.readdirSync(workspace, { withFileTypes: true }); } catch { return []; }
   const files = entries.filter((e) => e.isFile() && !NOT_A_RESULT.test(e.name) && !given.has(e.name)).map((e) => e.name);
   const code = files.filter((n) => /\.(?:py|html?|js|bat|ps1|exe)$/i.test(n));
+  if (attached) { const good = files.filter((n) => attached.has(n) || !/\.(?:py|js|bat|ps1|exe|sh)$/i.test(n)); return (good.length ? good : code).slice(0, MAX_AUTO_FILES).map((n) => path.join(workspace, n)); }
   return (code.length ? code : files).slice(0, MAX_AUTO_FILES).map((n) => path.join(workspace, n));
 }
 
 export function createDoJob({ runs, knownFolders, undo = null }) {
   // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
   // place: null = no file asked for. takes: his folders and files this is about (full paths, from find.js)
-  return async function doJob({ message, place = null, takes = [], chatId = null, marks = {}, signal, onEvent = () => {}, onStart = () => {} }) {
-    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place, takes });
+  return async function doJob({ message, place: said = null, takes = [], given = [], chatId = null, marks = {}, signal, onEvent = () => {}, onStart = () => {} }) {
+    const place = said ?? (given.length && wantsFile(message) ? 'desktop' : null); // what comes out of a file he attached has no place of its own on his PC
+    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place, takes, given });
     const { runId } = started;
     onStart(runId);
     const cancel = () => runs.cancel(runId);
@@ -160,10 +167,10 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
     // The job says it is finished but forgot to hand the file over: code does it (a new file, nothing is replaced), if his rules and his answers in this
     // job allow it.
     let kept = null;
-    if (place && run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && !proofs.back.length && proofs.changed.length) {
+    if (place && run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && !proofs.back.length && (proofs.changed.length || given.length)) {
       const dir = (await knownFolders.get())?.[place];
       if (dir) {
-        const files = resultFiles(final.workspace, new Set(proofs.took.map((p) => path.basename(p)))); // (the file he gave is no result)
+        const files = resultFiles(final.workspace, new Set([...proofs.took.map((p) => path.basename(p)), ...unchanged(final.workspace, proofs.given)]), given.length ? new Set(proofs.given.map((f) => f.name)) : null); // (the file he gave is no result)
         for (const file of files) {
           const may = await runs.maySave(runId, path.basename(file), place);
           if (may !== 'allow') { kept = { names: files.map((f) => path.basename(f)), place, why: may, folder: final.workspace }; break; }
@@ -179,6 +186,6 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
     // one Undo for the whole job: also the new files go away again
     if (undo && saved.length) await undo.noteNew({ id: runId, chatId, title: message, files: saved.map((s) => s.path) }).catch((err) => console.warn(`[do-job ${runId}] no undo for the new files: ${err.message}`));
     const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
-    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length > 0, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps }) };
+    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length + given.length > 0, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps }) };
   };
 }
