@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   appIdProblem, createStartApps, dlRatio, matchApp, metaphone, minimalEnv, normalizeName, parseStartApps, SCRIPTS, START_ENV_KEYS, windowMatches,
 } from '../src/sandbox/start-apps.js';
+import { openReply } from '../src/chat/open-reply.js';
 import { createHost, HostError, TEMPLATES } from '../src/sandbox/host.js';
 import { createHostTools } from '../src/tools/host.js';
 import { createRegistry } from '../src/tools/registry.js';
@@ -459,6 +460,12 @@ describe('host.openApp: the Start menu first, then the old list', () => {
     expect(err.message).toMatch(/Visual Studio 2022.*Visual Studio Code|Visual Studio Code.*Visual Studio 2022/);
     expect(err.candidates.map((c) => c.name).sort()).toEqual(['Visual Studio 2022', 'Visual Studio Code']);
     expect(log.some((e) => e[0] === 'open')).toBe(false);
+  });
+  it('two apps fit and he used one of them last: that one, and the answer says so', async () => {
+    const { starts } = fakeStarts(); const asked = [];
+    const host = createHost({ startApps: starts, run: async () => ({}), platform: () => true, lastUsedAt: async (ids) => { asked.push(...ids); return new Map([[idOf('Visual Studio Code'), 5], [idOf('Visual Studio 2022'), 3]]); } });
+    const r = await host.openApp({ name: 'visual studio' }); expect(r).toMatchObject({ opened: true, name: 'Visual Studio Code', usedLast: true, others: ['Visual Studio 2022'] }); expect(asked.length).toBe(2);
+    expect(openReply('visual studio', { ok: true, result: r })).toBe('Visual Studio Code is open. Visual Studio 2022 would fit too; I took the one you used last.');
   });
   it('nothing fits: NOT_FOUND with the 3 closest, after one fresher look at the list; nothing started', async () => {
     const { starts, log } = fakeStarts();

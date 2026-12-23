@@ -1,4 +1,5 @@
 // MASTER I 3.6: hands on Windows itself. Deleting goes to the Recycle Bin, a change of Windows needs his yes and is written down with the way back, looking is free.
+import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { listFiles } from '../files/copy.js';
@@ -7,15 +8,18 @@ import { simpleCommands } from '../permissions/commands.js';
 import { createBin } from '../windows/bin.js';
 import { describe, wayBack } from '../windows/change.js';
 import { createLevels } from '../windows/levels.js';
+import { createOffice, kindOfFile } from '../windows/office.js';
 import { createPrograms } from '../windows/programs.js';
+import { fromOutside, parseRun, programOfRun, runProgram } from '../windows/projects.js';
 import { createCommands } from '../windows/run.js';
 import { defineTool, errorResult } from './registry.js';
+import { relativeTo, resolveInWorkspace } from './workspace.js';
 
 const MOST = 500; // files on one card that he can still look through
 const INSTEAD = { del: 'Use delete_files: it goes to the Recycle Bin.', inst: 'Use install_program or remove_program.', pow: 'Use the tool power.', dl: 'Use the tool download.', any: 'Do not write files with a command. Use write_file and save_to.', web: 'Use the browser tools.', clip: 'Use clipboard_read.' };
 const ADMIN = /access(?: to .{1,200})? (?:is |was )?denied|requires elevation|administrator|not have (?:sufficient|enough) (?:privileges|rights)/i;
 
-export function createWindowsTools({ lock = () => null, closed = () => null, undo = null, bin = createBin(), command = createCommands(), levels = createLevels(), programs = createPrograms(), platform = process.platform } = {}) {
+export function createWindowsTools({ lock = () => null, closed = () => null, undo = null, bin = createBin(), command = createCommands(), levels = createLevels(), programs = createPrograms(), toPdf = createOffice(), runs = runProgram, mayEdit = () => false, ownCode = [], copied = async () => false, platform = process.platform } = {}) {
   if (platform !== 'win32') return [];
   const note = (ctx, steps) => (undo && ctx.runId ? undo.note({ id: ctx.runId, title: ctx.wish ?? '', chatId: ctx.chatId ?? null, steps }) : null);
 
@@ -140,5 +144,49 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
       return r.ok ? { uninstalled: f.name, id: f.id } : errorResult('NOT_REMOVED', `${f.name} is still there: ${r.said || `code ${r.code}`}`);
     },
   });
-  return [deleteFiles, look, change, power, setLevel, install, remove];
+  const pdf = defineTool({
+    name: 'to_pdf',
+    description: 'Turn a Word, Excel or PowerPoint file of your work folder into a PDF next to it, with the Office he has installed.',
+    inputSchema: z.object({ path: z.string().min(1).max(400).describe('The file in your work folder, for example "letter.docx"') }).strict(),
+    pathArgs: ['path'], readOnly: false, risk: 'low',
+    precheck: async ({ path: p }) => (kindOfFile(p) ? null : errorResult('NOT_OFFICE', 'Only Word, Excel and PowerPoint files can be turned into a PDF with this.')),
+    execute: async ({ path: p }, ctx) => {
+      if (!kindOfFile(p)) return errorResult('NOT_OFFICE', 'Only Word, Excel and PowerPoint files can be turned into a PDF with this.');
+      const from = resolveInWorkspace(ctx.workspace, p); if (!fs.statSync(from, { throwIfNoEntry: false })?.isFile()) return errorResult('NOT_FOUND', `there is no file ${p} in the work folder`);
+      const stem = from.slice(0, -path.extname(from).length); let to = `${stem}.pdf`; for (let n = 2; fs.existsSync(to) && n < 100; n += 1) to = `${stem} (${n}).pdf`;
+      const r = await toPdf(from, to, { signal: ctx.signal }); if (!r.ok) return errorResult('NO_PDF', `No PDF was made: ${r.why}`);
+      const rel = relativeTo(ctx.workspace, to); return { made: rel, changedFiles: [rel] };
+    },
+  });
+
+  // His own projects, on Windows itself. What Jarvis changed there is run after one question per job: he wrote it, not the owner.
+  const project = async ({ path: raw, run }, ctx) => {
+    const r = parseRun(run); if (r.problem) return { problem: r.problem, code: 'NOT_THIS_COMMAND' };
+    let at; try { at = realPlace(raw, { lock, write: true }); } catch (err) { return { problem: err.message, code: err.code ?? 'NOT_FOUND' }; }
+    if (!at.isFolder) return { problem: 'Give the folder of the project.', code: 'NOT_A_FOLDER' };
+    const inBox = 'Use work_on and run it with run_shell in the box.';
+    if (!mayEdit(at.path)) return { problem: `He has not opened this folder for editing (“+”, Work in a folder, Read and edit). ${inBox}`, code: 'NOT_OPENED' };
+    if (ownCode.some((d) => !path.relative(d.toLowerCase(), at.path.toLowerCase()).startsWith('..'))) return { problem: 'Jarvis never runs his own program from here.', code: 'OWN_CODE' };
+    const why = fromOutside(at.path, { mine: ownCode }); if (why) return { problem: `This project runs only in the box: ${why}. ${inBox}`, code: 'ONLY_IN_THE_BOX' };
+    if (r.kind === 'npm') { let pack; try { pack = JSON.parse(fs.readFileSync(path.join(at.path, 'package.json'), 'utf8')); } catch { return { problem: 'There is no readable package.json in this folder.', code: 'NOT_FOUND' }; } if (r.script && typeof pack.scripts?.[r.script] !== 'string') return { problem: `package.json has no script “${r.script}”. It has: ${Object.keys(pack.scripts ?? {}).slice(0, 20).join(', ') || 'none'}.`, code: 'NO_SCRIPT' }; } else if (!fs.statSync(path.join(at.path, r.file), { throwIfNoEntry: false })?.isFile()) return { problem: `There is no file ${r.file} in this folder.`, code: 'NOT_FOUND' };
+    if (await copied(ctx?.workspace, at.path)) return { problem: 'You changed this project in your copy, and his folder does not have that yet. Test the copy with run_shell.', code: 'CHANGED_COPY' };
+    const program = programOfRun(r, at.path); if (!program) return { problem: `${r.kind === 'npm' ? 'Node' : 'Python'} is not installed on this PC.`, code: 'NOT_INSTALLED' };
+    const low = at.path.toLowerCase(); const touched = undo?.all().some((u) => u.state === 'done' && u.roots.some((d) => { const x = d.toLowerCase(); return x === low || x.startsWith(`${low}\\`) || low.startsWith(`${x}\\`); }));
+    return { dir: at.path, folders: [at.path], program, say: `run “${String(run).trim().split(/\s+/).slice(0, 4).join(' ')}” in ${path.basename(at.path).slice(0, 40)}, outside my safe box`, ...(touched ? { mustAsk: true } : {}) };
+  };
+  const runInProject = defineTool({
+    name: 'run_in_project',
+    description: 'Run a command of his own project on Windows itself, in a folder he opened for editing: npm install, npm test, npm run <script>, or py <file>. For everything else, and for your changed copy, use run_shell.',
+    inputSchema: z.object({ path: z.string().min(3).max(1000).describe('The full path of the project folder'), run: z.string().min(2).max(300).describe('npm install, npm test, npm run build, py main.py') }).strict(),
+    readOnly: false, risk: 'high', online: (args) => parseRun(args?.run).net === true,
+    facts: project,
+    precheck: async (args, ctx) => { const f = await project(args, ctx); return f.problem ? errorResult(f.code, f.problem) : null; },
+    execute: async (_args, ctx) => {
+      const f = ctx.facts ?? {}; if (f.problem || !f.program) return errorResult(f.code ?? 'NOT_FOUND', f.problem ?? 'nothing to run');
+      const r = await runs(f.program, f.dir, { signal: ctx.signal });
+      return { exitCode: r.exitCode, ...(r.timedOut ? { stopped: 'it was still running after 5 minutes' } : {}), output: r.output || '(nothing)', ...(r.more ? { cut: 'only the end is shown' } : {}) };
+    },
+  });
+
+  return [deleteFiles, look, change, power, setLevel, install, remove, pdf, runInProject];
 }

@@ -43,6 +43,15 @@ export const TEMPLATES = Object.freeze({
   ].join('\n'),
 });
 
+// MASTER I 3.6: when he used an app last. Windows counts that itself (UserAssist, names turned by 13 letters, the time in bytes 60 to 67). Only the apps asked for are told.
+const LAST_USED = [HEAD, '$want = ConvertFrom-Json $env:JARVIS_IDS; $rot = { param($s) -join ($s.ToCharArray() | ForEach-Object { $c = [int]$_; if ($c -ge 65 -and $c -le 90) { [char](($c - 65 + 13) % 26 + 65) } elseif ($c -ge 97 -and $c -le 122) { [char](($c - 97 + 13) % 26 + 97) } else { $_ } }) }',
+  '$turned = @{}; foreach ($w in $want) { $turned[(& $rot $w)] = $w }; $out = @{}',
+  'Get-ChildItem "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist" | ForEach-Object { $k = $_.OpenSubKey("Count"); if ($k) { foreach ($n in $k.GetValueNames()) { if ($turned.ContainsKey($n)) { $b = $k.GetValue($n); if ($b.Length -ge 68) { $t = [BitConverter]::ToInt64($b, 60); if ($t -gt 0) { $out[$turned[$n]] = [math]::Max([long]$t, [long]$out[$turned[$n]]) } } } } } }',
+  '@{ used = @($out.Keys | ForEach-Object { @{ id = $_; at = [string]$out[$_] } }) } | ConvertTo-Json -Compress -Depth 4'].join('\n');
+export async function lastUsed(ids, { run = runFixed } = {}) {
+  try { const r = await run(LAST_USED, { JARVIS_IDS: JSON.stringify(ids) }, { timeoutMs: 8000 }); return new Map((r.used ?? []).map((u) => [u.id, Number(u.at)])); } catch { return new Map(); }
+}
+
 // candidates (open_app NOT_FOUND / AMBIGUOUS): [{ name, appId, score }], the apps to offer instead.
 export class HostError extends Error {
   constructor(code, message, { candidates } = {}) {
@@ -58,7 +67,7 @@ const isWindows = () => process.platform === 'win32';
 
 // The child gets only what Windows and PowerShell need, never the backend's own environment (API token, keys): apps it starts would inherit it.
 const ENV_KEEP = ['SystemRoot', 'windir', 'SystemDrive', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'APPDATA', 'LOCALAPPDATA', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'ComSpec', 'PSModulePath', 'HOMEDRIVE', 'HOMEPATH', 'COMPUTERNAME', 'OS', 'PROCESSOR_ARCHITECTURE'];
-const childEnv = () => Object.fromEntries(ENV_KEEP.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+export const childEnv = () => Object.fromEntries(ENV_KEEP.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
 
 // Runs one fixed template with its values in the environment. -> the parsed JSON the script printed.
 export function runFixed(script, env, { timeoutMs = 20000, signal } = {}) {
@@ -119,10 +128,11 @@ export function defaultApps({ exists = fs.existsSync, env = process.env } = {}) 
 
 // startApps (I1 B3): the Start menu list (createStartApps). Left out, it is on when this host runs the real PowerShell and off when a test
 // passes its own run(), so no test opens a real app by accident; null turns it off.
-export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = runFixed, notify, ocr, platform = isWindows, startApps } = {}) {
+export function createHost({ apps = {}, openFolders = [], blockedDomains = [], capture, run = runFixed, notify, ocr, platform = isWindows, startApps, lastUsedAt } = {}) {
   const winOnly = () => { if (!platform()) throw new HostError('UNSUPPORTED_PLATFORM', 'Windows actions need Windows'); };
   const folders = openFolders.map((f) => realOrNull(f) ?? path.resolve(f));
   const starts = startApps !== undefined ? startApps : run === runFixed ? createStartApps({ platform }) : null;
+  const used = lastUsedAt ?? (run === runFixed ? (ids) => lastUsed(ids) : async () => new Map());
 
   // ---- checks (pure of side effects; used by the tools' precheck and preview too)
   // -> { kind: 'url', href } | { kind: 'path', path } or throws HostError. A path must exist inside an allowed folder (symlinks and junctions
@@ -182,6 +192,10 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
     if (own) return own;
     const names = m.candidates.map((c) => c.name).join(', ');
     if (m.kind === 'one') return { source: 'start', name: m.app.name, app: m.app };
+    if (m.kind === 'two') { // 3.6: two fit equally well: the one he used last, and the answer says so
+      const at = await used(m.candidates.map((c) => c.appId)); const best = m.candidates.filter((c) => at.get(c.appId) > 0).sort((a, b) => at.get(b.appId) - at.get(a.appId))[0];
+      if (best) return { source: 'start', name: best.name, app: best, others: m.candidates.filter((c) => c !== best).map((c) => c.name) };
+    }
     if (m.kind === 'two') throw new HostError('AMBIGUOUS', `More than one app fits "${text}": ${names}. Ask the user which one.`, { candidates: m.candidates });
     throw new HostError('NOT_FOUND', `No installed app is called "${text}".${names ? ` Closest in the Start menu: ${names} (open one only if the user picks it).` : ''}`, { candidates: m.candidates });
   }
@@ -232,7 +246,7 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
         });
       } catch (err) { throw startError(err); }
       if (!seen?.ok) throw new HostError('NO_WINDOW', noWindow(target.name, seen ?? {}));
-      return { opened: true, name: target.name, title: seen.title, ms: seen.ms, ...(seen.already ? { already: true } : {}) };
+      return { opened: true, name: target.name, title: seen.title, ms: seen.ms, ...(seen.already ? { already: true } : {}), ...(target.others?.length ? { usedLast: true, others: target.others } : {}) };
     },
     async listWindows(opts) {
       winOnly();

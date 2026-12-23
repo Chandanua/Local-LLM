@@ -60,7 +60,7 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
       if (marked?.decision === 'deny') return deny(marked.ruleId, marked.reason, located);
 
       // the tool itself found something he should look at (a package nobody uses, a very big file): even on Free he is asked
-      const levels = lines.map((l) => [l, levelFor(l, call, located, facts)]).map(([l, level]) => [l, level === FREE && facts?.mustAsk === true && ['pkg', 'dl'].includes(l) ? ASK : level]);
+      const levels = lines.map((l) => [l, levelFor(l, call, located, facts)]).map(([l, level]) => [l, level === FREE && facts?.mustAsk === true && ['pkg', 'dl', 'cmd'].includes(l) ? ASK : level]);
       const off = levels.find(([, level]) => level === OFF);
       if (off) return deny('switched-off', `“${LINES[off[0]].name}” is switched off in Control`, located);
 

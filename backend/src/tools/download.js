@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { FetchError, openPublic } from '../net/public-fetch.js';
 import { PLACES } from '../sandbox/known-folders.js';
 import { MAX_SAVE_BYTES, sanitizeFileName, saveNewFile } from './deliver.js';
+import { scanFile } from '../windows/scan.js';
 import { defineTool, errorResult } from './registry.js';
 
 const MB = 1024 * 1024;
@@ -26,7 +27,7 @@ export function nameOf(url, headers = {}) {
 }
 const sizeOf = (headers) => { const n = Number(headers['content-length']); return Number.isSafeInteger(n) && n > 0 ? n : null; };
 
-export function createDownloadTool({ knownFolders, barred, open = openPublic, freeBytes = async (dir) => { const s = await fs.promises.statfs(dir); return s.bavail * s.bsize; } }) {
+export function createDownloadTool({ knownFolders, barred, open = openPublic, scan = scanFile, freeBytes = async (dir) => { const s = await fs.promises.statfs(dir); return s.bavail * s.bsize; } }) {
   return defineTool({
     name: 'download',
     description: 'Download one file from a public web address (https). Leave place out to get it into your work folder, or give desktop, documents or downloads when he wants it there. Not for programs.',
@@ -65,6 +66,7 @@ export function createDownloadTool({ knownFolders, barred, open = openPublic, fr
         // a page instead of the file he asked for ("this link has expired", a sign-in)
         if (/\.(?:pdf|zip|png|jpe?g|docx|xlsx|pptx|mp3|mp4)$/i.test(name) && /^\s*<(?:!doctype html|html)/i.test(first.toString('latin1', 0, 200))) return errorResult('NOT_THE_FILE', `${new URL(res.url).hostname} sent a web page instead of ${name}; nothing was kept`);
         if (first[0] === 0x4d && first[1] === 0x5a) return errorResult('PROGRAM', `${name} is really a program; nothing was kept`);
+        if (await scan(part, { signal: ctx.signal }) === 'threat') return errorResult('VIRUS', `Windows Security found something dangerous in ${name}; nothing was kept`);
         if (process.platform === 'win32') await fs.promises.writeFile(`${part}:Zone.Identifier`, `[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=${new URL(res.url).origin}/\r\n`).catch(() => {});
         const saved = await saveNewFile(part, dir ?? ctx.workspace, name);
         return { downloaded: true, name: saved.name, path: place ? saved.path : saved.name, bytes: got, from: new URL(res.url).hostname, ...(place ? { place, saved: true } : { changedFiles: [saved.name] }), summary: `downloaded ${saved.name}` };

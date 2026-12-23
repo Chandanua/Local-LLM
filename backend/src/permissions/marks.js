@@ -134,6 +134,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
     before({ name, args = {}, lines = [] }) {
       const eye = EYES[name];
       if (eye && !asksToLook(said)[eye[0]]) return { decision: 'deny', ruleId: 'eyes', reason: `${eye[1]} is only used when he asks for it in his message` };
+      if (name === 'run_in_project' && outside.length) return { decision: 'ask', ruleId: 'outside', reason: `it has read ${outside.at(-1)}` };
       if (!lines.some((l) => WEB_LINES.has(l))) return null;
       const url = webAddress(args);
       const typed = name === 'web_search' ? args.query : name === 'browser_type' ? args.text : null;

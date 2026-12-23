@@ -409,7 +409,7 @@ export function createApp(config, deps = {}) {
   const registry = createRegistry([...folders.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -2626,6 +2626,7 @@ export function createApp(config, deps = {}) {
   app.locals.notify = notify; // P5.5 (tests): what the jobs call, with quiet hours applied
   app.locals.held = held;
   app.locals.runs = runs;
+  Object.assign(app.locals, { undo, folders: hisFolders, registry }); // (tests)
   app.locals.control = control;
   app.locals.locks = locks;
   app.locals.memory = memory;

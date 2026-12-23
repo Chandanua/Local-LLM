@@ -32,7 +32,12 @@ describe('public addresses only', () => {
 });
 
 describe('download', () => {
-  const tool = () => createDownloadTool({ knownFolders: { get: async () => ({ desktop: desk }) }, open });
+  let found = 'clean'; const scanned = [];
+  const tool = () => createDownloadTool({ knownFolders: { get: async () => ({ desktop: desk }) }, open, scan: async (file) => { scanned.push(fs.existsSync(file)); return found; } });
+  it('Windows looks at it before he gets it; what it finds is not kept', async () => {
+    answers['/list.csv'] = { body: Buffer.from('a,b'), headers: { 'content-type': 'text/csv' } }; found = 'threat';
+    const { r } = await get({ url: `${site}/list.csv` }); found = 'clean'; expect(r.error.code).toBe('VIRUS'); expect(scanned.at(-1)).toBe(true); expect(fs.readdirSync(work).filter((f) => /list|download/.test(f))).toEqual([]);
+  });
   const get = async (args) => { const t = tool(); const ctx = { workspace: work }; const facts = await t.facts(args, ctx); return { facts, r: await t.execute(args, { ...ctx, facts }) }; };
   it('into the work folder, or as a new file to his Desktop, with the mark of the internet', async () => {
     answers['/a%20b.pdf'] = { body: Buffer.from('%PDF-1.4 hi'), headers: { 'content-type': 'application/pdf', 'content-length': 11 } };

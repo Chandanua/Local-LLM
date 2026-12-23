@@ -115,6 +115,8 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     // The calls that bring a finished job's changes back: only for copies in which something changed.
     async toBringBack(workspace) { const out = []; for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length) out.push(c.own ? { name: 'offer_branch', args: { project: c.him } } : { name: 'change_file', args: { path: c.him } }); } return out; },
     changed: async (workspace) => { for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
+    // Has this job changed its copy of this folder (or of one in it, or round it)?
+    async changedCopy(workspace, dir) { for (const c of of(workspace)) if (inside(c.root.toLowerCase(), dir.toLowerCase()) || inside(dir.toLowerCase(), c.root.toLowerCase())) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
     // Files that lie in the work folder as he gave them: they are not a result.
     untouched(workspace) { const out = new Set(); for (const c of of(workspace)) for (const [rel, b] of c.base) { const p = path.join(c.dir, rel); try { if (fs.statSync(p).mtimeMs === b.copiedAt) out.add(p); } catch { /* gone */ } } return out; },
     forget: (workspace) => jobs.delete(workspace),

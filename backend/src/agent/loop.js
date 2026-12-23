@@ -78,6 +78,8 @@ export function toolPhase(name, args) {
     case 'clipboard_read': return 'Reading the clipboard';
     case 'clipboard_write': return 'Copying to the clipboard';
     case 'list_windows': return 'Looking at the open windows';
+    case 'to_pdf': return 'Making a PDF';
+    case 'run_in_project': return `Running ${short(String(a.run ?? '')) || 'your project'}`;
     case 'delete_files': return 'Moving files to the Recycle Bin';
     case 'look_at_windows': return 'Looking at this PC';
     case 'change_windows': return 'Changing a setting of Windows';
