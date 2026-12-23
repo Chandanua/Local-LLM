@@ -12,7 +12,7 @@ import { SYSTEM_PREDICATES } from './profile-view.js';
 import { createForeground } from '../lib/foreground.js';
 import { runNotes } from '../agent/runs.js';
 import { PRIVATE_TOOLS } from '../agent/private-text.js';
-import { keepRequest, memoryRefuses, withoutPrivate } from './guard.js';
+import { keepRequest, memoryRefuses, toHim, withoutPrivate } from './guard.js';
 
 const RUN_CATCHUP_DAYS = 3;
 const SMALL = new Set('what when where which who whom whose will would could should about have with that this from your you they them there then than does doing like likes user note tell know please today'.split(' '));
@@ -253,12 +253,12 @@ export function createMemoryService({
     const never = memoryRefuses({ predicate: NOTE, object: said.text }, { asked: true });
     if (never) return { reply: `I did not save that: ${never}.`, fact: null };
     let f = memory.addFact({ subject: 'user', predicate: NOTE, object: said.text, kind: 'preference', confidence: 1, provenance: 'user_said', status: 'pending', chatId, allowRejected: true }, 'user');
-    if (f.skipped === 'already known') return { reply: `I know that already: ${said.text}.`, fact: null };
+    if (f.skipped === 'already known') return { reply: `I know that already: ${toHim(said.text)}.`, fact: null };
     if (f.skipped) f = memory.listFacts({ status: 'pending' }).find((p) => p.predicate === NOTE && p.object.toLowerCase() === said.text.toLowerCase());
     const kept = f && memory.confirm(f.id);
     if (!kept) return { reply: 'I could not save that.', fact: null };
     await embedSoon([kept]);
-    return { reply: `Saved: ${said.text}.`, fact: kept };
+    return { reply: `I will remember: ${toHim(said.text)}.`, fact: kept };
   }
 
   // Card item 6: "Forget ..." -> { reply, fact } or null when the message is not a forget request.

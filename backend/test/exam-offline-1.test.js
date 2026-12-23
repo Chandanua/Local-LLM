@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
-import { runAgent } from '../src/agent/loop.js';
 import { mendOf } from '../src/agent/stuck.js';
 import { putRight, whereIs } from '../src/agent/where.js';
 import { namesIn } from '../src/files/find.js';
@@ -18,14 +16,12 @@ import { createMarks } from '../src/permissions/marks.js';
 import { linesOf } from '../src/permissions/switches.js';
 import { createDeliverTools } from '../src/tools/deliver.js';
 import { createFolders } from '../src/tools/folders.js';
-import { createRegistry, defineTool } from '../src/tools/registry.js';
-import { toolCall } from './stubOllama.js';
+import { calls, finish, jobIn, put, sh, textOf } from './madeUpJob.js';
 
 const win = process.platform === 'win32';
 let base; let n = 0;
 beforeAll(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'llm-exam1-'))); });
 afterAll(() => { vi.restoreAllMocks(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
-const put = (root, files) => { for (const [rel, data] of Object.entries(files)) { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); } };
 
 describe('a web address is no place on this PC (j18, tF)', () => {
   it('no drive "s:" in https, and no file of his in it', () => {
@@ -98,24 +94,8 @@ describe('true sentences pass the honesty check (j07, j08, j09, j20)', () => {
   });
 });
 
-// ---- a made-up brain in the real loop
-const calls = (...list) => ({ role: 'assistant', content: '', tool_calls: list.map(([name, args]) => toolCall(name, args)) });
-const says = (content) => ({ role: 'assistant', content });
-const sh = (command, cwd) => calls(['run_shell', { command, ...(cwd ? { cwd } : {}) }]);
-const finish = (summary = 'It is done.', status = 'done') => calls(['finish', { status, summary, changed_files: [], evidence: [], verification: 'not_run', next_steps: [] }]);
-const tool = (name, execute, more = {}) => defineTool({ name, description: name, inputSchema: z.record(z.string(), z.unknown()), readOnly: true, execute, ...more });
-const textOf = (messages) => messages.map((m) => String(m.content)).join('\n');
-// files: what lies in the work folder; box(args): what a command answers; -> { status, end, seen (what the brain read at each step), ran (the calls that really ran) }
-async function job(list, { files = {}, box = () => ({}), tools = [], help = ['tools', 'tries', 'blocks'], wish = 'Make a poster', run = {}, ...deps } = {}) {
-  n += 1; const workspace = path.join(base, 'jobs', `2026-12-24-cd${n}`); fs.mkdirSync(workspace, { recursive: true }); put(workspace, files); const seen = []; const ran = []; const end = {}; const steps = []; let k = 0;
-  const llm = { model: 'm', saw() {}, async chat({ messages, tools: shown }) { seen.push(structuredClone(messages)); seen.at(-1).tools = shown.map((t) => t.function.name); k += 1; const next = list[k - 1] ?? finish(); return { message: structuredClone(typeof next === 'function' ? next(messages) : next), eval_count: 1 }; } };
-  const shell = tool('run_shell', async (args) => { ran.push(args); return { command: args.command, exitCode: 0, status: 'ok', stdout: 'ok', stderr: '', ...box(args) }; }, { readOnly: false });
-  const note = (name) => tool(name, async (args) => { ran.push({ tool: name, ...args }); return { path: args.path, content: `the text of ${args.path}` }; });
-  const registry = createRegistry([shell, note('read_file'), note('list_dir'), ...tools, tool('finish', async () => ({}))], { exposeFor: () => ['*'] });
-  const trace = { status() {}, plan() {}, model() {}, tool: (...a) => steps.push(a), final: (status, d) => { Object.assign(end, d); } };
-  const status = await runAgent({ id: 'r', goal: wish, wish, workspace, mode: 'auto', seed: 1, planFirst: false, jobFolder: true, ...run }, { llm, registry, trace, budget: { maxSteps: 40 }, help, ...deps });
-  return { status, end, seen, ran, steps, workspace };
-}
+// ---- a made-up brain in the real loop (madeUpJob.js)
+const job = jobIn(() => base);
 
 describe('where things lie: code puts a wrong path right (j06, j07, j11, j20)', () => {
   let ws; const rm = 'E:\\Photos\\Goa trip'; const copies = [{ him: rm, root: rm, name: 'Goa_trip', only: null }, { him: 'E:\\Docs\\list.csv', root: 'E:\\Docs', name: 'list.csv', only: ['list.csv'] }];
@@ -133,7 +113,7 @@ describe('where things lie: code puts a wrong path right (j06, j07, j11, j20)', 
     expect(right('run_shell', { command: `python -c "print(open('${rm.replaceAll('\\', '\\\\')}\\\\sub\\\\b.jpg'))"` }).command).toBe('python -c "print(open(\'Goa_trip/sub/b.jpg\'))"');
     expect(right('run_shell', { command: `ls "${rm}" && python chart.py E:/Docs/list.csv`, cwd: 'Goa_trip' }).command).toBe('ls "." && python chart.py ../list.csv');
   });
-  it('a file it reads or hands over that lies one folder further', () => { expect(right('read_file', { path: 'b.jpg' })).toEqual({ path: 'Goa_trip/sub/b.jpg' }); expect(right('save_to', { path: 'word.py', place: 'desktop' })).toEqual({ path: '.skills/word.py', place: 'desktop' }); });
+  it('a file it reads or hands over that lies one folder further', () => { expect(right('read_file', { path: 'b.jpg' })).toEqual({ path: 'Goa_trip/sub/b.jpg' }); expect(right('read_file', { path: 'word.py' })).toEqual({ path: '.skills/word.py' }); expect(right('save_to', { path: 'b.jpg', place: 'desktop' })).toEqual({ path: 'Goa_trip/sub/b.jpg', place: 'desktop' }); expect(right('save_to', { path: 'word.py', place: 'desktop' })).toBeNull(); /* a script of a skill is nothing to hand over */ });
   it('what is right, unknown or new stays as it is', () => {
     for (const [name, args] of [['read_file', { path: 'list.csv' }], ['read_file', { path: 'x.txt' }], ['write_file', { path: 'b.jpg', content: '' }], ['run_shell', { command: 'ls E:/Other/list.csv' }], ['run_shell', { command: `ls "${rm} 2"` }], ['read_file', { path: '../secret.txt' }], ['look_in_folder', { path: rm }], ['work_on', { path: rm }]]) expect(right(name, args), JSON.stringify(args)).toBeNull();
   });

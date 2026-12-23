@@ -8,14 +8,15 @@ const plain = (p) => path.posix.normalize(String(p || '.').replace(/\\/g, '/')).
 const fromHere = (rel, cwd) => path.posix.relative(plain(cwd), plain(rel)) || '.';
 
 // The one file with this name in the work folder, as seen from cwd. null: none, several, or too much to look through.
-export function whereIs(workspace, name, { cwd = '.', most = 3000 } = {}) {
+// scripts: false = not the ready scripts in .skills (they are no result of his)
+export function whereIs(workspace, name, { cwd = '.', most = 3000, scripts = true } = {}) {
   const want = String(name ?? '').split(/[\\/]/).pop().toLowerCase(); if (!want || /^\.+$/.test(want)) return null;
   const hits = []; const todo = [['', 0]]; let seen = 0;
   while (todo.length) {
     const [rel, depth] = todo.shift(); let entries; try { entries = fs.readdirSync(path.join(workspace, rel), { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
       const at = rel ? `${rel}/${e.name}` : e.name; seen += 1; if (seen > most) return null;
-      if (e.isFile() && e.name.toLowerCase() === want) hits.push(at); else if (e.isDirectory() && depth < 4 && !SKIP.test(e.name)) todo.push([at, depth + 1]);
+      if (e.isFile() && e.name.toLowerCase() === want) hits.push(at); else if (e.isDirectory() && depth < 4 && !SKIP.test(e.name) && (scripts || e.name !== '.skills')) todo.push([at, depth + 1]);
     }
     if (hits.length > 1) return null;
   }
@@ -42,7 +43,7 @@ export function putRight(call, { workspace, copies = [], boxRoot = null }) {
     const was = args[key]; if (typeof was !== 'string' || !was.trim()) continue;
     let now = inJob(was) ?? was; const rel = plain(now);
     if (!ownIsThere && (rel === own || rel.startsWith(`${own}/`))) now = plain(rel.slice(own.length + 1));
-    if (WANTS_FILE.has(call.name) && !/^(?:[a-z]:|\/|\.\.)/i.test(now) && !isThere(now)) now = whereIs(workspace, now) ?? now;
+    if (WANTS_FILE.has(call.name) && !/^(?:[a-z]:|\/|\.\.)/i.test(now) && !isThere(now)) now = whereIs(workspace, now, { scripts: call.name === 'read_file' }) ?? now;
     if (now !== was) { args[key] = now; said.push(`${was} is ${now} in your work folder`); }
   }
   if (call.name === 'run_shell' && typeof args.command === 'string') {

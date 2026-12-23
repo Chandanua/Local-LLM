@@ -12,6 +12,14 @@ const EXAMPLE = 'For example: “Save it on your Desktop as qr_maker.py?”';
 const OPEN = /^(?:(?:so|and|ok|okay|please|now)\b[, ]*)*(?:what|which|how|who|whom|whose|where|when|why)\b/i;
 const SECRET = /\b(?:password|passcode|passphrase|pin|otp|cvv|one[- ]time code|secret key|api key|token|card number|aadhaar|aadhar)\b/i;
 
+// What the app asks him by itself, with a card that code writes, when the tool is called. "Should the script delete the originals?" is about the work and stays.
+const MAY_I = /^(?:(?:so|and|ok|okay|please|now)\b[, ]*)*(?:(?:should|shall|can|may|could|must) i|do you (?:want|like|wish) me to|would you like me to|(?:is it|are you) (?:ok|okay|fine|alright|sure)(?: with me)?(?: (?:if|that|to|for me to))?(?: you want(?: me)? to)?(?: i)?)\s+(?:really |now |also |just )*(.*)$/i;
+const BY_TOOL = [
+  [/^(?:delete|erase|trash|empty|wipe|move .{1,40} to (?:the )?(?:recycle bin|trash|bin))\b|^(?:remove|clear) (?:(?:all|the|these|those|this|every|both|your|\d+) )*(?:files?|folders?|photos|pictures|duplicates|copies|everything|them all)\b/i, 'delete_files'],
+  [/^push\b/i, 'push_project'], [/^install (?!nothing\b)/i, 'install_program'], [/^uninstall\b/i, 'remove_program'], [/^(?:shut ?down|restart|reboot|turn off|lock) (?:the |your |this )?(?:pc|laptop|computer|system|screen)\b/i, 'power'],
+];
+const PAYS = /^(?:pay|buy|transfer (?:money|\S*\d))\b/i;
+
 // -> { question } or { problem }: a question he can answer with one word
 export function yesNoQuestion(text) {
   const question = clean(text);
@@ -20,6 +28,10 @@ export function yesNoQuestion(text) {
   if (countWords(question) > MAX) return { problem: `At most ${MAX} words. ${EXAMPLE}` };
   if (OPEN.test(question)) return { problem: `He answers with yes or no, so put your best guess into the question. ${EXAMPLE}` };
   if (/\bor\b(?! (?:so|more|less)\b)/i.test(question)) return { problem: `No choice between things: ask about your best guess only. ${EXAMPLE}` };
+  const act = MAY_I.exec(question)?.[1] ?? '';
+  if (PAYS.test(act)) return { problem: 'You never pay or buy anything. Paying is his own: say that in the summary.' };
+  const by = BY_TOOL.find(([re]) => re.test(act))?.[1];
+  if (by) return { problem: `Do not ask for permission: call ${by} now. The app asks him by itself, with one card.` };
   if (SECRET.test(question)) return { problem: 'Never ask for a password, a code or a key.' };
   return { question };
 }

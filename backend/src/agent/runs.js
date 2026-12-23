@@ -13,7 +13,7 @@ import { EventEmitter } from 'node:events';
 import { setAside } from './afresh.js';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { createSlot } from '../lib/slot.js';
-import { doneMeans, openPoints, wantsChange, wantsFile } from '../honesty/done-means.js';
+import { doneMeans, openPoints, wantsChange, wantsFile, wantsWords } from '../honesty/done-means.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, createQuestions, readAnswer } from '../tools/ask.js';
@@ -519,7 +519,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       if (!practice) notes.set(id, []);
       const jobFolder = !workspace;
       const run = {
-        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place, his: takes.length + given.length > 0,
+        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place, his: takes.length + given.length > 0, onlyWords: jobFolder && Boolean(wish) && !place && wantsWords(wish),
         ...(practice ? { practice: true, recipe, skipMemory: true, tools: PRACTICE_TOOLS } : {}),
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
@@ -655,7 +655,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             trace.tool(step, toolCallId, call, outcome, g.decision);
             return outcome;
           };
-          const notesOnFiles = [];
+          const notesOnFiles = []; let softIn = -1; let saidMore = false;
           // A folder he wants tidied is not copied: tidy_folder moves the files where they are, however big they are.
           const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
           const sorts = fits.some((s) => s.name === 'tidy-folder') ? takes.filter(isFolder) : [];
@@ -708,7 +708,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], renew, // 3.11
             copies: () => folders?.copies(run.workspace) ?? [],
-            sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
+            sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; saidMore ||= said.length > 0; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {
               const query = errorQuery(error); const call = { name: 'web_search', args: { query } };
@@ -721,10 +721,14 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             } } : {}),
             ...(run.jobFolder && run.wish ? {
               doneMeans: points.map((p) => p.text),
-              openPoints: async ({ did }) => {
+              openPoints: async ({ did, said, tries = 0 }) => {
                 if (folders) { run.changedHis = await folders.changed(run.workspace); run.goneHis = run.changedHis ? [] : await folders.gone(run.workspace); }
-                return openPoints(points, { workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) }).map((p) => p.why);
+                const left = openPoints(points, { said: softIn === tries ? null : said /* what is missing in the words is said once in each try */, workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) });
+                if (left.some((p) => p.soft)) softIn = tries;
+                return left.map((p) => p.why);
               },
+              // he only wants to read the answer: a file on his Desktop that nobody asked for is no help (3.9). What he says while it runs may change that.
+              notWanted: (call) => (run.onlyWords && !saidMore && call.name === 'save_to' ? { error: 'he asked for an answer, not for a file', hint: 'Write the whole answer into the summary of finish. He reads it in the chat.' } : null),
               ...(folders ? { handBack } : {}),
               unproven: (summary, written) => {
                 const proofs = proofsOfRun({ steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) });

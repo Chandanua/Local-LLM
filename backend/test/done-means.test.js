@@ -35,7 +35,7 @@ describe('what "done" means, from his words', () => {
     ['build me a small website for a coffee shop', ['a web page']], ['make a qr code for my wifi', ['a picture or page with it']], ['Make a file called plan.txt and put it on my Desktop', ['a file named plan.txt']],
     ['Write a text and put it on my desktop', ['a finished file that is not empty']], ['Make a deck of five slides on birds', ['a PowerPoint file that opens', 'it has 5 slides']],
   ])('%s', (wish, points) => { expect(words(wish)).toEqual(points); });
-  it('no file asked: something was really looked up or done', () => { expect(words('Find the biggest file on my laptop', null)).toEqual(['a tool really did or found something']); expect(words('tell me a story', null)).toEqual([]); });
+  it('no file asked: something was really looked up or done', () => { expect(words('Find the biggest file on my laptop', null)).toEqual(['a tool really did or found something', 'the answer itself stands in the summary, he sees nothing else']); expect(doneMeans('tell me a story', null).filter((p) => !p.soft)).toEqual([]); });
 });
 
 describe('the points against the world', () => {

@@ -97,14 +97,14 @@ const LEAST = { look_in_folder: 1.5, work_on: 1.4, web_search: 1.3, list_dir: 1.
 const WHERE_TO = /\b(?:and |then )?(?:(?:put|save|store|keep|drop|leave|place) (?:it|them|that|this|the \w+) )?(?:on|in|to|onto|into) (?:my|the) (?:desktop|documents|downloads)(?: folder)?\b/gi;
 
 // names: every tool this job may use. always: tools that must be there (a rule or a recipe of this job names them). -> { show: [names], more: [names] }
-export function pickTools(names, { wish = '', kind = null, place = null, hisFiles = false, project = false, always = [], max = MAX_TOOLS } = {}) {
+export function pickTools(names, { wish = '', kind = null, place = null, hisFiles = false, project = false, onlyWords = false, always = [], max = MAX_TOOLS } = {}) {
   if (names.length <= max) return { show: [...names], more: [] };
   const text = String(wish).slice(0, 1500).replace(place ? WHERE_TO : /$^/, ' ');
   const onPc = kind === 'windows' && !place && !hisFiles && !project && !FILE.test(text) && !MAKES.test(text);
   const score = new Map(names.map((name) => {
     let s = LEAST[name] ?? 0;
     const atLeast = (n) => { s = Math.max(s, n); };
-    if (RANK.has(name) && (name !== 'save_to' || place || hisFiles)) atLeast(onPc && IN_THE_BOX.includes(name) ? 0 : RANK.get(name));
+    if (RANK.has(name) && (name !== 'save_to' || place || (hisFiles && !onlyWords))) atLeast(onPc && IN_THE_BOX.includes(name) ? 0 : RANK.get(name));
     if (project && ['grep', 'apply_patch', 'list_dir'].includes(name)) atLeast(50);
     if (hisFiles && ['apply_patch', 'list_dir'].includes(name)) atLeast(30);
     if (place && name === 'add_package') atLeast(3);

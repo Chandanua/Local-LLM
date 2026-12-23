@@ -48,7 +48,7 @@ const onWindows = it.runIf(process.platform === 'win32'); // his folders have Wi
 describe('help-1: another try starts with his files as he gave them', () => {
   const file = (dir, name) => path.join(dir, name); const read = (...p) => fs.readFileSync(path.join(...p), 'utf8');
   const raise = (_c, ws) => { fs.writeFileSync(file(ws, 'prices.csv'), String(Math.round(Number(read(ws, 'prices.csv')) * 1.1))); return ['prices.csv']; };
-  const twice = [sh('python raise.py'), says('The prices are raised.'), says('The prices are raised.'), sh('python raise.py'), finish()];
+  const twice = [sh('python raise.py'), says('Next, I will check the prices.'), says('Next, I will check the prices.'), sh('python raise.py'), finish()]; // only plans: that try is stuck
   onWindows('"raise all prices by 10 %": raised once, not twice', async () => {
     box = raise; const s = service(); fs.writeFileSync(file(s.his, 'prices.csv'), '100');
     const { run, proofs } = await s.go(twice, { wish: 'Raise all prices in prices.csv by 10 %', takes: [file(s.his, 'prices.csv')] });
@@ -58,7 +58,7 @@ describe('help-1: another try starts with his files as he gave them', () => {
   onWindows('what the failed try made, renamed or deleted in his folder does not reach him', async () => {
     const s = service(); fs.mkdirSync(file(s.his, 'sub')); for (const [f, t] of [['a.txt', 'one'], ['b.txt', 'two'], ['sub/c.txt', 'thre']]) fs.writeFileSync(file(s.his, f), t); const name = path.basename(s.his);
     box = (c, ws) => { const d = file(ws, name); if (c === 'good') { fs.writeFileSync(file(d, 'sub/c.txt'), 'three'); return [`${name}/sub/c.txt`]; } fs.writeFileSync(file(d, 'new.txt'), 'x'); fs.renameSync(file(d, 'a.txt'), file(d, 'z.txt')); fs.rmSync(file(d, 'b.txt')); fs.writeFileSync(file(d, 'sub/c.txt'), 'bad'); return [`${name}/new.txt`, `${name}/sub/c.txt`]; };
-    const { proofs } = await s.go([sh('bad'), says('done'), says('done'), sh('good'), finish()], { wish: 'Fix the typo in my notes', takes: [s.his] });
+    const { proofs } = await s.go([sh('bad'), says('Now I will fix it.'), says('Now I will fix it.'), sh('good'), finish()], { wish: 'Fix the typo in my notes', takes: [s.his] });
     expect(proofs.final.tries).toHaveLength(1); expect(fs.readdirSync(s.his).sort()).toEqual(['a.txt', 'b.txt', 'sub']); expect([read(s.his, 'a.txt'), read(s.his, 'b.txt'), read(s.his, 'sub/c.txt')]).toEqual(['one', 'two', 'three']);
     expect(proofs.back).toHaveLength(1); expect(proofs.back[0].done.map((d) => d.rel)).toEqual(['sub/c.txt']);
   });
@@ -88,7 +88,7 @@ async function job(list, { tools = [], help = ['tries', 'blocks'], notes, budget
   const status = await runAgent({ id: 'r', goal: 'Make a poster', wish: 'Make a poster', workspace, mode: 'auto', seed: 1, planFirst: false, jobFolder: true }, { llm, registry, trace, budget: { maxSteps: 40, ...budget }, help, notes: () => notes?.(k) ?? [], ...deps });
   return { status, end, seen };
 }
-const talks = [says('Here it is.'), says('Here it is.')];
+const talks = [says('I will do it now.'), says('I will do it now.')]; // a plan is no answer
 
 describe('help-2: what he said while it runs lives as long as the job', () => {
   it('his words are in the other try, too', async () => {

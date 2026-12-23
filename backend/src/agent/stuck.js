@@ -6,7 +6,7 @@ export const WAYS = 5;
 export const MINUTES = 15;
 const QUIET_STEPS = 2; // steps without anything new before he is told to stop looking around
 
-const textOf = (r) => [r?.stderr, r?.stdout, typeof r?.error === 'string' ? r.error : r?.error?.message, r?.error?.code].filter((x) => typeof x === 'string' && x).join('\n');
+const textOf = (r) => [r?.stderr, r?.stdout, r?.error?.code, typeof r?.error === 'string' ? r.error : r?.error?.message].filter((x) => typeof x === 'string' && x).join('\n');
 export const failed = (outcome) => Boolean(!outcome?.ok || outcome.result?.error || (Number.isInteger(outcome.result?.exitCode) && outcome.result.exitCode !== 0) || outcome.result?.timedOut);
 
 // the line of an error that says what is wrong
@@ -104,27 +104,45 @@ const thingOf = (call) => {
 const LOOKS = new Set(['ls', 'cat', 'head', 'tail', 'find', 'grep', 'rg', 'pwd', 'which', 'wc', 'file', 'stat', 'echo', 'tree', 'du', 'df', 'cd', 'sort', 'uniq', 'true', 'type']);
 const looksOnly = (command) => !/>/.test(String(command)) && String(command ?? '').split(/&&|\|\||[;|\n]/).every((p) => { const w = p.trim().split(/\s+/)[0]; return !w || LOOKS.has(w); });
 
+// calls whose answer is what counts: the same one with the same answer brings nothing
+const READS = new Set(['read_file', 'list_dir', 'grep', 'search_workspace', 'look_in_folder', 'work_on', 'memory_search', 'web_search', 'browser_snapshot', 'run_shell']);
+const BLOCKED_THINK = 2; const BLOCKED_STUCK = 3; // the same failed call again and again: think, then another way
+
 export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } = {}) {
   const broken = new Map(); // call -> { at: how much had changed then, error }
   const tries = new Map(); // thing -> { n, since }
   const seen = new Set(); // what the tools have answered so far
+  const answers = new Map(); // call -> its last answer, as far as the brain still has it before its eyes
+  let blocked = 0; // failed calls repeated since something new came
   let changed = 0; // goes up with everything that could make a failed call work now
   let quiet = 0; let fresh = false; let told = 0;
   let last = ''; let shell = '';
+  const saidBy = (call, outcome) => `${call.name} ${JSON.stringify(outcome?.result ?? null, (k, v) => (['durationMs', 'summary', 'tool_result_id'].includes(k) ? undefined : v))}`.slice(0, 20000);
   return {
+    get mustThink() { return blocked >= BLOCKED_THINK; },
+    // after a look that worked: has he got this very answer to this very call before? Then it is enough to say so.
+    same(call, outcome, { files = [] } = {}) {
+      if (files.length || failed(outcome) || !READS.has(call.name)) return false;
+      const key = keyOf(call); const said = saidBy(call, outcome); const before = answers.get(key);
+      answers.set(key, said);
+      return before === said;
+    },
+    // the talk was shortened: what stood in it is gone
+    forgotten() { answers.clear(); },
     get shellError() { return shell; }, // the last error of a command: other errors are our own words, the web knows nothing about them
     // before a call: the same one failed and nothing has changed since -> what the model gets instead of running it again
     again(call) {
       const b = broken.get(keyOf(call));
       if (!b || b.at !== changed) return null;
       if (b.free) { b.free = false; return null; }
+      blocked += 1;
       return { error: 'this exact call has already failed, and nothing has changed since, so it was not run again', it_said: b.error, hint: `${b.hint} Do not repeat it: take another way.` };
     },
     // after a call that really ran. -> { kind, hint, tries } for a failure, else null
     note(call, outcome, { files = [], acts = false } = {}) {
       const bad = failed(outcome);
-      const said = `${call.name} ${JSON.stringify(outcome?.result ?? null, (k, v) => (['durationMs', 'summary', 'tool_result_id'].includes(k) ? undefined : v))}`.slice(0, 20000);
-      if (files.length || !seen.has(said)) fresh = true;
+      const said = saidBy(call, outcome);
+      if (files.length || !seen.has(said)) { fresh = true; blocked = 0; }
       seen.add(said);
       if (files.length || (!bad && (call.name === 'run_shell' ? !looksOnly(call.args?.command) : acts))) changed += 1;
       const thing = thingOf(call);
@@ -146,6 +164,7 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
     waited(ms) { for (const t of tries.values()) t.since += ms; },
     // after a step: one sentence for the model when nothing new came out of the last two, 'stuck' when that did not help either
     step() {
+      if (blocked >= BLOCKED_STUCK) { blocked = 0; quiet = 0; fresh = false; return 'stuck'; }
       quiet = fresh ? 0 : quiet + 1;
       if (fresh) told = 0;
       fresh = false;
@@ -165,8 +184,8 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
     // the web had something to say about the error: two more ways
     helped() { for (const t of tries.values()) { t.n = Math.min(t.n, ways - 2); t.since = now(); } },
     // somebody else goes on: he gets five ways of his own, but what has failed stays known
-    takenOver() { tries.clear(); quiet = 0; told = 0; },
+    takenOver() { tries.clear(); quiet = 0; told = 0; blocked = 0; },
     // 3.11: the same brain starts again: what the tools have answered may be new to it once more
-    anew() { tries.clear(); seen.clear(); quiet = 0; told = 0; fresh = false; last = ''; shell = ''; },
+    anew() { tries.clear(); seen.clear(); answers.clear(); blocked = 0; quiet = 0; told = 0; fresh = false; last = ''; shell = ''; },
   };
 }

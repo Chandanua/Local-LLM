@@ -390,7 +390,7 @@ describe('memory service with a fake model', () => {
   it('an embedder that hangs keeps nobody waiting: the note is saved at once, and found again by its words (24 December: 60 s for "Saved", then no answer)', async () => {
     const { db } = fresh(); const memory = createMemoryStore(db, { model: 'e' }); const never = (_t, { signal } = {}) => new Promise((_, no) => { signal?.addEventListener('abort', () => no(signal.reason)); });
     const service = createMemoryService({ store: db, memory, profile: { get: () => ({ name: 'Sam' }) }, generate: async () => '{}', embedDoc: never, embedQuery: never, estimate, waitMs: { save: 60, look: 60 }, log: { warn() {} } });
-    let t = Date.now(); expect((await service.keep('Remember that my exam is on 14 January.')).reply).toBe('Saved: my exam is on 14 January.'); expect(Date.now() - t).toBeLessThan(2000);
+    let t = Date.now(); expect((await service.keep('Remember that my exam is on 14 January.')).reply).toBe('I will remember: your exam is on 14 January.'); expect(Date.now() - t).toBeLessThan(2000);
     await service.keep('Remember that Ravi likes black tea.');
     t = Date.now(); const block = await service.blockFor('When is my exam?'); expect(Date.now() - t).toBeLessThan(2000);
     expect(block.text).toContain('my exam is on 14 January'); expect(block.text).not.toContain('Ravi');

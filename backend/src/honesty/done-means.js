@@ -64,8 +64,43 @@ const INTO_HIS = /\b(?:to|into|in|on|onto|from) (?:my|our|the (?!following|list 
 const WANTS_TO_KNOW = /^update me\b|^(?:sort|order|group|rank)\b.*\band (?:then )?(?:tell|show|give|list) me\b/i;
 const onlyWords = (wish) => { const m = ON_WORDS.exec(wish); return WANTS_TO_KNOW.test(wish) || Boolean(m && HERE.test(m[1]) && !INTO_HIS.test(m[1])); };
 
-// -> [{ text, check({ files, did }) -> '' or why not }]
+// ---- he wants to read something, not to get a file: the whole answer has to stand in the summary (all he sees of a job)
+const WORDS = /^(?:summari[sz]e|sum up|explain|list|tell|describe|compare|find|search|look|count|show|give|read|check|analy[sz]e|name|suggest|recommend|what|which|how|who|whose|when|where|why|is|are|was|were|does|do|did|has|have)\b/i;
+const TO_FILE = /\b(?:save|store|put|export|write|convert|turn|make|create|fix|correct|rename|move|delete|change|edit|replace|add)\b.{0,60}?\b(?:it|them|this|that|these|those|files?|folders?|desktop|documents|downloads|pdf|word|docx|excel|xlsx|csv|sheet|slides|powerpoint|pptx)\b/i;
+export const wantsWords = (wish) => { const w = stripPolite(String(wish ?? '')); return WORDS.test(w) && !wantsFile(w) && !TO_FILE.test(w); };
+
+const HOW_MANY = '(\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)';
+const POINTS = new RegExp(`\\b${HOW_MANY}\\s+(?:(?!or\\b)[a-z-]+\\s+){0,2}?(points?|bullets?|ideas?|reasons?|tips|steps|questions?|examples?|facts?|ways|names)\\b`, 'i');
+const RANKED = '(?:biggest|largest|smallest|newest|oldest|latest|longest|heaviest|slowest|fastest|best|worst|cheapest|last|first|recent|top|most \\w+)';
+const TOP = new RegExp(`\\b(?:${HOW_MANY}\\s+${RANKED}|${RANKED}\\s+${HOW_MANY})\\s+((?:[a-z-]+\\s+){0,2}?[a-z]+)`, 'i');
+// how many things a text lists: its list lines, "1. ... 2. ..." in one line, or names with a size
+function listed(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const inLine = (text.match(/(?:^|[\s;,(])\d{1,2}[.)]\s+\S/g) ?? []).length;
+  const sizes = (text.match(/\d(?:[\d.,]*\d)?\s*(?:bytes|[kmgt]i?b)\b/gi) ?? []).length;
+  return Math.max(lines.filter((l) => /^(?:[-*\u2022\u2013]|\d{1,2}[.)])\s*\S/.test(l)).length, inLine, sizes, lines.length - 1);
+}
+const PAGES = /\bpage (?:numbers?|nos?)\b|\bwith (?:the |its |their )?pages?\b/i;
+// soft: he is sent back for it once only. It may be that there are not that many.
+function inWords(wish) {
+  if (!wantsWords(wish)) return [];
+  const points = []; const number = (t) => NUMBER[t.toLowerCase()] ?? Number(t);
+  const m = POINTS.exec(wish); const t = m ? null : TOP.exec(wish); const n = m ? number(m[1]) : t ? number(t[1] ?? t[2]) : 0; const what = m ? m[2].toLowerCase() : t?.[0].replace(/\s+(?:in|on|of|from|and|with|for|at|to)\b.*$/i, '');
+  if (n > 1) points.push({ soft: true, text: m ? `all ${n} ${what} stand in the summary, one per line` : `the ${what} stand in the summary, one per line`, check: ({ said }) => { const k = listed(said); return k >= n ? '' : `he asked for ${m ? `${n} ${what}` : `the ${what}`}, and the summary lists ${Math.max(0, k)}: write every one of them into it, one per line (or say that there are fewer)`; } });
+  if (PAGES.test(wish)) points.push({ soft: true, text: 'the page stands behind each point, like (page 3)', check: ({ said }) => ((said.match(/\b(?:pages?|pp?\.)\s*\d+/gi) ?? []).length >= Math.max(1, n) ? '' : 'he wants the page behind each point, like (page 3)') });
+  points.push({ soft: true, text: 'the answer itself stands in the summary, he sees nothing else', check: ({ said, files }) => {
+    const only = said.length < 400 && listed(said) < 2 && files.map((f) => path.basename(f.path)).find((name) => said.toLowerCase().includes(name.toLowerCase()));
+    return only ? `he cannot see ${only}, it is in your work folder: write what stands in it into the summary` : '';
+  } });
+  return points.slice(0, 3);
+}
+
+// -> [{ text, check({ files, did, said }) -> '' or why not, soft }]
 export function doneMeans(wish, place) {
+  const points = pointsOf(wish, place);
+  return place ? points : [...points, ...inWords(String(wish ?? ''))].slice(0, 4);
+}
+function pointsOf(wish, place) {
   const said = String(wish ?? '');
   if (!place) {
     if (CHANGES.test(stripPolite(said)) && !onlyWords(stripPolite(said))) return [{ text: 'a tool really did it (looking around does not count)', check: ({ did }) => (did.some((t) => !ONLY_LOOKS.test(t)) ? '' : 'no tool that can do this has run; if you have none, finish with status "blocked"') }];
@@ -127,9 +162,9 @@ function filesIn(dir, depth = 3, out = []) {
 }
 
 // The points that are still open -> [{ text, why }]. did: names of the tools that really did or found something.
-// given: files that lie there as he gave them (a private copy of his): they are no result.
-export function openPoints(points, { workspace, did = [], given = new Set() }) {
+// given: files that lie there as he gave them (a private copy of his): they are no result. said: what he will read; without it the points about words are left out.
+export function openPoints(points, { workspace, did = [], given = new Set(), said = null }) {
   if (!points?.length) return [];
   const files = workspace ? filesIn(workspace).filter((f) => !given.has(f.path)) : [];
-  return points.map((p) => ({ text: p.text, why: p.check({ files, did }) })).filter((p) => p.why);
+  return points.filter((p) => !p.soft || typeof said === 'string').map((p) => ({ text: p.text, why: p.check({ files, did, said }), ...(p.soft ? { soft: true } : {}) })).filter((p) => p.why);
 }

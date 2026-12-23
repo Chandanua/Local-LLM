@@ -101,10 +101,10 @@ describe('later, and again and again', () => {
 describe('remember', () => {
   const facts = () => w.app.locals.memory.listFacts({ status: 'confirmed' });
   it('it is really kept, at once, and two notes stay beside each other', async () => {
-    expect((await say('Remember that my exam is on 12 January')).reply).toBe('Saved: my exam is on 12 January.');
-    expect((await say('Please remember I park on level 2')).reply).toBe('Saved: I park on level 2.');
+    expect((await say('Remember that my exam is on 12 January')).reply).toBe('I will remember: your exam is on 12 January.');
+    expect((await say('Please remember I park on level 2')).reply).toBe('I will remember: you park on level 2.');
     expect(facts().map((f) => f.object).sort()).toEqual(['I park on level 2', 'my exam is on 12 January']);
-    expect((await say('Remember that I park on level 2')).reply).toBe('I know that already: I park on level 2.');
+    expect((await say('Remember that I park on level 2')).reply).toBe('I know that already: you park on level 2.');
   });
   it('a password is not kept, and he is told so', async () => {
     const r = await say('Remember that my wifi password is hunter2-Xy9');

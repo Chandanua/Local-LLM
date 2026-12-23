@@ -33,6 +33,14 @@ export function keepRequest(message) {
   return m && REQUEST.test(text) ? { text: m[1].trim() } : m && /^(?:note|keep in mind)\b/i.test(text) ? { text: m[1].trim() } : null;
 }
 
+// His note, said back to him: "my exam is on 14 January" -> "your exam is on 14 January". With a "you" or quotes in it, it stays word for word.
+const TURNED = { 'i am': 'you are', "i'm": "you're", 'am i': 'are you', 'i was': 'you were', 'was i': 'were you', "i've": "you've", "i'll": "you'll", "i'd": "you'd", i: 'you', me: 'you', my: 'your', mine: 'yours', myself: 'yourself' };
+const HIS = /(?<!\b(?:war|phase|part|chapter|class|type|level|unit|grade|section|semester|paper|volume|act|book|stage|round) )(?<![\w'.-])(?:i am|i'm|am i|i was|was i|i've|i'll|i'd|i|me|my|mine|myself)(?![\w'-]|\.\w)/gi;
+export function toHim(note) {
+  const text = String(note ?? '').replace(/\u2019/g, "'");
+  return /\b(?:you|your|yours|yourself|jarvis)\b|["\u201c]/i.test(text) ? `\u201c${note}\u201d` : text.replace(HIS, (m) => TURNED[m.toLowerCase()]);
+}
+
 // -> null when it may be kept, else why not. asked: he said "remember" himself.
 export function memoryRefuses({ predicate = '', object = '', quote = '' } = {}, { asked = false } = {}) {
   const name = String(predicate).replace(/_/g, ' ');

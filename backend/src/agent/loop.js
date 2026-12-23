@@ -30,6 +30,10 @@ const FINISH_WHILE_FAILING = 'The last verification failed. Fix it, or call fini
 const CHECK_COMMAND = /\b(npm\s+(run\s+)?(test|lint)|npx\s+(vitest|eslint|tsc)|vitest|eslint|pytest|node\s+--check)\b/;
 
 const NUDGE = 'You did not call a tool. Continue with a tool call, or call finish with your answer and the evidence.';
+const SAME = { same_as_before: true, note: 'You have done exactly this before, and it is the same answer: it stands further up. Go on with the next step, or call finish.' };
+// words without a tool call: is it the answer, or only a plan or a question?
+const PLANS = /\b(?:i(?:'|\u2019)ll|i (?:will|need to|am going to|should|have to|must|want to)|i(?:'|\u2019)m going to|let me(?! know)|let(?:'|\u2019)s|next(?: step)?[,:]|first(?:ly)?,|now i\b)/i;
+const isAnswer = (words) => words.length > 1 && !PLANS.test(words) && !/\?["'\u201d)\s]*$/.test(words);
 // I1: in place of "Plan accepted" when no separate plan was made (run_system.md says a plan is below the goal).
 const NO_PLAN = 'There is no separate plan for this small job: the goal above is the plan. When you finish, give evidence for each thing the goal asks for.';
 // 1B.2, point 5: what a bigger brain is told when it takes a job over. The messages above hold everything that was found out.
@@ -191,9 +195,10 @@ export async function runAgent(run, deps) {
   const nowText = () => runNow({ workspace: run.workspace, mode: run.mode, date: (deps.now ?? new Date()).toDateString(), more: shown?.more ?? [] });
   const pick = () => {
     if (!help.has('tools')) return null;
-    const names = registry.schemas(run.mode).map((t) => t.function.name).filter((n) => n !== 'todo' && (!run.tools || run.tools.has(n)));
+    const all = registry.schemas(run.mode).map((t) => t.function.name).filter((n) => n !== 'todo' && (!run.tools || run.tools.has(n)));
+    const names = all.includes('read_file') && all.includes('list_dir') ? all.filter((n) => !n.startsWith('fs_')) : all; // a second set of file tools only confuses it
     const always = names.filter((n) => run.needs?.includes(n) || new RegExp(`\\b${n}\\b`).test(deps.skills ?? ''));
-    return pickTools(names, { wish: run.wish ?? run.goal, kind: run.kind, place: run.place ?? null, hisFiles: Boolean(deps.his?.().length), project: !run.jobFolder, always });
+    return pickTools(names, { wish: run.wish ?? run.goal, kind: run.kind, place: run.place ?? null, hisFiles: Boolean(deps.his?.().length), project: !run.jobFolder, onlyWords: run.onlyWords === true, always });
   };
   const say = (result) => forBrain(result, { blocks: help.has('blocks') });
 
@@ -364,6 +369,14 @@ export async function runAgent(run, deps) {
         resultIds.add(toolCallId);
         trace.tool(step, toolCallId, call, { ok: false, args: call.args, result: before }, 'not run again');
         answer(before);
+        if (watch.mustThink) hard = true;
+        return;
+      }
+      const not = refused ? null : deps.notWanted?.(call); // a file nobody asked for
+      if (not) {
+        resultIds.add(toolCallId);
+        trace.tool(step, toolCallId, call, { ok: false, args: call.args, result: not }, 'not wanted');
+        answer(not);
         return;
       }
       let r = await attempt(call, toolCallId, step, rest, refused);
@@ -401,6 +414,7 @@ export async function runAgent(run, deps) {
         ways.push(`${call.name === 'run_shell' ? short(String(call.args?.command ?? '').replace(/\s+/g, ' '), 120) : call.name}: ${short(errorLine(r.outcome.result), 200)}`);
         hard ||= trouble.tries >= 2;
       }
+      if (r.ran && !mended.length && watch.same(call, r.outcome, { files: r.files })) return answer(SAME);
       answer({ ...shown, ...(mended.length ? { mended_for_you: mended } : {}), ...(trouble ? { what_kind: trouble.kind, next: `${trouble.hint} (way ${trouble.tries} of 5)` } : {}) });
     };
     // He has answered something: the call is decided and run now, and the model sees it as a call of its own.
@@ -445,7 +459,8 @@ export async function runAgent(run, deps) {
       const tools = strong || !shown ? every : every.filter((t) => shown.show.includes(t.function.name)); // 3.11: at most ten of them; the others work too
       trace.phase?.('Thinking');
       llm.saw?.(messages);
-      messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, fixed, signal, trace, step });
+      const whole = messages; messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, fixed, signal, trace, step });
+      if (messages !== whole) watch.forgotten();
 
       const calm = tries.length ? { temperature: 0.2 + 0.2 * tries.length } : {}; // a new try is to be a different one
       let reply = await llm.chat({ messages, tools, seed: run.seed + step, signal, hard: hard && help.has('think'), ...calm });
@@ -490,6 +505,13 @@ export async function runAgent(run, deps) {
         await waitForHim();
         messages.push({ role: 'user', content: 'He has answered now. Look at the result, then finish.' });
         continue;
+      }
+      // The laptop brain often ends with words instead of finish. When a tool has done or found something, those words are its answer: they go through the same checks.
+      const words = parsed.calls.length || strong || !run.jobFolder ? '' : String(parsed.reply.message?.content ?? '').trim();
+      if (words && did.length && isAnswer(words)) {
+        const args = { status: 'done', summary: words, changed_files: [], evidence: [], verification: 'not_run', next_steps: [] };
+        parsed.calls = [{ name: 'finish', args }];
+        messages[messages.length - 1] = { role: 'assistant', content: '', tool_calls: [{ function: { name: 'finish', arguments: args } }] };
       }
       if (!parsed.calls.length) {
         if (!nudged) {
@@ -558,7 +580,7 @@ export async function runAgent(run, deps) {
               trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
               messages.push({ role: 'tool', tool_name: 'finish', content: say({ tool_result_id: toolCallId, ...result }) });
             };
-            const left = (await deps.openPoints?.({ did })) ?? [];
+            const left = (await deps.openPoints?.({ did, said: call.args.summary, tries: tries.length })) ?? [];
             if (left.length && sentBack >= 2) {
               if (!refusedByRule && await onward(`the result is not what was asked for: ${left.join('; ')}`, step)) { handed = true; break; }
               deps.deaf?.();

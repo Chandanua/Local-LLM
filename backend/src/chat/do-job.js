@@ -31,7 +31,7 @@ How to work here:
 - Make a new file only when he asked for one. Then save it with save_to, place "desktop".
 - Decide for yourself wherever there is a sensible choice, and say in the summary what you chose. Only if a wrong guess would waste real work: ask_him, one yes or no question with your best guess in it.
 - If your tools cannot do it, do not pretend and do not write instructions as if it were done: call finish with status "blocked" and say in one sentence what is missing.
-- When it is done, call finish. The summary is your answer to him: one to three short sentences with the result itself.`;
+- When it is done, call finish. He sees only the summary, so the whole answer stands in it: every line of the list, all the points, the number he wanted. For something small one or two sentences are enough.`;
 const fileGoal = (message, place) => `${message.trim()}
 
 How to work here:
