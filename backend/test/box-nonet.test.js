@@ -150,6 +150,15 @@ describe('a job in its own folder sees only that folder (I1B)', () => {
     expect(args[args.indexOf('--cd') + 1]).toBe('/home/agent/ws/jobs/x1');
     expect(args).toContain('npm_config_offline=true');
   });
+  it('a command runs in the subfolder it names, and stays in the job for any other folder', async () => {
+    const sb = make('E:\\AgentWS\\jobs\\x1', { alone: true });
+    await sb.exec('ls', { cwd: '/home/agent/ws/jobs/x1/my site' });
+    expect(seen.at(-1).slice(-7)).toEqual(['/bin/bash', '--noprofile', '--norc', '-c', 'cd -- "$0" && exec /bin/bash --noprofile --norc -c "$1"', '/home/agent/ws/jobs/x1/my site', 'ls']);
+    for (const cwd of ['/home/agent/ws/jobs/x1', '/home/agent/ws/jobs/x10', '/home/agent/ws/jobs/x1/../x2', '/etc']) {
+      await sb.exec('ls', { cwd });
+      expect(seen.at(-1).slice(-6), cwd).toEqual(['20s', '/bin/bash', '--noprofile', '--norc', '-c', 'ls'].with(0, '120s'));
+    }
+  });
   it('a folder that cannot be kept apart gets no box at all', () => {
     expect(make('E:\\AgentWS', { alone: true })).toBeNull();
     expect(make('\\\\wsl.localhost\\D\\home\\agent\\x', { alone: true })).toBeNull();

@@ -69,6 +69,9 @@ export const ALONE = 'J=$0; W=$1; shift; U=$(/usr/bin/id -u); G=$(/usr/bin/id -g
   + '/bin/mount -t tmpfs -o mode=755 none "$W"; /bin/mkdir -p "$J"; /bin/mount --no-canonicalize --bind . "$J"; cd "$J"; '
   + 'exec /usr/bin/unshare --user --map-user="$U" --map-group="$G" -- "$@"\' inner "$U" "$G" "$W" "$J" "$@"';
 
+// ... and a command that belongs in a subfolder of the job: $0 = that folder, $1 = the command.
+const IN_FOLDER = 'cd -- "$0" && exec /bin/bash --noprofile --norc -c "$1"';
+
 // The wsl.exe argument vector (book 8.5.2). --exec passes it without a login shell; bash --noprofile --norc gives
 // the command a shell without anyone's configuration. extraEnv: { NAME: value } (values are argv, never parsed).
 // The time limit comes first, so it covers the jail too. network: true (only the literal true) skips the jail; only
@@ -87,7 +90,7 @@ export function wslArgs(command, { distro, user, home, cwd, timeoutSec = 120, ex
     // the inner limit is the real one (it is process 1 in there, so when it ends everything ends); the outer one covers the jail itself
     return ['-d', distro, '--user', user, '--cd', alone.folder, '--exec', 'env', '-i', ...baseEnv(homeDir, { network: false }), ...env,
       '/usr/bin/timeout', '-k', '5', `${t + 15}s`, '/bin/sh', '-c', ALONE, alone.folder, alone.drive,
-      '/usr/bin/timeout', '-k', '5', `${t}s`, '/bin/bash', '--noprofile', '--norc', '-c', command];
+      '/usr/bin/timeout', '-k', '5', `${t}s`, '/bin/bash', '--noprofile', '--norc', '-c', ...(linuxRel(cwd ?? alone.folder, alone.folder) ? [IN_FOLDER, cwd, command] : [command])];
   }
   return ['-d', distro, '--user', user, '--cd', cwd ?? homeDir, '--exec', 'env', '-i', ...baseEnv(homeDir, { network: open }), ...env,
     '/usr/bin/timeout', '-k', '5', `${t}s`, ...(open ? [] : ['/bin/sh', '-c', NONET, 'nonet']), '/bin/bash', '--noprofile', '--norc', '-c', command];
