@@ -387,6 +387,25 @@ describe('memory service with a fake model', () => {
     db.close();
   });
 
+  it('an embedder that hangs keeps nobody waiting: the note is saved at once, and found again by its words (24 December: 60 s for "Saved", then no answer)', async () => {
+    const { db } = fresh(); const memory = createMemoryStore(db, { model: 'e' }); const never = (_t, { signal } = {}) => new Promise((_, no) => { signal?.addEventListener('abort', () => no(signal.reason)); });
+    const service = createMemoryService({ store: db, memory, profile: { get: () => ({ name: 'Sam' }) }, generate: async () => '{}', embedDoc: never, embedQuery: never, estimate, waitMs: { save: 60, look: 60 }, log: { warn() {} } });
+    let t = Date.now(); expect((await service.keep('Remember that my exam is on 14 January.')).reply).toBe('Saved: my exam is on 14 January.'); expect(Date.now() - t).toBeLessThan(2000);
+    await service.keep('Remember that Ravi likes black tea.');
+    t = Date.now(); const block = await service.blockFor('When is my exam?'); expect(Date.now() - t).toBeLessThan(2000);
+    expect(block.text).toContain('my exam is on 14 January'); expect(block.text).not.toContain('Ravi');
+    expect((await service.blockFor('What does Ravi like to drink?')).text).toContain('Ravi likes black tea'); expect((await service.blockFor('How are you today?')).text).toBe('');
+    expect((await service.forget('Forget my exam')).reply).toContain('exam'); expect(await service.lessonsFor('patch it')).toBe('');
+    expect(memory.missingVectors().map((m) => m.text)).toEqual(expect.arrayContaining([expect.stringContaining('Ravi')])); // still on the list for later
+    service.stop(); db.close();
+  });
+  it('what has no vector gets one when the embedder is back', async () => {
+    const { db } = fresh(); const memory = createMemoryStore(db, { model: 'e' }); let up = false; const vec = async () => { if (!up) throw new Error('down'); return [1, 0]; };
+    const service = createMemoryService({ store: db, memory, profile: { get: () => ({ name: 'Sam' }) }, generate: async () => '{}', embedDoc: vec, embedQuery: vec, estimate, waitMs: { save: 60, look: 60, mend: 20 }, log: { warn() {} } });
+    await service.keep('Remember that Ravi likes black tea.'); expect(memory.missingVectors()).toHaveLength(1); await new Promise((r) => setTimeout(r, 60)); expect(memory.missingVectors()).toHaveLength(1);
+    up = true; await expect.poll(() => memory.missingVectors().length).toBe(0); service.stop(); db.close();
+  });
+
   it('a finished run leaves an episode and a PENDING lesson; a forget request tombstones the fact', async () => {
     const { db, memory, service } = setup([{ summary: 'The agent added a test.', outcome: 'success', lesson: 'Run npm test from the backend folder.' }]);
     const r = await service.recordRun({ run: { id: 'r1', goal: 'add a test', mode: 'act' }, status: 'finished', final: { finishStatus: 'done', changedFiles: ['a.js'] }, notes: ['Tool calls: 3 (0 failed)'] });

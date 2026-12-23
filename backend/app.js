@@ -31,6 +31,7 @@ import { createLookup, createWebSearchTool, lookupReply } from './src/tools/web-
 import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
+import { createKept } from './src/llm/kept.js';
 import { createModels } from './src/llm/models.js';
 import { openSse } from './src/lib/sse.js';
 import {
@@ -213,7 +214,8 @@ export function createApp(config, deps = {}) {
   const API_TOKEN_BUF = Buffer.from(API_TOKEN);
   const ALLOWED_ORIGINS = new Set(config.allowedOrigins);
   const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]);
-  const ollama = createOllama(OLLAMA_HOST);
+  const kept = createKept({ max: config.modelKeepsMb }); // what the model server keeps of old talks
+  const ollama = createOllama(OLLAMA_HOST, { kept });
   const EMBEDDING_MODEL = EMBED_MODEL;
 
   const app = express();
@@ -786,7 +788,7 @@ export function createApp(config, deps = {}) {
   // P2.9 (book 8.7.3): the embedder gets task prefixes; stored chunk text stays as it was.
   const prefix = prefixFor(EMBEDDING_MODEL);
   const embedDocs = (items, opts) => embedTexts(items.map(({ text, title }) => prefix.doc(text, title)), opts);
-  const embedQuery = async (question) => (await embedTexts([prefix.query(question, 'search')]))[0] ?? null;
+  const embedQuery = async (question, opts) => (await embedTexts([prefix.query(question, 'search')], opts))[0] ?? null;
 
   // P4.2: memory jobs use the chat model (same num_ctx, so Ollama does not reload it) with a JSON format.
   // signal: set by the foreground gate, aborts the call when a chat answer or run starts (it is retried later).
@@ -957,8 +959,8 @@ export function createApp(config, deps = {}) {
   app.locals.ready = ready;
   app.post('/api/ready', (req, res) => res.status(202).json({ started: ready.get() }));
   if (config.jobs) {
-    const card = createCardWatch({ ollama, models: [CHAT_MODEL, AGENT_MODEL], numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, foreground, log: (m) => console.log(m) });
-    memoryTimers.push(setInterval(() => card.look(), 3 * 60 * 1000));
+    const card = createCardWatch({ ollama, models: [CHAT_MODEL, AGENT_MODEL], numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, foreground, kept, log: (m) => console.log(m) });
+    memoryTimers.push(setInterval(() => card.look(), 3 * 60 * 1000)); kept.whenQuiet(() => card.look());
   }
   for (const t of memoryTimers) t.unref?.();
 
@@ -2744,6 +2746,7 @@ export function createApp(config, deps = {}) {
   app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
     ready.close();
+    kept.close();
     watcher.stopAll();
     homework.stop();
     await jobs.stop(); // running jobs are put back as queued and run again at the next start

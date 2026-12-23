@@ -158,6 +158,7 @@ export function loadConfig(env = process.env) {
     numCtx: int(env, 'NUM_CTX', 32768),
     numPredict: int(env, 'NUM_PREDICT', 2048),
     keepAlive: str(env, 'KEEP_ALIVE', '30m'),
+    modelKeepsMb: int(env, 'MODEL_KEEPS_MB', 1500, { min: 0 }), // src/llm/kept.js; 0: the model server has a limit of its own (LLAMA_ARG_CACHE_RAM)
     ollamaTimeoutMs: int(env, 'OLLAMA_TIMEOUT_MS', 120000),
     ocrLang,
     // Folder with <lang>.traineddata files (uncompressed). OCR reads from here and never downloads.

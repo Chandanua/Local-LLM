@@ -20,7 +20,8 @@ export async function loadAgain(ollama, { model, numCtx, keepAlive, signal }) {
 }
 
 // look() -> null (nothing to do) or { before, after }
-export function createCardWatch({ ollama, models, numCtx, keepAlive, foreground, minLeftMs = 10 * 60_000, restMs = 6 * 3600_000, now = () => Date.now(), log = () => {} }) {
+// kept: what the server keeps of old talks (kept.js); too much of it is the other reason to load the model again
+export function createCardWatch({ ollama, models, numCtx, keepAlive, foreground, kept = null, minLeftMs = 10 * 60_000, restMs = 6 * 3600_000, now = () => Date.now(), log = () => {} }) {
   const rest = new Map(); // a model that stayed partly beside the card after a second load -> when to try again
   let looking = null;
   async function work() {
@@ -28,9 +29,11 @@ export function createCardWatch({ ollama, models, numCtx, keepAlive, foreground,
     for (const model of new Set(models)) {
       const at = await onCard(ollama, model);
       // not loaded; fully on it; tried in vain; or he has been away for a while and it goes to sleep soon anyway
-      if (!at || at.share >= FULL || now() < (rest.get(model) ?? 0) || at.until - now() < minLeftMs) continue;
+      const heavy = kept?.many(model) ? kept.mb(model) : 0;
+      if (!at || (!heavy && (at.share >= FULL || now() < (rest.get(model) ?? 0))) || at.until - now() < minLeftMs) continue;
       const after = await foreground.background('card', (signal) => loadAgain(ollama, { model, numCtx, keepAlive, signal }), { maxYields: 1 });
       if (after && after.share < FULL) rest.set(model, now() + restMs);
+      if (heavy) { log(`[card] ${model} is loaded again: the server kept about ${heavy} MB of old talks`); return { before: at.share, after: after?.share ?? null, heavy }; }
       log(`[card] ${model} was only ${Math.round(at.share * 100)}% on the graphics card; loaded again: ${after ? `${Math.round(after.share * 100)}%` : 'not loaded'}`);
       return { before: at.share, after: after?.share ?? null };
     }

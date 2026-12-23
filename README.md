@@ -344,6 +344,7 @@ Set these in `backend/.env` (template: `backend/.env.example`).
 | `NUM_CTX` | `32768` | Context window tokens |
 | `NUM_PREDICT` | `2048` | Max tokens generated per reply |
 | `KEEP_ALIVE` | `30m` | How long Ollama keeps models loaded |
+| `MODEL_KEEPS_MB` | `1500` | The model server keeps old talks in memory. When Jarvis counts more than this, he loads the model again before the next talk (about 2 s). `0`: never, for a server that has its own limit (`LLAMA_ARG_CACHE_RAM`) |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API |
 | `HOST` | `127.0.0.1` | Listen address. Only `127.0.0.1`, `::1` or `localhost` are accepted |
 | `OLLAMA_TIMEOUT_MS` | `120000` | Give up on an Ollama request after this many ms |

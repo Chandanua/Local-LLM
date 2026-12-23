@@ -15,11 +15,12 @@ import { PRIVATE_TOOLS } from '../agent/private-text.js';
 import { keepRequest, memoryRefuses, withoutPrivate } from './guard.js';
 
 const RUN_CATCHUP_DAYS = 3;
+const SMALL = new Set('what when where which who whom whose will would could should about have with that this from your you they them there then than does doing like likes user note tell know please today'.split(' '));
 const ACTIVE_RUN = ['queued', 'planning', 'running', 'waiting'];
 
 export function createMemoryService({
   store, memory, profile, generate, embedDoc, embedQuery, estimate,
-  idleMs = 10 * 60 * 1000, budget = 500, log = console, now = () => Date.now(), foreground = createForeground(),
+  idleMs = 10 * 60 * 1000, budget = 500, log = console, now = () => Date.now(), foreground = createForeground(), waitMs = { save: 1500, look: 4000 },
 }) {
   const stopAll = new AbortController();
   // A background model call: waits for the foreground to be free, steps aside when it is taken.
@@ -28,6 +29,8 @@ export function createMemoryService({
   // A call that stepped aside too often, or was stopped at shutdown: the job must not count as done (it is redone
   // by the next extraction or the start-up catch-up), unlike a model failure, which is logged and skipped.
   const interrupted = (err) => err?.name === 'Yielded' || stopAll.signal.aborted;
+  // What he waits for never waits long for the embedder: without its vector a fact is found by its words.
+  const vectorOf = (text) => embedQuery(text, { signal: AbortSignal.timeout(waitMs.look) }).catch((err) => { log.warn?.(`[memory] searching by words only: ${err.message}`); return null; });
   const timers = new Map();
   let chain = Promise.resolve();
   const serial = (fn) => {
@@ -43,10 +46,19 @@ export function createMemoryService({
       try {
         memory.setVector(item, background ? await bg(`embed ${item}`, (signal) => embedDoc(text, { signal })) : await embedDoc(text));
       } catch (err) {
-        log.warn?.(`[memory] could not embed ${item}: ${err.message}`); // missingVectors() retries it later
+        log.warn?.(`[memory] could not embed ${item}: ${err.message}`); mendSoon();
       }
     }
   }
+  // What has no vector yet gets one later: five minutes after a failure, until the embedder answers again.
+  let mending = null;
+  const mend = async () => { for (const { item, text } of memory.missingVectors()) memory.setVector(item, await bg(`embed ${item}`, (signal) => embedDoc(text, { signal }))); };
+  function mendSoon() { if (mending || stopAll.signal.aborted) return; mending = setTimeout(() => { mending = null; mend().catch(mendSoon); }, waitMs.mend ?? 5 * 60_000); mending.unref?.(); }
+  // "Saved." is true as soon as the fact is in the database; its vector may come a moment later.
+  const embedSoon = async (facts) => {
+    let late; const work = embedFacts(facts).catch((err) => log.warn?.(`[memory] a note has no vector yet: ${err.message}`));
+    await Promise.race([work, new Promise((r) => { late = setTimeout(r, waitMs.save); })]); clearTimeout(late);
+  };
   const embedFacts = (facts, opts) => embedItems(facts.map((f) => ({ item: `fact:${f.id}`, text: factText(f) })), opts);
 
   // User and assistant messages after what the last extraction read (pos > upto_pos).
@@ -181,13 +193,20 @@ export function createMemoryService({
     }).filter(Boolean);
   };
 
+  // Without a vector: live facts that share a telling word with the question.
+  const telling = (text) => new Set((String(text).toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((w) => !SMALL.has(w)).map((w) => w.slice(0, 5)));
+  const byWords = (question) => {
+    const asked = telling(question);
+    return memory.liveFacts().filter((f) => f.kind !== 'lesson').map((fact) => ({ kind: 'fact', fact, cosine: [...telling(factText(fact))].filter((w) => asked.has(w)).length })).filter((r) => r.cosine).sort((a, b) => b.cosine - a.cosine).slice(0, 5);
+  };
+
   // Book 8.6.4: the memory block for one chat turn. queryVector: the question already embedded with the query
   // prefix (shared with document retrieval), or null to embed here. Never throws: no memory is better than no answer.
   async function blockFor(question, { queryVector = null } = {}) {
     try {
       let vector = queryVector;
-      if (!vector) vector = await embedQuery(question).catch(() => null);
-      const related = vector ? nearestUsable(vector, 20).filter((r) => !(r.kind === 'fact' && r.fact.kind === 'lesson')) : [];
+      if (!vector) vector = await vectorOf(question);
+      const related = vector ? nearestUsable(vector, 20).filter((r) => !(r.kind === 'fact' && r.fact.kind === 'lesson')) : byWords(question);
       const pinned = memory.pinnedProfile(10 + SYSTEM_PREDICATES.size).filter((f) => !SYSTEM_PREDICATES.has(f.predicate)).slice(0, 10);
       const block = renderMemoryBlock({ name: name(), pinned, related, budget, estimate });
       memory.markUsed(block.used.filter((u) => u.kind === 'fact').map((u) => u.id));
@@ -202,7 +221,7 @@ export function createMemoryService({
   async function lessonsFor(goal) {
     const lessons = memory.listFacts({ status: 'confirmed', kind: 'lesson' });
     if (!lessons.length) return '';
-    const vector = await embedQuery(goal).catch(() => null);
+    const vector = await vectorOf(goal);
     const score = new Map(vector ? memory.nearest(vector, 50).filter((h) => h.kind === 'fact').map((h) => [h.id, h.cosine]) : []);
     const ranked = [...lessons].sort((a, b) => (score.get(b.id) ?? -1) - (score.get(a.id) ?? -1));
     memory.markUsed(ranked.slice(0, 5).map((f) => f.id));
@@ -220,7 +239,7 @@ export function createMemoryService({
   // The memory_remember tool: always a PENDING fact (you decide), never confirmed by the agent.
   async function remember(args, { runId = null, chatId = null } = {}) {
     const f = memory.addFact({ ...args, confidence: 0.5, provenance: 'assistant_inferred', status: 'pending', runId, chatId }, 'tool');
-    if (!f.skipped) await embedFacts([f]);
+    if (!f.skipped) await embedSoon([f]);
     return f;
   }
 
@@ -238,7 +257,7 @@ export function createMemoryService({
     if (f.skipped) f = memory.listFacts({ status: 'pending' }).find((p) => p.predicate === NOTE && p.object.toLowerCase() === said.text.toLowerCase());
     const kept = f && memory.confirm(f.id);
     if (!kept) return { reply: 'I could not save that.', fact: null };
-    await embedFacts([kept]).catch((err) => console.warn(`[memory] a note has no vector yet: ${err.message}`));
+    await embedSoon([kept]);
     return { reply: `Saved: ${said.text}.`, fact: kept };
   }
 
@@ -247,7 +266,7 @@ export function createMemoryService({
     const what = forgetRequest(message);
     if (!what) return null;
     const facts = memory.liveFacts();
-    const vector = facts.length ? await embedQuery(what).catch(() => null) : null;
+    const vector = facts.length ? await vectorOf(what) : null;
     const cos = new Map(vector ? memory.nearest(vector, 50).filter((h) => h.kind === 'fact').map((h) => [h.id, h.cosine]) : []);
     const fact = matchFact(what, facts, (f) => cos.get(f.id) ?? 0);
     if (!fact) return { reply: `I could not find anything I remember about "${what}". The Memory panel lists everything I keep.`, fact: null };
@@ -256,7 +275,7 @@ export function createMemoryService({
   }
 
   // Shutdown: no new timers, and a job waiting for the foreground gives up instead of holding the server open.
-  const stop = () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); stopAll.abort(new Error('memory service stopped')); };
+  const stop = () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); clearTimeout(mending); stopAll.abort(new Error('memory service stopped')); };
 
   return { extractChat, touch, catchUp, recordRun, blockFor, lessonsFor, search, remember, keep, forget, embedItems, stop, idle: () => chain };
 }
