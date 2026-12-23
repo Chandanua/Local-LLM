@@ -1,5 +1,6 @@
 // MASTER I 3.6: what a command on Windows itself changes, in plain words and by code (the card never shows a brain's own words), and how it is put back.
 import { commandLines, simpleCommands } from '../permissions/commands.js';
+import { readLook } from './look.js';
 
 const on = (v) => /^(?:1|0x0*1|\$?true|on|enabled?)$/i.test(String(v));
 const clean = (v) => String(v ?? '').replace(/[^\p{L}\p{N} ._:/\\-]+/gu, '').trim();
@@ -71,7 +72,7 @@ function sayOne({ words }) {
 export function describe(command) {
   const lines = commandLines(command, { where: 'windows' });
   if (lines.includes('unknown')) return { unreadable: true, looks: false, lines };
-  if (lines.every((l) => l === 'pc')) return { looks: true, lines };
+  if (readLook(command).ok) return { looks: true, lines };
   const { commands } = simpleCommands(command, { windows: true });
   const said = commands.map(sayOne); const known = [...new Set(said.filter(Boolean))];
   const unknown = commands.filter((c, k) => !said[k] && commandLines(c.words.map((w) => (/\s/.test(w) ? `'${w.replaceAll("'", "''")}'` : w)).join(' '), { where: 'windows' }).some((l) => l !== 'pc')).length;

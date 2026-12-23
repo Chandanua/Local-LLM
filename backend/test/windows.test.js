@@ -25,7 +25,7 @@ describe('what a command changes, in plain words and by code', () => {
     [`${DARK}; Stop-Process -Name a; Stop-Process -Name b`, 'change 3 things in Windows'],
   ])('%s', (command, text) => expect(say(command)).toMatchObject({ looks: false, say: text }));
 
-  it.each(['Get-Process | Sort-Object CPU -Descending | Select-Object -First 5', 'Get-Volume', 'Get-Service | Where-Object {$_.Status -eq "Running"}', 'Get-WinEvent -LogName System -MaxEvents 5', 'Get-ChildItem C:\\Users', 'ipconfig /all', 'netstat -an'])('only looks: %s', (command) => expect(say(command).looks).toBe(true));
+  it.each(['Get-Process | Sort-Object CPU -Descending | Select-Object -First 5', 'Get-Volume', 'Get-Service | Where-Object {$_.Status -eq "Running"}', 'Get-WinEvent -LogName System -MaxEvents 5', 'ipconfig /all', 'netstat -an'])('only looks: %s', (command) => expect(say(command).looks).toBe(true)); // his files are no part of it: look_in_folder (control/look.test.js)
 
   it('the way back comes from what is there now', async () => {
     const look = async (c) => ({ out: /reg query/.test(c) ? '\r\nHKEY_CURRENT_USER\\Software\r\n    AppsUseLightTheme    REG_DWORD    0x1\r\n' : '"Status","StartType"\r\n"Running","Automatic"' });

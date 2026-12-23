@@ -1,6 +1,7 @@
 // MASTER I, I2 (2.1, 2.2): the fifteen switches (Off, Ask, Free) and the nine big things (Never, Ask) with their words, and the one table that says which
 // line a tool belongs to. Exactly one line each; a command can need several (commands.js). A tool nobody wrote down here is "unknown", and that is Ask.
 import { bigIn } from '../windows/app-rules.js';
+import { readLook } from '../windows/look.js';
 import { UNKNOWN, commandLines } from './commands.js';
 
 export { UNKNOWN };
@@ -75,7 +76,7 @@ const TOOLS = Object.freeze({
   open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); return big ? [big, 'hand'] : 'hand'; },
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
   browser_click: (_args, _run, facts) => clickLine(facts?.element), browser_type: 'click', download: (args) => (args?.place ? ['dl', 'desk'] : 'dl'),
-  look_at_windows: (args) => commandLines(args?.command, { where: 'windows' }), set_level: null,
+  look_at_windows: (args) => { const r = readLook(args?.command); return r.reaches ? 'web' : r.ok ? null : UNKNOWN /* the tool refuses it before he is asked */; }, set_level: null,
   list_windows: 'scr', screenshot: 'scr', clipboard_read: 'clip', clipboard_write: 'clip', memory_remember: 'mem',
   delete_files: 'del', delete_model: 'mdl', replace_model: 'mdl', push_project: 'git', send_message: 'msg', send_mail: 'msg', install_program: 'inst', remove_program: 'inst',
   change_windows: 'win', sign_in: 'form', send_form: 'form', show_project: 'cfile', power: (args) => (['lock', 'cancel'].includes(args?.action) ? null : 'pow'),

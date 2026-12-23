@@ -4,10 +4,10 @@ import path from 'node:path';
 import { z } from 'zod';
 import { listFiles } from '../files/copy.js';
 import { realPlace } from '../files/place.js';
-import { simpleCommands } from '../permissions/commands.js';
 import { createBin } from '../windows/bin.js';
 import { describe, wayBack } from '../windows/change.js';
 import { createLevels } from '../windows/levels.js';
+import { readLook } from '../windows/look.js';
 import { createOffice, kindOfFile } from '../windows/office.js';
 import { createPrograms } from '../windows/programs.js';
 import { fromOutside, parseRun, programOfRun, runProgram } from '../windows/projects.js';
@@ -16,7 +16,7 @@ import { defineTool, errorResult } from './registry.js';
 import { relativeTo, resolveInWorkspace } from './workspace.js';
 
 const MOST = 500; // files on one card that he can still look through
-const INSTEAD = { del: 'Use delete_files: it goes to the Recycle Bin.', inst: 'Use install_program or remove_program.', pow: 'Use the tool power.', dl: 'Use the tool download.', any: 'Do not write files with a command. Use write_file and save_to.', web: 'Use the browser tools.', clip: 'Use clipboard_read.' };
+const INSTEAD = { pc: 'Files are read with look_in_folder and work_on.', del: 'Use delete_files: it goes to the Recycle Bin.', inst: 'Use install_program or remove_program.', pow: 'Use the tool power.', dl: 'Use the tool download.', any: 'Do not write files with a command. Use write_file and save_to.', web: 'Use the browser tools.', clip: 'Use clipboard_read.' };
 const ADMIN = /access(?: to .{1,200})? (?:is |was )?denied|requires elevation|administrator|not have (?:sufficient|enough) (?:privileges|rights)/i;
 
 export function createWindowsTools({ lock = () => null, closed = () => null, undo = null, bin = createBin(), command = createCommands(), levels = createLevels(), programs = createPrograms(), toPdf = createOffice(), runs = runProgram, mayEdit = () => false, ownCode = [], copied = async () => false, platform = process.platform } = {}) {
@@ -53,15 +53,16 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     },
   });
 
+  const noLook = ({ command: text }, ctx) => { const r = readLook(text, { wish: ctx?.wish }); return r.ok ? null : errorResult('CHANGES', `This is not only looking: ${r.why}. ${r.files ? 'For files and folders use look_in_folder and work_on.' : 'Use simple Get-… commands here, and change_windows for a change.'}`); };
   const look = defineTool({
     name: 'look_at_windows',
-    description: 'Look something up on this PC with a PowerShell command that only reads: processes, disks, settings, services, event log, network state. Example: Get-Process | Sort-Object WS -Descending | Select-Object -First 5 Name, WS. Commands that change anything are refused here.',
+    description: 'Look something up on this PC with simple PowerShell commands that only read, joined with |: processes, disks, battery, services, network, event log, settings. Example: Get-Process | Sort-Object WS -Descending | Select-Object -First 5 Name, WS. No $variables of your own and no files here (look_in_folder is for files).',
     inputSchema: z.object({ command: z.string().min(2).max(2000) }).strict(),
     readOnly: true, risk: 'medium',
-    facts: async (args) => { const { commands } = simpleCommands(args.command, { windows: true }); return { folders: commands.flatMap((c) => c.words.slice(1)).filter((w) => /^[a-z]:[\\/]/i.test(w)).map((w) => path.win32.resolve(w)) }; },
-    precheck: async (args) => (describe(args.command).looks ? null : errorResult('CHANGES', 'This command does more than look, or it cannot be read for sure. Use simple Get-… commands here, and change_windows for a change.')),
+    online: (args) => readLook(args?.command).reaches,
+    precheck: async (args, ctx) => noLook(args, ctx),
     execute: async (args, ctx) => {
-      if (!describe(args.command).looks) return errorResult('CHANGES', 'This command does more than look, or it cannot be read for sure. Use simple Get-… commands here, and change_windows for a change.');
+      const not = noLook(args, ctx); if (not) return not;
       const r = await command(args.command, { signal: ctx.signal });
       if (!r.ok && !r.out) return errorResult('FAILED', r.errors.join(' '));
       return { output: r.out || '(nothing)', ...(r.more ? { cut: 'only the beginning is shown' } : {}), ...(r.errors.length ? { errors: r.errors } : {}) };
@@ -72,7 +73,7 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     const d = describe(text);
     if (d.unreadable) return errorResult('UNREADABLE', 'This command cannot be read for sure. Write it plainly: one or two PowerShell commands, no variables that hold commands, no code in text.');
     if (d.looks) return errorResult('ONLY_LOOKS', 'This only looks. Use look_at_windows.');
-    const other = d.lines.find((l) => l !== 'win' && l !== 'pc');
+    const other = d.lines.find((l) => l !== 'win'); // also his files: what they say would come back as the answer of a change
     return other ? errorResult('OTHER_TOOL', INSTEAD[other] ?? 'This is not a change of Windows. Use the tool made for it.') : null;
   };
   const change = defineTool({
@@ -89,7 +90,8 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
       const r = await command(args.command, { signal: ctx.signal, timeoutMs: 120000, max: 1500 });
       if (!r.ok) return errorResult(ADMIN.test(r.errors.join(' ')) ? 'NEEDS_ADMIN' : 'FAILED', ADMIN.test(r.errors.join(' ')) ? 'Windows wants admin rights for this. That is for him to do himself: tell him where to click.' : r.errors.join(' ').slice(0, 600));
       if (back.length) await note(ctx, [{ kind: 'command', back }]);
-      return { changed: true, what: describe(args.command).say ?? 'the command ran', canUndo: back.length > 0, ...(r.out ? { output: r.out } : {}) };
+      // what it printed is not given back: a brain on the internet may see the answer of a change, and never what a look shows
+      return { changed: true, what: describe(args.command).say ?? 'the command ran', canUndo: back.length > 0 };
     },
   });
 

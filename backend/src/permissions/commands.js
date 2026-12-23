@@ -66,6 +66,8 @@ export function simpleCommands(input, { windows = false, depth = 0, textOnly = f
     }
     const name = /^\$(?:\{[^}]*\}|[A-Za-z_][\w:]*|[0-9?!@#$*_-])/.exec(text.slice(i, i + 300));
     word = `${word ?? ''}${name ? VAR : '$'}`;
+    // ${C:/a.txt} and $c:a.txt are files, $function:x and $alias:x make new commands
+    if (windows && name && /[:{]/.test(name[0]) && !/^\$(?:(?:env|global|local|script|private):\w+|\{(?:(?:env|global|local|script|private):)?\w+\})$/i.test(name[0])) ok = false;
     if (windows && name?.[0].toLowerCase() === '$null') { word = `${word.slice(0, -1)}nul`; return i + name[0].length - 1; }
     if (!name) { if (text[i + 1] === '{') ok = false; return i; }
     if (/\$\(|[`'"\\]|@P\}|\{.*\{/s.test(name[0])) ok = false; // a command, or the end of a quote, hidden in ${…}
@@ -230,7 +232,11 @@ function lineOnWindows(words, { quoted, called, method }, again = () => []) {
   const program = programOf(words[0]);
   const rest = words.slice(1).join(' ').toLowerCase();
   if (words[0].includes(VAR) || (quoted && !called)) { // $x = Get-Process · $_.Status -eq "Running" · "text"
-    if (words[1] === '=') return words.length > 2 ? again(words.slice(2)) : null;
+    // the assignment may be glued to what stands round it: $x=…, $x += …, $a, $b = …, $x.y=…
+    for (let k = 0; k < words.length && !/^-[a-z]/i.test(words[k]); k += 1) {
+      const m = /^([^=]*?)[-+*/%]?=(.*)$/s.exec(words[k]); if (!m) continue;
+      const behind = [m[2], ...words.slice(k + 1)].filter((w, n) => n || w); return behind.length ? again(behind) : null;
+    }
     return called || method ? 'win' : null;
   }
   if (/^-?[\d.,]+(?:[kmgt]b)?$/i.test(words[0]) || words[0] === '@' || words[0].startsWith('-')) return null;
@@ -246,7 +252,8 @@ function lineOnWindows(words, { quoted, called, method }, again = () => []) {
   if (program === 'rundll32' && /powrprof|exitwindows|lockworkstation/.test(rest)) return 'pow';
   if (program === 'ipconfig') return /\/(?:release|renew|flushdns|registerdns|setclassid)/.test(rest) ? 'win' : null;
   if (program === 'powercfg') return /^[/-](?:l|list|q|query|getactivescheme|a|availablesleepstates|lastwake|requests|devicequery)\b/.test(rest) ? null : 'win';
-  if (program === 'schtasks' || program === 'sc' || program === 'reg') return /^[/-]?(?:query|qc|queryex)\b/.test(rest) ? null : 'win';
+  if (program === 'sc' && !/\.exe$/i.test(words[0])) return 'win'; // in PowerShell 5.1 sc is Set-Content
+  if (program === 'schtasks' || program === 'sc' || program === 'reg') return /^[/-]?(?:query|qc|queryex)(?=\s|$)/.test(rest) ? null : 'win';
   if (program === 'wmic') return /\b(?:get|list)\b/.test(rest) && !/\b(?:call|delete|create|set|reboot|shutdown|win32shutdown|terminate|uninstall|rename|setowner)\b/.test(rest) ? null : 'win';
   if (LOOKS.has(program) || /^(?:get|format|convertto|convertfrom|measure|select|group|sort|compare)-[a-z]+$/.test(program)) return null;
   return 'win'; // also node, npm, python and git: there is no box round them here
