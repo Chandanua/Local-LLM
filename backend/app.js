@@ -18,6 +18,7 @@ import { createSpeaker } from './src/voice/speaker.js';
 import { cleanForSpeech } from './src/voice/sentences.js';
 import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
 import { createCardWatch } from './src/llm/card.js';
+import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
 import {
@@ -822,6 +823,14 @@ export function createApp(config, deps = {}) {
     memoryTimers.push(setInterval(() => memory.sweep(), 6 * 60 * 60 * 1000));
   }
   // the laptop brain is sometimes loaded only partly onto the graphics card (1B.8, src/llm/card.js)
+  // MASTER I 3.3: loaded and awake before he presses Enter
+  const ready = createReady({
+    ollama, model: CHAT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, busy: () => foreground.busy(), log: (m) => console.log(m),
+    wanted: () => brain.pick({ kind: 'talk' })[0] === LOCAL,
+    box: () => boxFor(path.join(JOBS_ROOT, 'awake'), { alone: false }),
+  });
+  app.locals.ready = ready;
+  app.post('/api/ready', (req, res) => res.status(202).json({ started: ready.get() }));
   if (config.jobs) {
     const card = createCardWatch({ ollama, models: [CHAT_MODEL, AGENT_MODEL], numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, foreground, log: (m) => console.log(m) });
     memoryTimers.push(setInterval(() => card.look(), 3 * 60 * 1000));
@@ -2509,6 +2518,7 @@ export function createApp(config, deps = {}) {
   app.locals.searchWorkspace = searchWorkspace;
   app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
+    ready.close();
     watcher.stopAll();
     homework.stop();
     await jobs.stop(); // running jobs are put back as queued and run again at the next start

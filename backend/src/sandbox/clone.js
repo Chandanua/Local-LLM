@@ -1,10 +1,11 @@
 // P3.8 (book P3.8 items 4-5): the agent works in its own clone inside the sandbox distro, never in your repository.
-// Before a run: the clone gets the newest <base> from your repository and a fresh branch agent/<runId> (npm ci only
-// when a package-lock.json changed or node_modules is missing). After the run: its changes are committed on that
+// Before a run: the clone gets the newest <base> from your repository and a fresh branch agent/<runId>. npm ci runs only when a command
+// needs the packages (MASTER I 3.3) and they are missing or belong to another package-lock.json. After the run: its changes are committed on that
 // branch. They reach your repository only when you click Deliver, as a branch; nothing is ever merged.
 // Transport is git bundles through the distro's file share (\\wsl.localhost\...), because the agent distro has no
 // drive mounts and so cannot read your repository itself. Leftover changes are stashed, never thrown away.
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 
 const BRANCH_NAME = /^[A-Za-z0-9._/-]+$/;
 export const agentBranch = (runId) => `agent/${runId}`;
@@ -20,10 +21,17 @@ export function gitOnWindows(args, { timeoutMs = 120000 } = {}) {
   });
 }
 
+// commands that cannot do without node_modules ("node --check" and "npm -v" can)
+const NEEDS_PACKAGES = /(?<![\w./-])(?:npm(?!\s+(?:-v|--version)\b)|npx|yarn|pnpm|vitest|jest|eslint|tsc|vite|node(?!\s+(?:--check|-c|-v|--version|-e|-p)\b))(?![\w./-])/;
+export const needsPackages = (command) => NEEDS_PACKAGES.test(String(command));
+const STAMP = 'node_modules/.jarvis-lock';
+
 const tail = (text, n) => String(text ?? '').trim().split('\n').slice(-n).join(' | ');
 
 // sandbox: from createSandbox (exec runs in the clone root by default). sourceRepo: your repository (Windows path).
-export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gitOnWindows }) {
+export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gitOnWindows, fsImpl = fs }) {
+  let missing = []; // folders whose packages are not there yet: { dir, file, blob }
+  let base = null;
   if (!BRANCH_NAME.test(baseBranch)) throw new CloneError(`bad base branch name: ${baseBranch}`);
   const sourceRef = `refs/remotes/source/${baseBranch}`;
   // Bundles go through a folder both sides can reach: <mount>/.transfer (E:\AgentWS\.transfer), else the home.
@@ -65,22 +73,43 @@ export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gi
         await sh(`git fetch -q ${inbox}/base.bundle +${baseBranch}:${sourceRef}`, { what: 'fetch the base bundle' });
         fetched = true;
       }
-      const before = await lockfiles();
       await sh(`git checkout -q -B ${branch} ${sourceRef}`, { what: `create ${branch}` });
-      const npmCi = [];
+      base = baseSha;
+      missing = [];
       for (const [file, blob] of await lockfiles()) {
         const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
-        const hasModules = (await sandbox.exec(`[ -d ${dir}/node_modules ]`, { timeoutSec: 15 })).status === 'ok';
-        if (before.get(file) === blob && hasModules) continue;
+        if ((await sandbox.exec(`cat -- '${dir.replace(/'/g, "'\\''")}/${STAMP}'`, { timeoutSec: 15 })).stdout.trim() !== blob) missing.push({ dir, file, blob });
+      }
+      return { branch, baseBranch, baseSha, fetched, stashed, npmCi: [], npmLater: missing.map((m) => m.dir), durationMs: Date.now() - started };
+    },
+
+    // Before a command that needs them: the missing packages. This is the one command with network, and by now the model may have changed files, so it runs only
+    // while package.json, the lockfile and .npmrc are byte for byte those of your repository. -> { installed: [dirs], note }
+    async packagesFor(command, { onStart = () => {}, signal } = {}) {
+      const installed = [];
+      if (!missing.length || !needsPackages(command)) return { installed, note: '' };
+      for (const m of [...missing]) {
+        const { dir } = m;
+        const at = (name) => (dir === '.' ? name : `${dir}/${name}`);
+        const here = (name) => { try { return fsImpl.readFileSync(sandbox.toWindows(`${sandbox.root}/${at(name)}`), 'utf8'); } catch { return null; } };
+        const yours = async (name) => { const r = await git(['-C', sourceRepo, 'show', `${base}:${at(name)}`]); return r.code === 0 ? r.stdout : null; };
+        const plain = (t) => (t === null ? null : t.replace(/\r\n/g, '\n'));
+        for (const name of ['package.json', 'package-lock.json', '.npmrc']) {
+          if (plain(here(name)) !== plain(await yours(name))) return { installed, note: `The packages in ${dir} were not installed: ${at(name)} differs from the project's own version. Put it back first.` };
+        }
+        onStart(dir);
         // --ignore-scripts: better-sqlite3 ships ready-made binaries; from the lockfile npm ci would try to compile it.
         // I1: the one command here with network (it needs the registry); every other box command has none.
         await sh('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', {
           cwd: dir === '.' ? sandbox.root : `${sandbox.root}/${dir}`, timeoutSec: 900, network: true, what: `npm ci in ${dir}`,
+          signal,
           extraEnv: { npm_config_userconfig: '/dev/null' }, // the agent can write ~/.npmrc; a registry or proxy planted there is not read
         });
-        npmCi.push(dir);
+        await sh(`printf %s "$LOCK" > ${STAMP}`, { cwd: dir === '.' ? sandbox.root : `${sandbox.root}/${dir}`, extraEnv: { LOCK: m.blob }, what: 'note the packages' });
+        missing = missing.filter((x) => x !== m);
+        installed.push(dir);
       }
-      return { branch, baseBranch, baseSha, fetched, stashed, npmCi, durationMs: Date.now() - started };
+      return { installed, note: '' };
     },
 
     // Commits whatever the run changed on agent/<runId>. -> { branch, commit, files } or { branch: null, files: [] }

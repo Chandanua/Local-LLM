@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
+import { getReady } from '../lib/ready.js';
 import { useVoice } from '../lib/useVoice.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
 import { conversationState, decide, splitCode } from '../lib/conversation.js';
@@ -338,6 +339,7 @@ export default function ChatInput({
   const handleTextareaChange = (e) => {
     setValue(e.target.value);
     autoResizeTextarea();
+    getReady();
   };
 
   const handleTakeScreenshot = async () => {

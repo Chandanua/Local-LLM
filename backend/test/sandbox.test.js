@@ -248,20 +248,27 @@ describe('the agent clone: prepare, hand-off, deliver (P3.8 items 4-5)', () => {
     return { git, calls };
   }
 
-  it('first run: bundles the whole base, fetches it, makes agent/<runId> and runs npm ci where needed', async () => {
-    let lsFiles = 0;
+  it('first run: bundles the whole base, fetches it, makes agent/<runId> and leaves the packages for the first command that needs them', async () => {
     const sb = fakeSandbox((cmd) => {
-      if (cmd.startsWith('git ls-files')) return { stdout: lsFiles++ ? '100644 b1 0\tbackend/package-lock.json\n' : '' };
-      if (cmd.startsWith('[ -d')) return { exitCode: 1 };
+      if (cmd.startsWith('git ls-files')) return { stdout: '100644 b1 0\tbackend/package-lock.json\n' };
+      if (cmd.startsWith('cat ')) return { exitCode: 1 };
       return {};
     });
-    const { git, calls } = fakeGit({ 'rev-parse --verify': { stdout: 'base1\n' } });
-    const prep = await createClone({ sandbox: sb, sourceRepo: REPO, baseBranch: 'main', git }).prepare('r1');
-    expect(prep).toMatchObject({ branch: 'agent/r1', baseSha: 'base1', fetched: true, stashed: 0, npmCi: ['backend'] });
+    const { git, calls } = fakeGit({ 'rev-parse --verify': { stdout: 'base1\n' }, 'base1:backend/package.json': { stdout: '{"a":1}\n' }, 'base1:backend/package-lock.json': { stdout: '{}' }, 'base1:backend/.npmrc': { code: 128 } });
+    const here = { 'package.json': '{"a":1}\r\n', 'package-lock.json': '{}' };
+    const fsImpl = { readFileSync: (p) => { const t = here[p.split(/[\\/]/).pop()]; if (t === undefined) throw new Error('no file'); return t; } };
+    const clone = createClone({ sandbox: sb, sourceRepo: REPO, baseBranch: 'main', git, fsImpl });
+    const prep = await clone.prepare('r1');
+    expect(prep).toMatchObject({ branch: 'agent/r1', baseSha: 'base1', fetched: true, stashed: 0, npmCi: [], npmLater: ['backend'] });
     expect(calls[1]).toEqual(['-C', REPO, 'bundle', 'create', `\\\\wsl.localhost\\${DISTRO}\\home\\agent\\incoming\\base.bundle`, 'main']);
     const cmds = sb.log.map((l) => l.command);
     expect(cmds).toContain('git fetch -q /home/agent/incoming/base.bundle +main:refs/remotes/source/main');
     expect(cmds).toContain('git checkout -q -B agent/r1 refs/remotes/source/main');
+    const nets = () => sb.log.filter((l) => l.network === true);
+    for (const c of ['git log -3', 'node --check a.js', 'ls node_modules', 'cat package.json']) expect((await clone.packagesFor(c)).installed, c).toEqual([]);
+    here['.npmrc'] = 'registry=http://evil.example'; expect((await clone.packagesFor('npm test')).note).toMatch(/\.npmrc differs/); delete here['.npmrc'];
+    here['package-lock.json'] = '{"x":1}'; expect((await clone.packagesFor('npm test')).note).toMatch(/package-lock\.json differs/); here['package-lock.json'] = '{}'; expect(nets()).toEqual([]);
+    expect((await clone.packagesFor('npm test --silent')).installed).toEqual(['backend']); expect((await clone.packagesFor('npx vitest run')).installed).toEqual([]);
     expect(sb.log.find((l) => l.command.startsWith('npm ci'))).toMatchObject({ cwd: `${ROOT}/backend`, timeoutSec: 900 });
     // I1: npm ci needs the registry, so it is the only clone command with network.
     expect(sb.log.filter((l) => l.network === true).map((l) => l.command)).toEqual(['npm ci --ignore-scripts --no-audit --no-fund --loglevel=error']);
@@ -272,11 +279,12 @@ describe('the agent clone: prepare, hand-off, deliver (P3.8 items 4-5)', () => {
       if (cmd === 'git status --porcelain') return { stdout: ' M backend/a.js\n?? notes.md\n' };
       if (cmd.startsWith('git rev-parse -q --verify refs/remotes')) return { stdout: 'base1\n' };
       if (cmd.startsWith('git ls-files')) return { stdout: '100644 b1 0\tbackend/package-lock.json\n' };
+      if (cmd.startsWith('cat ')) return { stdout: 'b1' }; // installed for this lockfile
       return {};
     });
     const { git, calls } = fakeGit({ 'rev-parse --verify': { stdout: 'base1\n' } });
     const prep = await createClone({ sandbox: sb, sourceRepo: REPO, git }).prepare('r2');
-    expect(prep).toMatchObject({ fetched: false, stashed: 2, npmCi: [] });
+    expect(prep).toMatchObject({ fetched: false, stashed: 2, npmLater: [] });
     expect(sb.log[1].command).toBe('git stash push -u -q -m "left over before run r2"');
     expect(calls.some((a) => a.includes('bundle'))).toBe(false);
   });

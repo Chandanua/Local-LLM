@@ -119,21 +119,22 @@ describe('the box has no network (I1, part B1)', () => {
   });
 
   it('the clone: only npm ci (it needs the registry) opens the network, with the system PATH; git and the rest stay jailed', async () => {
-    let lsFiles = 0;
     const { sandbox, argvs } = recordingSandbox((command) => {
-      if (command.startsWith('git ls-files')) return { stdout: lsFiles++ ? '100644 b1 0\tbackend/package-lock.json\n' : '' };
-      if (command.startsWith('[ -d')) return { exitCode: 1, status: 'failed' };
+      if (command.startsWith('git ls-files')) return { stdout: '100644 b1 0\tbackend/package-lock.json\n' };
+      if (command.startsWith('cat ')) return { exitCode: 1, status: 'failed' };
       return {};
     });
     const git = async (args) => ({ code: 0, stdout: args.includes('rev-parse') ? 'base1\n' : '', stderr: '' });
-    const prep = await createClone({ sandbox, sourceRepo: 'E:\\Projects\\Local-LLM', git }).prepare('r1');
-    expect(prep.npmCi).toEqual(['backend']);
+    const clone = createClone({ sandbox, sourceRepo: 'E:\\Projects\\Local-LLM', git, fsImpl: { readFileSync: () => '' } });
+    await clone.prepare('r1');
+    expect(argvs.every(jailed)).toBe(true); // getting ready needs no network at all
+    expect((await clone.packagesFor('npm test')).installed).toEqual(['backend']);
     const open = argvs.filter((a) => !jailed(a));
     expect(open.map((a) => a.at(-1))).toEqual(['npm ci --ignore-scripts --no-audit --no-fund --loglevel=error']);
     expect(open[0]).toContain('npm_config_userconfig=/dev/null'); // never the agent's own ~/.npmrc
     expect(open[0]).not.toContain('npm_config_offline=true');
     expect(open[0]).toContain(SYSTEM_PATH);
-    expect(argvs.filter(jailed).length).toBeGreaterThanOrEqual(6); // status, rev-parse, mkdir, fetch, ls-files x2, checkout, [ -d ]
+    expect(argvs.filter(jailed).length).toBeGreaterThanOrEqual(6); // status, rev-parse, mkdir, fetch, ls-files, checkout, the stamp
   });
 });
 

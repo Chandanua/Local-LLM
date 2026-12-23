@@ -13,6 +13,7 @@ import ControlPanel from './components/ControlPanel.jsx';
 import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
+import { getReady } from './lib/ready.js';
 import { followRun } from './lib/runs.js';
 import { streamChat } from './lib/streamChat.js';
 import { desktopBridge, isQuick, parseHash } from './lib/desktop.js';
@@ -524,6 +525,15 @@ function App() {
     ...askBrain.map((q) => ({ approvalId: `brain-${q.n}`, question: BRAIN_QUESTION, answer: (yes, how) => brainAnswerRef.current(q, yes, how), drop: () => setAskBrain((prev) => prev.filter((x) => x.n !== q.n)) })),
     ...askMoney.map((q) => ({ approvalId: q.id, question: q.text, answer: (yes) => answerMoney(q.id, yes) })),
   ], [askBrain, askMoney]);
+
+  // the window opens or comes back to the front: the model gets loaded (typing and the microphone do the same)
+  useEffect(() => {
+    const seen = () => { if (!document.hidden) getReady(); };
+    seen();
+    window.addEventListener('focus', seen);
+    window.addEventListener('jarvis:quick-open', seen);
+    return () => { window.removeEventListener('focus', seen); window.removeEventListener('jarvis:quick-open', seen); };
+  }, []);
 
   // "Stop everything" from the page, the tray or the hotkey: the voice and every answer end here too
   useEffect(() => {

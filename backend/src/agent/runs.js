@@ -556,6 +556,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
                 return await trace.final('sandbox_error', { error: `the sandbox could not get ready: ${err.message}` });
               }
               run.clone = clone;
+              if (clone.packagesFor) { // MASTER I 3.3: the packages come with the first command that needs them
+                const bare = sandbox;
+                sandbox = { ...bare, exec: async (command, opts = {}) => {
+                  const since = Date.now();
+                  const p = await clone.packagesFor(command, { signal: opts.signal, onStart: () => setPhase(id, 'Installing the project packages') }).catch((err) => ({ installed: [], note: err.message }));
+                  if (p.installed.length) insertStep(id, 0, { kind: 'sandbox', result: { phase: 'packages', npmCi: p.installed, durationMs: Date.now() - since } });
+                  const r = await bare.exec(command, opts);
+                  return p.note ? { ...r, stderr: `${r.stderr}\n[${p.note}]` } : r;
+                } };
+              }
             }
           }
           const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace: run.workspace, sandbox, signal })
