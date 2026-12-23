@@ -33,7 +33,7 @@ describe('typed into the chat', () => {
   beforeAll(async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
     stub = await startStubOllama(); base = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-voice-')); const ws = path.join(base, 'ws'); fs.mkdirSync(ws);
-    app = createApp(loadConfig({ API_TOKEN: TOKEN, PORT: '3994', DATA_DIR: path.join(base, 'data'), WORKSPACES: ws, AGENT_WS_WINDOWS: path.join(base, 'AgentWS'), OLLAMA_HOST: stub.url, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', TTS: 'false', JOBS: 'false', MCP: 'false' }), { omniKey: '', boxFor: (folder) => ({ root: folder, exec: async () => ({ exitCode: 0, status: 'ok', stdout: '', stderr: '', durationMs: 1 }) }) });
+    app = createApp(loadConfig({ API_TOKEN: TOKEN, PORT: '3994', DATA_DIR: path.join(base, 'data'), WORKSPACES: ws, AGENT_WS_WINDOWS: path.join(base, 'AgentWS'), OLLAMA_HOST: stub.url, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', TTS: 'false', JOBS: 'false', MCP: 'false' }), { omniKey: '', boxFor: () => null });
   });
   afterAll(async () => { await app.locals.shutdown(); await stub.close(); vi.restoreAllMocks(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
   it('ends the running job, puts Control on Tight and says so, without a model', async () => {

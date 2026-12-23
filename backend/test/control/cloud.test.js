@@ -31,7 +31,7 @@ beforeAll(async () => {
 afterAll(async () => { await stub.close(); omni.closeAllConnections(); await new Promise((r) => { omni.close(r); }); vi.restoreAllMocks(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 beforeEach(() => {
   sent = []; answers = []; chatId = undefined; stub.state.agentScript.length = 0; stub.state.chatScript.length = 0; n += 1;
-  app = createApp(loadConfig({ API_TOKEN: TOKEN, PORT: '3994', DATA_DIR: path.join(base, `data${n}`), AGENT_WS_WINDOWS: path.join(base, 'ws'), OLLAMA_HOST: stub.url, OMNIROUTE_URL: `http://127.0.0.1:${omni.address().port}`, WORKSPACES: project, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', TTS: 'false', JOBS: 'false', MCP: 'false' }), { omniKey: 'k' });
+  app = createApp(loadConfig({ API_TOKEN: TOKEN, PORT: '3994', DATA_DIR: path.join(base, `data${n}`), AGENT_WS_WINDOWS: path.join(base, 'ws'), OLLAMA_HOST: stub.url, OMNIROUTE_URL: `http://127.0.0.1:${omni.address().port}`, WORKSPACES: project, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', TTS: 'false', JOBS: 'false', MCP: 'false' }), { omniKey: 'k', boxFor: () => null });
 });
 afterEach(() => app.locals.shutdown());
 const level = (l) => app.locals.control.apply({ id: 'cloud', level: l });
