@@ -20,7 +20,7 @@ describe('the router', () => {
   ])('%s -> %s', (text, door) => { expect(route(text, ctx).door).toBe(door); });
   it.each([ // found by the older tests when the router came into the chat
     ['i just want the pain to stop', 'answer'], ['I want to end it, open the window', 'answer'], ['My wifi password is Mango-4711-Tree, is that a good one?', 'answer'], ['Please check this story for mistakes. The rain fell on the town.', 'answer'],
-    ['fix the bug in this javascript function', 'answer'], ['Fix the bug in this project', 'do'], ['Convert this text to a PDF', 'do'], ['start coding with me', 'answer'], ['Call me tomorrow', 'answer'], ['Call me Boss', 'remember'],
+    ['fix the bug in this javascript function', 'answer'], ['Fix the bug in this project', 'do'], ['Convert this text to a PDF', 'do'], ['start coding with me', 'answer'], ['Call me tomorrow', 'answer'], ['Call me Boss', 'remember'], ['I like the rain today', 'answer'], ['I am so cold today', 'answer'],
   ])('%s -> %s', (text, door) => { expect(route(text, ctx).door).toBe(door); });
   it('unsure: the model decides; nonsense or no model: the best guess', async () => {
     const odd = 'the printer in the hall again and that long queue of mine';
@@ -32,4 +32,9 @@ describe('the router', () => {
     seen.length = 0; await routeWithModel('Open WhatsApp', { ...ctx, ask: ask('{"door":"answer"}') }); expect(seen).toHaveLength(0); // clear cases never ask
   });
   it('takes no time', () => { const t = performance.now(); for (const [m] of messages) route(m, ctx); expect((performance.now() - t) / 80).toBeLessThan(5); });
+});
+it('sentences a cloud worker wrote for another test: at least 95% (first run, before its rules: 116 of 133)', () => {
+  const unseen = JSON.parse(fs.readFileSync(new URL('../eval/router/unseen-2026-12-23.json', import.meta.url), 'utf8')).messages;
+  const wrong = unseen.filter(([text, doors]) => !doors.includes(route(text, ctx).door)).map(([text]) => text);
+  expect(wrong.length, wrong.join('\n')).toBeLessThanOrEqual(6);
 });

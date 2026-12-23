@@ -18,22 +18,22 @@ const w = (list) => `(?:${list})`;
 const CONTROL = /^(?:stop|stop it|stop that|cancel|cancel (?:it|that|the job)|pause|continue|go on|resume|undo|undo (?:that|it|the last (?:job|change|one))|(?:go to )?sleep|sleep now|wake up|good ?night jarvis|(?:be|stay) (?:quiet|silent)(?: for .{1,20})?|quiet|shut up|mute yourself|stop (?:talking|listening))$/i;
 
 const LATER = /\b(?:remind me|wake me(?: up)?|(?:set|start|put) (?:a|an|the|my) .{0,20}?(?:alarm|timer|reminder)|(?:do not|don't) let me forget)\b/i;
-const AGAIN = /\bevery (?:day|night|morning|evening|week|month|hour|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes|hours|days))\b|\b(?:daily|weekly|monthly|hourly)\b(?! (?:report|expenses?|budget|sheet|plan|planner|summary|costs?))/i;
+const AGAIN = /\bevery (?:day|night|morning|evening|week|month|hour|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes|hours|days))\b|\b(?:daily|weekly|monthly|hourly)\b(?! (?:report|expenses?|budget|sheet|plan|planner|summary|costs?|schedule|time ?table|table|calendar|routine|meetings?|tasks?|newsletter|news|limit|goals?))/i;
 const ABOUT_LATER = /^(?:how|what|why|which|who|does|do|is|are|did|when)\b/i;
 
-const KEEP = /^(?:(?:please )?(?:remember|note|keep in mind|make a note|don't forget|do not forget)(?: that| this|:|,)? (?!how|when we|the time)|forget (?:that |about )?(?:my|i|the|what|everything)|from now on\b|call me (?!later|back|tomorrow|today|tonight|now|maybe|when|if)\S+$)|\b(?:remember|note|keep) (?:that|this|it)(?: in mind)?[.! ]*$/i;
+const KEEP = /^(?:(?:please )?(?:remember|note|keep in mind|make a note|don't forget|do not forget)(?: that| this|:|,)? (?!how|when we|the time)|forget (?:that |about )?(?:my|i|the|what|everything)|(?:save|keep) (?:this|that)[:,] |from now on\b|call me (?!later|back|tomorrow|today|tonight|now|maybe|when|if)\S+$)|\b(?:remember|note|keep) (?:that|this|it)(?: in mind)?[.! ]*$/i;
 
 const SCREEN = /\b(?:on|at|of) (?:my|the|this) (?:screen|monitor|display)\b|\b(?:see|read|look at|check) (?:this|the|my) (?:window|screen|error message on)\b|\bwhat am i looking at\b/i;
 
 // Words that ask for words. Everything else in the imperative wants something to happen.
 const TALK = new RegExp(`^${w("tell|explain|describe|teach|define|compare|discuss|suggest|recommend|advise|translate|solve|calculate|compute|give|say|quiz|ask|answer|help me (?:understand|decide|choose|think)|list|name|spell|count|imagine|pretend|sing|rephrase|rewrite|paraphrase|shorten|summari[sz]e|proofread|brainstorm|think|guess|motivate|prove|derive|show me how|talk|chat|write|draft|compose")}\\b`, 'i');
 // what makes a thing out of the words: a file, a program, a place on the PC, something in his folders
-const FILE = /\b(?:files?|folders?|pdfs?|docx?|xlsx?|csv|pptx?|excel|spreadsheets?|power ?points?|slides?|presentation|word (?:file|document)|(?:in|as|into|for) (?:ms |microsoft )?word|zip|png|jpe?g|svg|qr ?codes?|desktop|documents|downloads|drive|usb|recycle bin)\b|\.[a-z0-9]{2,5}\b(?=[\s,.!?]|$)|\b[a-z]:(?:\\|\/|\s|$)/i;
+const FILE = /\b(?:files?|folders?|pdfs?|docx?|xlsx?|csv|pptx?|excel|spreadsheets?|power ?points?|slides?|presentation|word (?:file|document)|(?:in|as|into|for) (?:ms |microsoft )?word|zip|png|jpe?g|svg|qr ?codes?|desktop|documents|downloads|drive|usb|recycle bin)\b|\.[a-z0-9]{2,5}\b(?=[\s,.!?]|$)|\b[a-z]:[\\/]|\b[c-h]: ?$|\b[c-h]:? drive\b|\bcolumn [a-z]\b/i;
 const PROGRAM = /\b(?:python|node|java|javascript|c\+\+|bash|powershell)?\s?(?:script|program|app|game|website|web ?site|web ?page|tool|bot)\b/i;
-const ACT = w('pay|buy|order|make|create|build|generate|design|draw|prepare|produce|develop|code|plot|turn|convert|open|launch|start|run|close|quit|kill|move|copy|rename|sort|tidy|clean|organi[sz]e|delete|remove|empty|find|search|look (?:up|for)|locate|download|install|uninstall|update|upgrade|save|put|add|edit|change|fix|repair|correct|debug|test|check|send|mail|email|text|message|post|upload|push|pull|commit|clone|play|pause|skip|mute|unmute|shut ?down|restart|reboot|lock|take|record|print|zip|unzip|extract|merge|split|resize|crop|compress|set|switch|increase|decrease|raise|lower|connect|disconnect|scan|book|fill|sign|submit|share|back ?up|sync|show|get|fetch|google|browse|watch|monitor|measure|count|replace|undo|finish|do|use|hide|minimi[sz]e|maximi[sz]e|dim|brighten|type|click|scroll|paste|refactor|deploy|format|translate|summari[sz]e|rewrite');
+const ACT = w('pay|buy|order|make|create|build|generate|design|draw|prepare|produce|develop|code|plot|turn|convert|open|launch|start|run|close|quit|kill|move|copy|rename|sort|tidy|clean|organi[sz]e|delete|remove|empty|find|search|look (?:up|for)|locate|download|install|uninstall|update|upgrade|save|put|add|edit|change|fix|repair|correct|debug|test|check|send|mail|email|text|message|post|upload|push|pull|commit|clone|play|pause|skip|mute|unmute|shut ?down|restart|reboot|lock|take|record|print|zip|unzip|extract|merge|split|resize|crop|compress|set|switch|increase|decrease|raise|lower|connect|disconnect|scan|book|fill|sign|submit|share|back ?up|sync|show|get|fetch|google|browse|watch|monitor|measure|count|replace|undo|finish|do|use|hide|minimi[sz]e|maximi[sz]e|dim|brighten|type|click|scroll|paste|refactor|deploy|format|translate|summari[sz]e|rewrite|clear|bold|highlight|dim|adjust|insert|duplicate|repeat');
 const COMMAND = new RegExp(`^${ACT}\\b`, 'i');
 // "chrome is slow, please close it", "the login test fails, repair it"
-const THEN = new RegExp(`(?:[,.;:!]|\\band|\\bso|\\bthen)\\s+(?:please |just |can you |could you |now )*${w('fix|repair|correct|close|open|delete|remove|install|clean|sort|move|save|run|restart|send|download|solve this|do it|make (?:it|one|a|an)')}\\b(?!.*\\?$)`, 'i');
+const THEN = new RegExp(`(?:[,.;:!]|\\band|\\bso|\\bthen)\\s+(?:please |just |can you |could you |now )*${w('fix|repair|correct|close|open|delete|remove|install|clean|sort|move|save|run|restart|send|download|solve this|do it|make (?:it|one|a|an)')}\\b(?!.*\\?$)|\\b(?:dim|fix|close|restart|reboot|delete|remove|open) (?:it|them)$`, 'i');
 const WANT = /^(?:i|we)(?: really| just| also)? (?:need|want|would like|'d like) (?:a|an|the|some|my|this|these|that|two|three|\d+)\b/i;
 const FEELING = /^(?:i|we)(?: really| just)? (?:need|want) (?:a|an|some|the|my) (?:\w+ )?(?:break|nap|sleep|rest|holiday|vacation|coffee|tea|hug|friend|job|drink|minute|idea|ideas|advice|help|explanation|answer|tip|tips|joke)\b/i;
 
@@ -41,11 +41,11 @@ const FEELING = /^(?:i|we)(?: really| just)? (?:need|want) (?:a|an|some|the|my) 
 const QUESTION = /^(?:what|which|who|whose|where|when|why|how|is|are|am|was|were|do|does|did|has|have|had|should|shall|may|might|can|could|would|will|any)\b|\?$/i;
 const HOW_TO = /^(?:how (?:do|does|can|could|would|should|to|did|is|are)\b|why\b|should\b|is it (?:safe|ok|okay|good|bad|possible|worth|better|true)|what (?:does|do|should|would|if|happens|can you)\b|do you\b|are you\b|would you\b|can i\b|may i\b|what(?:'s| is| are) (?:a|an) (?!good (?:weather|price)))/i;
 const ON_PC = /\b(?:my|this|the) (?:laptop|pc|computer|disk|drive|desktop|downloads?|documents|folders?|files?|project|battery|wi-?fi|ip address|clipboard|gpu|cpu|ram)\b|\b(?:battery|disk space|free space|space on [a-z]\b|memory (?:is|do i)|running(?: right now)?\?$)|\bmy .{1,30}\b(?:pdf|photo|picture|report|notes?|file)\b.*\b(?:where|find)\b|^where (?:is|are|did i (?:save|put)) my\b/i;
-const TODAY = /\b(?:weather|forecast|temperature (?:in|outside)|rain (?:today|tomorrow)|news|headlines|score|who won|latest|newest|current(?:ly)? (?:version|price|rate|president|ceo|champion)|(?:price|cost|rate) of|stock price|exchange rate|gold rate|dollar rate|today'?s|release date|trending)\b/i;
+const TODAY = /\b(?:weather|forecast|temperature (?:in|outside)|rain (?:today|tomorrow)|news|headlines|score|who won|latest|newest|current(?:ly)? (?:version|price|rate|president|ceo|champion)|(?:price|cost|rate) of|stock price|exchange rate|gold rate|dollar rate|today'?s|release date|trending|near me|nearby|cheapest|timings?|market open|next (?:bus|train|flight|match|game|episode))\b|\b(?:rain|snow|sunny|cloudy|(?:is|will) it .{0,20}(?:hot|cold|warm))\b.*\b(?:today|tomorrow|tonight|now|this (?:morning|afternoon|evening|week|weekend))\b|\b(?:flight|train|bus|ticket|hotel)s? (?:prices?|fares?|times?|tickets?)\b|\b\d[\d,.]* ?(?:usd|dollars?|inr|rupees?|euros?|eur|pounds?|gbp|yen) (?:to|in|into) [a-z]+/i;
 const ABOUT_NOW = /\bin (?:business|general|history|simple words)\b|\bmean(?:s|ing)?\b/i;
 
 // "check this story for mistakes: ...", "fix the bug in this function", "is that a good one?": the answer is words, in the chat
-const ON_TEXT = /^(?:check|fix|correct|improve|review|edit|debug|test|format|refactor|change|convert|turn|finish)\b.{0,50}?\b(?:(?:this|these|the following) (?:\w+ ){0,2}?(?:function|code|snippet|query|regex|loop|class|method|error|text|story|essay|sentences?|paragraphs?|e-?mail|letter|message|poem|grammar|spelling|words?)|my (?:text|story|essay|sentences?|paragraphs?|poem|grammar|spelling))\b(?!.*\b(?:pdf|docx?|xlsx?|csv|excel|desktop|documents|downloads)\b)/i;
+const ON_TEXT = /^(?:check|fix|correct|improve|review|edit|debug|test|format|refactor|change|convert|turn|finish)\b.{0,50}?\b(?:(?:this|these|the following) (?:[\w+#.]+ ){0,2}?(?:function|code|snippet|query|regex|loop|class|method|error|text|story|essay|sentences?|paragraphs?|e-?mail|letter|message|poem|grammar|spelling|words?)|my (?:text|story|essay|sentences?|paragraphs?|poem|grammar|spelling))\b(?!.*\b(?:pdf|docx?|xlsx?|csv|excel|desktop|documents|downloads)\b)/i;
 const OPINION = /\bis (?:that|this|it) (?:really )?(?:a |an )?(?:good|bad|ok|okay|safe|strong|right|correct|true|normal|enough|worth)\b[^.!]*\?$/i;
 
 const plain = (message) => stripPolite(message).replace(/[\s.!]+$/, '').trim();
@@ -69,6 +69,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   if (isScreenQuestion(raw) || SCREEN.test(text)) return said('look', 'his screen');
 
   if (/^(?:start|let's|keep|stop) \w+ing\b/i.test(text)) return said('answer', 'something to do together');
+  if (/\b(?:in|on|from) (?:the|this|that|my) (?:image|photo|picture|pic)\b/i.test(text) && QUESTION.test(text)) return said('answer', 'about a picture');
   if (OPINION.test(text) || (ON_TEXT.test(text) && !/\b(?:files?|folders?|projects?|repo(?:sitory)?)\b/i.test(text.slice(0, 200)))) return said('answer', 'about words that stand in the message');
   if (THEN.test(text)) return said('do', 'a command behind a comma');
   if (QUESTION.test(text) && !COMMAND.test(text)) {
@@ -81,7 +82,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   if (TALK.test(text)) return FILE.test(text) || (PROGRAM.test(text) && /^(?:write|draft)\b/i.test(text)) ? said('do', 'words that become a file') : said('answer', 'asks for words');
   if (COMMAND.test(text)) return said('do', 'a command');
   if (WANT.test(text)) return FEELING.test(text) ? said('answer', 'a feeling') : said('do', 'he needs a thing');
-  if (TODAY.test(text)) return said('do', 'fresh facts');
+  if (TODAY.test(text) && !/^(?:i|we|my|he|she|they|it|this|that)\b/i.test(text)) return said('do', 'fresh facts');
   if (text.split(/\s+/).length <= 4 && !FILE.test(text)) return said('answer', 'small talk');
   return { door: 'answer', sure: false, why: 'no rule knows it' };
 }

@@ -27,6 +27,8 @@ export function keepRequest(message) {
   if (name) return { name: name[1] };
   if (/^from now on\b/i.test(text)) return { text };
   if (/^(?:remember|note|keep|save) (?:this|that|it)(?: down| in mind)?$/i.test(text)) return { text: '' };
+  const save = /^(?:save|keep) (?:this|that)[:,]\s*(.+)$/i.exec(text);
+  if (save) return { text: save[1].trim() };
   const m = /^(?:always )?(?:remember|note(?: down)?|keep in mind|make a note|don't forget|do not forget)(?: (?:that|this)\b)?[:,]?\s*(.*)$/i.exec(text);
   return m && REQUEST.test(text) ? { text: m[1].trim() } : m && /^(?:note|keep in mind)\b/i.test(text) ? { text: m[1].trim() } : null;
 }

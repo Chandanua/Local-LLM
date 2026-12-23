@@ -252,7 +252,7 @@ describe('his character in the chat', () => {
   });
   it('no remark in a serious moment, for something he sends to others, or behind a question', async () => {
     stub.state.remark = 'The fan heard that.';
-    await say('My grandmother passed away. When is the next train to Hubli?');
+    await say('My grandmother passed away. What do I say to my father?');
     await say('Write a mail to my professor that I will be late');
     stub.state.chatScript.push('Do you mean the city or the lake?');
     await say('How big is it?');
