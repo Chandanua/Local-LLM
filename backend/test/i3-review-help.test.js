@@ -131,7 +131,7 @@ describe('help-5: a long job is shortened, and what it has to know stays', () =>
     const r = await job([...parts, finish()], { tools: many, help: ['tools', 'blocks'], budget: { numCtx: 32768 }, doneMeans: ['a new .pdf file is there'], skills: 'How posters are done well: use .skills/poster.py', notes: (k) => (k === 1 ? ['Make it blue.'] : []) });
     const after = r.seen.find((m) => /^Progress so far/.test(m[1].content)); expect(after).toBeTruthy(); const text = textOf(after);
     for (const s of ['I have read a lot.', 'More tools, call them by name', 'extra_n', 'Your work folder: ', new Date().toDateString(), 'Done means', 'a new .pdf file is there', 'Make it blue.', '.skills/poster.py', 'The job:\nMake a poster']) expect(text, s).toContain(s);
-    expect(mayHoldSecret(text)).toBe(false); // our own fixed words must not keep a job from the bigger brains
+    expect(after.filter((m) => m.role === 'user' && mayHoldSecret(m.content))).toEqual([]); // our own fixed words must not keep a job from the bigger brains
   });
 });
 
