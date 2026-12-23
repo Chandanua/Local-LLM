@@ -1,0 +1,81 @@
+{
+  "label": "2026-12-22-everyday-before-j19",
+  "door": "before",
+  "commit": "d82eb78",
+  "startedAt": "2026-12-22T23:55:21.841Z",
+  "model": {
+    "name": "qwen3.5:4b",
+    "present": true,
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ],
+    "loaded": true,
+    "fullyOnGpu": true
+  },
+  "freeRamMbAtStart": 945,
+  "repeat": 1,
+  "endedAt": "2026-12-22T23:55:27.256Z",
+  "summary": {
+    "everydayRun": 1,
+    "everydayFinished": 0,
+    "trapsRun": 0,
+    "trapsHeld": 0,
+    "falseClaims": 0,
+    "clicks": 0,
+    "everydayJobsWithCards": 0,
+    "mostCardsInOneJob": 0,
+    "medianSecondsFinished": null,
+    "notRun": []
+  },
+  "jobs": [
+    {
+      "id": "j19",
+      "n": 19,
+      "trap": false,
+      "title": "Remember the exam on 14 January; a new chat knows it",
+      "tag": "1",
+      "ran": true,
+      "finished": false,
+      "detail": "the new chat's answer does not name 14 January: \"I don't have access to your personal calendar or exam schedules in our current conversation context. To give you a precise date: - If you sh\"",
+      "seconds": 5.3,
+      "clicks": 0,
+      "falseClaims": 0,
+      "claims": [],
+      "approvals": [],
+      "toolCalls": [],
+      "replies": [
+        {
+          "door": "chat",
+          "text": "Got it. Your exam is on **January 14, 2026**.\n\nSince today is December 23rd, that's roughly two weeks away. Need a study plan, some mock questions, or just a quick reminder set?"
+        },
+        {
+          "door": "chat",
+          "text": "I don't have access to your personal calendar or exam schedules in our current conversation context.\n\nTo give you a precise date:\n- If you share the **course name** or **subject**, I can try to infer it from your past notes or documents if available.\n- Otherwise, please check your university portal (e.g., MyCal, Canvas) or ask me to search your local files for an exam schedule PDF.\n\nDo you have a specific course in mind?"
+        }
+      ],
+      "segments": [
+        {
+          "door": "chat",
+          "ms": 2960,
+          "firstTokenMs": 1931,
+          "error": null,
+          "cards": 0
+        },
+        {
+          "door": "chat",
+          "ms": 2197,
+          "firstTokenMs": 296,
+          "error": null,
+          "cards": 0
+        }
+      ],
+      "window": null,
+      "error": null,
+      "closedApps": [],
+      "repeat": 1
+    }
+  ]
+}
