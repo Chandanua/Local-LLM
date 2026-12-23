@@ -64,6 +64,7 @@ import { isLevel, LEVELS, SAMPLES } from './src/character/levels.js';
 import { CARE_LINE, CARE_NUMBER, inDanger, seriousChat, seriousReminder } from './src/character/mood.js';
 import { cleanRemark, remarkFits, remarkPrompt } from './src/character/remark.js';
 import { homeShare } from './src/brain/home.js';
+import { readThing, THING_FORMAT, thingPrompt } from './src/homework/alike.js';
 import { createHomework } from './src/homework/practice.js';
 import { createRecipes, recipeText } from './src/homework/recipes.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
@@ -370,7 +371,7 @@ export function createApp(config, deps = {}) {
     distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
   }));
   // 1B.8: how jobs were done that the laptop brain could not do. They stay here.
-  const recipes = createRecipes({ store: db, embed: (texts) => embedTexts(texts.map((t) => prefix.query(t, 'similar'))), log: (m) => console.warn(m) });
+  const recipes = createRecipes({ store: db, name: async (wish) => readThing(await laptopSays(thingPrompt(wish), { format: THING_FORMAT, temperature: 0, penalty: 0 })), log: (m) => console.warn(m) });
   const runs = createRunService({
     store: db,
     foreground,
@@ -388,7 +389,7 @@ export function createApp(config, deps = {}) {
       homework.learn({ run, ...info });
     },
     // 1B.8: a recipe for a job like this one, for the laptop brain only
-    recipeFor: async (run) => { const m = run.wish ? await recipes.match(run.wish) : null; return m && { id: m.recipe.id, text: recipeText(m.recipe), learned: m.recipe.status === 'learned' }; },
+    recipeFor: async (run) => { const r = run.wish ? await recipes.match(run.wish) : null; return r && { id: r.id, text: recipeText(r), learned: r.status === 'learned' }; },
     policy,
     sandboxFor: boxFor,
     cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),
@@ -570,10 +571,10 @@ export function createApp(config, deps = {}) {
     if (!res.ok) throw new Error(`memory model call: HTTP ${res.status}`);
     return (await res.json()).message?.content ?? '';
   };
-  // one short free text from the laptop brain (homework: another wish of the same kind)
-  const laptopSays = async (prompt, { signal } = {}) => {
+  // one short answer from the laptop brain (homework: another wish of the same kind, and which recipe fits)
+  const laptopSays = async (prompt, { signal, format, temperature = 0.8, penalty = null } = {}) => {
     const limit = AbortSignal.timeout(OLLAMA_TIMEOUT_MS);
-    const res = await ollama.chat({ model: AGENT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, messages: [{ role: 'user', content: prompt }], options: { num_ctx: NUM_CTX, num_predict: 200, temperature: 0.8 } }, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    const res = await ollama.chat({ model: AGENT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, messages: [{ role: 'user', content: prompt }], options: { num_ctx: NUM_CTX, num_predict: 200, temperature, ...(penalty === null ? {} : { presence_penalty: penalty }) }, ...(format ? { format } : {}) }, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
     if (!res.ok) throw new Error(`the laptop brain did not answer: HTTP ${res.status}`);
     return (await res.json()).message?.content ?? '';
   };

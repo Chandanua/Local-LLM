@@ -10,7 +10,8 @@ import { sseEvents } from '../eval/sse.mjs';
 import { loadConfig } from '../src/config/index.js';
 import { openDb } from '../src/db/index.js';
 import { createHomework, goodVariation, judge } from '../src/homework/practice.js';
-import { alikeByWords, createRecipes, recipeFrom, recipeText } from '../src/homework/recipes.js';
+import { otherFiles, readThing, sameWords, thingKey, thingPrompt } from '../src/homework/alike.js';
+import { createRecipes, recipeFrom, recipeText } from '../src/homework/recipes.js';
 import { createForeground } from '../src/lib/foreground.js';
 import { createKnownFolders } from '../src/sandbox/known-folders.js';
 import { createCaptureBridge } from '../src/screen/bridge.js';
@@ -86,26 +87,31 @@ describe('a recipe from a finished job', () => {
 
 describe('which jobs are alike', () => {
   it.each([
-    [WISH, 'make me a qr code generator with python please'],
-    ['Write a leave letter to my HOD for Friday and save it as PDF in Documents', 'Can you write a leave letter for two days, as a PDF?'],
-    ['Create an Excel sheet of my monthly expenses with a total', 'make an excel sheet for hostel expenses and the total'],
-    ['Merge the three PDFs on my Desktop into one', 'merge these two PDFs into one file'],
-  ])('%s = %s', (a, b) => expect(alikeByWords(a, b)).toBeGreaterThanOrEqual(0.6));
-  it.each([
-    [WISH, 'Make a snake game in Python and put it on my Desktop'],
-    [WISH, 'Make a letter and put it on my Desktop'],
-    ['Write a leave letter to my HOD', 'Write a letter to the bank about my lost card'],
-    ['Create an Excel sheet of my monthly expenses', 'Create a presentation about solar energy with 5 slides'],
-    ['Make a website for a coffee shop', 'Make a file'],
-  ])('%s is not %s', (a, b) => expect(alikeByWords(a, b)).toBeLessThan(0.6));
+    ['QR code maker', 'qr code generator program'], ['invoice', 'PDF bill'], ['slides', 'a presentation'], ['timetable', 'schedule'], ['money sheet', 'budget spreadsheet'], ['CSV to JSON', 'convert csv to json'], ['resize pictures', 'shrink images'],
+  ])('%s = %s', (a, b) => { expect(thingKey(a)).toBe(thingKey(b)); expect(thingKey(a)).not.toBe(''); });
+  it.each([['leave letter', 'complaint letter'], ['merge pdfs', 'rotate pdf'], ['word to pdf', 'picture to pdf'], ['QR code maker', 'QR code reader'], ['money sheet', 'marks sheet']])('%s is not %s', (a, b) => expect(thingKey(a)).not.toBe(thingKey(b)));
+  it('a name that says too little fits nothing', () => { for (const t of ['', 'game', 'script', 'a program', 'App', 'pdf', 'website', 'Excel sheet', null, undefined, '???']) expect(thingKey(t), String(t)).toBe(''); });
+  it('the same words in another order, and other kinds of files', () => {
+    expect(sameWords(WISH, 'make a QR-code maker in python, put it on my desktop!')).toBe(true);
+    expect(sameWords(WISH, 'Make a QR code maker in Java')).toBe(false);
+    expect(sameWords('make a file', 'put it here please')).toBe(false); // no word that says anything
+    expect(otherFiles('a list in Excel', 'a list as PDF')).toBe(true);
+    expect(otherFiles('turn this csv into a chart', 'turn this csv into excel')).toBe(false);
+    expect(otherFiles('a list', 'a list as PDF')).toBe(false);
+  });
+  it('what comes back from the model is read with care', () => {
+    expect(readThing('{"thing":" leave letter "}')).toBe('leave letter');
+    for (const odd of ['', 'leave letter', '[]', '{"other":1}', null, undefined]) expect(readThing(odd), String(odd)).toBe('');
+    expect(thingPrompt('make\na   thing')).toMatch(/\nmake a thing ->$/);
+  });
 });
 
 describe('the recipes he has', () => {
-  let store; let time; let recipes; let vectors;
+  let store; let time; let recipes; let names;
   beforeEach(() => {
-    folders += 1; time = new Date('2026-12-23T18:00:00'); vectors = {};
+    folders += 1; time = new Date('2026-12-23T18:00:00'); names = {};
     store = openDb(path.join(base, `db${folders}`));
-    recipes = createRecipes({ store, now: () => time, embed: async ([t]) => { if (vectors[t]) return [vectors[t]]; throw new Error('the embedder is off'); } });
+    recipes = createRecipes({ store, now: () => time, name: async (wish) => { if (names[wish]) return names[wish]; throw new Error('the model is off'); } });
     return () => store.close();
   });
   const later = (hours) => { time = new Date(time.getTime() + hours * 3600000); };
@@ -115,16 +121,19 @@ describe('the recipes he has', () => {
     recipes.tested(id, { ok: false, note: 'no' });
     expect(await recipes.match(WISH)).toBeNull();
     recipes.tested(id, { ok: true });
-    expect(await recipes.match('make a python qr code maker')).toMatchObject({ recipe: { id, status: 'ready', files: [{ path: 'qr.py' }] } });
+    expect(await recipes.match('make a python qr code maker')).toMatchObject({ id, status: 'ready', files: [{ path: 'qr.py' }] });
     expect(await recipes.match('Make a snake game in Python')).toBeNull();
   });
-  it('by meaning when the embedder answers, by words when it does not', async () => {
-    vectors[WISH] = [1, 0, 0];
-    recipes.tested(await recipes.add(recipe()), { ok: true });
-    vectors['a thing that turns links into squares'] = [0.9, 0.3, 0]; vectors['a python qr code for my mother'] = [0, 1, 0];
-    expect((await recipes.match('a thing that turns links into squares')).score).toBeGreaterThan(0.9);
-    expect(await recipes.match('a python qr code for my mother')).toBeNull();
-    expect(await recipes.match('make a python qr code maker')).not.toBeNull(); // no vector for this one: words
+  it('by the name of the thing; without the model only the same wish finds its recipe', async () => {
+    names[WISH] = 'QR code maker'; names['a thing that turns links into squares'] = 'qr code generator'; names['Make a qr reader'] = 'QR code reader'; names['a program for my shop'] = 'program'; names['a qr code in my Excel sheet'] = 'qr code';
+    const id = await recipes.add(recipe());
+    recipes.tested(id, { ok: true });
+    expect(await recipes.match('a thing that turns links into squares')).toMatchObject({ id, thing: 'QR code maker' });
+    for (const other of ['Make a qr reader', 'a program for my shop', 'a qr code in my Excel sheet', 'the model is off for this one']) expect(await recipes.match(other), other).toBeNull();
+    expect(await recipes.match('make a python qr code maker')).toMatchObject({ id }); // the same words need no model
+    const learned = await recipes.add(recipe({ wish: 'QR code maker for wifi', madeBy: 'Other' })); names['QR code maker for wifi'] = 'qr code';
+    recipes.tested(learned, { ok: true }); recipes.tried(id, { ok: true });
+    expect(await recipes.match('a thing that turns links into squares')).toMatchObject({ id }); // the one it has learned comes first
   });
   it('the same wish again takes the place of the old way', async () => {
     const id = await recipes.add(recipe());
@@ -253,7 +262,7 @@ describe('through the app', () => {
   });
   afterAll(async () => { await stub.close(); omni.closeAllConnections(); await new Promise((r) => { omni.close(r); }); });
   beforeEach(async () => {
-    sent = []; answers = []; commands = []; reached = []; n += 1; stub.state.agentScript.length = 0; stub.state.chatScript.length = 0;
+    sent = []; answers = []; commands = []; reached = []; n += 1; stub.state.thing = null; stub.state.agentScript.length = 0; stub.state.chatScript.length = 0;
     desktop = path.join(base, `Desktop${n}`); fs.mkdirSync(desktop);
     deps = {
       omniKey: 'k', knownFolders: createKnownFolders({ env: { DESKTOP_DIR: desktop } }),
@@ -312,6 +321,7 @@ describe('through the app', () => {
   });
 
   it('from then on a job like it stays at home, with the recipe in hand, even where the table says no', async () => {
+    stub.state.thing = (wish) => (/qr code/i.test(wish) ? 'QR code maker' : 'snake game');
     const r = await taught();
     for (let i = 0; i < 6; i += 1) app.locals.scores.add({ kind: 'code', brain: 'local', ok: false });
     local(...work('print("made at home")\n'));
@@ -320,13 +330,13 @@ describe('through the app', () => {
     const already = sent.length;
     answers.push(text('{"ok": true, "problems": []}'));
     local(...work('print("again")\n'));
-    const again = await say('Make me a QR code maker with Python on my desktop');
+    const again = await say('Create a python program that makes a QR code from my links, on my desktop');
     expect(again.done.brain).toMatchObject({ id: 'local' });
     expect(sent.slice(already)).toEqual([]);
     expect(recipes().get(r.id)).toMatchObject({ used: 1, status: 'learned' });
     // another kind of program has no recipe: the table decides, a bigger brain begins, and the recipe never leaves the laptop
     answers.push(...work('print("snake")\n').slice(0, 3).map(([name, args]) => call(name, args)), text('{"ok": true, "problems": []}'), call(...finish()));
-    const other = await say('Make a snake game in Python and put it on my Desktop, OFFTOPIC'); // (the stub gives this one another vector)
+    const other = await say('Make a snake game in Python and put it on my Desktop');
     expect(other.done.brain.id).toBe('nemotron');
     expect(sent.length).toBeGreaterThan(already);
     expect(sent.slice(already).join()).not.toContain('made by the big one');

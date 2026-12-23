@@ -75,3 +75,6 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-22T22:40:20.994Z,gemini,gemini-3-flash-preview,true,17440,1114,7235,3029,
 2026-12-22T22:42:43.477Z,gemini,gemini-3-flash-preview,true,21332,1114,5346,4698,
 2026-12-22T22:44:17.736Z,gemini,gemini-3-flash-preview,true,24836,1167,7440,5611,
+2026-12-23T00:45:51.867Z,gemini,gemini-3-flash-preview,true,14189,1194,2174,2540,
+2026-12-23T00:49:13.913Z,gemini,gemini-3-flash-preview,true,19985,1489,651,3996,
+2026-12-23T00:50:03.275Z,gemini,gemini-3-flash-preview,true,44316,1783,4863,11967,

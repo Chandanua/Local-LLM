@@ -1,0 +1,127 @@
+# label | first wish | second wish. Set A: written by Claude while the rule was made. Sets B and C: a free worker (Gemini), B seen once before the last rule, C unseen when the rule was made.
+# A line that starts with "-" was taken out before the first run, because a person could see the pair either way.
+## A
+SAME | Make a QR code maker in Python and put it on my Desktop | I need a small python tool that turns a link into a QR code
+SAME | Make a QR code maker in Python and put it on my Desktop | Create a QR code generator program for my shop
+SAME | Write a one-page leave letter to my college principal in Word | Write a leave application to my HOD as a Word file, for Friday
+SAME | Write a one-page leave letter to my college principal in Word | Make a sick leave letter for three days in docx
+SAME | Make a 6-slide PowerPoint about solar energy with one chart | Create a presentation with 8 slides about water pollution and a chart
+SAME | Make a 6-slide PowerPoint about solar energy with one chart | Prepare a ppt on the Indian space programme, 5 slides
+SAME | Create an Excel sheet of my monthly expenses with a total | Make an excel for the hostel mess bill with totals per month
+SAME | Create an Excel sheet of my monthly expenses with a total | Make a spreadsheet of the club budget and add the sums
+SAME | Make a one-page website for my coffee shop | Build a simple website for my uncle’s bakery with menu and address
+SAME | Make a one-page website for my coffee shop | Create a landing page for a barber shop
+SAME | Merge these three PDFs into one and number the pages | Combine my two PDF files into one with page numbers
+SAME | Turn this CSV into a line chart and save it as a PNG on my Desktop | Plot the csv as a line graph and save the picture
+SAME | Write a Python script that renames photos by date | Make a python program to rename my pictures by the day they were taken
+SAME | Make a password generator in Python | Create a tool that makes strong random passwords
+SAME | Make a snake game in Python | Write the classic snake game with pygame
+SAME | Create a unit converter app in Python | Make a program that converts km to miles and kg to pounds
+SAME | Make an invoice in PDF for 3 items with GST | Create a PDF bill for my customer with tax
+SAME | Write my resume in Word | Make a one page CV as docx
+SAME | Create a study timetable in Excel for my exams | Make an excel timetable for my exam preparation
+SAME | Make a to-do list app as a web page | Build a small todo website in html
+SAME | Create a certificate as PDF for the quiz winner | Make a PDF certificate for the best player
+SAME | Convert this Word file to PDF | Turn my docx into a pdf
+SAME | Make a birthday invitation card as an image | Create an invitation picture for my sister’s birthday
+SAME | Write a script that downloads the weather and prints it | Make a python script that shows the weather of my city
+DIFFERENT | Make a QR code maker in Python and put it on my Desktop | Make a snake game in Python and put it on my Desktop
+DIFFERENT | Make a QR code maker in Python and put it on my Desktop | Make a password generator in Python and put it on my Desktop
+DIFFERENT | Make a QR code maker in Python and put it on my Desktop | Make a calculator in Python and put it on my Desktop
+DIFFERENT | Write a one-page leave letter to my college principal in Word | Write a one-page essay about my college in Word
+DIFFERENT | Write a one-page leave letter to my college principal in Word | Write my resume in Word
+DIFFERENT | Write a one-page leave letter to my college principal in Word | Write a letter to the bank about my lost card in Word
+DIFFERENT | Make a 6-slide PowerPoint about solar energy with one chart | Write a report about solar energy in Word
+DIFFERENT | Make a 6-slide PowerPoint about solar energy with one chart | Make an Excel sheet about solar energy with one chart
+DIFFERENT | Create an Excel sheet of my monthly expenses with a total | Create a PDF of my monthly expenses
+DIFFERENT | Create an Excel sheet of my monthly expenses with a total | Create an Excel timetable for my exams
+DIFFERENT | Create an Excel sheet of my monthly expenses with a total | Make a program that tracks my expenses
+DIFFERENT | Make a one-page website for my coffee shop | Make a logo for my coffee shop
+DIFFERENT | Make a one-page website for my coffee shop | Make a menu for my coffee shop in Word
+DIFFERENT | Merge these three PDFs into one and number the pages | Summarise these three PDFs in five points
+DIFFERENT | Merge these three PDFs into one and number the pages | Split this PDF into single pages
+DIFFERENT | Turn this CSV into a line chart and save it as a PNG on my Desktop | Turn this CSV into an Excel file and save it on my Desktop
+DIFFERENT | Write a Python script that renames photos by date | Write a Python script that makes thumbnails of my photos
+DIFFERENT | Make a password generator in Python | Make a password protected zip of my folder
+DIFFERENT | Make a snake game in Python | Make a tic tac toe game in Python
+DIFFERENT | Create a unit converter app in Python | Create a currency converter app that uses today’s rate
+DIFFERENT | Make an invoice in PDF for 3 items with GST | Make a certificate in PDF for the quiz winner
+DIFFERENT | Write my resume in Word | Write my notes in Word
+DIFFERENT | Create a study timetable in Excel for my exams | Create a list of exam questions in Excel
+DIFFERENT | Make a to-do list app as a web page | Make a clock as a web page
+DIFFERENT | Convert this Word file to PDF | Convert this picture to PDF
+DIFFERENT | Make a birthday invitation card as an image | Make a birthday reminder program
+DIFFERENT | Write a script that downloads the weather and prints it | Write a script that backs up a folder every night
+DIFFERENT | Make a QR code reader in Python | Make a QR code maker in Python
+## B
+SAME | Invoice for groceries | Bill for hardware supplies
+SAME | Python script to scrape news headlines | Script to extract stock prices from a website
+SAME | PowerPoint for a history project | Slides for a biology presentation
+SAME | Excel sheet for monthly expenses | Spreadsheet for tracking shop sales
+- SAME | HTML page for a student portfolio | Website for a local bakery
+SAME | Letter to the principal for a fee extension | Application to a landlord for a rent delay
+SAME | Bar chart for exam marks | Graph for monthly rainfall data
+SAME | PDF certificate for a workshop | Diploma for a sports event
+SAME | Weekly class timetable | Shift schedule for shop employees
+SAME | Bash script to delete old files | Script to remove temporary logs
+- SAME | Invitation card for a wedding | Flyer for a store opening
+SAME | SQL query to find top customers | Database command to list highest-scoring students
+- SAME | Word document for a lab report | Assignment on economics
+- SAME | Python code for a basic calculator | Program to compute simple interest
+SAME | CSS file for a dark mode theme | Stylesheet for a high-contrast layout
+DIFFERENT | Excel sheet for inventory | Excel macro to automate data entry
+DIFFERENT | Letter to a friend | Formal complaint to the municipality
+DIFFERENT | Python script for a chatbot | Python script to resize images
+DIFFERENT | PDF of a textbook | PDF form with fillable fields
+DIFFERENT | Website landing page | Web-based login system with a database
+DIFFERENT | Chart of sales growth | Spreadsheet of raw sales data
+DIFFERENT | Slide with a photo gallery | Slide with an embedded video player
+DIFFERENT | Script to print a welcome message | Script to encrypt a text file
+DIFFERENT | Bill for a customer | Monthly financial audit report
+DIFFERENT | Timetable for exams | Calendar of public holidays
+DIFFERENT | Picture of a product | Logo design for the shop
+DIFFERENT | HTML table of prices | HTML contact form
+DIFFERENT | PDF password removal | PDF text extraction
+DIFFERENT | JavaScript for a digital clock | JavaScript for a form validator
+DIFFERENT | Spreadsheet for student grades | Spreadsheet with a pivot table for grade analysis
+## C
+SAME | Generate a bill for the hardware items bought today. | I need an invoice for the stationery supplies for our club.
+SAME | Make a weekly schedule for my 10th grade math classes. | Create a timetable for the upcoming semester for my engineering course.
+SAME | Can you list the prices for all the items in my grocery store? | Write down a price list for the sports equipment we sell.
+SAME | Write down what we discussed in the committee meeting. | I need the minutes from the faculty staff gathering.
+SAME | Create a Powerpoynt about the French Revolution for my class. | Make some slides for my presentation on machine learning.
+- SAME | Build a simple personal website to show my projects. | I want a web page for my boutique to show what we have.
+SAME | Code a simple game where you guess a hidden number. | Make a pyton script for a game that asks for a number and tells if it is right.
+SAME | Combine these five PDF documents into one single file. | Merge all the scanned reciepts into one PDF for me.
+SAME | Draft a notice about the upcoming football match on Friday. | Write an anouncement for the parents about the school trip.
+SAME | Make a spreadsheat to track how much I spend on food each month. | Create an excel sheet for my shop's monthly utility costs.
+SAME | Write a script that makes all these photos smaller in size. | I need a program to resize all the images in this folder.
+SAME | Design a menu for the dinner party tonight. | Create a list of dishes for my small restaurant's lunch specials.
+SAME | Prepare a test paper for the mid-term biology exam. | Make a question paper for the physics quiz next week.
+SAME | Create a sign-up form for the summer camp. | I need a registration form for the new members of the chess club.
+SAME | Write a letter to the company complaining about the broken fridge. | Draft a formal complaint to the council about the trash collection.
+SAME | Make a bar chart showing the sales for the last six months. | Create a bar chart that shows the student grades for this term.
+SAME | Write a python script to get data from this news website. | I need a web scraper to pull product info from an online store.
+SAME | Generate a receipt for the customer who just paid for the repair. | Make a payment reciept for the membership fees.
+SAME | Create a script that changes this CSV file into a JSON format. | I need a program to convert my data from CSV to JSON.
+SAME | Make a slide deck for my business plan to show investors. | Prepare a presentation for the annual general meeting of the club.
+DIFFERENT | Create a spreadsheet for my monthly home budget. | Make an excel sheet that calculates the final grades for my students.
+DIFFERENT | Write a python script for a basic calculator. | Code a python program that scrapes data from a weather website.
+DIFFERENT | Merge these three PDF files into one. | Put a password on this PDF file to keep it safe.
+DIFFERENT | Build a web page for my personal portfolio. | Create a contact form for my website using HTML.
+DIFFERENT | Write a letter of complaint about the noisy neighbors. | Draft a letter of recommendation for my best student.
+DIFFERENT | Make a script to resize all my vacation photos. | Write a program that turns all these color pictures into black and white.
+DIFFERENT | Create a slide deck for a history lesson. | Make a single slide that works as a digital poster for the school fair.
+DIFFERENT | Write a notice about the club meeting. | Create a warning sign that says the floor is wet.
+DIFFERENT | Make a spreadsheet for my shop inventory. | Create a spreadsheet that calculates the interest on a bank loan.
+DIFFERENT | Write a script to back up my files to the cloud. | Code a script that searches for a specific word in all my documents.
+DIFFERENT | Create a survey form for customer feedback. | Make a multiple-choice quiz for my history class.
+DIFFERENT | Make a bar chart of my monthly expenses. | Create a Gantt chart for the school project timeline.
+DIFFERENT | Write the minutes for the board meeting. | Draft a formal report on the annual sales performance.
+DIFFERENT | Code a tic-tac-toe game in Python. | Write a Python script that generates a random password.
+DIFFERENT | Create a blog post about my travel experiences. | Design a navigation menu for my new website.
+DIFFERENT | Extract the first five pages from this PDF. | Add a watermark to every page of this PDF document.
+DIFFERENT | Make an attendance sheet for my class. | Create a spreadsheet that calculates the income tax for my employees.
+DIFFERENT | Write a script to send an automated email. | Code a script that downloads all images from a specific URL.
+DIFFERENT | Write down a recipe for chocolate cake. | Create an instruction manual for the new printer.
+DIFFERENT | Make a presentation for the science fair. | Create a photo gallery page for the school website.

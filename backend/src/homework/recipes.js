@@ -1,10 +1,11 @@
 // MASTER I 1B.8: homework, the real training of the laptop brain. A job it could not do and a bigger brain could becomes a recipe: the wish, the steps
 // that worked and the finished files. This file makes a recipe out of a finished run, keeps them, finds the one that fits a new wish and writes it
-// down for the laptop brain. No model decides anything here, and a recipe never leaves the laptop.
+// down for the laptop brain. A recipe never leaves the laptop.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { proofsOfRun } from '../honesty/proofs.js';
+import { otherFiles, sameWords, thingKey } from './alike.js';
 
 const MAX_FILE = 40000; // characters kept of one file ...
 const MAX_FILES = 80000; // ... and of all files of a recipe
@@ -12,29 +13,11 @@ const MAX_TEXT = 7000; // what the laptop brain is shown of a recipe: about 2,00
 const KEEP = 60; // recipes; the oldest that are not learned go first
 const TRIES = 3; // then a bigger brain keeps doing it
 const HOUR = 3600000;
-// how alike two wishes must be: by meaning (cosine of the embedder), or by words while the embedder does not answer
-export const ALIKE = Object.freeze({ meaning: 0.75, words: 0.6 });
 
 const parse = (json, or = null) => { try { return JSON.parse(json) ?? or; } catch { return or; } };
 // a command that only looks at something is no step of the work
 const LOOKS = /^\s*(?:ls|dir|cat|head|tail|pwd|echo|printf|find|wc|file|stat|which|tree|less|grep|cd|true|sleep|whoami|date|python3?\s+(?:--version|-V)|pip3?\s+(?:list|show|freeze))\b[^&|;<>]*$/;
 const NEEDS_NET = /\b(?:pip3?|uv|npm|npx|apt|apt-get|curl|wget|git\s+clone)\b/;
-
-// ---- which wishes are alike, by words
-const SMALL = new Set(('a an the my me mine i we you your his her it its this that these those some any one two of to in on at with and or from by for as is are be been can could will would should please '
-  + 'jarvis hey ok make made making create creating write writing build generate prepare give get want need like put save store keep send file files folder new simple small little nice good quick quickly '
-  + 'use using into out up desktop documents downloads computer laptop pc also then just so if when do does have has').split(' '));
-const stem = (w) => (w.length > 4 ? w.replace(/(?:ies)$/, 'y').replace(/(?:sses)$/, 'ss').replace(/([^s])s$/, '$1').replace(/(?:ing|er|ed)$/, '') : w);
-export const wordsOf = (text) => new Set((String(text).toLowerCase().match(/[\p{L}][\p{L}\d+#]*/gu) ?? []).filter((w) => !SMALL.has(w)).map(stem));
-export function alikeByWords(a, b) {
-  const [x, y] = [wordsOf(a), wordsOf(b)];
-  const least = Math.min(x.size, y.size);
-  if (!least) return 0;
-  const both = [...x].filter((w) => y.has(w)).length;
-  return both < 2 && Math.max(x.size, y.size) > 1 ? 0 : both / least; // one word in common ("letter") is not enough
-}
-const cosine = (a, b) => { let dot = 0; let aa = 0; let bb = 0; for (let i = 0; i < a.length; i += 1) { dot += a[i] * b[i]; aa += a[i] ** 2; bb += b[i] ** 2; } return aa && bb ? dot / Math.sqrt(aa * bb) : 0; };
-const plain = (t) => [...wordsOf(t)].sort().join(' ');
 
 // run: runs.get(id), ended. -> { runId, wish, kind, place, madeBy, steps, files, results } or null when it cannot be repeated from what is there
 export function recipeFrom(run, { wish, kind, place, madeBy, chatId = null }) {
@@ -95,44 +78,40 @@ export function recipeText({ wish, steps, files }) {
   return [head, ...shown].join('\n\n');
 }
 
-// embed(texts) -> vectors, or it throws: then words decide.
-export function createRecipes({ store, embed = null, now = () => new Date(), alike = ALIKE, log = () => {} }) {
+// name(wish) -> the kind of thing in a few words (the laptop brain, alike.js). When it does not answer, only the same wish finds its recipe.
+export function createRecipes({ store, name = null, now = () => new Date(), log = () => {} }) {
   const open = (r) => (r ? {
-    id: r.id, runId: r.run_id, chatId: r.chat_id, kind: r.kind, wish: r.wish, place: r.place, madeBy: r.made_by, steps: parse(r.steps, []), files: parse(r.files, []), results: parse(r.results, []),
+    id: r.id, runId: r.run_id, chatId: r.chat_id, kind: r.kind, wish: r.wish, thing: r.thing, place: r.place, madeBy: r.made_by, steps: parse(r.steps, []), files: parse(r.files, []), results: parse(r.results, []),
     status: r.status, tries: r.tries, note: r.note, used: r.used, createdAt: r.created_at, triedAt: r.tried_at, learnedAt: r.learned_at,
   } : null);
   const get = (id) => open(store.get('SELECT * FROM recipes WHERE id = ?', id));
   const at = () => now().toISOString();
   const set = (id, fields) => { const keys = Object.keys(fields); return store.run(`UPDATE recipes SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => fields[k]), id).changes > 0; };
-  const vectorOf = async (text) => { try { return (await embed?.([text]))?.[0] ?? null; } catch (err) { log(`[homework] no embedding: ${err?.message ?? err}`); return null; } };
+  const nameOf = async (wish) => { try { return (await name?.(wish)) ?? ''; } catch (err) { log(`[homework] no name for the job: ${err?.message ?? err}`); return ''; } };
 
   return {
     get,
     list: () => store.all('SELECT * FROM recipes ORDER BY created_at DESC, id').map(open),
     // -> the id. The same wish again: the new way takes the place of the old one.
     async add(recipe) {
-      const same = store.all('SELECT id, wish FROM recipes').find((r) => plain(r.wish) === plain(recipe.wish))?.id;
+      const same = store.all('SELECT id, wish FROM recipes').find((r) => sameWords(r.wish, recipe.wish))?.id;
       const id = same ?? randomUUID();
       if (same) store.run('DELETE FROM recipes WHERE id = ?', same);
       store.run('INSERT INTO recipes (id, run_id, chat_id, kind, wish, place, made_by, steps, files, results, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         id, recipe.runId, recipe.chatId ?? null, recipe.kind, recipe.wish, recipe.place, recipe.madeBy, JSON.stringify(recipe.steps), JSON.stringify(recipe.files), JSON.stringify(recipe.results), at());
       const extra = store.get('SELECT COUNT(*) AS n FROM recipes').n - KEEP;
       if (extra > 0) store.run("DELETE FROM recipes WHERE id IN (SELECT id FROM recipes WHERE id <> ? ORDER BY status = 'learned', created_at LIMIT ?)", id, extra);
-      const vector = await vectorOf(recipe.wish);
-      if (vector) set(id, { vector: JSON.stringify(vector.map((x) => Math.round(x * 1e5) / 1e5)) });
+      set(id, { thing: await nameOf(recipe.wish) });
       return id;
     },
-    // The recipe for a job like this one -> { recipe, score } or null. Only a recipe whose files worked again in the box.
+    // The recipe for a job like this one, or null. Only a recipe whose files worked again in the box.
     async match(wish) {
-      const rows = store.all("SELECT * FROM recipes WHERE status IN ('ready', 'learned', 'not_yet')");
+      const rows = store.all("SELECT * FROM recipes WHERE status IN ('ready', 'learned', 'not_yet') ORDER BY status = 'learned' DESC, created_at DESC");
       if (!rows.length) return null;
-      const mine = rows.some((r) => r.vector) ? await vectorOf(wish) : null;
-      const best = rows.map((r) => {
-        const his = mine && r.vector ? parse(r.vector) : null;
-        const score = his?.length === mine?.length && his ? cosine(his, mine) : alikeByWords(wish, r.wish);
-        return { r, score, fits: score >= (his ? alike.meaning : alike.words) };
-      }).filter((m) => m.fits).sort((a, b) => b.score - a.score || (b.r.status === 'learned') - (a.r.status === 'learned'))[0];
-      return best ? { recipe: open(best.r), score: Math.round(best.score * 100) / 100 } : null;
+      const same = rows.find((r) => sameWords(r.wish, wish));
+      if (same) return open(same);
+      const key = thingKey(await nameOf(wish));
+      return open(key ? rows.find((r) => thingKey(r.thing) === key && !otherFiles(r.wish, wish)) : null);
     },
     // its own files, run again in the box
     tested: (id, { ok, note = null }) => set(id, { status: ok ? 'ready' : 'broken', note }),

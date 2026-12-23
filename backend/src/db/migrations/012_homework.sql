@@ -12,7 +12,7 @@ CREATE TABLE recipes (
   steps      TEXT NOT NULL,
   files      TEXT NOT NULL,
   results    TEXT NOT NULL,
-  vector     TEXT,
+  thing      TEXT NOT NULL DEFAULT '',
   status     TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'broken', 'ready', 'learned', 'not_yet')),
   tries      INTEGER NOT NULL DEFAULT 0,
   note       TEXT,

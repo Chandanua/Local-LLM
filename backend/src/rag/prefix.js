@@ -3,7 +3,7 @@
 export const PREFIX = {
   embeddinggemma: {
     doc: (text, title) => `title: ${title || 'none'} | text: ${text}`,
-    query: (q, kind) => `task: ${kind === 'code' ? 'code retrieval' : kind === 'similar' ? 'sentence similarity' : 'search result'} | query: ${q}`,
+    query: (q, kind) => `task: ${kind === 'code' ? 'code retrieval' : 'search result'} | query: ${q}`,
   },
   'nomic-embed-text': {
     doc: (text) => `search_document: ${text}`,

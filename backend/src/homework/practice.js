@@ -12,7 +12,8 @@ import { parseDoRequest } from '../chat/intent.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { Yielded } from '../lib/foreground.js';
 import { filesOpen, repeatRecipe } from './box.js';
-import { alikeByWords, recipeFrom, recipeText } from './recipes.js';
+import { sameWords } from './alike.js';
+import { recipeFrom, recipeText } from './recipes.js';
 
 const GB = 2 ** 30;
 const PER_NIGHT = 4;
@@ -82,7 +83,7 @@ export function createHomework({ recipes, runs, scores, foreground, generate, pc
   async function anotherWish(recipe, signal) {
     for (let i = 0; i < 2; i += 1) {
       const wish = goodVariation(await generate(variationPrompt(recipe.wish), { signal }), recipe.wish);
-      if (wish && alikeByWords(wish, recipe.wish) < 1) return wish;
+      if (wish && !sameWords(wish, recipe.wish)) return wish;
     }
     return recipe.wish; // no good idea came: then the same job once more
   }
