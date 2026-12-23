@@ -11,7 +11,7 @@ import { sseEvents } from '../eval/sse.mjs';
 import { parseDoRequest, parseOpenApp } from '../src/chat/intent.js';
 import { jobReply, savedLine } from '../src/chat/do-job.js';
 import { honestReply } from '../src/honesty/reply.js';
-import { decide, parsePolicy } from '../src/permissions/policy.js';
+
 import { HostError } from '../src/sandbox/host.js';
 import { createKnownFolders } from '../src/sandbox/known-folders.js';
 import { LINES } from '../src/character/lines.js';
@@ -43,24 +43,6 @@ describe('parseDoRequest', () => {
     'write a description of my app', 'How do I make a QR code in Python?', 'Write a script for a YouTube video', 'make sense of this error', 'Generate three ideas for a game',
     'What is a QR code maker?', '',
   ])('%j stays a chat answer', (text) => { expect(parseDoRequest(text)).toBeNull(); });
-});
-
-describe('the policy for a job in its own folder', () => {
-  const policy = parsePolicy(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8')));
-  const d = (name, args, run = {}, pol = policy) => decide(pol, { name, args }, { workspace: os.tmpdir(), mode: 'auto', jobFolder: true, startedAt: Date.now(), ...run }, { pathArgsOf: () => [], alwaysAsk: (n) => n === 'screenshot' }).decision;
-  it('box commands, save_to and open_app need no card there; a project, another mode or a late job does', () => {
-    for (const [n, a] of [['run_shell', { command: 'python qr.py hi' }], ['save_to', { path: 'a.py', place: 'desktop' }], ['open_app', { name: 'Calculator' }]]) {
-      expect(d(n, a), n).toBe('allow');
-      expect(d(n, a, { jobFolder: false }), n).toBe('ask');
-      expect(d(n, a, { mode: 'act' }), n).toBe('ask');
-      expect(d(n, a, { startedAt: Date.now() - 31 * 60000 }), n).toBe('ask');
-    }
-  });
-  it('a deny rule still wins, and nothing else is opened, whatever the list says', () => {
-    for (const command of ['cat .env', 'curl https://x.example', 'rm -rf ~', 'pip install x']) expect(d('run_shell', { command }), command).toBe('deny');
-    const wide = { ...policy, jobFolder: { askBecomesAllowFor: ['*'] } };
-    for (const n of ['clipboard_read', 'clipboard_write', 'open_path', 'screenshot', 'memory_remember', 'browser_click']) expect(d(n, {}, {}, wide), n).toBe('ask');
-  });
 });
 
 describe('the words of an answer', () => {

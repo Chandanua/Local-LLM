@@ -9,8 +9,8 @@ import { parsePolicy } from '../../src/permissions/policy.js';
 import { BIG, FREE, LINES, OFF, SWITCHES } from '../../src/permissions/switches.js';
 import { countWords } from '../../src/permissions/question.js';
 
-const POLICY = parsePolicy({ version: 1, rules: [{ id: 'deny-x', tools: ['run_shell'], commandRegex: 'forbidden', decision: 'deny' }, { id: 'old-ask', tools: ['*'], decision: 'ask' }],
-  defaults: { unmatched: 'ask', approvalTimeoutSec: 300 }, modes: { plan: { exposeTools: ['read_file'] }, act: { exposeTools: ['*'] }, auto: { exposeTools: ['*'], maxMinutes: 30 } } });
+const POLICY = parsePolicy({ version: 2, never: [{ id: 'deny-x', tools: ['run_shell'], commandRegex: 'forbidden' }],
+  approvalTimeoutSec: 300, modes: { plan: { exposeTools: ['read_file'] }, act: { exposeTools: ['*'] }, auto: { exposeTools: ['*'] } } });
 let saved; let control;
 const job = ({ wish = 'Do it', offline = false, online = () => false, ...run } = {}) => createGate({
   run: { workspace: os.tmpdir(), mode: 'auto', jobFolder: true, ...run }, policy: () => POLICY, control, locks: createLocks({ env: {}, realOf: (p) => p }), offline: () => offline,

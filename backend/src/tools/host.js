@@ -64,7 +64,7 @@ export function createHostTools(host) {
       name: 'clipboard_read',
       description: 'Read the text on the clipboard (at most 4,000 characters are returned).',
       inputSchema: z.object({}).strict(),
-      readOnly: true, risk: 'medium', alwaysAsk: true,
+      readOnly: true, risk: 'medium',
       preview: async () => 'Read the text that is on your clipboard and show it to the assistant.',
       execute: wrap((_args, ctx) => host.clipboardRead(opts(ctx))),
     }),
@@ -72,7 +72,7 @@ export function createHostTools(host) {
       name: 'clipboard_write',
       description: `Replace the clipboard with this text (at most ${CLIPBOARD_MAX} characters).`,
       inputSchema: z.object({ text: z.string().max(CLIPBOARD_MAX) }).strict(),
-      readOnly: false, risk: 'medium', alwaysAsk: true,
+      readOnly: false, risk: 'medium',
       precheck: wrap(async ({ text }) => { if (text.includes('\0')) throw new HostError('BAD_TEXT', 'text must not contain a NUL character'); return null; }),
       // the card shows ALL of the text: what you approve is what lands on the clipboard
       preview: async ({ text }) => `Put this text on your clipboard (${text.length} characters; what is there now is replaced):\n\n${text}`,
@@ -96,7 +96,7 @@ export function createHostTools(host) {
       name: 'screenshot',
       description: `Look at the screen: takes a picture of one monitor (0 is the primary), shrinks it to at most ${SCREEN_MAX_WIDTH} pixels wide and shows it to you in the next message. Set ocr to true only when you need exact text from the screen; it is then also read out as text. The picture is not saved.`,
       inputSchema: z.object({ monitor: z.number().int().min(0).max(7).optional(), ocr: z.boolean().optional() }).strict(),
-      readOnly: true, risk: 'high', alwaysAsk: true,
+      readOnly: true, risk: 'high',
       preview: async ({ monitor, ocr }) => `Take a picture of your screen (monitor ${monitor ?? 0}${(monitor ?? 0) === 0 ? ', the primary one' : ''}), shrink it to at most ${SCREEN_MAX_WIDTH} px wide and show it to the local model on this PC.${ocr ? ' Its text is also read with OCR.' : ''}\nThe screen may show private things. The picture is not saved and does not leave this PC.`,
       execute: wrap(async ({ monitor, ocr }, ctx) => {
         const shot = await host.screenshot({ monitor, ocr }, opts(ctx));

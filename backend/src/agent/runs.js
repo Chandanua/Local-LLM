@@ -255,7 +255,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const { question, ...card } = cardOf(d.asks);
         const preview = await registry.preview(call.name, call.args, ctx).catch((err) => `preview failed: ${err.message}`);
         answer = await approvals.request({
-          runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId, timeoutSec: policy.get().defaults.approvalTimeoutSec, once: true, question, card,
+          runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card,
         }, { signal });
         if (answer.decision === 'timeout') {
           write(d, { decision: 'ask', resolution: 'timeout', resolvedBy: 'timeout', note: answer.note });

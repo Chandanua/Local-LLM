@@ -11,7 +11,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { createMcpManager, readMcpConfig, capText } from '../src/tools/mcpClient.js';
 import { createRegistry, RESULT_CAP, formatResult } from '../src/tools/registry.js';
 import { createAgentBrowser } from '../src/browser/agent-browser.js';
-import { decide, denialScope, deniedBefore, parsePolicy } from '../src/permissions/policy.js';
+import { neverRule, parsePolicy } from '../src/permissions/policy.js';
 import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { startStubOllama, toolCall } from './stubOllama.js';
@@ -98,9 +98,9 @@ describe('MCP servers', () => {
     expect((await registry.call('fs_read_text_file', { path: '../outside.txt' }, { workspace })).result.error.code).toBe('OUTSIDE_WORKSPACE');
     expect((await registry.call('fs_read_text_file', { head: 3 }, { workspace })).result.error.code).toBe('INVALID_ARGS');
     expect(fake.calls).toHaveLength(1);
-    const ask = (args) => decide(POLICY, { name: 'fs_read_text_file', args }, { workspace, mode: 'act' }, { pathArgsOf: registry.pathArgsOf });
-    expect(ask({ path: 'a.txt' }).decision).toBe('allow');
-    expect(ask({ path: '.env' })).toMatchObject({ decision: 'deny', ruleId: 'deny-secrets' });
+    const ask = (args) => neverRule(POLICY, { name: 'fs_read_text_file', args }, { workspace, mode: 'act' }, { pathArgsOf: registry.pathArgsOf });
+    expect(ask({ path: 'a.txt' }).ruleId).toBeNull();
+    expect(ask({ path: '.env' }).ruleId).toBe('deny-secrets');
     await mcp.stop();
   });
 
@@ -211,25 +211,10 @@ describe('MCP servers', () => {
   });
 });
 
-describe('browser actions are always asked', () => {
-  const run = { workspace, mode: 'auto', startedAt: Date.now() };
-  const nav = (url) => ({ name: 'browser_navigate', args: { url } });
-  const alwaysAsk = (n) => n.startsWith('browser_');
-
-  it('no auto mode, loosened policy or run-wide rule turns one into an allow', () => {
-    const loose = parsePolicy({ ...POLICY, rules: [{ id: 'all', tools: ['*'], decision: 'allow' }], modes: { ...POLICY.modes, auto: { ...POLICY.modes.auto, askBecomesAllowFor: ['*'] } } });
-    for (const policy of [POLICY, loose]) {
-      expect(decide(policy, nav('https://example.com/'), run, { pathArgsOf: () => [], alwaysAsk, runRules: [{ tool: 'browser_navigate', paths: [] }] }).decision).toBe('ask');
-    }
-  });
-
-  it('the policy denies addresses that are not public, before anyone is asked', () => {
-    for (const url of ['file:///C:/x', 'http://localhost:3001/', 'http://127.0.0.1:5173/', 'http://192.168.1.1/']) {
-      expect(decide(POLICY, nav(url), run, { pathArgsOf: () => [], alwaysAsk })).toMatchObject({ decision: 'deny', ruleId: 'deny-browser-private' });
-    }
-    expect(decide(POLICY, { name: 'browser_snapshot', args: {} }, run, { pathArgsOf: () => [], alwaysAsk }).decision).toBe('ask');
-    expect(decide(POLICY, nav('https://example.com/'), { ...run, mode: 'plan' }, { pathArgsOf: () => [], alwaysAsk }).decision).toBe('deny');
-  });
+it('the never-rules refuse addresses that are not public', () => {
+  const rule = (url, mode = 'auto') => neverRule(POLICY, { name: 'browser_navigate', args: { url } }, { workspace, mode }, { pathArgsOf: () => [] }).ruleId;
+  for (const url of ['file:///C:/x', 'http://localhost:3001/', 'http://127.0.0.1:5173/', 'http://192.168.1.1/']) expect(rule(url), url).toBe('deny-browser-private');
+  expect([rule('https://example.com/'), rule('https://example.com/', 'plan')]).toEqual([null, 'mode-plan']);
 });
 
 describe('a run with the browser (API)', () => {
@@ -296,13 +281,6 @@ describe('a run with the browser (API)', () => {
     expect(asked.map((a) => a.args.url)).toEqual(['https://evil.example.com/?a=1']);
     expect(fake.calls).toEqual([]);
     app.locals.control.apply({ id: 'web', level: 2 });
-  });
-
-  it('one Deny on a click does not cover another element', async () => {
-    const page = (name) => ({ name: 'browser_click', args: { target: name } });
-    const scope = (own) => [denialScope(page('e2'), [], own)];
-    expect(deniedBefore(scope('Page A, Subscribe'), page('e2'), [], ['Page B, Next'])).toBeUndefined();
-    expect(deniedBefore(scope('Page A, Subscribe'), page('e2'), [], ['Page A, Subscribe'])).toBeTruthy();
   });
 
   it('a local address is refused without a card', async () => {

@@ -67,7 +67,7 @@ export default function RunPanel({ info, runs, selectedRunId, onStart, onSelect,
         <p className={`text-[11px] ${mode === 'auto' ? 'text-[#fcd34d]' : 'text-[#6b7280]'}`}>
           {mode === 'plan' ? 'Plan: it can only look (list, read and search files).' : null}
           {mode === 'act' ? 'Act: it can also change files and run commands, and asks you before each one.' : null}
-          {mode === 'auto' ? `Auto: file changes go through without asking for ${info?.policy?.autoMaxMinutes ?? 30} minutes; commands still ask.` : null}
+          {mode === 'auto' ? 'Auto: it works as you set it in Control.' : null}
           {' Secrets (.env, keys) and anything outside the workspace are always blocked.'}
           {info?.agentModel ? ` Model: ${info.agentModel}.` : ''}
         </p>

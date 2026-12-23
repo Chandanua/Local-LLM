@@ -2206,7 +2206,7 @@ export function createApp(config, deps = {}) {
       workspaces: config.workspaces,
       modes: ['plan', 'act', 'auto'],
       agentModel: AGENT_MODEL,
-      policy: { version: pol.version, approvalTimeoutSec: pol.defaults.approvalTimeoutSec, autoMaxMinutes: pol.modes.auto.maxMinutes, error: policy.lastError() },
+      policy: { version: pol.version, approvalTimeoutSec: pol.approvalTimeoutSec, error: policy.lastError() },
     });
   });
 

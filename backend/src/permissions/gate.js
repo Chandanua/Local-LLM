@@ -1,7 +1,7 @@
 // MASTER I, I2: the one place that decides about a tool call. Always in this order, in plain code, for every brain: never (mode, folder, never-rules, the five
 // locks), then the two marks, then the folder's own setting and the switch (the strictest counts). One gate per job: it remembers what he said yes or no to.
 import path from 'node:path';
-import { decide } from './policy.js';
+import { neverRule } from './policy.js';
 import { ASK, LINES, OFF, UNKNOWN, isBig, linesOf } from './switches.js';
 import { askAbout, askForAll, offlineQuestion } from './question.js';
 
@@ -30,9 +30,9 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
   return {
     // facts: what the tool itself found out about this call (registry.facts). -> { decision, ruleId, reason, located, lines, asks }
     decide(call, facts) {
-      const never = decide(policy(), call, run, { pathArgsOf: registry.pathArgsOf, blockedDomains });
+      const never = neverRule(policy(), call, run, { pathArgsOf: registry.pathArgsOf, blockedDomains });
       const { located } = never;
-      if (never.decision === 'deny') return deny(never.ruleId, never.reason, located);
+      if (never.ruleId) return deny(never.ruleId, never.reason, located);
       const lock = locks.call(call, facts, located);
       if (lock) return deny(`lock-${lock.lock}`, lock.reason, located);
       if (run.practice && !run.tools.has(call.name)) return deny('practice', 'this is practice: only the work folder is open', located);

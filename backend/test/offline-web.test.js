@@ -23,7 +23,7 @@ import { startStubOllama, toolCall } from './stubOllama.js';
 
 const RAW = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
 // web_read stands for the web tools of I2, which need no question of their own at "Free"
-const POLICY = parsePolicy({ ...RAW, rules: [{ id: 'allow-web', tools: ['web_search'], decision: 'allow' }, { id: 'deny-bad', tools: ['web_bad'], decision: 'deny', reason: 'never' }, ...RAW.rules] });
+const POLICY = parsePolicy({ ...RAW, never: [{ id: 'deny-bad', tools: ['web_bad'], reason: 'never' }, ...RAW.never] });
 const QUESTION = 'You are offline by choice. Look this one up?';
 const reply = (message) => ({ message: { role: 'assistant', content: '', ...message }, prompt_eval_count: 10, eval_count: 5 });
 const web = (url) => reply({ tool_calls: [toolCall('web_search', { url })] });
@@ -41,7 +41,7 @@ const job = async (script, answer, over = {}) => {
   const cards = []; const seen = [];
   const llm = { chat: async (req) => { seen.push(req.messages.map((m) => ({ ...m }))); const next = script.shift() ?? finish; return typeof next === 'function' ? next() : next; } };
   const runs = createRunService({
-    store: db, registry, policy: { get: () => ({ ...POLICY, defaults: { ...POLICY.defaults, approvalTimeoutSec: over.timeoutSec ?? 60 } }) }, llmFor: () => llm, model: 'm', promptVersion: 'p', ...ruleDeps({ levels: over.levels }), jobsRoot: path.join(base, 'jobs'), offline: () => offline,
+    store: db, registry, policy: { get: () => ({ ...POLICY, approvalTimeoutSec: over.timeoutSec ?? 60 }) }, llmFor: () => llm, model: 'm', promptVersion: 'p', ...ruleDeps({ levels: over.levels }), jobsRoot: path.join(base, 'jobs'), offline: () => offline,
   });
   const { runId } = runs.start({ goal: 'Which version is the newest?', mode: 'act', planFirst: false });
   runs.subscribe(runId, (name, data) => {
@@ -138,7 +138,7 @@ describe('through the real chat', () => {
       CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', TTS: 'false', JOBS: 'false', MCP: 'false',
     }), {
       omniKey: 'k', knownFolders: createKnownFolders({ env: { DESKTOP_DIR: path.join(base, 'Desktop') } }),
-      mcp: (reg) => { reg.register(tool('browser_navigate', { alwaysAsk: true })); return { ensureStarted: async () => {}, runEnded: async () => {}, stop: async () => {}, status: () => ({}) }; },
+      mcp: (reg) => { reg.register(tool('browser_navigate')); return { ensureStarted: async () => {}, runEnded: async () => {}, stop: async () => {}, status: () => ({}) }; },
     });
   });
   afterAll(async () => { await app.locals.shutdown(); await stub.close(); });

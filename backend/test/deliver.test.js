@@ -395,7 +395,7 @@ describe('the save_to tool', () => {
   it('is one plain tool for a small model: a low-risk write whose path is resolved in the work folder', () => {
     const t = setup();
     const tool = t.registry.get('save_to');
-    expect(tool).toMatchObject({ readOnly: false, risk: 'low', alwaysAsk: false, pathArgs: ['path'] });
+    expect(tool).toMatchObject({ readOnly: false, risk: 'low', pathArgs: ['path'] });
     expect(tool.description).toMatch(/Desktop, Documents or Downloads/);
     expect(tool.description).toMatch(/new file/);
     expect(tool.description.length).toBeLessThan(300);

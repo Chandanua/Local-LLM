@@ -11,7 +11,7 @@ import { loadConfig } from '../src/config/index.js';
 import { createHost, defaultApps, HostError, MEDIA_KEYS, parseAppAllowlist, TEMPLATES } from '../src/sandbox/host.js';
 import { createHostTools } from '../src/tools/host.js';
 import { BUILT_IN_BLOCKED, blockedReason, parseBlockedDomains } from '../src/browser/blocked-sites.js';
-import { decide, parsePolicy } from '../src/permissions/policy.js';
+import { neverRule, parsePolicy } from '../src/permissions/policy.js';
 import { createRegistry } from '../src/tools/registry.js';
 import { attachImages, runAgent, takeImages } from '../src/agent/loop.js';
 import { isScreenQuestion } from '../src/screen/intent.js';
@@ -254,36 +254,16 @@ describe('the policy for the Windows actions (backend/policy.json)', () => {
   const policy = parsePolicy(JSON.parse(fs.readFileSync(new URL('../policy.json', import.meta.url), 'utf8')));
   const tools = createHostTools(createHost({ apps: { Notepad: process.execPath }, run: async () => ({}), platform: () => true }));
   const registry = createRegistry(tools, { exposeFor: () => ['*'] });
-  const d = (name, args = {}, mode = 'act', extra = {}) => decide(policy, { name, args }, { workspace: process.cwd(), mode, startedAt: Date.now() }, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk, ...extra });
+  const d = (name, args = {}, mode = 'act', extra = {}) => neverRule(policy, { name, args }, { workspace: process.cwd(), mode }, { pathArgsOf: registry.pathArgsOf, ...extra }).ruleId;
 
-  it('allow: list_windows, media_key, notify. ask: open_path, open_app, clipboard_read, clipboard_write, screenshot (exactly the card)', () => {
-    for (const n of ['list_windows', 'media_key', 'notify']) expect(d(n).decision, n).toBe('allow');
-    for (const n of ['open_path', 'open_app', 'clipboard_read', 'clipboard_write', 'screenshot']) expect(d(n, n === 'open_path' ? { target: 'C:\\x\\a.txt' } : {}).decision, n).toBe('ask');
-  });
-  it('plan mode does not see them at all; auto mode never turns these asks into allows', () => {
-    for (const n of ['open_path', 'open_app', 'list_windows', 'screenshot', 'clipboard_read', 'media_key', 'notify']) expect(d(n, {}, 'plan').decision, n).toBe('deny');
-    for (const n of ['open_path', 'open_app', 'clipboard_write', 'screenshot', 'clipboard_read']) expect(d(n, {}, 'auto').decision, n).toBe('ask');
-  });
-  it('screenshot and the clipboard are asked EVERY time: no "allow for this run" skips the card', () => {
-    const rules = [{ tool: 'screenshot', args: '{}' }, { tool: 'clipboard_read', args: '{}' }, { tool: 'clipboard_write', args: JSON.stringify({ text: 'a' }) }];
-    expect(d('screenshot', {}, 'act', { runRules: rules }).decision).toBe('ask');
-    expect(d('clipboard_read', {}, 'act', { runRules: rules }).decision).toBe('ask');
-    expect(d('clipboard_write', { text: 'a' }, 'act', { runRules: rules }).decision).toBe('ask');
-  });
-  it('open_app / open_path may be allowed for the run, but only for exactly the same call', () => {
-    const rules = [{ tool: 'open_app', args: JSON.stringify({ name: 'Notepad' }) }];
-    expect(d('open_app', { name: 'Notepad' }, 'act', { runRules: rules }).decision).toBe('allow');
-    expect(d('open_app', { name: 'VS Code' }, 'act', { runRules: rules }).decision).toBe('ask');
+  it('plan mode does not see them at all', () => {
+    for (const n of ['open_path', 'open_app', 'list_windows', 'screenshot', 'clipboard_read', 'media_key', 'notify']) expect(d(n, {}, 'plan'), n).toBe('mode-plan');
   });
   it('banking, payment and download addresses are denied outright, for the browser and for open_path, whatever the mode', () => {
-    for (const mode of ['act', 'auto']) {
-      expect(d('browser_navigate', { url: 'https://www.paypal.com/signin' }, mode).decision).toBe('deny');
-      expect(d('open_path', { target: 'https://netbanking.hdfcbank.com/' }, mode).ruleId).toBe('deny-blocked-sites');
-      expect(d('browser_navigate', { url: 'https://example.com/tool.exe' }, mode).decision).toBe('deny');
-    }
-    expect(d('browser_navigate', { url: 'https://login.mybank.example/' }, 'act', { blockedDomains: ['mybank.example'] }).decision).toBe('deny');
-    expect(d('browser_navigate', { url: 'https://login.mybank.example/' }, 'act').decision).toBe('ask'); // not on the built-in list: still asked
-    expect(d('browser_navigate', { url: 'https://example.com/' }).decision).toBe('ask');
+    for (const mode of ['act', 'auto']) for (const [n, a] of [['browser_navigate', { url: 'https://www.paypal.com/signin' }], ['open_path', { target: 'https://netbanking.hdfcbank.com/' }], ['browser_navigate', { url: 'https://example.com/tool.exe' }]]) expect(d(n, a, mode), JSON.stringify(a)).toBe('deny-blocked-sites');
+    const bank = { url: 'https://login.mybank.example/' };
+    expect(d('browser_navigate', bank, 'act', { blockedDomains: ['mybank.example'] })).toBe('deny-blocked-sites');
+    expect(d('browser_navigate', bank)).toBeNull(); // not on the built-in list
   });
 });
 
@@ -326,8 +306,6 @@ describe('the tools', () => {
     expect(r.result.images).toEqual([jpg]);
     expect(r.result).toMatchObject({ width: 1280, text: 'HELLO' });
     expect(await registry.preview('screenshot', {}, { workspace: process.cwd() })).toMatch(/private things/);
-    expect(registry.alwaysAsk('screenshot')).toBe(true);
-    expect(registry.alwaysAsk('media_key')).toBe(false);
   });
 });
 
@@ -452,7 +430,7 @@ describe('"what is on my screen?"', () => {
 describe('review fixes (P5.6)', () => {
   const policy = parsePolicy(JSON.parse(fs.readFileSync(new URL('../policy.json', import.meta.url), 'utf8')));
   const registry = createRegistry(createHostTools(createHost({ apps: { Notepad: process.execPath }, run: async () => ({}), platform: () => true })), { exposeFor: () => ['*'] });
-  const d = (name, args, mode = 'act') => decide(policy, { name, args }, { workspace: process.cwd(), mode, startedAt: Date.now() }, { pathArgsOf: (n) => (n === 'write_file' || n === 'apply_patch' ? ['path'] : registry.pathArgsOf(n)), alwaysAsk: registry.alwaysAsk });
+  const d = (name, args, mode = 'act') => neverRule(policy, { name, args }, { workspace: process.cwd(), mode }, { pathArgsOf: (n) => (n === 'write_file' || n === 'apply_patch' ? ['path'] : registry.pathArgsOf(n)) }).ruleId;
 
   it('a banking host with a trailing dot is the same site', () => {
     for (const u of ['https://paypal.com./', 'https://www.chase.com./login', 'https://PAYPAL.com%2e/', 'https://secure.chase.com.:443/']) expect(blockedReason(u), u).toMatch(/banking or payment/);
@@ -466,21 +444,14 @@ describe('review fixes (P5.6)', () => {
     expect(blockedReason('https://en.wikipedia.org/wiki/Amazon.com')).toBeNull();
   });
   it('both the url and the target argument are checked by deny-blocked-sites', () => {
-    expect(d('open_path', { url: 'https://example.com', target: 'https://paypal.com' }).decision).toBe('deny');
+    expect(d('open_path', { url: 'https://example.com', target: 'https://paypal.com' })).toBe('deny-blocked-sites');
   });
   it('the agent can never write or edit policy.json, in any mode', () => {
     for (const mode of ['act', 'auto']) {
-      expect(d('write_file', { path: 'policy.json', content: '{}' }, mode).decision, mode).toBe('deny');
-      expect(d('apply_patch', { path: 'backend/policy.json', patch: 'x' }, mode).decision, mode).toBe('deny');
+      expect(d('write_file', { path: 'policy.json', content: '{}' }, mode), mode).toBe('deny-policy-edit');
+      expect(d('apply_patch', { path: 'backend/policy.json', patch: 'x' }, mode), mode).toBe('deny-policy-edit');
     }
-    expect(d('run_shell', { command: 'echo {} > backend/policy.json' }).decision).toBe('deny');
-  });
-  it('auto mode cannot turn open_path or open_app into allows, even with "*" in the list', () => {
-    const base = JSON.parse(fs.readFileSync(new URL('../policy.json', import.meta.url), 'utf8'));
-    const wide = parsePolicy({ ...base, modes: { ...base.modes, auto: { exposeTools: ['*'], askBecomesAllowFor: ['*'], maxMinutes: 30 } } });
-    for (const [name, args] of [['open_path', { target: 'C:\\x\\a.txt' }], ['open_app', { name: 'Notepad' }], ['clipboard_write', { text: 'a' }], ['screenshot', {}]]) {
-      expect(decide(wide, { name, args }, { workspace: process.cwd(), mode: 'auto', startedAt: Date.now() }, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk }).decision, name).toBe('ask');
-    }
+    expect(d('run_shell', { command: 'echo {} > backend/policy.json' })).toBe('deny-policy-edit-shell');
   });
   it('a file or folder whose name starts with two dots is inside the allowed folder', () => {
     const root = tmp('p56-dots-');

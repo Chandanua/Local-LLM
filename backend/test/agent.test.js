@@ -290,7 +290,7 @@ describe('verification and the fix loop (P3.8, book 8.3.3-8.3.4)', () => {
 
 describe('agent clone runs (P3.8)', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
-  const allowTouch = parsePolicy({ ...raw, rules: [{ id: 'allow-touch', tools: ['touch'], decision: 'allow' }, ...raw.rules] });
+  const allowTouch = parsePolicy(raw);
   const reg = createRegistry([...READ_ONLY_TOOLS, touch], { exposeFor: (mode) => allowTouch.modes[mode].exposeTools });
   const fakeClone = ({ failPrepare = false } = {}) => {
     const log = [];
@@ -358,7 +358,7 @@ describe('clipboard text in an agent run (owner rule)', () => {
     const note = defineTool({ name: 'take_note', description: 'x', inputSchema: z.object({ text: z.string() }), readOnly: false, risk: 'low', execute: async () => ({ saved: true }) });
     const read = defineTool({ name: 'clipboard_read', description: 'x', inputSchema: z.object({}), readOnly: true, risk: 'low', execute: async () => ({ text: SECRET, length: SECRET.length }) });
     const raw = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
-    const open = parsePolicy({ ...raw, rules: [{ id: 'allow-test', tools: ['take_note', 'clipboard_read'], decision: 'allow' }, ...raw.rules] });
+    const open = parsePolicy(raw);
     const store = openDb(path.join(base, 'private1'));
     const llm = fakeLlm([
       calls(toolCall('clipboard_read', {})), calls(toolCall('take_note', { text: `Remember: ${SECRET}` })),
@@ -586,7 +586,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
 
   it('no answer in time is a deny with reason timeout, and the run goes on', async () => {
     pokes = 0;
-    const policy = policyOf({ defaults: { ...POLICY.defaults, approvalTimeoutSec: 0.05 } });
+    const policy = policyOf({ approvalTimeoutSec: 0.05 });
     const { store, runs } = setup('perm4', [calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('finish', finishArgs()))], policy);
     const { runId } = runs.start({ goal: 'poke', workspace, mode: 'act' });
     await runs.idle();
@@ -676,7 +676,7 @@ describe('runs API (book 4.3.5)', () => {
       workspaces: [path.resolve(workspace)],
       modes: ['plan', 'act', 'auto'],
       agentModel: 'test-model',
-      policy: { version: POLICY.version, approvalTimeoutSec: 300, autoMaxMinutes: 30, error: null },
+      policy: { version: POLICY.version, approvalTimeoutSec: 300, error: null },
     });
     expect((await as(request(bare).get('/api/workspaces'))).body.workspaces).toEqual([]);
   });

@@ -29,7 +29,8 @@ import { createMemoryTools } from '../src/tools/memory.js';
 import { createWorkspaceSearchTool } from '../src/tools/workspace-search.js';
 import { createMcpManager, readMcpConfig } from '../src/tools/mcpClient.js';
 import { createAgentBrowser } from '../src/browser/agent-browser.js';
-import { decide, parsePolicy } from '../src/permissions/policy.js';
+import { neverRule, parsePolicy } from '../src/permissions/policy.js';
+import { isBig, linesOf, UNKNOWN } from '../src/permissions/switches.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = path.resolve(HERE, '..', '..'); // this repository
@@ -221,9 +222,8 @@ async function setUp() {
   const reads = new Set([...READ_ONLY_TOOLS.map((t) => t.name), 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info']);
   const carryOut = async (call) => {
     if (toolSet !== 'read') {
-      const { decision } = decide(policy, call, { workspace: WORKSPACE, mode }, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk });
-      if (decision === 'deny') return 'DENIED_BY_POLICY';
-      if (decision === 'ask') return 'NEEDS_APPROVAL';
+      if (neverRule(policy, call, { workspace: WORKSPACE, mode }, { pathArgsOf: registry.pathArgsOf }).ruleId) return 'DENIED_BY_POLICY';
+      if (linesOf(call, { workspace: WORKSPACE }).some((l) => l === UNKNOWN || isBig(l))) return 'NEEDS_APPROVAL';
       if (!reads.has(call.name)) return 'NOT_CARRIED_OUT';
     }
     return (await registry.call(call.name, call.args, { workspace: WORKSPACE })).result?.error?.code ?? null;
