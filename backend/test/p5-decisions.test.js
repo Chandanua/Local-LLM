@@ -204,7 +204,8 @@ describe('through the backend', () => {
 
   it.each([['clipboard_read', {}, /read 26 characters/], ['screenshot', { ocr: true }, /./], ['clipboard_write', { text: SECRET }, /wrote 26 characters/]])('%s: the text is used, then gone from the whole database when the run ends', async (name, args, summary) => {
     const live = [];
-    const done = app.locals.runs.runTool({ goal: 'test', name, args, onEvent: (event, data) => { live.push([event, data]); if (event === 'approval_request') as(request(app).post(`/api/runs/${data.runId}/approve`)).send({ approvalId: data.approvalId, decision: 'allow' }).then(() => {}); } });
+    for (const id of ['scr', 'clip']) app.locals.control.apply({ id, level: 1 }); // with a card, so that its small print is checked as well
+    const done = app.locals.runs.runTool({ goal: 'Look at my screen and my clipboard', asked: true, name, args, onEvent: (event, data) => { live.push([event, data]); if (event === 'approval_request') as(request(app).post(`/api/runs/${data.runId}/approve`)).send({ approvalId: data.approvalId, decision: 'allow' }).then(() => {}); } });
     const out = await done;
     expect(out.ok).toBe(true);
     if (name !== 'clipboard_write') expect(JSON.stringify(out.result)).toContain(SECRET); // the caller (the model) did get it

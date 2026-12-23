@@ -367,7 +367,7 @@ export async function runAgent(run, deps) {
         if (gate.allowed) {
           trace.phase?.(toolPhase(call.name, call.args));
           const started = Date.now();
-          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, places: run.places, signal, sandbox: deps.sandbox, runId: run.id });
+          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, places: run.places, signal, sandbox: deps.sandbox, runId: run.id, wish: run.wish ?? run.goal });
           gate.executed?.(outcome, Date.now() - started);
           pictures.push(...takeImages(outcome.result));
           if (outcome.ok && !outcome.result?.error) {

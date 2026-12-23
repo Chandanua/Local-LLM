@@ -2,7 +2,7 @@
 // ever creates a PENDING fact (you confirm it in the Memory panel), and the policy asks you before it runs.
 import { z } from 'zod';
 import { defineTool } from './registry.js';
-import { looksSecret } from '../memory/extract.js';
+import { memoryRefuses, saysRemember } from '../memory/guard.js';
 
 export function createMemoryTools(memoryService) {
   const memorySearch = defineTool({
@@ -25,7 +25,8 @@ export function createMemoryTools(memoryService) {
     readOnly: false,
     risk: 'low',
     execute: async (args, ctx) => {
-      if (looksSecret(args.predicate, args.object)) return { saved: false, reason: 'looks like a secret; secrets are never remembered' };
+      const never = memoryRefuses(args, { asked: saysRemember(ctx?.wish) }); // I2, 2.3b: passwords and numbers never, health and money only on his word
+      if (never) return { saved: false, reason: never };
       const f = await memoryService.remember(args, { runId: ctx?.runId ?? null });
       return f.skipped ? { saved: false, reason: f.skipped } : { saved: 'pending', id: f.id, note: 'The user will confirm or reject it.' };
     },

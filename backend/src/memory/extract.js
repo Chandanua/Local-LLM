@@ -7,6 +7,7 @@
 import { withoutJoke } from '../character/index.js';
 import { promptText, fillTemplate } from '../llm/prompts/index.js';
 import { KINDS } from './store.js';
+import { memoryRefuses, saysRemember } from './guard.js';
 
 const FACT_KINDS = ['profile', 'preference', 'project', 'event'];
 export const FACTS_FORMAT = {
@@ -154,6 +155,8 @@ export function candidatesFrom(content, messages, { chatId = null } = {}) {
     if (!f || typeof f !== 'object' || !f.predicate || !f.object) { dropped.push({ fact: f, why: 'incomplete' }); continue; }
     if (looksSecret(f.predicate, f.object, f.quote)) { dropped.push({ fact: f, why: 'looks like a secret' }); continue; }
     const source = f.quote ? findQuote(f.quote, users) : null;
+    const never = memoryRefuses(f, { asked: saysRemember(source?.content) }); // I2, 2.3b
+    if (never) { dropped.push({ fact: f, why: never }); continue; }
     kept.push({
       subject: f.subject, predicate: f.predicate, object: f.object,
       kind: FACT_KINDS.includes(f.kind) ? f.kind : 'preference',
