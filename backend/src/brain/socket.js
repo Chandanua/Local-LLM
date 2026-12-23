@@ -69,7 +69,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         if (!nobodyElse && !ready(LOCAL)) { tried.push({ brain: LOCAL, code: 'RESTING' }); continue; }
         onAsk?.({ id: LOCAL, name: local.model, layer: 1 });
         try {
-          const reply = await local.chat({ messages: messages.map(bare), tools, format, temperature, seed, signal, onText: (t) => { shown = true; onText?.(t); } });
+          const reply = await local.chat({ messages: messages.map(bare), tools, format, temperature, seed, signal, kind: job.kind, onText: (t) => { shown = true; onText?.(t); } });
           return { ...reply, latencyMs: now() - started, brain: LOCAL, brainName: local.model, tried, ...(kept ? { kept } : {}), ...cost() };
         } catch (err) {
           if (signal?.aborted || nobodyElse) throw err;

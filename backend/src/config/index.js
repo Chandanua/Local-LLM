@@ -1,4 +1,5 @@
 import path from 'path';
+import { KINDS } from '../brain/kinds.js';
 import { parseBlockedDomains } from '../browser/blocked-sites.js';
 import { fileURLToPath } from 'url';
 import { DEFAULT_TTS_VOICE, isTtsVoice, TTS_MODEL_ID, TTS_VOICE_IDS } from '../voice/voices.js';
@@ -61,6 +62,16 @@ function pathList(env, name) {
     if (!path.isAbsolute(p)) throw bad(name, p, 'every entry must be an absolute path');
     return path.resolve(p);
   });
+}
+
+// a comma list of kinds of job (src/brain/kinds.js), or all
+function kindList(env, name, fallback) {
+  const v = str(env, name, fallback);
+  if (v === 'all') return KINDS;
+  const list = v.split(',').map((k) => k.trim()).filter(Boolean);
+  const odd = list.find((k) => !KINDS.includes(k));
+  if (odd) throw bad(name, odd, `every entry must be one of ${KINDS.join(', ')} (or just: all)`);
+  return Object.freeze(list);
 }
 
 function bool(env, name, fallback) {
@@ -153,6 +164,13 @@ export function loadConfig(env = process.env) {
     workspaces: pathList(env, 'WORKSPACES'),
     // P3.3: agent runs (book 8.2.4 caps). The agent model defaults to the chat model.
     agentModel: str(env, 'AGENT_MODEL', str(env, 'CHAT_MODEL', 'qwen3.5:4b')),
+    // MASTER I 1B.8: the kinds of job where the laptop brain thinks before it acts (jobs) or answers (chat). Slower; measured with eval/everyday.
+    thinkJobs: kindList(env, 'THINK_JOBS', ''),
+    thinkChat: kindList(env, 'THINK_CHAT', ''),
+    // How strongly it avoids words it has just used (presence_penalty, 0 to 2). qwen3.5 brings 1.5 along, meant for talk; its makers say 0 for exact work
+    // such as code (https://huggingface.co/Qwen/Qwen3.5-4B). null: as the model brings it. PENALTY_CHAT is for every kind of answer except plain talk.
+    penaltyJobs: fraction(env, 'PENALTY_JOBS', null, { max: 2 }),
+    penaltyChat: fraction(env, 'PENALTY_CHAT', null, { max: 2 }),
     // MASTER I 1B: OmniRoute on this PC, the one door to the big brains. Its key is read from the Windows user variable OMNIROUTE_API_KEY when needed.
     omniUrl: loopbackUrl(env, 'OMNIROUTE_URL', 'http://127.0.0.1:20128'),
     agentMaxSteps: int(env, 'AGENT_MAX_STEPS', 25, { max: 200 }),

@@ -2,8 +2,9 @@
 // tried once more after 2 s, then thrown (the loop ends the run with provider_error, book 8.2.4).
 import { mapOllamaError, mapOllamaHttpError, ollamaFailure } from '../ollama-errors.js';
 
-// think: false for the agent (book 8.2.1); the tool-call eval (P3.5) can switch it on with --think.
-export function createAgentLlm(ollama, { model, numCtx, numPredict = 2048, keepAlive, timeoutMs = 120000, retryDelayMs = 2000, think = false }) {
+// think: true, false or (kind of job) => boolean. Slower, so it is on only where the exam says that it pays (MASTER I 1B.8, config.thinkJobs). Thinking
+// is written first and counts as output, so there is room for twice as much. An answer in a fixed shape (format) never thinks.
+export function createAgentLlm(ollama, { model, numCtx, numPredict = 2048, keepAlive, timeoutMs = 120000, retryDelayMs = 2000, think = false, penalty = null }) {
   async function once(body, signal) {
     let res;
     try {
@@ -21,15 +22,16 @@ export function createAgentLlm(ollama, { model, numCtx, numPredict = 2048, keepA
 
   return {
     model,
-    // messages, optional tools, format (JSON schema), temperature and seed. Returns Ollama's reply plus latencyMs.
-    async chat({ messages, tools, format, temperature = 0.2, seed, signal }) {
+    // messages, optional tools, format (JSON schema), temperature, seed and the kind of job. Returns Ollama's reply plus latencyMs.
+    async chat({ messages, tools, format, temperature = 0.2, seed, signal, kind }) {
+      const thinks = !format && (typeof think === 'function' ? think(kind) === true : think === true);
       const body = {
         model,
         messages,
         stream: false,
-        think,
+        think: thinks,
         keep_alive: keepAlive,
-        options: { num_ctx: numCtx, num_predict: numPredict, temperature, ...(seed === undefined ? {} : { seed }) },
+        options: { num_ctx: numCtx, num_predict: thinks ? numPredict * 2 : numPredict, temperature, ...(penalty === null ? {} : { presence_penalty: penalty }), ...(seed === undefined ? {} : { seed }) },
         ...(tools?.length ? { tools } : {}),
         ...(format ? { format } : {}),
       };

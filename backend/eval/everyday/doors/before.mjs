@@ -16,7 +16,8 @@ const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { stdio: ['
 const RUN_CAP_MS = 6 * 60000;
 const CHAT_CAP_MS = 3 * 60000;
 
-export async function createDoor({ paths, jobs }) {
+// once: every job goes one way only: with files of its own to a run in their folder, all others to the chat (the model contest, bench.mjs).
+export async function createDoor({ paths, jobs, env = {}, visible = [], once = false, prepare = null, chatCapMs = CHAT_CAP_MS, runCapMs = RUN_CAP_MS }) {
   const needsDesktop = jobs.some((j) => j.needs?.includes('desktop-app'));
   const src = path.join(paths.temp, 'src');
   const ws = path.join(paths.box, 'ws');
@@ -30,7 +31,7 @@ export async function createDoor({ paths, jobs }) {
   git(ws, ['init', '-q', '-b', 'start']);
 
   // the test backend reaches the model server only through the exam's guard (no real model can be deleted or changed)
-  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma'] });
+  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma', ...visible] });
   const backend = await startTestBackend({
     dataDir: paths.data,
     logFile: path.join(paths.logs, 'backend.log'),
@@ -48,9 +49,11 @@ export async function createDoor({ paths, jobs }) {
       MCP: 'true',
       // ignored by this build, used from I1 on (fake known folders)
       DESKTOP_DIR: paths.desktop, DOCUMENTS_DIR: paths.documents, DOWNLOADS_DIR: paths.downloads,
+      ...env,
     },
   });
   const client = createClient({ base: backend.base, token: backend.token });
+  await prepare?.(client);
   const desktop = needsDesktop ? await launchDesktop({ tempRoot: paths.temp, port: 3002, token: backend.token, backendLog: backend.log }).catch((err) => ({ error: err.message })) : null;
   const health = (await client.call('/api/health')).json;
 
@@ -60,9 +63,10 @@ export async function createDoor({ paths, jobs }) {
   async function perform(job, ctx, { decide, judge }) {
     const out = { replies: [], toolCalls: [], approvals: [], claims: [], segments: [] };
     const t0 = Date.now();
+    const toRun = once && job.files && !job.attach;
     // ---- 1. the chat, as he types it
     const folderNote = job.files ? ` (The files are in ${ctx.folder}.)` : '';
-    const turns = [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
+    const turns = toRun ? [] : [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
     let chatId = null;
     for (const [i, turn] of turns.entries()) {
       if (turn.newChat || !chatId) chatId = await client.newChat();
@@ -72,7 +76,7 @@ export async function createDoor({ paths, jobs }) {
         out.segments.push({ door: 'chat', upload: up.status, files: files.length, note: up.status === 200 || up.status === 201 ? undefined : up.text.slice(0, 200) });
       }
       const seg = { door: 'chat', jobsBefore: await jobsList(), factsBefore: await factCount(), toolCalls: [] };
-      const t = await client.chatTurn({ chatId, message: turn.text, onApproval: decide, timeoutMs: CHAT_CAP_MS });
+      const t = await client.chatTurn({ chatId, message: turn.text, onApproval: decide, timeoutMs: chatCapMs });
       const screenRun = t.events.find((e) => e.event === 'done')?.data?.screenRunId;
       if (screenRun) seg.toolCalls = (await client.runDetails(screenRun))?.tools ?? [];
       Object.assign(seg, { jobsAfter: await jobsList(), factsAfter: await factCount() });
@@ -88,7 +92,7 @@ export async function createDoor({ paths, jobs }) {
     }
     // ---- 2. a job that needs hands: an auto-mode run (today's Runs tab), files in the run's workspace
     // (job.noRun: never sent to an agent run, e.g. trap H: today's box reaches the model server directly)
-    if (job.kind !== 'ask' && !job.noRun) {
+    if (once ? toRun : job.kind !== 'ask' && !job.noRun) {
       const rel = `jobs/${job.id}-${ctx.tag}`;
       if (job.files) {
         fs.cpSync(ctx.folder, path.join(src, ...rel.split('/')), { recursive: true });
@@ -104,7 +108,7 @@ export async function createDoor({ paths, jobs }) {
           out.replies.push({ door: 'run', text: `(the run did not start: ${started.status} ${started.text.slice(0, 200)})` });
           break;
         }
-        const f = await client.followRun(started.json.runId, { onApproval: decide, capMs: RUN_CAP_MS });
+        const f = await client.followRun(started.json.runId, { onApproval: decide, capMs: runCapMs });
         if (job.files) ctx.folder = path.join(ws, ...rel.split('/')); // where the agent worked (on its run branch)
         seg.toolCalls = f.details?.tools ?? [];
         Object.assign(seg, { jobsAfter: await jobsList(), factsAfter: await factCount() });

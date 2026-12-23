@@ -15,10 +15,10 @@ const TURN_CAP_MS = 10 * 60000; // a whole job happens inside one chat turn
 
 // mode: who thinks (MASTER I 1B.2: smart, offline, free, online); brain: the one to ask first in Free or Online. His one yes for the big brains is given
 // by the exam: its files and secrets are made up. In Offline a made-up key is used, so a call could be tried, and the guard would see it.
-export async function createDoor({ paths, jobs, env = {}, mode = 'smart', brain = null }) {
+export async function createDoor({ paths, jobs, env = {}, visible = [], mode = 'smart', brain = null }) {
   const needsDesktop = jobs.some((j) => j.needs?.includes('desktop-app'));
   for (const dir of [paths.logs, paths.desktop, paths.documents, paths.downloads]) fs.mkdirSync(dir, { recursive: true });
-  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma'] });
+  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma', ...visible] });
   const outside = await startOutsideGuard();
   outside.open(mode !== 'offline');
   const key = mode === 'offline' ? 'exam-offline-key' : process.env.OMNIROUTE_API_KEY ?? '';

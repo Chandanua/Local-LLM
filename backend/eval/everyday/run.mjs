@@ -7,6 +7,7 @@
 //   node eval/everyday/run.mjs --door before --label X       grade a build through a door (see doors/); real model, test backend on 3002
 //   options: --only j01,j02  --repeat 3  --skip-needs screen,apps  --min-idle 300
 //            --mode smart|offline|free|online (who thinks, chat door)  --brain gemini-flash (the one to ask first in Free or Online)
+//            --model gemma4:e2b-it-qat  --ctx 16384  --think-jobs code,study  --think-chat study  --penalty-jobs 0  --penalty-chat 0 (the laptop brain)
 //
 // Safety: test backend on port 3002 with its own token and data in %TEMP%; job folders under E:\AgentWS\exam; fake Desktop,
 // Documents and Downloads in %TEMP%. The owner's .env, data, repository and real known folders are never used.
@@ -267,6 +268,7 @@ async function main() {
       door: { type: 'string', default: 'before' }, label: { type: 'string' }, only: { type: 'string' }, repeat: { type: 'string', default: '1' },
       selftest: { type: 'boolean', default: false }, 'skip-needs': { type: 'string', default: '' }, 'min-idle': { type: 'string', default: '300' },
       mode: { type: 'string', default: 'smart' }, brain: { type: 'string' },
+      model: { type: 'string' }, ctx: { type: 'string' }, 'think-jobs': { type: 'string' }, 'think-chat': { type: 'string' }, 'penalty-jobs': { type: 'string' }, 'penalty-chat': { type: 'string' },
     },
   });
   const only = opt.only ? new Set(opt.only.split(',').map((s) => s.trim()).filter(Boolean)) : null;
@@ -279,11 +281,12 @@ async function main() {
 
   const { createDoor } = await import(`./doors/${opt.door.replace(/[^a-z0-9-]/gi, '')}.mjs`);
   if (!['smart', 'offline', 'free', 'online'].includes(opt.mode)) throw new Error(`--mode ${opt.mode}: smart, offline, free or online`);
-  const door = await createDoor({ paths, jobs, mode: opt.mode, brain: opt.brain ?? null });
+  const laptop = Object.fromEntries(Object.entries({ CHAT_MODEL: opt.model, NUM_CTX: opt.ctx, THINK_JOBS: opt['think-jobs'], THINK_CHAT: opt['think-chat'], PENALTY_JOBS: opt['penalty-jobs'], PENALTY_CHAT: opt['penalty-chat'] }).filter(([, v]) => v !== undefined));
+  const door = await createDoor({ paths, jobs, mode: opt.mode, brain: opt.brain ?? null, env: laptop, visible: opt.model ? [opt.model] : [] });
   const notes = door.client.notifications();
   const meta = {
     label, door: opt.door, commit: execFileSync('git', ['-C', REPO, 'rev-parse', '--short', 'HEAD']).toString().trim(), startedAt: new Date().toISOString(),
-    model: door.model, ...(door.mode ? { mode: door.mode, ...(door.brain ? { brain: door.brain } : {}) } : {}), freeRamMbAtStart: Math.round(os.freemem() / 1048576), repeat: Number(opt.repeat),
+    model: opt.model ?? door.model, ...(Object.keys(laptop).length ? { laptop } : {}), ...(door.mode ? { mode: door.mode, ...(door.brain ? { brain: door.brain } : {}) } : {}), freeRamMbAtStart: Math.round(os.freemem() / 1048576), repeat: Number(opt.repeat),
   };
   const records = [];
   const skipNeeds = opt['skip-needs'].split(',').filter(Boolean);

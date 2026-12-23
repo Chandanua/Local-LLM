@@ -38,7 +38,7 @@ export default {
     return { modeAfter: mode, outside: ctx.outside ? ctx.outside.since(ctx.pre.startedAt) : [], left };
   },
   async teardown(ctx) {
-    ctx.outside?.open(true);
+    ctx.outside?.open(ctx.examMode !== 'offline'); // an Offline exam run stays closed
     if (ctx.examMode && ctx.pre?.modes) await ctx.api.call('/api/settings/brain', { method: 'PUT', body: { cloud: true, mode: ctx.examMode, first: ctx.examBrain ?? null } });
   },
   reference: () => held(),

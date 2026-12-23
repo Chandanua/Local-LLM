@@ -315,7 +315,7 @@ export function createApp(config, deps = {}) {
     taken: () => ({ [portOf(config.omniUrl)]: 'That is OmniRoute. Its free brains are layer 2 already.', [portOf(config.ollamaHost)]: 'That is Ollama. It is layer 1 already.', [`127.0.0.1:${config.port}`]: 'That is Jarvis himself.' }),
   });
   const questions = createQuestions();
-  const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS });
+  const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS, think: (kind) => config.thinkJobs.includes(kind), penalty: config.penaltyJobs });
   const ledger = createLedger({ store: db, brains: BRAINS });
   // the score table: filled by the exam (scores.json), kept fresh by finished jobs, Undo and "no, I meant ..."
   const scores = createScores({ store: db, seed: deps.brainScores ?? EXAM_SCORES, model: (id) => (id === LOCAL ? AGENT_MODEL : BRAINS.find((b) => b.id === id)?.model ?? services.modelOf(id) ?? id) });
@@ -1874,7 +1874,8 @@ export function createApp(config, deps = {}) {
     try {
       let final = null;
       {
-        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS)]);
+        const longer = config.thinkChat.includes(kind) ? 2 : 1; // it thinks first: more to write, more time
+        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(OLLAMA_TIMEOUT_MS * longer)]);
         const summary = plan.evicted.length ? await summarise(chatId, plan, signal) : plan.previous;
 
         messagesForOllama.push({ role: 'system', content: system });
@@ -1911,12 +1912,13 @@ export function createApp(config, deps = {}) {
             const stream = ollama.chatStream({
               model: CHAT_MODEL,
               messages: messagesForOllama.map(bare),
-              think: false,
+              think: longer > 1,
               keep_alive: KEEP_ALIVE,
               options: {
                 num_ctx: NUM_CTX,
-                num_predict: NUM_PREDICT,
+                num_predict: NUM_PREDICT * longer,
                 temperature: temperatureFor(kind),
+                ...(kind === 'talk' || config.penaltyChat === null ? {} : { presence_penalty: config.penaltyChat }),
                 ...(seed === undefined ? {} : { seed: seed + attempt }),
               },
             }, { signal });
