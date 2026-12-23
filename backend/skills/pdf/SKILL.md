@@ -16,6 +16,7 @@ Everything goes through one script:
 
 Good to know:
 - A Word, Excel or PowerPoint file becomes a PDF with the tool to_pdf, not with this script.
+- Kannada, Hindi and other Indian scripts, Hebrew, Arabic: `make` cannot write them. Make a Word file and use to_pdf, or make a web page.
 - "It is a scan" means the pages are pictures: say that you cannot read the words there.
 - A file with a password stays closed. Do not try passwords.
 - For a long PDF read a few pages at a time.

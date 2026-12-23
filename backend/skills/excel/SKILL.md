@@ -21,4 +21,6 @@ His file:
 2. write_file `changes.json`: `[{"sheet": "Marks", "cell": "B3", "value": 71}, {"sheet": "Marks", "row": ["Kiran", 55, 61]}]`
 3. `python .skills/excel.py edit in.xlsx changes.json out.xlsx`
 
+A new row goes above a Total row and is counted in it. In its formulas use the row number that `read` shows for Total. Tell him every WARNING line. Lists (`3,7,12`) and phone numbers stay text.
+
 A question about the numbers in a big file: use pandas in a short script and print only the answer.

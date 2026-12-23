@@ -1,5 +1,5 @@
 """PDF files. make text.md out.pdf | read in.pdf [pages like 1-3,7] | merge out.pdf a.pdf b.pdf ... | pages in.pdf 1-3,7 out.pdf | rotate in.pdf 90 out.pdf | pictures out.pdf a.png b.jpg ..."""
-import re, sys
+import re, sys, unicodedata
 from html import escape
 from pypdf import PdfReader, PdfWriter
 
@@ -28,6 +28,17 @@ def save(w, out):
     print(f'{out}: {len(PdfReader(out).pages)} pages')
 
 
+def need(text, has):
+    """Stops when a letter would come out as an empty box, or backwards: reportlab does not shape or turn letters."""
+    bad = [c for c in text if (ord(c) not in has or unicodedata.bidirectional(c) in ('R', 'AL'))
+           and unicodedata.category(c) not in ('Cc', 'Cf') and not '\ufe00' <= c <= '\ufe0f']
+    if bad:
+        what = {unicodedata.name(c, '?').split()[0].title() if unicodedata.category(c)[0] in 'LMN' else f'the sign U+{ord(c):04X}' for c in bad}
+        what = ', '.join(sorted('Hindi (Devanagari)' if w == 'Devanagari' else w for w in what))
+        sys.exit(f'pdf.py: this script cannot write {what}. No PDF was made. Make a Word file (word.py make, then the tool to_pdf) '
+                 'or a web page instead: Windows has these letters. A single sign can also be left out.')
+
+
 def make(src, out):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -41,12 +52,14 @@ def make(src, out):
     pdfmetrics.registerFont(TTFont('D', folder + '.ttf'))
     pdfmetrics.registerFont(TTFont('DB', folder + '-Bold.ttf'))
     pdfmetrics.registerFontFamily('D', normal='D', bold='DB', italic='D', boldItalic='DB')
+    has = set.intersection(*(set(pdfmetrics.getFont(f).face.charToGlyph) for f in ('D', 'DB')))
     st = getSampleStyleSheet()
     for name in st.byName:
         st[name].fontName = 'DB' if name.startswith(('Heading', 'Title')) else 'D'
     st['Normal'].fontSize, st['Normal'].leading, st['Normal'].spaceAfter = 10.5, 15, 6
 
     def rich(t):
+        need(t, has)
         t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', escape(t, quote=False))
         return re.sub(r'(?<!\*)\*([^*\s][^*]*)\*', r'<i>\1</i>', t)
 
@@ -77,6 +90,7 @@ def make(src, out):
             t.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.5, colors.grey), ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#DCE6F1')), ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
             flow += [t, Spacer(1, 10)]
         elif item:
+            need(item.group(1), has)
             flow.append(Paragraph(rich(item.group(2)), st['Normal'], bulletText='•' if item.group(1) in '-*' else item.group(1)))
         else:
             flow.append(Paragraph(rich(s), st['Normal']))
@@ -123,7 +137,10 @@ def rotate(src, by, out):
 
 def pictures(out, *files):
     from PIL import Image, ImageOps
-    all_ = [ImageOps.exif_transpose(Image.open(f)).convert('RGB') for f in files]
+    def on_white(f):  # see-through parts would turn black
+        im = ImageOps.exif_transpose(Image.open(f)).convert('RGBA')
+        return Image.alpha_composite(Image.new('RGBA', im.size, 'white'), im).convert('RGB')
+    all_ = [on_white(f) for f in files]
     all_[0].save(out, save_all=True, append_images=all_[1:], resolution=150)
     print(f'{out}: {len(all_)} pages')
 

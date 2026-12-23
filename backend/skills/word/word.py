@@ -74,6 +74,15 @@ def make(src, out):
 
 
 def every(doc):
+    """Every paragraph once: a merged cell comes once per column, a shared header once per section."""
+    seen = set()
+    for p in places(doc):
+        if p._p not in seen:
+            seen.add(p._p)
+            yield p
+
+
+def places(doc):
     yield from doc.paragraphs
     for t in doc.tables:
         for r in t.rows:
@@ -97,17 +106,19 @@ def edit(src, changes, out):
     for ch in json.load(open(changes, encoding='utf-8-sig')):
         find, put, n = ch['find'], ch['put'], 0
         for p in every(doc):
-            at = p.text.find(find) if find else -1
+            # the place is searched in the very runs that get changed, the runs inside links too
+            runs = [r for x in p.iter_inner_content() for r in (x.runs if hasattr(x, 'runs') else [x])]
+            at = ''.join(r.text for r in runs).find(find) if find else -1
             while at >= 0:
                 n += 1
                 end, pos = at + len(find), 0
-                for r in p.runs:
+                for r in runs:
                     a, b, t = pos, pos + len(r.text), r.text
                     pos = b
-                    if b <= at or a >= end:
+                    if not t or b <= at or a >= end:  # an empty run can hold a picture: leave it
                         continue
                     r.text = t[:max(0, at - a)] + (put if a <= at else '') + t[max(0, end - a):] if b > end or a <= at else ''
-                at = p.text.find(find, at + len(put))
+                at = ''.join(r.text for r in runs).find(find, at + len(put))
         if not n:
             missing.append(find)
         print(f'{n} x "{find[:60]}"')

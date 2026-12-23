@@ -3,10 +3,10 @@ title: Long summary
 about: Reads long files part by part and leaves nothing out
 when: summarise, summarize, summary, key points, main points, tldr, sum up, short version of
 maybe: long, chapter, lecture
-files: .pdf, .docx, .txt, .srt
+files: .pdf, .docx, .pptx, .txt, .srt
 scripts: parts.py
 ---
-1. `python .skills/parts.py "file.pdf"` cuts it into part_01.txt, part_02.txt ... (also .docx, .txt, .md, .html, .srt).
+1. `python .skills/parts.py "file.pdf"` cuts it into part_01.txt, part_02.txt ... (also .docx, .pptx, .txt, .md, .html, .srt). A second file goes on with the next numbers: read the parts the script names.
 2. Read the parts one after the other with read_file. After each one write down three to six points in your own words, with the page: append them to `notes.md`.
 3. Only then write the summary from `notes.md`. Do not stop after the first part.
 

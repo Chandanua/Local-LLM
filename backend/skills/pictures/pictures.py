@@ -1,5 +1,5 @@
 """Pictures and QR codes. info a.jpg ... | resize in out WIDTH[xHEIGHT] | shrink in out.jpg KILOBYTES | convert in out.png | crop in out LEFT,TOP,WIDTH,HEIGHT | square in out | rotate in out 90 | gray in out | side out a.png b.png ... | text in out "words" | qr "text or link" out.png"""
-import os, sys
+import os, sys, unicodedata
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
@@ -7,14 +7,28 @@ def load(p):
     return ImageOps.exif_transpose(Image.open(p))
 
 
+def on_white(im):
+    """RGB, with white where the picture is see-through (it would turn black)."""
+    if im.has_transparency_data:
+        im = Image.alpha_composite(Image.new('RGBA', im.size, 'white'), im.convert('RGBA'))
+    return im.convert('RGB')
+
+
+def need(words, font):
+    """Stops when the font has no letter for something: it would be drawn as an empty box."""
+    from fontTools.ttLib import TTFont
+    has = TTFont(font).getBestCmap()
+    bad = [c for c in words if ord(c) not in has and unicodedata.category(c) not in ('Cc', 'Cf') and not '\ufe00' <= c <= '\ufe0f']
+    if bad:
+        what = {unicodedata.name(c, '?').split()[0].title() if unicodedata.category(c)[0] in 'LMN' else f'the sign U+{ord(c):04X}' for c in bad}
+        what = ', '.join(sorted('Hindi (Devanagari)' if w == 'Devanagari' else w for w in what))
+        sys.exit(f'pictures.py: the font here has no letters for {what}. No picture was made. Make a web page or a Word file with the '
+                 'words instead (Windows has these letters), or write them in English letters.')
+
+
 def save(im, out, **kw):
     if out.lower().endswith(('.jpg', '.jpeg')):
-        if im.mode in ('RGBA', 'LA', 'P'):
-            im = im.convert('RGBA')
-            white = Image.new('RGBA', im.size, 'white')
-            white.alpha_composite(im)
-            im = white
-        im = im.convert('RGB')
+        im = on_white(im)
         kw = {'quality': 90, **kw}
     im.save(out, **kw)
     print(f'{out}: {im.width} x {im.height}, {os.path.getsize(out) // 1024 or 1} KB')
@@ -23,7 +37,8 @@ def save(im, out, **kw):
 def info(*files):
     for f in files:
         im = Image.open(f)
-        print(f'{f}: {im.format}, {im.width} x {im.height}, {os.path.getsize(f) // 1024 or 1} KB')
+        kind, im = im.format, ImageOps.exif_transpose(im)  # as the other jobs see it
+        print(f'{f}: {kind}, {im.width} x {im.height}, {os.path.getsize(f) // 1024 or 1} KB')
 
 
 def resize(src, out, size):
@@ -37,7 +52,7 @@ def resize(src, out, size):
 
 
 def shrink(src, out, kb):
-    im, most = load(src).convert('RGB'), int(kb) * 1024
+    im, most = on_white(load(src)), int(kb) * 1024
     if not out.lower().endswith(('.jpg', '.jpeg')):
         sys.exit('The small one is a .jpg.')
     while True:
@@ -67,7 +82,7 @@ def square(src, out):
 
 def side(out, *files):
     h = min(load(f).height for f in files)
-    ims = [ImageOps.contain(load(f).convert('RGB'), (100000, h)) for f in files]
+    ims = [ImageOps.contain(on_white(load(f)), (100000, h)) for f in files]
     wide = Image.new('RGB', (sum(i.width for i in ims) + 10 * (len(ims) - 1), h), 'white')
     x = 0
     for i in ims:
@@ -77,9 +92,10 @@ def side(out, *files):
 
 
 def text(src, out, words):
-    im = load(src).convert('RGB')
-    size = max(14, im.width // 18)
     path = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+    need(words, path)
+    im = on_white(load(src))
+    size = max(14, im.width // 18)
     d = ImageDraw.Draw(im)
     f = ImageFont.truetype(path, size)
     while size > 10 and d.textlength(words, font=f) > im.width * 0.92:
@@ -98,7 +114,7 @@ def qr(words, out):
 
 
 JOBS = {'info': (info, 1, 99), 'resize': (resize, 3, 3), 'shrink': (shrink, 3, 3), 'convert': (lambda a, b: save(load(a), b), 2, 2), 'crop': (crop, 3, 3), 'square': (square, 2, 2),
-        'rotate': (lambda a, b, n: save(load(a).rotate(-int(n), expand=True), b), 3, 3), 'gray': (lambda a, b: save(load(a).convert('L'), b), 2, 2), 'side': (side, 3, 99), 'text': (text, 3, 3), 'qr': (qr, 2, 2)}
+        'rotate': (lambda a, b, n: save(load(a).rotate(-int(n), expand=True), b), 3, 3), 'gray': (lambda a, b: save(on_white(load(a)).convert('L'), b), 2, 2), 'side': (side, 3, 99), 'text': (text, 3, 3), 'qr': (qr, 2, 2)}
 if __name__ == '__main__':
     a = sys.argv[2:]
     if len(sys.argv) < 3 or sys.argv[1] not in JOBS or not JOBS[sys.argv[1]][1] <= len(a) <= JOBS[sys.argv[1]][2]:

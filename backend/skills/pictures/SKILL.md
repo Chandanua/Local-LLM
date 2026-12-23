@@ -18,6 +18,7 @@ One script does it:
 - `... qr "https://example.com" out.png`
 
 Good to know:
+- `text` cannot write Kannada, Hindi or other Indian scripts: make a web page or a Word file instead.
 - A photo for a form in India is 35 mm wide and 45 mm high: `resize a.jpg out.jpg 413x531`.
 - Many pictures: a loop in the shell over `*.jpg`, the results in a new folder.
 - He wants a QR code: make the picture. He wants a program that makes QR codes: write the program (package qrcode).

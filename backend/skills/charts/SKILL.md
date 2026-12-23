@@ -13,4 +13,5 @@ scripts: chart.py
 - The title says what one sees, not only what it is.
 - Never invent numbers. If he gave none and none can be looked up, say what you need. Example numbers are called "example" in the title.
 - The script says how many rows had no number: tell him.
+- Titles and labels cannot be in Kannada, Hindi or other Indian scripts: use a chart inside Excel or PowerPoint.
 - He wants the chart inside Excel or PowerPoint: those can hold a real chart, use their way instead of a picture.

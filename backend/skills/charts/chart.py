@@ -1,10 +1,26 @@
 """A chart as a picture. chart.py data.csv out.png --type bar|line|pie|scatter|barh --x COLUMN --y COLUMN[,COLUMN] [--title "..."] [--sum] [--top 10]
 data: .csv, .xlsx or .json (list of rows). --sum adds up the rows with the same x."""
-import argparse, sys
+import argparse, sys, unicodedata
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.font_manager import FontProperties, findfont
+from matplotlib.ft2font import FT2Font
+
+# 1,200 or 1,23,456 (Indian). Other commas are a list or a decimal comma: that is not read as a number.
+GROUPED = r'-?([1-9][0-9]{0,2}(,[0-9]{3})+|[1-9][0-9]?(,[0-9]{2})*,[0-9]{3})(\.[0-9]+)?'
+
+
+def need(text):
+    """Stops when the font has no letter for something: it would be drawn as an empty box."""
+    has = set.intersection(*(set(FT2Font(findfont(FontProperties(weight=w))).get_charmap()) for w in ('normal', 'bold')))
+    bad = [c for c in text if ord(c) not in has and unicodedata.category(c) not in ('Cc', 'Cf') and not '\ufe00' <= c <= '\ufe0f']
+    if bad:
+        what = {unicodedata.name(c, '?').split()[0].title() if unicodedata.category(c)[0] in 'LMN' else f'the sign U+{ord(c):04X}' for c in bad}
+        what = ', '.join(sorted('Hindi (Devanagari)' if w == 'Devanagari' else w for w in what))
+        sys.exit(f'chart.py: the font here has no letters for {what}. No chart was made. Put the chart inside an Excel or PowerPoint file '
+                 'instead (Windows has these letters), or write the words in English.')
 
 p = argparse.ArgumentParser(usage=__doc__)
 p.add_argument('data')
@@ -22,8 +38,12 @@ ys = [y.strip() for y in a.y.split(',')]
 for c in [a.x, *ys]:
     if c not in d.columns:
         sys.exit(f'There is no column "{c}". The columns are: {", ".join(d.columns)}')
+odd = []
 for y in ys:
-    d[y] = pd.to_numeric(d[y].astype(str).str.replace(r'[,%₹$€\s]', '', regex=True), errors='coerce')
+    text = d[y].astype(str).str.replace(r'[%₹$€\s]', '', regex=True)
+    text = text.where(~text.str.fullmatch(GROUPED), text.str.replace(',', ''))
+    odd += [str(v) for v, t in zip(d[y], text) if ',' in str(t)]
+    d[y] = pd.to_numeric(text, errors='coerce')
     if d[y].isna().all():
         sys.exit(f'The column "{y}" holds no numbers.')
 before = len(d)
@@ -37,6 +57,7 @@ plt.rcParams.update({'font.size': 12, 'axes.spines.top': False, 'axes.spines.rig
 fig, ax = plt.subplots(figsize=(10, 5.6), layout='constrained')
 colors = ['#1F6FB2', '#E07B39', '#3A9D6E', '#8A5FBF', '#C2445A', '#7A7A7A']
 x = d[a.x].astype(str)
+need(''.join([a.title, a.x, *ys, *x]))
 if a.type == 'pie':
     if (d[ys[0]] < 0).any():
         sys.exit('A pie cannot show numbers below zero. Use bar.')
@@ -72,4 +93,5 @@ if a.type != 'pie':
         ax.legend(frameon=False)
 ax.set_title(a.title or f'{", ".join(ys)} by {a.x}', fontsize=15, fontweight='bold')
 fig.savefig(a.out, dpi=150)
-print(f'{a.out}: {len(d)} points' + (f', {lost} rows without a number were left out' if lost else ''))
+print(f'{a.out}: {len(d)} points' + (f', {lost} rows without a number were left out' if lost else '')
+      + (f'. Not read as numbers: {"; ".join(odd[:5])}' if odd else ''))

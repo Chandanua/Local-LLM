@@ -12,6 +12,26 @@ from pptx.util import Inches, Pt
 KIND = {'bar': XL_CHART_TYPE.COLUMN_CLUSTERED, 'line': XL_CHART_TYPE.LINE_MARKERS, 'pie': XL_CHART_TYPE.PIE}
 
 
+# 1200, 1,200 or 1,23,456 (Indian), with a decimal point. "12,5" and "3,7,12" are not numbers.
+NUMBER = r'[+-]?([1-9][0-9]{0,2}(,[0-9]{3})+|[1-9][0-9]?(,[0-9]{2})*,[0-9]{3}|[0-9]+)(\.[0-9]+)?|[+-]?\.[0-9]+'
+
+
+def chart_pairs(rest):
+    """"Jan=5, Feb=1,200": a comma parts two pieces only when a "name=" follows it."""
+    pairs = []
+    for piece in re.split(r',(?=[^,=]*=)', rest.strip().rstrip(' ,;')):
+        name, eq, number = piece.rpartition('=')
+        number = number.strip().rstrip('%').strip()
+        if not piece.strip():
+            continue
+        if not eq or not re.fullmatch(NUMBER, number):
+            sys.exit(f'This chart piece is not "name=number": "{piece.strip()}". Write 1200 or 1,200, and 12.5 with a point.')
+        pairs.append((name.strip(), float(number.replace(',', ''))))
+    if not pairs:
+        sys.exit('A chart line has no numbers. Write it like this: chart: bar; Jan=5, Feb=8')
+    return pairs
+
+
 def parse(text):
     title, sub, slides = '', '', []
     for line in text.replace('\r\n', '\n').split('\n'):
@@ -28,8 +48,7 @@ def parse(text):
             slides[-1]['notes'].append(s[6:].strip())
         elif s.lower().startswith('chart:'):
             kind, _, rest = s[6:].partition(';')
-            pairs = [p.rsplit('=', 1) for p in rest.split(',') if '=' in p]
-            slides[-1]['chart'] = (kind.strip().lower(), [(a.strip(), float(b.strip().rstrip('%'))) for a, b in pairs])
+            slides[-1]['chart'] = (kind.strip().lower(), chart_pairs(rest))
         elif re.match(r'!\[[^\]]*\]\(([^)]+)\)', s):
             slides[-1]['pics'].append(re.match(r'!\[[^\]]*\]\(([^)]+)\)', s).group(1))
         else:
