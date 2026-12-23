@@ -254,7 +254,7 @@ describe('the agent clone: prepare, hand-off, deliver (P3.8 items 4-5)', () => {
       if (cmd.startsWith('cat ')) return { exitCode: 1 };
       return {};
     });
-    const { git, calls } = fakeGit({ 'rev-parse --verify': { stdout: 'base1\n' }, 'base1:backend/package.json': { stdout: '{"a":1}\n' }, 'base1:backend/package-lock.json': { stdout: '{}' }, 'base1:backend/.npmrc': { code: 128 } });
+    const { git, calls } = fakeGit({ 'rev-parse --verify': { stdout: 'base1\n' }, 'base1:backend/package.json': { stdout: '{"a":1}\n' }, 'base1:backend/package-lock.json': { stdout: '{}' }, 'base1:backend/npm-shrinkwrap.json': { code: 128 }, 'base1:backend/.npmrc': { code: 128 } });
     const here = { 'package.json': '{"a":1}\r\n', 'package-lock.json': '{}' };
     const fsImpl = { readFileSync: (p) => { const t = here[p.split(/[\\/]/).pop()]; if (t === undefined) throw new Error('no file'); return t; } };
     const clone = createClone({ sandbox: sb, sourceRepo: REPO, baseBranch: 'main', git, fsImpl });
@@ -268,10 +268,12 @@ describe('the agent clone: prepare, hand-off, deliver (P3.8 items 4-5)', () => {
     for (const c of ['git log -3', 'node --check a.js', 'ls node_modules', 'cat package.json']) expect((await clone.packagesFor(c)).installed, c).toEqual([]);
     here['.npmrc'] = 'registry=http://evil.example'; expect((await clone.packagesFor('npm test')).note).toMatch(/\.npmrc differs/); delete here['.npmrc'];
     here['package-lock.json'] = '{"x":1}'; expect((await clone.packagesFor('npm test')).note).toMatch(/package-lock\.json differs/); here['package-lock.json'] = '{}'; expect(nets()).toEqual([]);
+    // npm takes this one before package-lock.json (review of I3, net-2)
+    here['npm-shrinkwrap.json'] = '{"lockfileVersion":3,"packages":{}}'; expect((await clone.packagesFor('npm test')).note).toMatch(/npm-shrinkwrap\.json differs/); delete here['npm-shrinkwrap.json']; expect(nets()).toEqual([]);
     expect((await clone.packagesFor('npm test --silent')).installed).toEqual(['backend']); expect((await clone.packagesFor('npx vitest run')).installed).toEqual([]);
     expect(sb.log.find((l) => l.command.startsWith('npm ci'))).toMatchObject({ cwd: `${ROOT}/backend`, timeoutSec: 900 });
     // I1: npm ci needs the registry, so it is the only clone command with network.
-    expect(sb.log.filter((l) => l.network === true).map((l) => l.command)).toEqual(['npm ci --ignore-scripts --no-audit --no-fund --loglevel=error']);
+    expect(sb.log.filter((l) => l.network === true).map((l) => l.command)).toEqual(['npm ci --prefix "$PWD" --ignore-scripts --no-audit --no-fund --loglevel=error']);
   });
 
   it('later runs: leftovers are stashed (kept), an unchanged base is not bundled, unchanged lockfiles skip npm ci', async () => {

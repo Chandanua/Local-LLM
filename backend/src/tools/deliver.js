@@ -22,7 +22,6 @@ export const MAX_COPY_NUMBER = 99;
 export const SHELL_FILE_TYPES = Object.freeze(['.lnk', '.url', '.website', '.scf', '.library-ms', '.searchconnector-ms', '.settingcontent-ms', '.theme', '.themepack', '.deskthemepack', 'desktop.ini', 'autorun.inf']);
 
 const LABELS = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
-const LIMIT = BigInt(MAX_SAVE_BYTES);
 const FORBIDDEN = /[<>:"/\\|?*]/g;
 // Control characters, and the invisible direction marks that make "txt.exe" look like "exe.txt".
 const INVISIBLE = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
@@ -73,13 +72,13 @@ function pickName(wanted, srcPath) {
   return name;
 }
 
-const checkSize = (size, label) => {
-  if (size > LIMIT) throw new ToolError('TOO_BIG', `${label} is ${megabytes(size)} MB; at most ${MAX_SAVE_BYTES / 1048576} MB can be saved`);
+const checkSize = (size, label, max = MAX_SAVE_BYTES) => {
+  if (size > BigInt(max)) throw new ToolError('TOO_BIG', `${label} is ${megabytes(size)} MB; at most ${max / 1048576} MB can be saved`);
   if (size === 0n) throw new ToolError('EMPTY', `${label} is empty (0 bytes); write its content first`);
 };
 
 // lstat of the source: a plain file (not a link, junction or folder) of 1 byte to 200 MB. -> its BigIntStats.
-async function inspectSource(srcPath, label) {
+async function inspectSource(srcPath, label, max) {
   let st;
   try {
     st = await fsp.lstat(srcPath, { bigint: true });
@@ -90,7 +89,7 @@ async function inspectSource(srcPath, label) {
   if (st.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${label} is a link, not a file; only plain files are saved`);
   if (st.isDirectory()) throw new ToolError('NOT_A_FILE', `${label} is a folder; save its files one by one, or zip it first`);
   if (!st.isFile()) throw new ToolError('NOT_A_FILE', `${label} is not a plain file`);
-  checkSize(st.size, label);
+  checkSize(st.size, label, max);
   return st;
 }
 
@@ -147,14 +146,14 @@ async function createNew(dir, name) {
   throw allTaken(name);
 }
 
-async function copyInto(src, out, label) {
+async function copyInto(src, out, label, max) {
   const buf = Buffer.allocUnsafe(1024 * 1024);
   let total = 0;
   for (;;) {
     const { bytesRead } = await src.read(buf, 0, buf.length, total);
     if (bytesRead === 0) return total;
     total += bytesRead;
-    if (total > MAX_SAVE_BYTES) throw new ToolError('TOO_BIG', `${label} grew over ${MAX_SAVE_BYTES / 1048576} MB while it was being saved`);
+    if (total > max) throw new ToolError('TOO_BIG', `${label} grew over ${max / 1048576} MB while it was being saved`);
     let done = 0;
     while (done < bytesRead) done += (await out.write(buf, done, bytesRead - done)).bytesWritten;
   }
@@ -162,10 +161,10 @@ async function copyInto(src, out, label) {
 
 // Copies srcPath into destDir as a NEW file and never replaces anything. -> { path, name, bytes }, with the real final
 // name. Throws ToolError: NOT_FOUND, NOT_A_FILE, TOO_BIG, EMPTY, NO_FOLDER, BLOCKED_TYPE, NAME_TAKEN or NOT_SAVED.
-// destDir is trusted to be a known folder: the save_to tool only ever passes one.
-export async function saveNewFile(srcPath, destDir, wantedName) {
+// destDir is trusted to be a known folder: the save_to tool only ever passes one. maxBytes: more only for a job's own work folder (download).
+export async function saveNewFile(srcPath, destDir, wantedName, { maxBytes = MAX_SAVE_BYTES } = {}) {
   const label = path.basename(String(srcPath));
-  const checked = await inspectSource(srcPath, label);
+  const checked = await inspectSource(srcPath, label, maxBytes);
   const dir = await checkFolder(destDir);
   const name = pickName(wantedName, srcPath);
   const src = await fsp.open(srcPath, 'r');
@@ -175,11 +174,11 @@ export async function saveNewFile(srcPath, destDir, wantedName) {
     if (!opened.isFile() || opened.ino !== checked.ino || opened.dev !== checked.dev) {
       throw new ToolError('NOT_A_FILE', `${label} changed while it was being saved; try again`);
     }
-    checkSize(opened.size, label);
+    checkSize(opened.size, label, maxBytes);
     const out = await createNew(dir, name);
     let bytes;
     try {
-      bytes = await copyInto(src, out.handle, label);
+      bytes = await copyInto(src, out.handle, label, maxBytes);
       await out.handle.close();
     } catch (err) {
       await out.handle.close().catch(() => {});

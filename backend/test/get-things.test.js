@@ -70,7 +70,7 @@ describe('packages', () => {
   it('names and versions', () => { expect(readName('python', 'pandas==2.2.3')).toEqual({ name: 'pandas', version: '2.2.3' }); expect(readName('node', '@types/node@22.1.0')).toEqual({ name: '@types/node', version: '22.1.0' }); expect(oneOff('react', 'raect')).toBe(true); expect(oneOff('react', 'react')).toBe(false); expect(oneOff('vue', 'vite')).toBe(false); });
   it('the command: the checked uv, wheels only, the official registry, nothing from the work folder', () => {
     const py = installCommand('python', [{ name: 'seaborn' }], '/home/agent/ws/jobs/x', { now }); for (const part of [UV_SUM, '--only-binary :all:', '--no-config', 'https://pypi.org/simple', '--exclude-newer 2026-12-20T00:00:00Z', "--target '/home/agent/ws/jobs/x/.packages'", "-- 'seaborn'"]) expect(py).toContain(part);
-    const js = installCommand('node', [{ name: 'dayjs', version: '1.11.0' }], '/r', { now }); for (const part of ['/usr/bin/npm install --ignore-scripts', 'https://registry.npmjs.org/', "'dayjs@1.11.0'", 'cd "$T"']) expect(js).toContain(part);
+    const js = installCommand('node', [{ name: 'dayjs', version: '1.11.0' }], '/r', { now }); for (const part of ['/usr/bin/npm install --prefix "$T" --ignore-scripts', 'https://registry.npmjs.org/', "'dayjs@1.11.0'", 'cd "$T"']) expect(js).toContain(part);
   });
   it('the tool: only in its own folder, with network for this one command, never for an unknown name', async () => {
     const log = []; const sb = { addsPackages: true, root: '/r', home: '/h', exec: async (c, o) => { log.push(o); return { status: 'ok', stdout: '', stderr: '' }; } };

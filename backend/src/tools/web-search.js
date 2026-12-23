@@ -2,6 +2,7 @@
 // does; which words may go is decided by the marks (permissions/marks.js: after something private only his own words).
 import { z } from 'zod';
 import { hideSecrets, mayHoldSecret } from '../brain/outgoing.js';
+import { isErrorName, plainError } from '../lookup/error-words.js';
 import { looksLikeError, parseFact } from '../lookup/question.js';
 import { createSources } from '../lookup/sources.js';
 import { zonedParts } from '../briefing/when.js';
@@ -17,7 +18,7 @@ export function createLookup({ sources = null, home = () => null, now = () => Da
   const search = async (query, { signal } = {}) => {
     const f = fact(query);
     if (f?.kind === 'weather') { const place = f.place ?? home(); if (!place) throw Object.assign(new Error(NO_PLACE), { code: 'NO_PLACE' }); return from.weather(place, { day: f.day, rain: f.rain, signal }); }
-    if (f?.kind === 'version') return from.version(f.name, { kind: f.registry, signal });
+    if (f?.kind === 'version') return from.version(f.name, { kind: f.registry, lts: f.lts === true, signal });
     if (f?.kind === 'rate') return from.rate(f.from, f.to, { amount: f.amount, signal });
     if (f?.kind === 'news') return from.news(f.topic, { signal });
     let trouble = null;
@@ -56,12 +57,13 @@ export const createWebSearchTool = (lookup) => defineTool({
   },
 });
 
-// The text of an error, fit to leave the laptop: no paths, no names of files, no long numbers, nothing in quotes that could be his. -> '' when nothing useful is left
+// The text of an error, fit to leave the laptop: no paths, no names of files, no long numbers, and only words that error texts are made of (lookup/error-words.js).
+// -> '' when nothing useful is left
 export function errorQuery(line) {
-  const t = String(line ?? '').replace(/(?:[A-Za-z]:)?(?:[\\/][^\s'":,)]+){1,}/g, ' ').replace(/(['"`])(?:(?!\1).)*[.\\/@\s\d](?:(?!\1).)*\1/g, ' ').replace(/\b[\w.+-]+@[\w.-]+/g, ' ').replace(/\b[\w-]+\.(?:py|js|mjs|csv|txt|xlsx?|docx?|pdf|json|md|html?|png|jpe?g)\b/gi, ' ')
-    .replace(/\b(?:0x)?[0-9a-f]{8,}\b/gi, ' ').replace(/\b\d{4,}\b/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 14).join(' ');
-  const { text } = hideSecrets(t);
-  return looksLikeError(text) && !mayHoldSecret(text) && !text.includes('[hidden') && text.split(' ').length >= 3 ? text.slice(0, 160) : '';
+  const t = String(line ?? '').replace(/(?:[A-Za-z]:)?(?:[\\/][^\s'":,)]+){1,}/g, ' ').replace(/\b[\w.+-]+@[\w.-]+/g, ' ').replace(/\b[\w-]+\.(?:py|js|mjs|csv|txt|xlsx?|docx?|pdf|json|md|html?|png|jpe?g)\b/gi, ' ')
+    .replace(/\b(?:0x)?[0-9a-f]{8,}\b/gi, ' ').replace(/\b\d{4,}\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const { text } = hideSecrets(plainError(t).split(' ').slice(0, 14).join(' '));
+  return (looksLikeError(text) || isErrorName(text.split(' ')[0])) && !mayHoldSecret(text) && !text.includes('[hidden') && text.split(' ').length >= 3 ? text.slice(0, 160) : '';
 }
 
 // The answer code gives by itself: the text, then where it comes from.

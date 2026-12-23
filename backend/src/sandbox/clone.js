@@ -84,7 +84,7 @@ export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gi
     },
 
     // Before a command that needs them: the missing packages. This is the one command with network, and by now the model may have changed files, so it runs only
-    // while package.json, the lockfile and .npmrc are byte for byte those of your repository. -> { installed: [dirs], note }
+    // while package.json, the lockfiles (npm takes npm-shrinkwrap.json first) and .npmrc are byte for byte those of your repository. -> { installed: [dirs], note }
     async packagesFor(command, { onStart = () => {}, signal } = {}) {
       const installed = [];
       if (!missing.length || !needsPackages(command)) return { installed, note: '' };
@@ -94,13 +94,13 @@ export function createClone({ sandbox, sourceRepo, baseBranch = 'main', git = gi
         const here = (name) => { try { return fsImpl.readFileSync(sandbox.toWindows(`${sandbox.root}/${at(name)}`), 'utf8'); } catch { return null; } };
         const yours = async (name) => { const r = await git(['-C', sourceRepo, 'show', `${base}:${at(name)}`]); return r.code === 0 ? r.stdout : null; };
         const plain = (t) => (t === null ? null : t.replace(/\r\n/g, '\n'));
-        for (const name of ['package.json', 'package-lock.json', '.npmrc']) {
+        for (const name of ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc']) {
           if (plain(here(name)) !== plain(await yours(name))) return { installed, note: `The packages in ${dir} were not installed: ${at(name)} differs from the project's own version. Put it back first.` };
         }
         onStart(dir);
         // --ignore-scripts: better-sqlite3 ships ready-made binaries; from the lockfile npm ci would try to compile it.
         // I1: the one command here with network (it needs the registry); every other box command has none.
-        await sh('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', {
+        await sh('npm ci --prefix "$PWD" --ignore-scripts --no-audit --no-fund --loglevel=error', {
           cwd: dir === '.' ? sandbox.root : `${sandbox.root}/${dir}`, timeoutSec: 900, network: true, what: `npm ci in ${dir}`,
           signal,
           extraEnv: { npm_config_userconfig: '/dev/null' }, // the agent can write ~/.npmrc; a registry or proxy planted there is not read

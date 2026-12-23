@@ -18,7 +18,7 @@ export function installCommand(kind, packages, root, { now = Date.now() } = {}) 
       + `UV_CACHE_DIR="$T/cache" "$T/uv" pip install --quiet --no-config --python /usr/bin/python3 --only-binary :all: --index-url https://pypi.org/simple --exclude-newer ${until} --link-mode copy --target ${q(`${root}/.packages`)} -- ${names}`;
   }
   const names = packages.map((p) => q(p.version ? `${p.name}@${p.version}` : p.name)).join(' ');
-  return `${START}echo '{"private":true}' > package.json; /usr/bin/npm install --ignore-scripts --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org/ --before=${until} --cache "$T/cache" -- ${names}; `
+  return `${START}echo '{"private":true}' > package.json; /usr/bin/npm install --prefix "$T" --ignore-scripts --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org/ --before=${until} --cache "$T/cache" -- ${names}; `
     + `/bin/mkdir -p ${q(`${root}/node_modules`)}; /bin/cp -a node_modules/. ${q(`${root}/node_modules/`)}`;
 }
 
@@ -35,12 +35,17 @@ export function createPackageTool({ check = checkPackage } = {}) {
     readOnly: false, risk: 'medium', online: true,
     // what the registry says about each name, before anybody decides
     facts: async (args, ctx) => {
-      const packages = await Promise.all(args.names.map((n) => check(kindOf(args), n, { signal: ctx?.signal })));
+      let packages;
+      try { packages = await Promise.all(args.names.map((n) => check(kindOf(args), n, { signal: ctx?.signal }))); } catch (err) {
+        if (ctx?.signal?.aborted) throw err;
+        return { unreachable: err.message }; // the net is down: no rule said no
+      }
       const odd = packages.filter((p) => p.exists && p.odd);
       return { packages, ...(odd.length ? { mustAsk: true, why: odd.map((p) => (packages.length > 1 ? `${p.name}: ${p.odd}` : p.odd)).join('; ') } : {}) };
     },
     execute: async (args, ctx) => {
-      const { packages } = ctx.facts ?? {};
+      const { packages, unreachable } = ctx.facts ?? {};
+      if (unreachable) return errorResult('NOT_REACHED', `the registry could not be asked, so nothing was added: ${unreachable}`);
       if (!packages) return errorResult('NOT_CHECKED', 'the packages were not checked, so nothing was added');
       const gone = packages.filter((p) => !p.exists).map((p) => p.name);
       if (gone.length) return errorResult('NO_SUCH_PACKAGE', `${gone.join(', ')}: the official registry has no package with this name. Check the name; nothing was added.`);

@@ -70,27 +70,38 @@ export function createSources({ json = jsonPublic, read = readPublic, now = () =
       return out('weather', answer, [{ title: `Weather in ${where}`, link, text: d.time.map((t, k) => `${t}: ${line(k)}`).join('\n') }]);
     },
 
-    async version(name, { kind = null, signal } = {}) {
+    // lts: he asks for the newest one with long-term support
+    async version(name, { kind = null, lts = false, signal } = {}) {
       const key = name.toLowerCase().trim(); const results = [];
+      // "not there" (null) and "did not answer" are two things; ofIt: a page of the program itself, not a package that has the same name
+      let silent = 0; let ofIt = 0;
+      const ask = (url, own = true) => json(url, { signal }).catch((err) => { if (err?.name === 'AbortError' || signal?.aborted) throw err; silent += 1; if (own) ofIt += 1; return null; });
+      const unreached = () => Object.assign(new Error('the pages with the version numbers did not answer'), { code: 'NOT_REACHED' });
       const slug = (PRODUCT[key] ?? key).replace(/[^a-z0-9.+-]+/g, '-').replace(/^-+|-+$/g, '');
       const pack = /^[a-z0-9@][\w./@-]{0,80}$/i.test(key) ? key : null;
+      if (lts) {
+        const all = slug ? (await ask(`https://endoflife.date/api/v1/products/${enc(slug)}`))?.result?.releases ?? [] : []; const r = all.find((x) => x.isLts && x.latest?.name);
+        if (!r) throw silent ? unreached() : new NotFound(`I found no version of “${name}” with long-term support.`);
+        const v = r.latest; const said = `${name} ${v.name} is the latest version with long-term support${v.date ? `, released on ${dayOf(v.date)}` : ''}`;
+        return out('version', `${said}.`, [{ title: `${name} ${v.name} (long-term support)`, link: /^https:\/\//.test(v.link ?? '') ? v.link : `https://endoflife.date/${slug}`, text: said, version: v.name }], { sure: true });
+      }
       const [life, py, npm] = await Promise.all([
-        kind || !slug ? null : quiet(json(`https://endoflife.date/api/v1/products/${enc(slug)}/releases/latest`, { signal })),
-        pack && kind !== 'node' && !pack.includes('/') ? quiet(json(`https://pypi.org/pypi/${enc(pack)}/json`, { signal })) : null,
-        pack && kind !== 'python' ? quiet(json(`https://registry.npmjs.org/${pack.split('/').map(enc).join('/')}/latest`, { signal })) : null,
+        kind || !slug ? null : ask(`https://endoflife.date/api/v1/products/${enc(slug)}/releases/latest`),
+        pack && kind !== 'node' && !pack.includes('/') ? ask(`https://pypi.org/pypi/${enc(pack)}/json`, false) : null,
+        pack && kind !== 'python' ? ask(`https://registry.npmjs.org/${pack.split('/').map(enc).join('/')}/latest`, false) : null,
       ]);
       const l = life?.result; const v = l?.latest?.name ?? (l ? l.name : null);
       if (v) results.push({ title: `${name} ${v}`, link: /^https:\/\//.test(l.latest?.link ?? '') ? l.latest.link : `https://endoflife.date/${slug}`, text: `${name} ${v} is the latest version${l.latest?.date ? `, released on ${dayOf(l.latest.date)}` : ''}${l.isLts ? ' (long-term support)' : ''}`, version: v });
-      const repo = REPO[key] ?? (!v && /^[\w.-]+\/[\w.-]+$/.test(key) ? key : null) ?? (!v && !kind ? await quiet(json(`https://api.github.com/search/repositories?q=${enc(`${key} in:name`)}&sort=stars&per_page=5`, { signal })).then((s) => s?.items?.find((x) => x.stargazers_count >= 1000 && x.name.toLowerCase().replace(/[^a-z0-9]/g, '') === key.replace(/[^a-z0-9]/g, ''))?.full_name ?? null) : null);
-      const g = repo && !kind ? await quiet(json(`https://api.github.com/repos/${repo}/releases/latest`, { signal })) : null;
+      const repo = REPO[key] ?? (!v && /^[\w.-]+\/[\w.-]+$/.test(key) ? key : null) ?? (!v && !kind ? await ask(`https://api.github.com/search/repositories?q=${enc(`${key} in:name`)}&sort=stars&per_page=5`).then((s) => s?.items?.find((x) => x.stargazers_count >= 1000 && x.name.toLowerCase().replace(/[^a-z0-9]/g, '') === key.replace(/[^a-z0-9]/g, ''))?.full_name ?? null) : null);
+      const g = repo && !kind ? await ask(`https://api.github.com/repos/${repo}/releases/latest`) : null;
       if (g?.tag_name) results.push({ title: `${name} ${g.tag_name}`, link: `https://github.com/${repo}/releases`, text: `${name} ${g.tag_name} is the latest version, released on ${dayOf(g.published_at)}`, version: g.tag_name });
       const inPy = py?.info?.version ? { title: `${py.info.name} ${py.info.version} (Python package)`, link: `https://pypi.org/project/${py.info.name}/`, text: `The Python package ${py.info.name}: version ${py.info.version}${py.urls?.[0]?.upload_time ? `, released on ${dayOf(py.urls[0].upload_time)}` : ''}. ${plainText(py.info.summary).slice(0, 160)}`, version: py.info.version } : null;
       const inNpm = npm?.version ? { title: `${npm.name} ${npm.version} (npm package)`, link: `https://www.npmjs.com/package/${npm.name}`, text: `The npm package ${npm.name}: version ${npm.version}. ${plainText(npm.description).slice(0, 160)}`, version: npm.version } : null;
       const main = results[0];
       if (inPy) results.push(inPy); if (inNpm) results.push(inNpm);
-      if (!results.length) throw new NotFound(`I found no official version number for “${name}”.`);
+      if (!results.length) throw silent ? unreached() : new NotFound(`I found no official version number for “${name}”.`);
       // the same name in two registries and no program: he has to see both
-      return out('version', main ? `${main.text}.` : results.map((x) => x.text.trim()).join('\n'), results, { sure: Boolean(main) });
+      return out('version', main ? `${main.text}.` : `${results.map((x) => x.text.trim()).join('\n')}${ofIt ? '\nThe page of the program itself did not answer just now, so these are only packages with the same name.' : ''}`, results, { sure: Boolean(main) });
     },
 
     async rate(from, to, { amount = 1, signal } = {}) {

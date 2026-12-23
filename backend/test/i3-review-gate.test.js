@@ -66,6 +66,10 @@ describe('gate-1, net-1: nothing goes out before the rules have decided', () => 
     const j = service({ offline: true, tools: [createPackageTool({ check }), ...createWindowsTools({ programs: { find, installed: find }, platform: 'win32' }).filter((t) => t.name === 'install_program')] });
     j.go([[['add_package', { names: ['qrcode'] }]], [['install_program', { name: 'VLC' }]]], { answer: () => 'deny' }); await j.end(); expect(j.cards).toHaveLength(1); expect(check).not.toHaveBeenCalled(); expect(find).not.toHaveBeenCalled();
   });
+  it('his Stop ends the look at a server that does not answer (net-5)', async () => {
+    let heard = null; const slow = fake('look_up_size', { ok: true }, { facts: (_a, ctx) => new Promise((_r, no) => { heard = ctx.signal ?? null; ctx.signal?.addEventListener('abort', () => no(ctx.signal.reason), { once: true }); }) });
+    const j = service({ tools: [slow] }); const id = j.go([[['look_up_size', {}]]]); await until(() => heard); const t = Date.now(); j.runs.cancel(id); await j.end(); expect(Date.now() - t).toBeLessThan(1000); expect(j.runs.get(id).status).toBe('cancelled'); expect(asked).toEqual([]);
+  }, 8000);
   it('an ordinary question still says how big it is; a yes before the size is known does not count for a very big file', async () => {
     const ask = service({ levels: { dl: 1 } }); ask.go([[['download', { url: MANUAL }]]], { answer: () => 'deny' }); await ask.end(); expect(ask.cards[0].question).toMatch(/13 MB/);
     size = 400 * MB; sent = []; const long = `https://example.com/${'lorem-ipsum-'.repeat(6)}x.pdf`; const j = service({ tools: [fake('web_search', { results: [] })] }); j.go([[['web_search', { query: 'manual' }]], [['download', { url: long }]]], { answer: (_c, k) => (k === 1 ? 'allow' : 'deny') }); await j.end();

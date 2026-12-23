@@ -282,7 +282,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     };
     const decide = async ({ step, toolCallId, call, rest = [], wait = single }) => {
       if (call.name === ASK) return askOnce({ step, toolCallId, call, wait });
-      const ctx = { workspace: run.workspace };
+      const ctx = { workspace: run.workspace, signal: controllers.get(run.id)?.signal }; // (his Stop also ends the look at a slow server)
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
       const look = async () => {
