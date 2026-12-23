@@ -57,6 +57,7 @@ import { createCloudAsk, createQuestions } from './src/brain/ask.js';
 import { BRAINS, isMode as isBrainMode, layerOf, LOCAL, MODES as BRAIN_MODES } from './src/brain/brains.js';
 import { act, actOnce } from './src/brain/act.js';
 import { createBrainCheck } from './src/brain/check.js';
+import { createClaudeCode } from './src/brain/claude-code.js';
 import { orderIn, questionBefore } from './src/brain/orders.js';
 import { createCharacter } from './src/character/index.js';
 import { isLevel, LEVELS, SAMPLES } from './src/character/levels.js';
@@ -305,8 +306,10 @@ export function createApp(config, deps = {}) {
   // 1B.9: the services he connected with his own key (the key itself stays in the desktop app) and what they may cost
   const money = createMoney({ store: db, read: brainSetting, write: (key, value) => setSetting(key, value), timeZone: () => ownerZone() });
   const portOf = (address) => { const u = new URL(address); return `${/^(?:localhost|\[::1\]|0\.0\.0\.0)$/.test(u.hostname) ? '127.0.0.1' : u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}`; };
+  // 1B.4: Claude through his own Claude Code. Off until he switches it on.
+  const claudeCode = createClaudeCode({ read: brainSetting, write: (key, value) => setSetting(key, value), folder: path.join(DATA_DIR, 'claude-code'), log: (m) => console.log(m), ...deps.claudeCode });
   const services = createServices({
-    read: brainSetting, write: (key, value) => setSetting(key, value), money, log: (m) => console.log(m),
+    read: brainSetting, write: (key, value) => setSetting(key, value), money, claude: claudeCode, log: (m) => console.log(m),
     taken: () => ({ [portOf(config.omniUrl)]: 'That is OmniRoute. Its free brains are layer 2 already.', [portOf(config.ollamaHost)]: 'That is Ollama. It is layer 1 already.', [`127.0.0.1:${config.port}`]: 'That is Jarvis himself.' }),
   });
   const questions = createQuestions();
@@ -1066,7 +1069,7 @@ export function createApp(config, deps = {}) {
     return res.json(brainView());
   });
   // 1B.9: a service he connected: which model, what for, its price; what it offers; one tiny call; his Yes or No to an amount
-  const serviceId = (req) => (services.list().some((s) => s.id === req.params.id) ? req.params.id : null);
+  const serviceId = (req) => (req.params.id === claudeCode.id || services.list().some((s) => s.id === req.params.id) ? req.params.id : null);
   app.patch('/api/brain/services/:id', (req, res) => {
     if (!serviceId(req)) return sendError(res, 404, 'NOT_FOUND', 'This service is not connected');
     const wrong = services.update(req.params.id, req.body ?? {});
@@ -2228,6 +2231,7 @@ export function createApp(config, deps = {}) {
     stt.stop();
     tts.stop();
     await runs.shutdown(); // every run writes its final row before the db closes
+    claudeCode.close();
     await mcp?.stop();
     policy.close();
     db.close();

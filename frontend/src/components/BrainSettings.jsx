@@ -70,7 +70,7 @@ export default function BrainSettings({ visible }) {
       </Layer>
 
       <Layer n={3} name="services with your own key" note="The strongest ones. They cost your money, only inside your limit, and they see what you ask them.">
-        {data.cloud !== true && data.layer3.services.length > 0 && <p className="mb-2 text-xs text-[#fbbf24]">They wait until “Think with a big brain on the internet” is on.</p>}
+        {data.cloud !== true && (data.layer3.services.length > 0 || data.layer3.claude?.on) && <p className="mb-2 text-xs text-[#fbbf24]">They wait until “Think with a big brain on the internet” is on.</p>}
         <ConnectedBrains data={data} />
       </Layer>
       {problem && <p role="alert" className="mt-2 text-xs text-[#fca5a5]">{problem}</p>}

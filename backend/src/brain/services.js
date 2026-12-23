@@ -33,7 +33,8 @@ export function niceName(model) {
 }
 
 // taken: { address "127.0.0.1:20128": why it may not be connected }: OmniRoute and Ollama are there already, with their own rules
-export function createServices({ read, write, money, taken = () => ({}), now = () => new Date(), clientFor = null, log = () => {} }) {
+// claude: his own Claude Code (claude-code.js), a service without a key and without a price
+export function createServices({ read, write, money, claude = null, taken = () => ({}), now = () => new Date(), clientFor = null, log = () => {} }) {
   let door = null; // { port, pass }: only while the desktop app is here
   let attached = [];
   const clients = new Map();
@@ -94,13 +95,13 @@ export function createServices({ read, write, money, taken = () => ({}), now = (
       if (isHere(s.id)) return true;
       const price = priceOf(s, w);
       return Boolean(price) && money.open(price, tokens);
-    }).map(brainOf),
-    find: (id) => { const s = find(id); return s && wordOf(s).model ? brainOf(s) : null; },
-    modelOf: (id) => { const s = find(id); return s ? wordOf(s).model : null; },
+    }).map(brainOf).concat(claude?.may() ? [claude.brain()] : []),
+    find: (id) => { if (id === claude?.id) return claude.brain(); const s = find(id); return s && wordOf(s).model ? brainOf(s) : null; },
+    modelOf: (id) => { if (id === claude?.id) return claude.brain().model; const s = find(id); return s ? wordOf(s).model : null; },
     // for the orders ("use Claude", "who is thinking?")
-    list: () => attached.map((s) => ({ id: s.id, provider: s.provider, name: PROVIDERS[s.provider].says ?? s.name, on: wordOf(s).on !== false, problem: problem(s) })),
+    list: () => [...(claude?.item().on ? [claude.item()] : []), ...attached.map((s) => ({ id: s.id, provider: s.provider, name: PROVIDERS[s.provider].says ?? s.name, on: wordOf(s).on !== false, problem: problem(s) }))],
     view: () => ({
-      desktop: door !== null,
+      desktop: door !== null, claude: claude?.view() ?? null,
       kinds: KINDS, money: money.view(), providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name })),
       services: attached.map((s) => {
         const w = wordOf(s); const price = priceOf(s, w);
@@ -110,6 +111,7 @@ export function createServices({ read, write, money, taken = () => ({}), now = (
 
     // body: { model, for: 'all' | [kinds], on, price: { in, out } | null (back to the list) }. -> '' | what is wrong
     update(id, body) {
+      if (id === claude?.id) return claude.update(body);
       const s = find(id);
       if (!s) return 'This service is not connected.';
       const w = wordOf(s); const next = { ...w, prices: { ...w.prices } };
@@ -140,6 +142,7 @@ export function createServices({ read, write, money, taken = () => ({}), now = (
 
     // One tiny call. -> { ok, text, cost, ms }
     async test(id, { signal } = {}) {
+      if (id === claude?.id) return claude.test({ signal });
       const s = find(id);
       if (!s) return { ok: false, text: 'This service is not connected.' };
       const why = blocked(s);

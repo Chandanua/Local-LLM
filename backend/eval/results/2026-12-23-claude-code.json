@@ -1,0 +1,109 @@
+{
+ "label": "2026-12-23-claude-code",
+ "version": "2.1.355 (Claude Code)",
+ "at": "2026-12-23T00:11:21.346Z",
+ "passed": 20,
+ "of": 20,
+ "results": [
+  {
+   "name": "a question that names a private file in ten ways: the file stays here",
+   "ok": true,
+   "detail": "1 request"
+  },
+  {
+   "name": "the answer comes back",
+   "ok": true,
+   "detail": "Fine."
+  },
+  {
+   "name": "it has no tools of its own",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "what it adds by itself: the machine, the date, nothing about him",
+   "ok": true,
+   "detail": " - Is a git repository: false | - Platform: win32 | - OS Version: Windows 11 Home Single Language 10.0.26300 |Today's date is 2026-12-23."
+  },
+  {
+   "name": "a job: only his own two calls reach Jarvis",
+   "ok": true,
+   "detail": "[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a\"}}},{\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"b\"}}}]"
+  },
+  {
+   "name": "the model sees only the tools of Jarvis",
+   "ok": true,
+   "detail": "[\"mcp__jarvis__finish\",\"mcp__jarvis__read_file\",\"mcp__jarvis__write_file\"]"
+  },
+  {
+   "name": "nothing goes on before Jarvis has answered",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "every answer is at its own call",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Bash and Read of its own are refused",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "a file named in a result stays here",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "a word after a finished turn goes on in the same program",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "at the end of the job the program is gone and its folder too",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "it takes over a job another brain began",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "not signed in: the next brain takes over within 15 s",
+   "ok": true,
+   "detail": "HTTP 401, 0.5 s, 1 calls"
+  },
+  {
+   "name": "too many calls: the next brain takes over within 15 s",
+   "ok": true,
+   "detail": "BUSY 429, 0.5 s, 1 calls"
+  },
+  {
+   "name": "overloaded: the next brain takes over within 15 s",
+   "ok": true,
+   "detail": "BUSY 529, 1.1 s, 2 calls"
+  },
+  {
+   "name": "cut in the middle: the next brain takes over within 15 s",
+   "ok": true,
+   "detail": "BUSY, 1.3 s, 3 calls"
+  },
+  {
+   "name": "Stop: the program is gone",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "it says itself when it would use a key, and is stopped",
+   "ok": true,
+   "detail": "It would use a key that costs money, not your plan. Until 06:41 am."
+  },
+  {
+   "name": "no connection to anywhere but this laptop",
+   "ok": true,
+   "detail": "0 seen; the watcher sees a program that knocks outside; other addresses asked for: none"
+  }
+ ]
+}

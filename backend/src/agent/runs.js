@@ -402,6 +402,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const release = foreground?.enter() ?? (() => {});
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
+        let llm = null;
         try {
           let sandbox = null;
           if (run.jobFolder) {
@@ -443,14 +444,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             await mcp.ensureStarted({ signal: controller.signal });
           }
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
+          llm = llmFor(run, { tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
-            llm: llmFor(run, { tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) }), registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
+            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
             sandbox, verify,
           });
         } catch (err) {
           await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
           lined -= 1;
+          llm?.end?.();
           await mcp?.runEnded();
           controllers.delete(id);
           release();

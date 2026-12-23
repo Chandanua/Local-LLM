@@ -49,7 +49,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
   // onAsk({ id, name, layer }): who is asked right now (1B.11, the light shows it).
   // purse: what this job or answer has cost and may cost; askMoney({ text, amount, signal }) -> true | false: the question with the amount (money.js).
-  // carries: a Map that lives as long as the job (see stepKey).
+  // carries: a Map that lives as long as the job (see stepKey); end: a brain that stays there between the steps (Claude Code) goes home with it.
   async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'talk' }, out, onText, onRestart, onAsk, handOver = false, avoid = [], trusted = false, ref = null, chatId = null, purse = createPurse(), askMoney = null, carries = null }) {
     signal?.throwIfAborted();
     const started = now();
@@ -102,7 +102,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
       const text = filter.stream();
       const show = (piece) => { if (piece) { shown = true; onText?.(piece); } };
       // what cannot be written down is not sent: he must always be able to see it
-      try { onSent({ ref, chatId, brain: id, name: brain.name, messages: clean, totals: filter.totals() }); } catch (err) { pass?.failed(); log(`[brain] not sent, the record failed: ${err.message}`); tried.push({ brain: id, code: 'NO_RECORD' }); continue; }
+      try { onSent({ ref, chatId, brain: id, name: brain.name, messages: brain.adds ? [...clean, { role: 'system', content: brain.adds }] : clean, totals: filter.totals() }); } catch (err) { pass?.failed(); log(`[brain] not sent, the record failed: ${err.message}`); tried.push({ brain: id, code: 'NO_RECORD' }); continue; }
       const open = carries?.size ? messages.filter((m) => !m.home) : [];
       const toSend = open.length ? clean.map((m, n) => { const c = m.role === 'assistant' ? carries.get(stepKey(open[n])) : null; return c?.id === id ? { ...m, carry: c.carry } : m; }) : clean;
       const calm = brain.patience ?? patience;
@@ -117,7 +117,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         pass?.done(r.counted, tokensOut || Math.ceil(r.content.length / 3));
         onUsed(id, tokensIn + tokensOut);
         const message = { role: 'assistant', content: filter.restore(r.content), ...(r.toolCalls.length ? { tool_calls: filter.restore(r.toolCalls) } : {}) };
-        if (r.carry) carries?.set(stepKey(message), { id, carry: r.carry });
+        if (r.carry) carries?.set(stepKey(message), { id, carry: r.carry, end: () => brain.client?.release?.(r.carry) });
         return {
           message, done: true, done_reason: r.finish === 'length' ? 'length' : 'stop',
           prompt_eval_count: tokensIn, eval_count: tokensOut,
@@ -179,6 +179,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
           return verdict && { ...verdict, reply };
         },
         async chat(args) { locked ||= isPrivate(args.messages); const r = await think({ ...args, job: mine(), onAsk: asking, ...mineToo }); last = r.brain; onBrain?.(r); return r; },
+        end() { for (const c of mineToo.carries.values()) c.end(); mineToo.carries.clear(); }, // the job is over
       };
     },
     status: () => brains.map((b) => ({ id: b.id, name: b.name, provider: b.provider, sees: b.sees, ...(b.trial ? { trial: true } : {}), on: !(settings().off ?? []).includes(b.id), restingMs: Math.max(0, (resting.get(b.id) ?? 0) - now()) })),

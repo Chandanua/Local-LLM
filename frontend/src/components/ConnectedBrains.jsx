@@ -109,6 +109,29 @@ function Service({ s, kinds }) {
   );
 }
 
+// 1B.4: Claude through his own Claude Code: no key and no price, but the same plan limit as his own work with it
+function OwnClaude({ c }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const test = async () => { setBusy(true); setNote(null); setNote(await testService(c.id).catch((err) => ({ ok: false, text: err.message }))); setBusy(false); };
+  return (
+    <div className="mt-3 rounded-xl border border-[#374151] p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={c.on} disabled={!c.installed && !c.on} onChange={() => { setNote(null); patchService(c.id, { on: !c.on }); }} /> Claude, through your own Claude Code</label>
+        {c.on && (
+          <span className="ml-auto flex items-center gap-2">
+            <select aria-label="Model" value={c.model} onChange={(e) => patchService(c.id, { model: e.target.value })} className={FIELD}>{c.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+            <button type="button" className={BUTTON} disabled={busy} onClick={test}>{busy ? 'Testing' : 'Test'}</button>
+          </span>
+        )}
+      </div>
+      <p className={`mt-1 ${small}`}>{c.installed ? 'No key needed. It uses up the same plan limit as your own work with Claude Code, and it gets only the tools of Jarvis.' : 'Claude Code is not installed on this laptop.'}</p>
+      {c.on && c.problem && <p className="mt-1 text-xs text-[#fbbf24]">{c.problem}</p>}
+      {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-1 text-xs ${note.ok ? 'text-[#86efac]' : 'text-[#fca5a5]'}`}>{note.text}</p>}
+    </div>
+  );
+}
+
 function Connect({ providers }) {
   const [provider, setProvider] = useState('openai');
   const [address, setAddress] = useState('');
@@ -144,17 +167,19 @@ function Connect({ providers }) {
 }
 
 export default function ConnectedBrains({ data }) {
-  const { services, providers, kinds, money } = data.layer3;
+  const { services, providers, kinds, money, claude } = data.layer3;
   const paid = services.filter((s) => !s.here);
+  const online = [...paid, ...(claude?.on ? [{ id: claude.id, name: 'Claude (Claude Code)' }] : [])];
   return (
     <>
       <Connect providers={providers} />
       {services.length > 0 && <ul className="mt-3 space-y-3">{services.map((s) => <Service key={s.id} s={s} kinds={kinds} />)}</ul>}
-      {paid.length > 1 && (
+      {claude && <OwnClaude c={claude} />}
+      {online.length > 1 && (
         <label className="mt-3 flex items-center gap-2 text-sm">First in Online
-          <select value={paid.some((s) => s.id === data.first) ? data.first : ''} onChange={(e) => saveBrain({ first: e.target.value || null })} className={FIELD}>
+          <select value={online.some((s) => s.id === data.first) ? data.first : ''} onChange={(e) => saveBrain({ first: e.target.value || null })} className={FIELD}>
             <option value="">{paid[0].name} (the oldest)</option>
-            {paid.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {online.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       )}
