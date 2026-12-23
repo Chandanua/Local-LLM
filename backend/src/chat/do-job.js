@@ -68,7 +68,8 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null }) {
     }
     const check = checkReply(summary, { ...proofs, files: [...proofs.files, ...saved.map((s) => s.path)], saved, done: true });
     if (!summary || !check.ok) return line;
-    return saved.every((s) => summary.includes(s.name)) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${summary}`;
+    // its own words are enough only when they name every file and where it is
+    return saved.every((s) => summary.includes(s.name) && summary.toLowerCase().includes(PLACE_NAMES[s.place].toLowerCase())) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${summary}`;
   }
   if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;

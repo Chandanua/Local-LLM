@@ -37,7 +37,7 @@ function gateWith({ levels = {}, folders = {}, wish = 'Do it', jobFolder = true,
 const page = (url, text = '') => ({ url, title: 'x', text });
 
 describe('A: what a call really touches', () => {
-  it('A1 a path of another computer is refused before Windows is asked about it', () => {
+  it.runIf(process.platform === 'win32')('A1 a path of another computer is refused before Windows is asked about it', () => {
     const asked = [];
     for (const f of ['existsSync', 'statSync', 'lstatSync']) { const real = fs[f]; vi.spyOn(fs, f).mockImplementation((p, ...a) => { asked.push(String(p)); if (/^[\\/]{2}/.test(String(p))) throw new Error('asked Windows about another computer'); return real(p, ...a); }); }
     for (const p of ['\\\\host.invalid\\share\\x', '//host.invalid/share/x', '\\\\?\\C:\\x', '\\\\.\\C:\\x']) expect(() => locateInWorkspace(temp, p), p).toThrow(/outside the workspace/);

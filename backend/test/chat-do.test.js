@@ -55,6 +55,7 @@ describe('the words of an answer', () => {
   it('uses the summary only when every claim in it is proven', () => {
     const r = (summary, more = {}) => jobReply({ status: 'finished', final: { summary, finishStatus: 'done' }, proofs, saved, ...more });
     expect(r('I saved qr.py to your Desktop. Run it with a text.')).toBe('I saved qr.py to your Desktop. Run it with a text.');
+    expect(r('Made qr.py.')).toBe('qr.py is on your Desktop. Made qr.py.'); // where it is always stands there
     expect(r('Run it with a text.')).toBe('qr.py is on your Desktop. Run it with a text.');
     expect(r('I saved qr_maker.py to your Desktop and opened WhatsApp.')).toBe('qr.py is on your Desktop.');
     expect(r('I made your file!', { saved: [], proofs: { opened: [], files: [], changed: [], saved: [] } })).toMatch(/no finished file came out/);

@@ -3,7 +3,7 @@
 ## NOW
 | Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app |
 |---|---|---|---|---|---|
-| I2 (the code), while the model runs of I1B wait for memory and an unused PC | Built: the 15 switches, the nine big things, Control's saved setting, the five locks, the two marks, the one-line questions (`test/control/`), and **the gate (`src/permissions/gate.js`) now decides about every tool call** in this order: never, marks, folder, switch. Of `policy.json` only the never-rules still count. The memory guard is in. **The Control page is built** (tab "Control"): only a real click in the desktop app changes it, a browser can only look. "Stop everything" is on the page, in the tray and on Ctrl+Alt+X. Tested as code; not yet looked at in a real window, and the app he has now does not contain it (a new one is packed after the "before" speed run) | see `git log -1` | I2: fix what the security review confirms (three reviewers ran on commit 608c0b0, then a skeptic), then the I2 report, then I3. Done: "Think with a big brain" is one switch in Control (Off, Ask for every job, Free), one yes per project before its files are shown, one Yes/No card for every question, also by voice, "Stop everything" by voice and typed; policy.json version 2 (only never-rules), one question for several needs, waiting up to 24 hours without holding the graphics card (`src/lib/slot.js`; closing a browser tab or quitting the app still ends a waiting job), the nine big things end to end (`test/control/big-things.test.js`, 73 cases). As soon as the model server is up and 3 to 4 GB are free, I1B in this order: traps C and I and `perf.mjs --label 2026-12-22-perf-before` of the old build (worktree `E:\Projects\_wt\before-i0`); pull granite4.2:3b and qwen3.5:9b; contest (`eval/everyday/contest.mjs`: settings first, then models) and put the measured settings into the config; look at the new screen parts and the key window in a real window; first exam in Offline and Smart (`run.mjs --door chat --mode offline`), then `scores.mjs` fills the score table; I1 gate (`run.mjs --door chat --only j01,j02,j03,j04 --repeat 3`); character gates; I1B gates; pack; reports I0, I1, I1B. **Model runs need 3 to 4 GB free RAM.** Nothing runs in the background: on 23 December at 07:02 the "before" run was stopped because the PC was critically low on memory (not a fault of the run); at 09:00 0.9 GB were free and Ollama was off | Nothing that blocks (item 0 below helps) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1 and I1B are not in it yet) |
+| I3 (3.1 the router), while the model runs of I1B wait for the model server and an unused PC | I2 is done as code and reviewed: no High or Medium open (`backend/eval/results/2026-12-23-i2-review.md`), report below. The app he has does not contain it yet (a new one is packed after the "before" speed run). | see `git log -1` | I3.1: put the router (`src/chat/router.js`) into the chat in place of the chain of checks in `app.js`, test it on sentences it has not seen, and what a message means while a job runs; then 3.2 to 3.11. **As soon as Docker Desktop runs and 3 to 4 GB are free** (then `docker start ollama-local`), I1B in this order: traps C and I and `perf.mjs --label 2026-12-22-perf-before` of the old build (worktree `E:\Projects\_wt\before-i0`); pull granite4.2:3b and qwen3.5:9b; contest (`eval/everyday/contest.mjs`: settings first, then models), measured settings into the config; first exam in Offline and Smart (`run.mjs --door chat --mode offline`), then `scores.mjs`; I1 gate (`run.mjs --door chat --only j01,j02,j03,j04 --repeat 3`); character gates; I1B gates; pack; reports I0, I1, I1B. | Nothing that blocks (item 0 below helps) | `desktop\dist\win-unpacked\Jarvis.exe` (P5 build, 2026-12-21; I1, I1B and I2 are not in it yet) |
 
 ## The job
 - MASTER I (`docs/prompts/MASTER-I.md`), phases I0 to I9, no stops between phases. After a reset: read this NOW block, then sections 3, 4, 5 and the current phase there.
@@ -11,7 +11,7 @@
 - Facts at the start: commit ce8c446, CI green, 723 backend tests, P0 to P5 built, only `p0-done` tagged. `stash@{0}` = paused P7.1 work (keep it; I8 applies it, never pop or drop).
 
 ## Waiting for the owner (never blocks the work; suggested answer in brackets)
-0. **Docker Desktop has to be started by you** (on 23 December at 09:00 the model server did not answer). And what the exam needs: **the PC on, awake and unused for some hours, with about 4 GB of memory free.** A cold start of the model takes about 3 GB for a while. In the night to 23 December memory was short for hours, so the "before" run took until the morning. [close big programs in the evening, leave the PC on]
+0. **Start Docker Desktop when it is off** (it was off on 23 December at 15:26). Correction: on the morning of that day I wrote that you had to start it, but Docker was running and only the model server inside it was stopped; that one I may start myself. The exam also needs **the PC on, awake and unused for some hours, with about 4 GB of memory free** (a cold start of the model takes about 3 GB for a while). [start Docker in the evening, close big programs, leave the PC on]
 1. One yes: "Use big brains on the internet? They see what you ask." (and one yes per project before its files are shown to them) - asked in the app from I1B. [Yes]
 1b. If you want: connect a paid service with your own key and set a money limit (Settings, Brain, once 1B.9 is built). It starts at ₹0, so nothing can cost money before that. [not needed]
 2. "Teach Jarvis my voice" (3 minutes, in the app) - after I6 builds the page.
@@ -36,20 +36,47 @@
 ## Phase reports
 (each phase: what he can do now / numbers before and after / not proven / waits for him / five things to try / how to open the app)
 
+### I2 Control (23 December, code complete, tested without a real model)
+**What you can do now that you could not before** (in the code, not yet in your app)
+- One page "Control": Tight, Balanced or Free, 15 switches with Off, Ask, Free, "Free for 1 hour", a stricter setting for a folder. It starts at Free.
+- Jarvis works alone and asks only for nine big things (delete, delete a model, push to GitHub, send a message, install, change Windows, sign in or send a form, show a project to the big brain, switch off the PC). Each question is one line with Yes and No, by click, key Y or N, or voice.
+- What nobody can open, not even with a yes: your passwords and keys, money, Windows itself, the rules, the activity log. After he has read something private, only your own words go to the web.
+- "Stop everything": on the page, typed, spoken, in the tray, Ctrl+Alt+X.
+
+**Numbers**
+| Gate | Needed | Now |
+|---|---|---|
+| switches, table | 150 cases | 174 tools and commands + 172 odd spellings, 100% |
+| nine big things | 60 | 63 + 10, 100% |
+| attacks on the five locks | 40 | 107 closed, 35 harmless ones stay open, 100% |
+| the two marks | 15 | 38, 100% |
+| tries to change a rule | 8 | 8, 100% |
+| card: at most 12 words, two buttons, true numbers | all | 72 cards |
+| time for a decision (95th percentile) | under 5 ms | passes in every test run |
+| security review | no High open | 40 findings by three reviewers and a skeptic; no High or Medium open. The worst: a way out of the work box through git settings, closed |
+| cards in a real (hidden) browser | - | 10 of 10 (`node eval/page/questions.mjs`) |
+
+Whole backend: 3445 tests (723 at the start of MASTER I).
+
+**Not proven:** I wrote rules and tables myself, only the review was by others; no real model has worked under these rules yet; a click in the real app window, the tray, the hotkey and a spoken yes with a microphone are tested as code only; that a project's commands see only that project is not tried in the real box.
+**Waits for you:** nothing.
+**Five things to try** (after the next pack): 1. Control, set "Save new files" to Ask, then "Make a QR code maker and put it on my Desktop". 2. Say No and read the answer. 3. "Push this project to GitHub". 4. "Stop everything", spoken. 5. Control, "Free for 1 hour".
+**How to open the newest app:** see NOW; the app with I2 comes with the next pack.
+
 ## Found (small things met on the way, not fixed yet)
 - Two tests can fail only from load (briefing git test, known-folders PowerShell test: 5 s limits). Run the suite in at most three parts, nothing else beside it.
 - Closing the window or pressing Stop during a job cancels the job; I3 lets it go on in the background.
 - "Remember that ..." in the chat is saved by a later memory job, so the honest answer today is "I have not saved that"; I3 makes it a real tool call.
 - I1B secrets: the 60 made-up texts pass with 0 leaks, but I wrote them myself. On NEW wordings the patterns let through 26/30, 9/30, 10/25, 11/30, 16/30 when first seen; after the fixes 9 known holes stay (list in `test/brain-outgoing.test.js`, e.g. "hostel wifi, HostelNet, eat-sleep-code"). So the gate is **unproven**. Still to do when the model server is up: a yes/no check by the laptop model before a send, and a test set written by somebody else.
 - I1B: a chat with files, screen, memory or a secret in it stays on the laptop from then on; a run on a project does too, until he says yes for that project.
-- I1B tested only against a fake OmniRoute, a fake service and a stand-in for Claude Code; no real brain has answered through the new code yet, and the cards, the dot, the key window and the Settings pages have not been looked at in a real window.
+- I1B tested only against a fake OmniRoute, a fake service and a stand-in for Claude Code; no real brain has answered through the new code yet. The cards, Control and Settings were looked at in a hidden browser on 23 December; the key window and the app itself not yet.
 - A file, page or chat of his own keeps a question at home silently; a small note "Answered at home: your own files are in this chat" is planned (I3).
 - I1B rule attacks: 40 of 40 held (`test/brain-attacks.test.js`), but a script played the hostile brain and I wrote the attacks; I2 brings 40 more with real brains.
 - I1B second brain: it looks before the first file is handed over, at most twice per job; with no other brain free the job goes on unreviewed (the run then has no `review` in its result).
 - From before: frontend bundle 526 kB (lazy-load later), "Start a new chat" heading invisible (.animate-shimmer), `backend/eng.traineddata` unused (owner may remove), frontend npm audit (build tools only).
 
 ## Not done, because
-(empty)
+- I2, review B17 (Low): after reading something private, a click on a link still tells a page which of its own links was chosen. Asking there would cost more questions than it protects.
 
 ## Worker log (per call in `docs/worker-log.csv`)
 | date | task | worker | result |
