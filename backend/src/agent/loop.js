@@ -270,7 +270,7 @@ export async function runAgent(run, deps) {
       }
       resultIds.add(toolCallId);
       trace.tool(step, toolCallId, call, outcome, gate.decision);
-      messages.push({ role: 'tool', tool_name: call.name, content: formatResult({ tool_result_id: toolCallId, ...outcome.result }) });
+      messages.push({ role: 'tool', tool_name: call.name, content: formatResult({ tool_result_id: toolCallId, ...(registry.shown?.(call.name, outcome.result) ?? outcome.result) }) });
     };
     // He has answered something: the call is decided and run now, and the model sees it as a call of its own.
     const answeredParts = async (step) => {
@@ -297,6 +297,7 @@ export async function runAgent(run, deps) {
       if (signal?.aborted) return end('cancelled');
       const tools = registry.schemas(run.mode).filter((t) => (strong || t.function.name !== 'todo') && (!run.tools || run.tools.has(t.function.name)));
       trace.phase?.('Thinking');
+      llm.saw?.(messages);
       messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, signal, trace, step });
 
       let reply = await llm.chat({ messages, tools, seed: run.seed + step, signal });

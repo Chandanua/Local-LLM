@@ -46,7 +46,9 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
   const [view, setView] = useState('chat');
-  const [askBrain, setAskBrain] = useState(null); // I1B: the one question about big brains: { key, again } (again: a Yes asks the big one the same question)
+  // I1B: the question about big brains: { n, key, again } after an answer (again: a Yes asks the big one the same question), { n: id, key, id } from a job that waits
+  const [askBrain, setAskBrain] = useState([]);
+  const askAfter = (key, again) => setAskBrain((prev) => [...prev.filter((q) => q.id), { n: `after-${Date.now()}`, key, again }]);
   const [askMoney, setAskMoney] = useState([]); // 1B.9: open questions about an amount: { key, id, text }
   const [layerByChat, setLayerByChat] = useState({}); // 1B.11: which layer thinks right now, per chat that is being answered
   // P4.2: pending facts per chat, for the "Remember this?" chips. The extraction job runs once a chat has been quiet
@@ -375,7 +377,7 @@ function App() {
             stream.setPhase(key, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
-            if (data.askBrain === true) setAskBrain({ n: Date.now(), key, again: false });
+            if (data.askBrain === true) askAfter(key, false);
             if (data.chat?.id) {
               setChats((prev) =>
                 prev.map((c) =>
@@ -392,7 +394,9 @@ function App() {
           } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
             speech.handle(name, data);
           } else if (name === 'ask_brain') {
-            setAskBrain({ n: Date.now(), key, again: false, waits: true }); // a job waits for his Yes or No
+            setAskBrain((prev) => [...prev, { n: data.id, key, id: data.id }]); // a job waits for his Yes or No
+          } else if (name === 'ask_brain_done') {
+            setAskBrain((prev) => prev.filter((q) => q.id !== data.id));
           } else if (name === 'ask_money') {
             setAskMoney((prev) => [...prev, { key, id: data.id, text: data.text }]);
           } else if (name === 'ask_money_done') {
@@ -401,7 +405,7 @@ function App() {
             setLayerByChat((prev) => ({ ...prev, [key]: data.layer }));
           } else if (name === 'done') {
             done = data;
-            if (data.askBrain === true) setAskBrain({ n: Date.now(), key, again: !data.brainMode }); // the laptop did not know it, or he asked for the big one
+            if (data.askBrain === true) askAfter(key, !data.brainMode); // the laptop did not know it, or he asked for the big one
             if (data.brainMode) loadBrain(); // "go offline" typed or spoken: the dot and the settings follow
             if (data.level) loadCharacter();
           } else if (name === 'error') {
@@ -444,7 +448,7 @@ function App() {
         stream.clear(key);
         setLayerByChat(({ [key]: _, ...rest }) => rest);
         setAskMoney((prev) => prev.filter((q) => q.key !== key));
-        setAskBrain((prev) => (prev?.waits && prev.key === key ? null : prev)); // the job is over, nobody waits for it
+        setAskBrain((prev) => prev.filter((q) => !(q.id && q.key === key))); // the job is over, nobody waits for it
       }
     }
   };
@@ -460,10 +464,9 @@ function App() {
   };
 
   // his answer on the card; after a Yes the question that was too hard goes to the big one
-  const handleBrainAnswer = async (yes, { spoken = false } = {}) => {
-    const { key, again } = askBrain;
-    if (!(await saveBrain({ cloud: yes }))) return brainProblem();
-    setAskBrain(null);
+  const handleBrainAnswer = async ({ n, key, again, id }, yes, { spoken = false } = {}) => {
+    if (!(await saveBrain({ cloud: yes, ...(id ? { ask: id } : {}) }))) return brainProblem();
+    setAskBrain((prev) => prev.filter((q) => q.n !== n));
     if (yes && again && key === activeKey && !controllersRef.current.has(key)) handleSendMessage('Ask the big one for this.', undefined, spoken ? { conversation: true } : undefined);
     return '';
   };
@@ -471,7 +474,7 @@ function App() {
   const brainAnswerRef = useRef(null);
   brainAnswerRef.current = handleBrainAnswer;
   const questions = useMemo(() => [
-    ...(askBrain ? [{ approvalId: `brain-${askBrain.key}-${askBrain.n}`, question: BRAIN_QUESTION, answer: (yes, how) => brainAnswerRef.current(yes, how), drop: () => setAskBrain(null) }] : []),
+    ...askBrain.map((q) => ({ approvalId: `brain-${q.n}`, question: BRAIN_QUESTION, answer: (yes, how) => brainAnswerRef.current(q, yes, how), drop: () => setAskBrain((prev) => prev.filter((x) => x.n !== q.n)) })),
     ...askMoney.map((q) => ({ approvalId: q.id, question: q.text, answer: (yes) => answerMoney(q.id, yes) })),
   ], [askBrain, askMoney]);
 
@@ -520,7 +523,7 @@ function App() {
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!quick && <HealthBanner />}
-        {askBrain && <div className="px-3 pt-2"><BrainCard onAnswer={handleBrainAnswer} /></div>}
+        {askBrain.map((q) => <div key={q.n} className="px-3 pt-2"><BrainCard onAnswer={(yes) => handleBrainAnswer(q, yes)} /></div>)}
         {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">

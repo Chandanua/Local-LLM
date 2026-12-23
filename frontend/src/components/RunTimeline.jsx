@@ -7,7 +7,10 @@ import {
   emptyRun, followRun, formatDuration, formatTokens, isActive, prettyResult, reduceRunEvent,
 } from '../lib/runs.js';
 import StatusChip from './StatusChip.jsx';
+import { brainProblem, saveBrain } from '../lib/brain.js';
 import ApprovalCard, { ApprovalOutcome } from './ApprovalCard.jsx';
+import BrainCard from './BrainCard.jsx';
+import MoneyCard from './MoneyCard.jsx';
 import AuditView from './AuditView.jsx';
 import TraceView from './TraceView.jsx';
 import { CheckList, DeliverBox, SandboxLine, VerifiedLine } from './SandboxParts.jsx';
@@ -214,8 +217,10 @@ export default function RunTimeline({ runId, onChanged }) {
         </div>
       </header>
 
-      {pendingApprovals.length ? (
+      {pendingApprovals.length || state.questions.length ? (
         <div className="sticky top-0 z-10 mb-6 space-y-3 bg-black/90 py-2 backdrop-blur">
+          {state.questions.map((q) => (q.kind === 'ask_money' ? <MoneyCard key={q.id} question={q} />
+            : <BrainCard key={q.id} onAnswer={(yes) => saveBrain({ cloud: yes, ask: q.id }).then((ok) => (ok ? '' : brainProblem()))} />))}
           {pendingApprovals.map((a) => <ApprovalCard key={a.approvalId} runId={runId} approval={a} />)}
         </div>
       ) : null}

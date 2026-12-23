@@ -83,7 +83,7 @@ export async function followRun(runId, { onEvent, onConnection, signal, stallMs 
 // Timeline state. steps keep the order the model worked in; tools are looked up by tool call id ("t3.1").
 // approvals: approvalId -> { tool, args, preview, expiresAt, status: 'pending' | 'resolved', decision, note } (P3.6).
 // steps[].checks: the checks the app ran after that step's changes; sandbox: { prepare, deliver } (P3.8).
-export const emptyRun = () => ({ status: null, plan: null, steps: [], tools: {}, approvals: {}, sandbox: {}, final: null, errors: [], ended: false, lastSeq: 0 });
+export const emptyRun = () => ({ status: null, plan: null, steps: [], tools: {}, approvals: {}, questions: [], sandbox: {}, final: null, errors: [], ended: false, lastSeq: 0 });
 
 const withStep = (steps, stepN, change) => {
   const index = steps.findIndex((s) => s.stepN === stepN);
@@ -115,11 +115,14 @@ export function reduceRunEvent(state, name, data) {
       ...next,
       approvals: { ...next.approvals, [data.approvalId]: { ...next.approvals[data.approvalId], decision: data.decision, note: data.note, resolvedBy: data.resolvedBy, status: 'resolved' } },
     };
+    // questions that are no permission: may a big brain help, may it cost that much
+    case 'ask_brain': case 'ask_money': return { ...next, questions: [...next.questions.filter((q) => q.id !== data.id), { id: data.id, kind: name, text: data.text }] };
+    case 'ask_brain_done': case 'ask_money_done': return { ...next, questions: next.questions.filter((q) => q.id !== data.id) };
     case 'reflect': return { ...next, steps: withStep(next.steps, data.stepN, (s) => ({ ...s, checks: [...(s.checks ?? []), data] })) };
     case 'sandbox': return { ...next, sandbox: { ...next.sandbox, [data.phase]: data } };
     case 'final': return { ...next, final: data };
     case 'error': return { ...next, errors: [...next.errors, data] };
-    case 'end': return { ...next, ended: true };
+    case 'end': return { ...next, ended: true, questions: [] };
     default: return next;
   }
 }

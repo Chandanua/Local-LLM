@@ -209,14 +209,16 @@ export default function ChatInput({
       waiting?.drop?.(); // "stop" is no answer to "Use big brains?": it does not switch them off
       setNotice(waiting?.runId ? 'Stopped. I said no to the question and ended the job.' : 'Stopped.');
       if (d.text) sendWhenFree(d.text, meta);
+    } else if (d.act === 'approve' && !approvalsRef.current.isAnswer(waiting)) {
+      setNotice('That came too early or too late. The question once more:');
     } else if (d.act === 'approve') {
       approvalsRef.current.answer(waiting, d.decision).then((err) => {
         setNotice(err || (d.decision === 'allow' ? 'You said yes.' : 'You said no.'));
-        if (!err) speechRef.current.say(d.decision === 'allow' ? 'Okay, going ahead.' : 'Okay, I will not do it.');
+        if (!err) speechRef.current.say(d.decision === 'allow' ? 'Working on it.' : 'Then I leave it.'); // (no word the microphone could take for his next answer)
       });
     } else if (d.act === 'unsure') {
       setNotice('I was not sure that was a yes or a no. Say it again, or click Yes or No.');
-      speechRef.current.say('I did not catch that. Yes or no?');
+      speechRef.current.say('I did not catch that. Once more, please.');
     } else {
       sendWhenFree(d.text, meta);
     }
@@ -567,12 +569,13 @@ export default function ChatInput({
             ref={textareaRef}
             className="flex-1 resize-none bg-transparent px-1 py-1 text-sm text-[#f3f4f6] placeholder:text-[#6b7280] focus:outline-none overflow-y-auto"
             rows={1}
-            placeholder={isGenerating ? 'Writing the answer…' : disabled ? 'Select a chat to start messaging' : 'Ask anything'}
+            placeholder={isGenerating ? 'Writing the answer… you can already type' : disabled ? 'Select a chat to start messaging' : 'Ask anything'}
             value={value}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            disabled={disabled}
+            // while an answer is written he can go on typing (sending waits): a box that locks itself drops the keys, and "y" would press Yes on a card
+            disabled={disabled && !isGenerating}
           />
           {isGenerating ? (
             <button

@@ -276,5 +276,6 @@ export function createDeliverTools({ knownFolders }) {
         changedFiles: [], // the work folder did not change: the agent loop must not check or list this Desktop path as a work file
       };
     },
+    shown: (result) => ({ ...result, path: undefined }), // the full path has the name of his Windows account in it
   })];
 }

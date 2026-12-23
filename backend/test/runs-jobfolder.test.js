@@ -254,7 +254,8 @@ describe('a job without a project (I1, B5)', () => {
     expect(started).toEqual({ runId: expect.any(String), status: 'queued' }); // the old answer, unchanged
     await runs.idle();
     expect(runs.get(started.runId).status).toBe('finished');
-    expect(sandboxFor.mock.calls).toEqual([[repo, { alone: false }]]);
+    expect(sandboxFor.mock.calls).toEqual([[repo, { alone: false }], [repo, { alone: true }]]); // the backend's helper reaches the shared drive, the model's commands only this project
+    expect(cloneFor.mock.calls[0][0]).toBe(sandboxFor.mock.results[0].value);
     expect(cloneFor).toHaveBeenCalledTimes(1);
     expect(clone.prepare.mock.calls).toEqual([[started.runId]]);
     expect(clone.handOff).toHaveBeenCalledWith(started.runId, 'look around');

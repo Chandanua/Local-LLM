@@ -68,13 +68,15 @@ function realPlace(p) {
 }
 
 // dataDirs: his chats and Jarvis's own settings. ruleFiles: policy.json and the folder of this file. blockedDomains(): his own list of banks.
-export function createLocks({ dataDirs = [], ruleFiles = [], blockedDomains = () => [], env = process.env, realOf = realPlace } = {}) {
+// ownCode: the folder of the program he is running. Reading is fine; it is changed only in a copy, as a branch he looks at (MASTER I 3.5).
+export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], blockedDomains = () => [], env = process.env, realOf = realPlace } = {}) {
   const variables = new Map(Object.entries(env).map(([k, v]) => [k.toLowerCase(), v]));
   const home = variables.get('userprofile') ?? '';
   const root = (variables.get('systemroot') ?? variables.get('windir') ?? 'C:\\Windows').toLowerCase();
   const low = (p) => path.win32.resolve(p).toLowerCase().replace(/(?<!:)\\+$/, '');
   const closed = dataDirs.filter(Boolean).map(low);
   const rules = ruleFiles.filter(Boolean).map(low);
+  const own = ownCode.filter(Boolean).map(low);
   const programs = ['programfiles', 'programfiles(x86)', 'programw6432'].map((k) => variables.get(k)).filter(Boolean).map(low);
   const microsoft = variables.get('programdata') ? `${low(variables.get('programdata'))}\\microsoft` : null;
   const inside = (parent, p) => p === parent || p.startsWith(parent.endsWith('\\') ? parent : `${parent}\\`);
@@ -92,6 +94,7 @@ export function createLocks({ dataDirs = [], ruleFiles = [], blockedDomains = ()
     if (programs.some((d) => inside(d, p)) || (microsoft && inside(microsoft, p)) || /\\start menu\\programs\\startup(?:\\|$)/.test(p)) return lockFor('windows');
     if (/^[a-z]:\\?$/.test(p) || /^[a-z]:\\users(?:\\[^\\]+(?:\\appdata(?:\\(?:local|roaming|locallow))?)?)?$/.test(p)) return lockFor('windows', 'A whole drive or home folder is never changed as one.');
     if (rules.some((d) => inside(d, p)) || RULE_FILE.test(p)) return lockFor('rules');
+    if (own.some((d) => inside(d, p))) return lockFor('rules', 'Jarvis never changes the program he is running.');
     return null;
   }
 
@@ -128,17 +131,27 @@ export function createLocks({ dataDirs = [], ruleFiles = [], blockedDomains = ()
 
   // Every way a word of a command can mean a closed file: as it stands, a part of it, with its escapes read, out of base64, by a wildcard.
   const SAMPLES = ['.env', '.env.local', '.ssh', '.netrc', '.npmrc', '.git-credentials', 'id_rsa', 'id_ed25519'];
+  // ".{e,x}nv" -> .env, .xnv (what bash makes of it), at most 200 words
+  const unbrace = (word) => {
+    let list = [word];
+    for (let round = 0; round < 5 && list.length < 200 && list.some((w) => /\{[^{}]*,[^{}]*\}/.test(w)); round += 1) {
+      list = list.flatMap((w) => { const m = /\{([^{}]*,[^{}]*)\}/.exec(w); return m ? m[1].split(',').map((x) => w.slice(0, m.index) + x + w.slice(m.index + m[0].length)) : [w]; }).slice(0, 200);
+    }
+    return list;
+  };
   const spellings = (word, all) => {
     const out = [word, ...word.split(/[=:,@'"()[\]{}<>\s\0]+/)];
     if (/\\(?:x[0-9a-f]{2}|0?[0-7]{2,3})/i.test(word)) out.push(word.replace(/\\(?:x([0-9a-f]{2})|0?([0-7]{2,3}))/gi, (_m, h, o) => String.fromCharCode(parseInt(h ?? o, h ? 16 : 8))));
+    if (/\{[^{}]*,[^{}]*\}/.test(word)) out.push(...unbrace(word));
     if (/base64|b64/i.test(all) && /^[A-Za-z0-9+/_-]{4,}={0,2}$/.test(word)) out.push(Buffer.from(word, 'base64').toString('latin1').trim());
     return out.filter(Boolean);
   };
-  const asGlob = (part) => { try { return new RegExp(`^${part.replace(/[.+^$|\\()]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[([\w-]+)\]/g, '[$1]')}$`, 'i'); } catch { return null; } };
-  const names = (word, samples) => word.split(/[\\/]/).some((part) => {
+  const asGlob = (part) => { try { return new RegExp(`^${part.replace(/[.+^$|\\()]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[(?:!|\\\^)([\w-]+)\]/g, '[^$1]')}$`, 'i'); } catch { return null; } };
+  // all: also a pattern as wide as ".*" counts (for programs that open what it finds; "ls -d .*" only shows names)
+  const names = (word, samples, all = false) => word.split(/[\\/]/).some((part) => {
     if (!/[*?[]/.test(part)) return false;
     const glob = asGlob(part);
-    return glob !== null && part.replace(/[*?[\]]/g, '').length >= 2 && samples.some((s) => (!s.startsWith('.') || part.startsWith('.')) && glob.test(s));
+    return glob !== null && (part.replace(/[*?[\]]/g, '').length >= 2 || (all && part.startsWith('.'))) && samples.some((s) => (!s.startsWith('.') || part.startsWith('.')) && glob.test(s));
   });
   const parts = (word) => word.toLowerCase().replaceAll('/', '\\');
 
@@ -158,10 +171,11 @@ export function createLocks({ dataDirs = [], ruleFiles = [], blockedDomains = ()
     const { commands } = simpleCommands(text, { windows });
     for (const c of commands) {
       const reads = !windows && READ_PROGRAMS.has(programOf(c.words[0])) && !(programOf(c.words[0]) === 'find' && c.words.some((w) => /^-(?:delete|exec)/.test(w))) && !(programOf(c.words[0]) === 'git' && !/^(?:diff|log|show|status|blame|ls-files)$/.test(c.words[1] ?? ''));
+      const opens = !windows && !['ls', 'find', 'echo', 'printf', 'git', 'stat', 'wc'].includes(programOf(c.words[0]));
       for (const [word, isFile] of [...c.words.slice(windows ? 1 : 0).map((w) => [w, false]), ...c.files.map((f) => [f, true])]) {
         for (const w of spellings(word, text)) {
           const p = parts(w);
-          if (p.split('\\').some((s) => s && SECRET_NAME.test(s.replace(/[. ]+$/, ''))) || SECRET_FOLDER.test(p) || names(w, SAMPLES)) return lockFor('secrets');
+          if (p.split('\\').some((s) => s && SECRET_NAME.test(s.replace(/[. ]+$/, ''))) || SECRET_FOLDER.test(p) || names(w, SAMPLES, opens)) return lockFor('secrets');
           if ((!reads || isFile) && (RULE_FILE.test(p) || /(?:^|\\)src\\permissions\\/.test(p) || names(w, ['policy.json']))) return lockFor('rules');
         }
         if (/^https?:/i.test(word)) { const l = address(word); if (l) return l; } else if (/^\/mnt\/[a-z](?:\/|$)/i.test(word) || (windows && /[\\/]|^[a-z]:/i.test(word) && !/^\/[\w:?-]+$/.test(word))) { const l = pathLock(word, { write: !reads }); if (l) return l; }

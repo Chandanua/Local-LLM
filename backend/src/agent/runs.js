@@ -122,6 +122,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   const audit = createAudit(store);
   const slot = createSlot(); // one job works at a time; one that waits for his answer gives its place away
   const works = new Set(); // every job that has not ended
+  const handOvers = new Map(); // a job for the chat that has ended -> its gate, for the files it forgot to save
   const toolRuns = new Set(); // single tool calls (runTool) that are still running
 
   // A run that was queued or running when the server stopped can never finish: close it with a named reason.
@@ -235,6 +236,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
       const look = async () => {
         try {
+          const shut = gate.closed(call);
+          if (shut) return { d: shut };
           const facts = await registry.facts(call.name, call.args, ctx);
           return { facts, d: gate.decide(call, facts) };
         } catch (err) {
@@ -290,6 +293,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           for (const other of rest) {
             if (other.name === 'finish') break;
             try {
+              if (gate.closed(other)) continue;
               const more = gate.decide(other, await registry.facts(other.name, other.args, ctx));
               if (more.decision !== 'ask' || more.ruleId === 'offline' || await registry.precheck(other.name, other.args, ctx)) continue;
               for (const a of more.asks) if (!asks.some((x) => gate.keyOf(x) === gate.keyOf(a))) asks.push(a);
@@ -341,7 +345,15 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       write({ ruleId: 'keeps-changing', located: [] }, { decision: 'deny', resolvedBy: 'policy', note: 'it changed after every yes' });
       return refused('deny', { error: 'denied by policy', rule: 'keeps-changing', reason: 'what this would do kept changing after his yes', hint: HINT });
     };
-    return Object.assign(decide, { askShow });
+    // After the job, for what code does in its name: the same rules and his same answers, but nobody is asked any more. -> 'allow' | 'off' | 'no' | 'ask' | 'rules'
+    const afterwards = async (call) => {
+      let d;
+      try { d = gate.decide(call, await registry.facts(call.name, call.args, { workspace: run.workspace })); } catch (err) { d = { decision: 'deny', ruleId: 'policy-error', reason: err.message }; }
+      const may = d.decision === 'allow';
+      audit.record({ runId: run.id, stepN: 0, toolCallId: 'after', tool: call.name, mode: run.mode, ruleId: d.ruleId, args: call.args, decision: may ? 'allow' : 'deny', resolvedBy: 'policy', note: may ? 'after the job, by code' : d.reason ?? 'nobody is asked after the job' });
+      return may ? 'allow' : d.decision === 'ask' ? 'ask' : d.no ? 'no' : d.ruleId === 'switched-off' ? 'off' : 'rules';
+    };
+    return Object.assign(decide, { askShow, afterwards });
   }
 
   function traceFor(run) {
@@ -522,8 +534,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
-            sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
-            const clone = sandbox ? cloneFor?.(sandbox) ?? null : null;
+            // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.
+            const helper = sandboxFor?.(run.workspace, { alone: false }) ?? null;
+            sandbox = (helper && sandboxFor(run.workspace, { alone: true })) ?? helper; // (a workspace that is no folder of that drive cannot be kept apart)
+            const clone = helper ? cloneFor?.(helper) ?? null : null;
             if (clone) {
               setStatus(id, 'planning');
               setPhase(id, 'Getting the project ready');
@@ -547,6 +561,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           run.recipeId = known?.id ?? null;
           run.known = known?.learned === true; // the laptop brain did one alone
           const gate = gateFor(run, controller.signal);
+          if (run.jobFolder && run.wish && !practice) {
+            handOvers.set(id, gate);
+            if (handOvers.size > 20) handOvers.delete(handOvers.keys().next().value);
+          }
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons,
@@ -617,6 +635,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         released();
       }
     },
+
+    // May code save this file of a finished job for him? -> 'allow', or why not: 'off' | 'no' | 'ask' | 'rules'
+    maySave: (id, file, place) => handOvers.get(id)?.afterwards({ name: 'save_to', args: { path: file, place } }) ?? Promise.resolve('rules'),
 
     // The run row, its phase { text, since } (I1) and its steps.
     get(id) {

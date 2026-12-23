@@ -7,11 +7,18 @@ const ID_NAME = /\b(?:aadhaa?r|pan(?: card)?|passport|(?:driving )?licen[cs]e|vo
 const NUMBER = /\d(?:[ -]?[\dA-Z]){3,}/i;
 const ID_SHAPES = [/\b[A-Z]{5}\d{4}[A-Z]\b/i, /(?<!\d)[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)/, /\b[A-Z]{4}0[A-Z0-9]{6}\b/, /\b[A-Z]{2}[ -]?\d{2}[ -]?(?:19|20)\d{2}\d{7}\b/i, /(?<![\w.-])[\w.-]{2,64}@(?:ok\w+|ybl|ibl|axl|paytm|upi|apl)\b/i];
 const CARD = /(?<![\d.])(?:\d[ -]?){12,18}\d(?!\d)/g;
-const HEALTH = /\b(?:diagnos\w+|diabet\w+|cancer|tumou?r|asthma\w*|depress(?:ion|ed)|anxiety|bipolar|adhd|autis\w+|epilep\w+|hiv|aids|hepatitis|thyroid|blood (?:pressure|sugar|group|type|test)|cholesterol|pregnan\w+|miscarriage|therap(?:y|ist)|psychiatr\w+|psycholog(?:ist|ical)|medication|medicines?|tablets?|pills?|insulin|dosage|surgery|operation on|chronic|disease|illness|disorder|disabilit\w+|allerg(?:y|ic|ies)|migraines?|panic attacks?|addict\w*|overweight|obes\w+|std|infection)\b/i;
-const MONEY = /\b(?:salary|salaries|income|wages?|stipend|net worth|savings?|debts?|loans?|emi|mortgage|owes?|owed|overdraft|credit score|bank balance|invest(?:ed|s|ments?)|portfolio|earns?|(?:rs\.?|inr|₹|rupees?|dollars?|\$)\s?\d[\d,.]*|\d[\d,.]*\s?(?:rs|inr|rupees|lakhs?|crores?|dollars))\b|₹\s?\d/i;
-const BUILDS = /\b(?:app|website|site|project|tool|software|company|startup|class|course|exam|subject|book|game|bot|dataset|model)\b/i;
+const HEALTH = /\b(?:diagnos\w+|diabet\w+|cancer|tumou?r|asthma\w*|depress(?:ion|ed)|anxiety|bipolar|adhd|autis\w+|epilep\w+|hiv|aids|hepatitis|thyroid|blood (?:pressure|sugar|group|type|test)|cholesterol|pregnan\w+|miscarriage|therap(?:y|ist)|psychiatr\w+|psycholog(?:ist|ical)|medication|medicines?|tablets?|pills?|insulin|dosage|surgery|operation on|chronic|disease|illness|disorder|disabilit\w+|allerg(?:y|ic|ies)|migraines?|panic attacks?|addict\w*|overweight|obes\w+|std|infection|pcos|pcod|metformin|antidepressants?|antibiotics?|steroids?|inhaler|fever|dengue|malaria|tuberculosis|arthritis|an(?:a)?emi[ac]|heart (?:problems?|attack|condition|failure|trouble)|kidney\w*|dialysis|hospitali[sz]ed|counsell?(?:or|ing))\b/i;
+const MONEY = /\b(?:salary|salaries|income|wages?|stipend|net worth|savings?|debts?|loans?|emi|mortgage|owes?|owed|overdraft|credit score|bank balance|invest(?:ed|s|ments?)|portfolio|earns?|rent|ctc|(?:\d[\d.]*\s?)?lpa|(?:rs\.?|inr|₹|rupees?|dollars?|\$)\s?\d[\d,.]*|\d[\d,.]*\s?(?:rs|inr|rupees|lakhs?|crores?|dollars))\b|₹\s?\d/i;
+// "is building a salary calculator app", "studies a course on disease models": his work, not himself
+const BUILDS = /\b(?:app|website|site|project|tool|software|calculator|class|course|subject|book|game|bot|dataset|models?)\b/i;
+const WORKS = /\b(?:build(?:s|ing)?|built|mak(?:es?|ing)|made|writ(?:es?|ing)|wrote|creat(?:es?|ed|ing)|develop(?:s|ed|ing)?|design(?:s|ed|ing)?|work(?:s|ed|ing)? on|stud(?:y|ies|ied|ying)|learn(?:s|ing)?|teach(?:es|ing)?|asked for)\b/i;
+const HIMSELF = new RegExp(`\\b(?:takes?|taking|suffers?|suffering|diagnosed|earns?|owes?|(?:has|have|had) (?!built|made|written|created|developed|designed|studied|been)|(?:his|her|their|my) (?:${HEALTH.source.slice(2, -2)}|${MONEY.source.slice(2, MONEY.source.indexOf(')\\b|₹') + 1)}))`, 'i');
 
-export const saysRemember = (text) => /\b(?:remember|note (?:that|this|it|down)|make a note|don'?t forget|do not forget|keep (?:it |this |that )?in mind|save (?:this|that|it) (?:for|in|to)|memori[sz]e)\b/i.test(String(text ?? '')) && !/\b(?:don'?t|do not|never) (?:remember|note|save|memori[sz]e)\b/i.test(String(text ?? ''));
+// Did he ask for it to be kept? Only a request counts ("remember that ...", "please remember"), not a question ("do you remember my salary?"),
+// a story ("I can't remember if I took it") or the opposite ("I do not want you to remember").
+const LEAD = /^(?:(?:hey|ok|okay|so|and|also|but|then|now|jarvis|please|just|kindly)\s+|(?:can|could|would|will) you\s+|i (?:want|need|would like|'d like) you to\s+)*/i;
+const REQUEST = /^(?:always )?(?:remember|note (?:that|this|it|down)|make a note|don'?t forget|do not forget|keep (?:it |this |that )?in mind|save (?:this|that|it) (?:for|in|to)|memori[sz]e)\b(?!\s*(?:what|when|who|whom|whose|where|which|why|how|if|whether)\b)/i;
+export const saysRemember = (text) => String(text ?? '').replace(/’/g, "'").split(/(?<=[.!?;\n,])\s*/).some((part) => { const t = part.trim().replace(LEAD, ''); return REQUEST.test(t) && !/^remember\s*\?/i.test(t); });
 
 // -> null when it may be kept, else why not. asked: he said "remember" himself.
 export function memoryRefuses({ predicate = '', object = '', quote = '' } = {}, { asked = false } = {}) {
@@ -19,6 +26,14 @@ export function memoryRefuses({ predicate = '', object = '', quote = '' } = {}, 
   const text = `${name} ${object} ${quote ?? ''}`;
   if (looksSecret(predicate, object, quote) || (/\bpins?\b/i.test(name) && /\d{3,}/.test(String(object)))) return 'passwords and codes are never kept in memory';
   if (ID_SHAPES.some((r) => r.test(`${object} ${quote ?? ''}`)) || (ID_NAME.test(text) && NUMBER.test(String(object))) || (String(object).match(CARD) ?? []).some((n) => luhn(n.replace(/\D/g, '')))) return 'card, bank and ID numbers are never kept in memory';
-  if (!asked && (HEALTH.test(text) || MONEY.test(text)) && !BUILDS.test(String(object))) return 'facts about health or money are only kept when he says "remember"';
+  if (!asked && (HEALTH.test(text) || MONEY.test(text))) {
+    const work = BUILDS.test(String(object)) && WORKS.test(text) && !HIMSELF.test(text) && !HEALTH.test(name) && !MONEY.test(name);
+    if (!work) return 'facts about health or money are only kept when he says "remember"';
+  }
   return null;
+}
+
+// A summary without the sentences memory would refuse as a fact; the others stay.
+export function withoutPrivate(text) {
+  return String(text ?? '').split(/(?<=[.!?])\s+/).filter((sentence) => !memoryRefuses({ object: sentence })).join(' ').trim();
 }

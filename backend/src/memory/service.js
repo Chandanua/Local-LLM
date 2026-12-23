@@ -12,6 +12,7 @@ import { SYSTEM_PREDICATES } from './profile-view.js';
 import { createForeground } from '../lib/foreground.js';
 import { runNotes } from '../agent/runs.js';
 import { PRIVATE_TOOLS } from '../agent/private-text.js';
+import { withoutPrivate } from './guard.js';
 
 const RUN_CATCHUP_DAYS = 3;
 const ACTIVE_RUN = ['queued', 'planning', 'running', 'waiting'];
@@ -80,7 +81,7 @@ export function createMemoryService({
         try {
           const ep = episodeFrom(await think(`episode for ${chatId}`, episodePrompt(name(), msgs), EPISODE_FORMAT, 400));
           if (ep) {
-            ep.summary = groundSummary(ep.summary, msgs);
+            ep.summary = withoutPrivate(groundSummary(ep.summary, msgs)) || ep.summary; // (his own words may have been added)
             episode = memory.addEpisode({ sessionId: chatId, ...ep, uptoPos: msgs.at(-1).pos });
             await embedItems([{ item: `episode:${episode.id}`, text: episodeText(episode) }], { background: true });
           }
@@ -154,7 +155,7 @@ export function createMemoryService({
       const outcome = runOutcome(status, final.finishStatus);
       const episode = memory.addEpisode({
         runId: run.id, sessionId: run.id, outcome, lessons: l.lesson, files: final.changedFiles ?? [],
-        summary: l.summary ?? `Run "${String(run.goal).slice(0, 200)}" ended ${status}.${final.summary ? ` ${String(final.summary).slice(0, 400)}` : ''}`,
+        summary: l.summary ?? (withoutPrivate(`Run "${String(run.goal).slice(0, 200)}" ended ${status}.${final.summary ? ` ${String(final.summary).slice(0, 400)}` : ''}`) || `A job ended ${status}.`),
       });
       const items = [{ item: `episode:${episode.id}`, text: episodeText(episode) }];
       let lesson = null;

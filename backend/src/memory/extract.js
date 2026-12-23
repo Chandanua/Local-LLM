@@ -7,7 +7,7 @@
 import { withoutJoke } from '../character/index.js';
 import { promptText, fillTemplate } from '../llm/prompts/index.js';
 import { KINDS } from './store.js';
-import { memoryRefuses, saysRemember } from './guard.js';
+import { memoryRefuses, saysRemember, withoutPrivate } from './guard.js';
 
 const FACT_KINDS = ['profile', 'preference', 'project', 'event'];
 export const FACTS_FORMAT = {
@@ -163,6 +163,7 @@ export function candidatesFrom(content, messages, { chatId = null } = {}) {
       confidence: Number.isFinite(Number(f.confidence)) ? Number(f.confidence) : 0,
       quote: f.quote ? String(f.quote) : null,
       provenance: source ? 'user_said' : 'assistant_inferred',
+      delicate: memoryRefuses(f) !== null, // health or money: kept because he asked, and still only after his click
       sourceMessageId: source?.id ?? null,
       chatId,
     });
@@ -172,22 +173,24 @@ export function candidatesFrom(content, messages, { chatId = null } = {}) {
 
 // Book 8.6.3: all four must hold. Everything else waits for you.
 export const autoConfirmable = (c) => c.provenance === 'user_said' && c.confidence >= 0.9 && (c.kind === 'profile' || c.kind === 'preference')
-  && Boolean(c.sourceMessageId);
+  && Boolean(c.sourceMessageId) && !c.delicate;
 
 export function episodeFrom(content) {
   const data = typeof content === 'string' ? parseJson(content) : content;
-  const summary = String(data?.summary ?? '').trim();
-  if (!summary || looksSecret(summary)) return null;
-  const lessons = String(data?.lessons ?? '').trim();
+  const whole = String(data?.summary ?? '').trim();
+  const summary = looksSecret(whole) ? '' : withoutPrivate(whole);
+  if (!summary) return null;
+  const lessons = withoutPrivate(data?.lessons);
   return { summary: summary.slice(0, 1200), outcome: OUTCOMES.includes(data?.outcome) ? data.outcome : 'partial', lessons: lessons && !looksSecret(lessons) ? lessons.slice(0, 400) : null };
 }
 
 export function lessonFrom(content) {
   const data = typeof content === 'string' ? parseJson(content) : content;
-  const summary = String(data?.summary ?? '').trim();
-  const lesson = String(data?.lesson ?? '').replace(/\s+/g, ' ').trim();
+  const whole = String(data?.summary ?? '').trim();
+  const summary = looksSecret(whole) ? '' : withoutPrivate(whole);
+  const lesson = withoutPrivate(String(data?.lesson ?? '').replace(/\s+/g, ' ').trim());
   return {
-    summary: summary && !looksSecret(summary) ? summary.slice(0, 1200) : null,
+    summary: summary ? summary.slice(0, 1200) : null,
     outcome: OUTCOMES.includes(data?.outcome) ? data.outcome : null,
     lesson: lesson && !looksSecret(lesson) ? lesson.slice(0, 300) : null,
   };

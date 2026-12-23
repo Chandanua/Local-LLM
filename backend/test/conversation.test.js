@@ -2,7 +2,7 @@
 // the echo guard, what a spoken stop / yes / no means, and the code that is shown but never read.
 import { describe, expect, it } from 'vitest';
 import {
-  classifyUtterance, conversationState, decide, ECHO_IGNORE_MS, MIN_CONFIDENCE, nextToAsk, NORMAL_THRESHOLDS, onSpeechStart, splitCode, SPEAKING_THRESHOLDS,
+  classifyUtterance, conversationState, decide, ECHO_IGNORE_MS, MIN_CONFIDENCE, answersIt, whoseTurn, NORMAL_THRESHOLDS, onSpeechStart, splitCode, SPEAKING_THRESHOLDS,
 } from '../../frontend/src/lib/conversation.js';
 
 describe('conversationState', () => {
@@ -97,15 +97,21 @@ describe('splitCode', () => {
   });
 });
 
-describe('nextToAsk', () => {
-  it('returns the first approval that has not been spoken yet, once', () => {
-    const list = [{ approvalId: 'a' }, { approvalId: 'b' }];
-    const asked = new Set();
-    expect(nextToAsk(list, asked)).toBe(list[0]);
-    asked.add('a');
-    expect(nextToAsk(list, asked)).toBe(list[1]);
-    asked.add('b');
-    expect(nextToAsk(list, asked)).toBeNull();
-    expect(nextToAsk(undefined, asked)).toBeNull();
+// The review of I2 (B9): a spoken yes went to the first card in the list, not to the question he had just heard.
+describe('one question at a time', () => {
+  const [a, b] = [{ approvalId: 'a' }, { approvalId: 'b' }];
+  it('the one read out keeps its turn while it is open, whatever else comes', () => {
+    expect(whoseTurn([a, b], undefined)).toBe(a);
+    expect(whoseTurn([b, a], 'a')).toBe(a);
+    expect(whoseTurn([b], 'a')).toBe(b);
+    expect(whoseTurn([], 'a')).toBeNull();
+  });
+  it('a yes counts only for the question read out, not before he can have heard it and not long after', () => {
+    const last = { id: 'a', at: 1000 };
+    expect(answersIt(a, last, 6000)).toBe(true);
+    for (const [q, l, at] of [[b, last, 6000], [a, last, 1500], [a, last, 80000], [a, null, 6000], [null, last, 6000]]) expect(answersIt(q, l, at)).toBe(false);
+  });
+  it('nothing he hears from Jarvis ends in a word that means yes or no', () => {
+    for (const said of ['Working on it.', 'Then I leave it.', 'I did not catch that. Once more, please.']) for (const part of [said, ...said.split('.')]) expect(['yes', 'no']).not.toContain(classifyUtterance(part, { confidence: 1, noSpeechProb: 0 }).kind);
   });
 });

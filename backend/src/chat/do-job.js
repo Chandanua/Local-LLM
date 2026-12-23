@@ -43,12 +43,24 @@ export function savedLine(saved) {
   }).join(' ');
 }
 
+const WHY_NOT = {
+  off: 'saving there is switched off in Control',
+  no: 'you said no',
+  ask: 'Control says to ask you first, and the job did not',
+  rules: 'the rules do not allow it',
+};
+
 // The answer, written from what is really there. proofs: proofsOfRun(run); saved: the files that reached his folders.
-export function jobReply({ status: ended, final, proofs, saved }) {
+// kept: { names, place, why, folder }: files that are finished and were not saved, because of him.
+export function jobReply({ status: ended, final, proofs, saved, kept = null }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
   const summary = String(final.summary ?? '').trim();
   const line = saved.length ? savedLine(saved) : '';
   if (status === 'finished') {
+    if (!saved.length && kept?.names.length) {
+      const many = kept.names.length > 1;
+      return `${and(kept.names)} ${many ? 'are' : 'is'} finished, but not ${kept.place === 'desktop' ? 'on' : 'in'} your ${PLACE_NAMES[kept.place]}: ${WHY_NOT[kept.why]}. ${many ? 'They are' : 'It is'} in my work folder: ${kept.folder}`;
+    }
     if (!saved.length) {
       const check = checkReply(summary, { ...proofs, done: false });
       if (check.ok && !proofs.changed.length && summary) return summary;
@@ -92,11 +104,16 @@ export function createDoJob({ runs, knownFolders }) {
     const proofs = proofsOfRun(run);
     const { final } = proofs;
     const saved = [...proofs.saved];
-    // The job says it is finished but forgot to hand the file over: code does it (a new file, nothing is replaced).
+    // The job says it is finished but forgot to hand the file over: code does it (a new file, nothing is replaced), if his rules and his answers in this
+    // job allow it.
+    let kept = null;
     if (run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && proofs.changed.length) {
       const dir = (await knownFolders.get())?.[place];
       if (dir) {
-        for (const file of resultFiles(final.workspace)) {
+        const files = resultFiles(final.workspace);
+        for (const file of files) {
+          const may = await runs.maySave(runId, path.basename(file), place);
+          if (may !== 'allow') { kept = { names: files.map((f) => path.basename(f)), place, why: may, folder: final.workspace }; break; }
           try {
             const s = await saveNewFile(file, dir);
             saved.push({ name: s.name, path: s.path, place });
@@ -106,6 +123,7 @@ export function createDoJob({ runs, knownFolders }) {
         }
       }
     }
-    return { runId, status: run.status, saved, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved }) };
+    const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
+    return { runId, status: run.status, saved, tools, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept }) };
   };
 }

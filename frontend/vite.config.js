@@ -20,6 +20,13 @@ const serveVad = () => ({
   },
 });
 
+// /api/desktop is for the desktop app alone (it talks to the backend directly). The proxy below puts the secret token on every request it passes on,
+// so without this line any web page he visits could reach those routes through it.
+const notDesktop = () => ({
+  name: 'not-desktop',
+  configureServer(server) { server.middlewares.use('/api/desktop', (req, res) => { res.statusCode = 403; res.end(); }); },
+});
+
 // P1.1: the backend only accepts /api requests that carry the secret token.
 // The token is read from ../backend/.env here, on the dev server, and added by the proxy,
 // so it never ships inside the browser bundle.
@@ -27,8 +34,9 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '../backend', '');
   const port = env.PORT || '3001';
   return {
-    plugins: [react(), serveVad()],
+    plugins: [react(), serveVad(), notDesktop()],
     server: {
+      headers: { 'X-Frame-Options': 'DENY' }, // no other page may lay Jarvis under its own buttons
       proxy: {
         '/api': {
           target: `http://127.0.0.1:${port}`,

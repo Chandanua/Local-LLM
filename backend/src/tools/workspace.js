@@ -45,7 +45,7 @@ export function locateInWorkspace(workspace, p) {
   const root = realOf(workspace);
   // \\server\share, //server/share, \\?\...: even looking whether it exists would knock at another computer with his sign-in, so it is refused unasked
   const full = path.resolve(root, p);
-  if (/^[\\/]{2}/.test(full) && !inside(root, full)) throw new ToolError('OUTSIDE_WORKSPACE', `"${p}" is outside the workspace`);
+  if (/^[\\/]{2}/.test(full) && !inside(root, full) && !inside(path.resolve(workspace), full)) throw new ToolError('OUTSIDE_WORKSPACE', `"${p}" is outside the workspace`);
   const target = realThroughAncestor(full);
   if (!inside(root, target)) {
     throw new ToolError('OUTSIDE_WORKSPACE', `"${p}" is outside the workspace`);

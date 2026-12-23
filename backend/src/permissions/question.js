@@ -110,8 +110,8 @@ export function askAbout(line, call, { run = {}, facts, letters } = {}) {
 // A job that needs several yeses in one go: one question. asks: from askAbout. The whole list always stands under it.
 export function askForAll(asks) {
   const n = asks.length;
-  const list = (words) => `This needs ${n} things: ${and(words)}. OK?`;
-  const question = [list(asks.map((a) => a.brief)), list(asks.map((a) => a.verb))].find((q) => n <= 3 && countWords(q) <= MAX_WORDS) ?? `This needs the ${n} things below. OK?`;
+  const list = (words) => `Do these ${n} things: ${and(words)}?`; // (no "OK?" at the end: the microphone may hear it as his yes)
+  const question = [list(asks.map((a) => a.brief)), list(asks.map((a) => a.verb))].find((q) => n <= 3 && countWords(q) <= MAX_WORDS) ?? `Do the ${n} things below?`;
   const names = asks.map((a) => a.question.replace(/\?$/, ''));
   // all of them first; a long message must not push the deletion out of sight
   const more = asks.map((a, k) => a.details && `\n${names[k]}:\n${a.details}`).filter(Boolean);

@@ -169,6 +169,8 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         model: 'brain',
         get strong() { return outside(); },
         get limits() { return outside() ? STRONG_LIMITS : {}; },
+        // looks at the whole talk before it is shortened: afterwards nobody could see any more that something private was in it
+        saw(messages) { locked ||= isPrivate(messages); },
         // 1B.2, point 5: this brain could not do it. -> true when one of a higher layer goes on with the job.
         async goUp({ messages = [], signal } = {}) {
           locked ||= isPrivate(messages);

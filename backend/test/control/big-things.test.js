@@ -82,7 +82,7 @@ describe('what runs is what the card said', () => {
 describe('several needs, one question', () => {
   const step = [['install_program', BIG.inst[1]], ['delete_files', BIG.del[1]]];
   it('two calls in one step: one card with both, and both are done after the yes', async () => {
-    const j = start([step], { answer: yes, world }); await j.end(j.go()); expect(j.cards).toHaveLength(1); expect(j.cards[0].question).toBe('This needs 2 things: install VLC and delete 14 files. OK?'); expect(j.cards[0].card.details).toContain('f13.zip'); expect(j.done.map((d) => d.name)).toEqual(['install_program', 'delete_files']);
+    const j = start([step], { answer: yes, world }); await j.end(j.go()); expect(j.cards).toHaveLength(1); expect(j.cards[0].question).toBe('Do these 2 things: install VLC and delete 14 files?'); expect(j.cards[0].card.details).toContain('f13.zip'); expect(j.done.map((d) => d.name)).toEqual(['install_program', 'delete_files']);
   });
   it('no: none of them', async () => { const j = start([step], { answer: no, world }); await j.end(j.go()); expect(j.cards).toHaveLength(1); expect(j.done).toEqual([]); });
   it('one of them set to Never stays out of the question and is not done', async () => { const j = start([step], { answer: yes, world, levels: { del: 0 } }); await j.end(j.go()); expect(j.cards[0].question).toBe('Install VLC from VideoLAN?'); expect(j.done.map((d) => d.name)).toEqual(['install_program']); });

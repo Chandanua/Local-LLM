@@ -15,11 +15,12 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // online (MASTER I 1B.2): this call reaches the internet: true, or online(args) -> boolean. In Offline mode he is asked once before the first one.
 // facts(args, ctx) (MASTER I, I2, optional): what this call would really touch, found out by the tool itself: { count, names, size, commits, element, url ... }.
 // The gate decides on it, and the numbers on the card come from it. execute gets the very same facts as ctx.facts and touches nothing else.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, denyScope, facts, execute, preview, precheck }) {
+// shown(result) (optional): what a brain gets to see of the result; the whole one stays in the job's own record.
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, denyScope, facts, execute, preview, precheck, shown }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, denyScope, facts, execute, preview, precheck });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, denyScope, facts, execute, preview, precheck, shown });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -109,6 +110,8 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
       if (prepared.error || !prepared.tool.preview) return fallback;
       return prepared.tool.preview(prepared.args, ctx);
     },
+
+    shown: (name, result) => (result?.error ? result : byName.get(name)?.shown?.(result) ?? result),
 
     // I2: the tool's own facts about a call, or undefined. Throws when they cannot be found out: the gate then refuses.
     async facts(name, rawArgs, ctx) {

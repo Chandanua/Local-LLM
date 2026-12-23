@@ -37,6 +37,13 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
   }
 
   return {
+    // What no yes can open (never-rules, locks), told before a tool has looked at anything for its facts. -> null or a deny
+    closed(call) {
+      const never = neverRule(policy(), call, run, { pathArgsOf: registry.pathArgsOf, blockedDomains });
+      if (never.ruleId) return deny(never.ruleId, never.reason, never.located);
+      const lock = locks.call(call, undefined, never.located);
+      return lock ? deny(`lock-${lock.lock}`, lock.reason, never.located) : null;
+    },
     keyOf: (a) => `${a.line} ${keyOf(a)}`, // two questions with the same key are the same question
     // facts: what the tool itself found out about this call (registry.facts). -> { decision, ruleId, reason, located, lines, asks }
     decide(call, facts) {
@@ -70,7 +77,7 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
       if (refused) return { ...deny(refused.line === OFFLINE ? OFFLINE : 'said-no', 'he said no to this in this job', located), lines, no: refused };
       if (run.practice && asks.length) return deny('practice', 'this is practice: nobody is asked', located);
       const base = { reason: null, located, lines };
-      if (!asks.length) return { ...base, decision: 'allow', ruleId: lines[0] ?? 'free', asks, byHim: lines.some((l) => yes.has(l)) };
+      if (!asks.length) return { ...base, decision: 'allow', ruleId: lines[0] ?? 'free', asks, byHim: lines.some((l) => yes.get(l)?.length) };
       const after = marks.after();
       const sends = asks.some((a) => a.exact || ['form', 'msg', 'git'].includes(a.line));
       return { ...base, decision: 'ask', ruleId: marked?.ruleId ?? asks[0].line, asks: after && sends ? asks.map((a) => ({ ...a, after })) : asks };

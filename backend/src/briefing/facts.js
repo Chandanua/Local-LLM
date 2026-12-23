@@ -4,6 +4,7 @@
 // model is not available, so the briefing still arrives and still contains facts.
 import { execFile as nodeExecFile } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { zonedParts, zonedToMs } from './when.js';
 
 const DAY = 86400000;
@@ -23,14 +24,24 @@ export function parseGitStatus(text) {
 
 export function gitState(dir, { execFile = nodeExecFile, timeoutMs = 8000 } = {}) {
   return new Promise((resolve) => {
-    execFile('git', ['-C', dir, 'status', '-b', '--porcelain=v1'], { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+    // a project can name a program that git starts by itself for "status" (core.fsmonitor)
+    execFile('git', ['-c', 'core.fsmonitor=false', '-C', dir, 'status', '-b', '--porcelain=v1'], { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
       if (err) resolve({ error: clip(err.code === 'ENOENT' ? 'git is not installed' : err.message, 120) });
       else resolve(parseGitStatus(stdout));
     });
   });
 }
 
-export async function gatherFacts({ now = Date.now(), tz = 'UTC', db, jobs, runs, listPendingFacts = () => [], workspaces = [], diskRoots = ['C:\\', 'D:\\', 'E:\\'], ollama, held = [], git = gitState, statfs = fs.statfsSync, exists = fs.existsSync }) {
+// A folder the work box can write to: git of Windows reads its settings there and would start, outside the box, what they name. So no git there.
+const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+function inBox(dir, boxed) {
+  if (/^[\\/]{2}/.test(dir)) return true; // \\wsl.localhost\...
+  if (!boxed) return false;
+  const rel = path.relative(real(boxed), real(dir));
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+export async function gatherFacts({ now = Date.now(), tz = 'UTC', db, jobs, runs, listPendingFacts = () => [], workspaces = [], boxed = null, diskRoots = ['C:\\', 'D:\\', 'E:\\'], ollama, held = [], git = gitState, statfs = fs.statfsSync, exists = fs.existsSync }) {
   const since = new Date(now - DAY).toISOString();
   const today = zonedParts(now, tz);
   const endOfToday = zonedToMs({ y: today.y, m: today.m, d: today.d, h: 23, mi: 59 }, tz);
@@ -51,6 +62,7 @@ export async function gatherFacts({ now = Date.now(), tz = 'UTC', db, jobs, runs
 
   const repos = [];
   for (const dir of workspaces) {
+    if (inBox(dir, boxed)) continue; // his own project behind such a copy is what counts
     if (!exists(dir)) { repos.push({ name: dir, error: 'folder not found' }); continue; }
     repos.push({ name: dir.split(/[\\/]/).filter(Boolean).pop() ?? dir, ...(await git(dir)) });
   }

@@ -108,5 +108,11 @@ export function splitCode(reply) {
   return { spoken: text.slice(0, m.index).trim(), code: text.slice(m.index + m[0].length).replace(/^```[a-z0-9]*\n?|\n?```\s*$/gi, '').trim() };
 }
 
-// The first waiting approval nobody has been asked about yet (each approval is spoken once). -> approval | null
-export const nextToAsk = (pending, asked) => (Array.isArray(pending) ? pending.find((a) => a?.approvalId && !asked.has(a.approvalId)) ?? null : null);
+// Several questions can wait at once, but a spoken "yes" has no name on it. So one is read out at a time, and only that one hears the answer.
+// -> the question whose turn it is: the one read out last while it is still open, else the first one
+export const whoseTurn = (open, lastId) => open.find((q) => q.approvalId === lastId) ?? open[0] ?? null;
+// A yes that comes before he can have heard the question belongs to something else, and so does one long after it: then it is asked again.
+export const HEARD_AFTER_MS = 1500;
+export const FORGOTTEN_AFTER_MS = 45000;
+// last: { id, at } of the question read out last -> does an answer now belong to it?
+export const answersIt = (question, last, now) => Boolean(question && last && question.approvalId === last.id && now - last.at >= HEARD_AFTER_MS && now - last.at <= FORGOTTEN_AFTER_MS);

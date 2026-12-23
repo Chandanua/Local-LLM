@@ -73,7 +73,7 @@ import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
 import { createMoney } from './src/brain/money.js';
 import { saysStopEverything } from './src/permissions/stop-words.js';
-import { asksAboutHim, privateParts, sawPrivate, sawPrivateInProject, showsMemory } from './src/brain/private.js';
+import { asksAboutHim, leansOn, privateParts, sawPrivate, sawPrivateInProject, showsMemory } from './src/brain/private.js';
 import { resultsOf } from './src/brain/results.js';
 import { createScores, EXAM_SCORES } from './src/brain/scores.js';
 import { createServices } from './src/brain/services.js';
@@ -222,6 +222,7 @@ export function createApp(config, deps = {}) {
   app.use((req, res, next) => {
     const id = crypto.randomUUID().slice(0, 8);
     res.locals.requestId = id;
+    res.set('X-Frame-Options', 'DENY'); // no other page may lay Jarvis under its own buttons
     const started = process.hrtime.bigint();
     const logPath = req.originalUrl.split('?')[0];
     let finished = false;
@@ -359,7 +360,7 @@ export function createApp(config, deps = {}) {
   const applyBlocked = () => blockedList.splice(0, blockedList.length, ...new Set([...config.blockedDomains, ...ownBlocked()]));
   applyBlocked();
   const openAnswers = new Set(); // the chat answers that are being written now, for "Stop everything"
-  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], blockedDomains: () => blockedList });
+  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], ownCode: [fileURLToPath(new URL('..', import.meta.url))], blockedDomains: () => blockedList });
   // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
   const captureBridge = deps.captureBridge ?? createCaptureBridge();
   // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
@@ -418,13 +419,29 @@ export function createApp(config, deps = {}) {
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project (2.2)
-    llmFor: (run, { tell, phase, askShow }) => (run?.practice ? laptopBrain : brain.forJob({
+    llmFor: (run, { tell, phase, askShow }) => {
+      if (run?.practice) return laptopBrain;
+      const askHim = ({ signal, once = perJob() }) => { phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal, once, tell, run: run.id }); };
+      // A project has its own setting for the big brain: Off there = never, Ask there = one yes for each job, also when everything else is on Free.
+      let okHere = false;
+      const here = () => control.level('cloud', { folder: run.workspace });
+      const asksHere = () => here() === 1 && !perJob() && !okHere;
+      return brain.forJob({
       job: { kind: run.kind ?? 'code', known: run.known === true, ...run.marks }, isPrivate: run.jobFolder ? sawPrivate : sawPrivateInProject, ref: run.id,
-      ...(run.jobFolder ? {} : { mayShow: () => control.shown(run.workspace), askShow: async (o) => { phase('Waiting for your Yes or No'); return askShow(o); } }), chatId: run.chatId ?? null,
+      ...(run.jobFolder ? {} : {
+        mayShow: () => control.shown(run.workspace) && !asksHere(),
+        askShow: async (o) => {
+          if (here() === 0) return false;
+          if (!control.shown(run.workspace)) { phase('Waiting for your Yes or No'); if (!(await askShow(o))) return false; }
+          if (asksHere()) okHere = await askHim({ ...o, once: true });
+          return !asksHere();
+        },
+      }), chatId: run.chatId ?? null,
       onAsk: (b) => tell('brain', b),
-      askHim: ({ signal }) => { tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
-      askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell }); },
-    })),
+      askHim,
+      askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell, run: run.id }); },
+      });
+    },
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
@@ -652,7 +669,7 @@ export function createApp(config, deps = {}) {
   const briefing = createBriefing({
     gather: ({ held: heldRows }) => gatherFacts({
       tz: ownerZone(), db, jobs: { list: jobList }, runs, listPendingFacts: () => memory.listFacts({ status: 'pending' }),
-      workspaces: config.workspaces, ollama, held: heldRows,
+      workspaces: config.workspaces, boxed: config.agentWsWindows, ollama, held: heldRows,
     }),
     askModel: (system) => memoryGenerate(`${system}\n\nWrite the briefing now.`, undefined, { numPredict: 500 }),
     chatStore, notify, getProfile: () => profileStore.get(), held, presence: () => focusedAt, tz: ownerZone, joke: character.joke,
@@ -1117,11 +1134,19 @@ export function createApp(config, deps = {}) {
   app.get('/api/brain/sent/:ref', (req, res) => (isUuid(req.params.ref) ? res.set('Cache-Control', 'no-store').json({ sent: ledger.show(req.params.ref) }) : sendError(res, 404, 'NOT_FOUND', 'Nothing was sent')));
   app.get('/api/settings/brain', (req, res) => res.set('Cache-Control', 'no-store').json(brainView()));
   app.put('/api/settings/brain', (req, res) => {
-    const { cloud, off, mode, first, limit, rate, homework: practise } = req.body ?? {};
+    const { cloud, ask, off, mode, first, limit, rate, homework: practise } = req.body ?? {};
     if ([cloud, off, mode, first, limit, rate, practise].every((v) => v === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'mode, cloud (true or false), off (a list of brains), first, limit, rate or homework (true or false) is needed');
     if (practise !== undefined && typeof practise !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'homework must be true or false');
     if (mode !== undefined && !isBrainMode(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be smart, offline, free or online');
     if (cloud !== undefined && typeof cloud !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'cloud must be true or false');
+    if (ask !== undefined && (!isUuid(ask) || cloud === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'ask is the id of the question that cloud (true or false) answers');
+    // The card of one job: his answer is for that job, and no other question and no setting hears it.
+    const card = ask === undefined ? null : cloudAsk.find(ask);
+    if (card ? card.once || perJob() : ask !== undefined && perJob()) {
+      if (!card) return sendError(res, 409, 'GONE', 'That job is not waiting for an answer any more');
+      cloudAsk.answer(ask, cloud);
+      return res.json(brainView());
+    }
     if (off !== undefined && !(Array.isArray(off) && off.every((id) => BRAINS.some((b) => b.id === id)))) return sendError(res, 400, 'BAD_REQUEST', 'off must be a list of brain ids');
     if (first !== undefined && first !== null && ![...BRAINS, ...services.list()].some((b) => b.id === first)) return sendError(res, 400, 'BAD_REQUEST', 'first must be a brain or a service you connected');
     if (limit !== undefined && !(Number.isFinite(limit) && limit >= 0 && limit <= 100000)) return sendError(res, 400, 'BAD_REQUEST', 'The money limit is a number of rupees between 0 and 100000');
@@ -1132,7 +1157,7 @@ export function createApp(config, deps = {}) {
     if (mode !== undefined) setSetting('brain_mode', mode);
     if (cloud === false && !perJob()) control.apply({ id: 'cloud', level: 0 }); // his No on the card: from now on only his click in Control opens it again
     if (cloud === true && !perJob()) setSetting('brain_cloud', true);
-    if (cloud !== undefined && !cloudAsk.answered(cloud)) bigYes = cloud && perJob() ? Date.now() + 120000 : 0;
+    if (cloud !== undefined) { cloudAsk.answerAll(cloud); bigYes = cloud && perJob() ? Date.now() + 120000 : 0; }
     if (off !== undefined) setSetting('brain_off', [...new Set(off)]);
     if (first !== undefined) setSetting('brain_first', first);
     if (limit !== undefined) money.setLimit(limit);
@@ -1689,7 +1714,8 @@ export function createApp(config, deps = {}) {
             else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question, ...(data.yesNo ? { yesNo: true } : {}), ...(data.card ? { card: data.card } : {}), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
             else if (event === 'parked') parked(data.parked);
-            else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
+            else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId, id: data.id });
+            else if (event === 'ask_brain_done') sse.send('ask_brain_done', { id: data.id });
             else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
             else if (event === 'ask_money_done') sse.send('ask_money_done', { id: data.id, yes: data.yes });
             else if (event === 'brain') sse.send('brain', { id: data.id, name: data.name, layer: data.layer });
@@ -1801,6 +1827,7 @@ export function createApp(config, deps = {}) {
           reply: r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
           meta: {
             job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
+            private: sawPrivate(r.tools.map((name) => ({ role: 'tool', tool_name: name }))) || hideSecrets(asked).text !== asked || mayHoldSecret(asked),
             ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id), ...(cost ? { cost } : {}) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
           },
         };
@@ -1950,7 +1977,7 @@ export function createApp(config, deps = {}) {
     let secretHere = false; // what he typed may hold a secret: this question and its answer never leave
     // is something of his in this answer? Then the pair is private from now on
     const staysHome = () => !bigBrain && (ownThings || danger || secretHere || hideSecrets(asked).text !== asked || mayHoldSecret(asked) || showsMemory(reply, memoryBlock.used, asked)
-      || (privateBits.last && showsMemory(reply, [{ text: chatSoFar.findLast((m) => m.role === 'assistant')?.content ?? '' }], asked)));
+      || (privateBits.last && (leansOn(asked) || showsMemory(reply, [{ text: chatSoFar.findLast((m) => m.role === 'assistant')?.content ?? '' }], asked))));
     const messagesForOllama = []; // what the brain got (the remark behind the answer goes on from it)
 
     try {
@@ -2309,6 +2336,10 @@ export function createApp(config, deps = {}) {
       sse.send('end', { runId: id });
       close();
     }, { after }) ?? (() => {});
+    if (!closed) { // questions that wait right now are not among the stored steps
+      for (const q of cloudAsk.ofRun(id)) sse.send('ask_brain', { runId: id, ...q });
+      for (const q of questions.ofRun(id)) sse.send('ask_money', { runId: id, ...q });
+    }
     if (closed) unsubscribe(); // the run had already ended: the replay above was everything
     return undefined;
   });
@@ -2323,7 +2354,6 @@ export function createApp(config, deps = {}) {
   app.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'No such route'));
 
   // Audit L5/L6/L20: every error becomes JSON, never an HTML stack trace. The stack is logged server-side only.
-  // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);
     let status = Number(err?.status) || 500;
@@ -2343,6 +2373,7 @@ export function createApp(config, deps = {}) {
   app.locals.held = held;
   app.locals.runs = runs;
   app.locals.control = control;
+  app.locals.locks = locks;
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;
   app.locals.homework = homework;
