@@ -1,0 +1,109 @@
+// MASTER I 3.2: "Done means: ...". One to three points about the result, taken from his words by fixed rules and checked by code in the work folder. No brain
+// decides whether it is done. Only what his words say plainly becomes a point: a point that is wrong would keep a good job from ending.
+import fs from 'node:fs';
+import path from 'node:path';
+import { stripPolite } from '../chat/intent.js';
+import { route } from '../chat/router.js';
+
+// The names inside a zip (Office files are zips), or null when it is none. Only the table at its end is read.
+export function zipNames(buf) {
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i -= 1) {
+    if (buf.readUInt32LE(i) !== 0x06054b50) continue;
+    const names = [];
+    let at = buf.readUInt32LE(i + 16);
+    for (let k = buf.readUInt16LE(i + 10); k > 0; k -= 1) {
+      if (at + 46 > buf.length || buf.readUInt32LE(at) !== 0x02014b50) return null;
+      const n = buf.readUInt16LE(at + 28);
+      names.push(buf.toString('utf8', at + 46, at + 46 + n));
+      at += 46 + n + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+    }
+    return names;
+  }
+  return null;
+}
+const starts = (...heads) => (buf) => heads.some((h) => buf.subarray(0, h.length).equals(h));
+const office = (part) => (buf) => zipNames(buf)?.includes(part) === true;
+const PNG = Buffer.from('89504e47', 'hex'); const JPG = Buffer.from('ffd8ff', 'hex');
+const isPicture = (buf) => starts(PNG, JPG, Buffer.from('GIF8'), Buffer.from('RIFF'))(buf) || /<svg|<html|<!doctype html|%PDF-/i.test(buf.toString('latin1', 0, 4000));
+
+// said: how it is asked for; text: the point in his words; noun: for what is missing
+const KINDS = [
+  { id: 'pptx', said: 'power ?points?|pptx?|slides?|slide ?decks?|decks?|presentations?', ext: ['.pptx'], text: 'a PowerPoint file that opens', noun: 'PowerPoint file', opens: office('ppt/presentation.xml') },
+  { id: 'xlsx', said: 'excel|spreadsheets?|workbooks?|xlsx', ext: ['.xlsx', '.xlsm'], text: 'an Excel file that opens', noun: 'Excel file', opens: office('xl/workbook.xml') },
+  { id: 'docx', said: '(?:ms |microsoft )?word(?= (?:files?|documents?|docs?)\\b|[\\s.!,]*$|[.,!] )|docx', ext: ['.docx'], text: 'a Word file that opens', noun: 'Word file', opens: office('word/document.xml') },
+  { id: 'pdf', said: 'pdfs?', ext: ['.pdf'], text: 'a PDF that opens', noun: 'PDF', opens: (buf) => buf.toString('latin1', 0, 1024).includes('%PDF-') },
+  { id: 'csv', said: 'csv', ext: ['.csv'], text: 'a CSV file', noun: 'CSV file', opens: () => true },
+  { id: 'py', said: 'python', ext: ['.py'], text: 'a Python program', noun: 'Python program', opens: () => true },
+  { id: 'html', said: 'websites?|web ?sites?|web ?pages?|landing pages?|html', ext: ['.html', '.htm'], text: 'a web page', noun: 'web page', opens: (buf) => /<(?:!doctype|html|body|head|div|h1)/i.test(buf.toString('utf8', 0, 20000)) },
+  { id: 'picture', said: '(?:line |bar |pie )?(?:charts?|graphs?)|qr ?codes?|png|jpe?g|svg|posters?|logos?', ext: ['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.html', '.pdf'], text: 'a picture or page with it', noun: 'picture', opens: isPicture },
+];
+const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20 };
+const MAKES = /\b(?:maker|generator|converter|app|program|script|tool|bot|game|editor|reader|viewer|tracker|calculator)\b/i;
+const HEAD_END = /\s+(?:for|about|of|that|which|who|with|from|using|and|so|where|when|because|showing|based|on|in|into|as|to)\b|[,.;:!?\n]/i;
+
+function kindIn(wish) {
+  const text = stripPolite(wish).replace(/^(?:make|create|build|generate|write|design|draw|prepare|produce|develop|code|plot|turn|convert)\s+(?:me\s+|us\s+)?/i, '');
+  const targets = KINDS.filter((k) => new RegExp(`\\b(?:in|as|into|to)\\s+(?:an?\\s+|my\\s+|new\\s+)*(?:\\w+[- ]slide\\s+)?(?:${k.said})(?![\\w-])(?! (?:about|folder))`, 'i').test(text));
+  if (targets.length) return targets.length === 1 ? targets[0] : null; // two of them: not plain
+  const cut = text.search(HEAD_END);
+  const head = cut < 0 ? text : text.slice(0, cut);
+  if (MAKES.test(head)) return /\bpython\b/i.test(head) ? KINDS.find((k) => k.id === 'py') : null; // "a PDF reader" is a program
+  return KINDS.find((k) => new RegExp(`(?<![\\w])(?:${k.said})(?!\\w)`, 'i').test(head)) ?? (/\bslides\b/i.test(text) && /\bdeck\b/i.test(head) ? KINDS[0] : null);
+}
+
+// -> [{ text, check({ files, worked }) -> '' or why not }]
+export function doneMeans(wish, place) {
+  const said = String(wish ?? '');
+  if (!place) return route(said).door === 'do' ? [{ text: 'a tool really did or found something', check: ({ worked }) => (worked > 0 ? '' : 'no tool did or found anything yet') }] : [];
+  const named = /\b(?:called|named)\s+["'“]?([\w][\w .()-]{0,60}?\.[a-z0-9]{2,5})\b/i.exec(said)?.[1];
+  if (named) return [{ text: `a file named ${named}`, check: ({ files }) => (files.some((f) => path.basename(f.path).toLowerCase() === named.toLowerCase()) ? '' : `there is no file named ${named} in the work folder`) }];
+  const kind = kindIn(said);
+  if (!kind) return [{ text: 'a finished file that is not empty', check: ({ files }) => (files.length ? '' : 'there is no finished file in the work folder') }];
+  const mine = (files) => files.filter((f) => kind.ext.includes(path.extname(f.path).toLowerCase()));
+  const good = (files) => mine(files).filter((f) => kind.opens(f.read()));
+  const points = [{ text: kind.text, check: ({ files }) => {
+    if (!mine(files).length) return `there is no ${kind.noun} (${kind.ext[0]}) in the work folder`;
+    return good(files).length ? '' : `${path.basename(mine(files)[0].path)} cannot be opened as a ${kind.noun}`;
+  } }];
+  const inside = (f) => zipNames(f.read()) ?? [];
+  if (kind.id === 'pptx') {
+    const m = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)[- ]slides?\b/i.exec(said);
+    const want = m ? NUMBER[m[1].toLowerCase()] ?? Number(m[1]) : 0;
+    if (want) points.push({ text: `it has ${want} slide${want === 1 ? '' : 's'}`, check: ({ files }) => {
+      const all = good(files).map((f) => ({ f, n: inside(f).filter((x) => /^ppt\/slides\/slide\d+\.xml$/.test(x)).length }));
+      return !all.length || all.some((x) => x.n === want) ? '' : `${path.basename(all[0].f.path)} has ${all[0].n} slides, not ${want}`;
+    } });
+  }
+  if (['pptx', 'xlsx', 'docx'].includes(kind.id) && /\bwith (?:an?|one|the|some|\w+ )?\s?(?:\w+ )?(?:charts?|graphs?)\b/i.test(said)) {
+    points.push({ text: 'there is a chart in it', check: ({ files }) => {
+      const all = good(files);
+      return !all.length || all.some((f) => inside(f).some((x) => /^(?:ppt|xl|word)\/(?:charts\/chart|media\/)/.test(x))) ? '' : `no chart and no picture in ${path.basename(all[0].path)}`;
+    } });
+  }
+  return points.slice(0, 3);
+}
+
+const SKIP = /^(?:\.|node_modules$|__pycache__$|venv$|dist-packages$)/;
+function filesIn(dir, depth = 3, out = []) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    if (SKIP.test(e.name) || out.length > 400) continue;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) { if (depth > 1) filesIn(full, depth - 1, out); continue; }
+    if (!e.isFile()) continue;
+    try {
+      const { size } = fs.statSync(full);
+      let data = null;
+      if (size > 0) out.push({ path: full, read: () => { data ??= size > 60 * 1024 * 1024 ? Buffer.alloc(0) : fs.readFileSync(full); return data; } });
+    } catch { /* gone again */ }
+  }
+  return out;
+}
+
+// The points that are still open -> [{ text, why }]. worked: how many tool calls did something.
+export function openPoints(points, { workspace, worked = 0 }) {
+  if (!points?.length) return [];
+  const files = workspace ? filesIn(workspace) : [];
+  return points.map((p) => ({ text: p.text, why: p.check({ files, worked }) })).filter((p) => p.why);
+}

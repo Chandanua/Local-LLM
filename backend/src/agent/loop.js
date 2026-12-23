@@ -143,6 +143,9 @@ export async function runAgent(run, deps) {
   let finishRefused = false;
   let failures = 0; // answers in a row that could not be used
   let nudged = false;
+  let worked = 0; // tool calls that really did or found something
+  let sentBack = 0; // MASTER I 3.2: how often "done" was refused because a point was still open
+  let claimsSentBack = false;
   let review = null; // 1B.3: { by, rounds, open: problems the last look still found }
 
   const verified = () => {
@@ -151,7 +154,8 @@ export async function runAgent(run, deps) {
     return { passed: null, reason: deps.verify ? 'no checks ran' : 'no sandbox, so no checks could run' };
   };
   const end = async (status, details = {}) => {
-    await trace.final(status, { tokens, writtenFiles: [...written], verified: verified(), ...(ups.length ? { up: ups } : {}), ...(thinkers.size ? { brains: [...thinkers.values()] } : {}), refused: refusedByRule, ...details });
+    const left = sentBack && !['finished', 'cancelled'].includes(status) ? deps.openPoints?.({ worked }) ?? [] : [];
+    await trace.final(status, { ...(left.length ? { openPoints: left } : {}), tokens, writtenFiles: [...written], verified: verified(), ...(ups.length ? { up: ups } : {}), ...(thinkers.size ? { brains: [...thinkers.values()] } : {}), refused: refusedByRule, ...details });
     return status;
   };
   // This brain could not do it. -> true when a bigger one goes on, from the same messages and with limits of its own.
@@ -159,7 +163,7 @@ export async function runAgent(run, deps) {
     if (signal?.aborted || !llm.goUp || !(await llm.goUp({ why, messages, signal }))) return false;
     ups.push({ why, step });
     trace.phase?.('A bigger brain goes on');
-    failures = 0; nudged = false; finishRefused = false; failedRounds = 0; lastFailedChange = null; lastCheck = null;
+    failures = 0; nudged = false; finishRefused = false; failedRounds = 0; lastFailedChange = null; lastCheck = null; sentBack = 0;
     takeOver(step);
     if (messages.length) messages.push({ role: 'user', content: goUpNote(why) });
     return true;
@@ -199,6 +203,7 @@ export async function runAgent(run, deps) {
       ...(deps.lessons ? [{ role: 'user', content: deps.lessons, home: true }] : []), // from his memory: only the laptop brain sees it
       ...(deps.recipe ? [{ role: 'user', content: deps.recipe, home: true }] : []), // 1B.8: how a job like this one was done before; the same rule
       { role: 'user', content: run.goal },
+      ...(deps.doneMeans?.length ? [{ role: 'user', content: `Done means (the app checks this before the job can end):\n${deps.doneMeans.map((p) => `- ${p}`).join('\n')}` }] : []),
       { role: 'user', content: plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN },
     ];
     let reviews = 0; // 1B.3: how often a second brain looked at the result
@@ -259,6 +264,7 @@ export async function runAgent(run, deps) {
         gate.executed?.(outcome, Date.now() - started);
         pictures.push(...takeImages(outcome.result));
         if (outcome.ok && !outcome.result?.error) {
+          if (!['todo', 'write_file', 'apply_patch'].includes(call.name) && !outcome.result?.exitCode) worked += 1;
           const files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
             : registry.isWrite(call.name) && outcome.result?.path ? [outcome.result.path] : [];
           for (const f of files) { written.add(f); touched.add(f); reviewedOk = false; }
@@ -412,6 +418,31 @@ export async function runAgent(run, deps) {
             trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
             messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
             continue;
+          }
+          // MASTER I 3.2: "done" counts only when code finds every point of it, and the summary claims nothing that no result shows
+          if (call.args.status === 'done') {
+            const sendBack = (result) => {
+              resultIds.add(toolCallId);
+              trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
+              messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
+            };
+            const left = deps.openPoints?.({ worked }) ?? [];
+            if (left.length && sentBack >= 2) {
+              if (!refusedByRule && await goUp(`the result is not what was asked for: ${left.join('; ')}`, step)) { handed = true; break; }
+              deps.deaf?.();
+              return end('finished', { ...call.args, status: 'partial', unknownEvidence, openPoints: left });
+            }
+            if (left.length) {
+              sentBack += 1;
+              sendBack({ error: 'this is not done yet', still_open: left, hint: 'Do what is still open, then call finish again. If it cannot be done, call finish with status "partial" or "blocked" and say why.' });
+              continue;
+            }
+            const unproven = claimsSentBack ? [] : deps.unproven?.(call.args.summary, [...written]) ?? [];
+            if (unproven.length) {
+              claimsSentBack = true;
+              sendBack({ error: 'the summary says something was done that no tool result shows', sentences: unproven, hint: 'Really do it with a tool now, or write the summary without it. Then call finish again.' });
+              continue;
+            }
           }
           if (call.args.status === 'done' && await refusedByReview(call, toolCallId, step)) continue;
           if (signal?.aborted) return end('cancelled');

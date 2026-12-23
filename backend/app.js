@@ -106,6 +106,7 @@ import { createLiveJobs } from './src/chat/live-jobs.js';
 import { isNote } from './src/chat/note.js';
 import { asksBack, honestReply, mergeProofs } from './src/honesty/reply.js';
 import { proofsOfRun } from './src/honesty/proofs.js';
+import { rewriteOnce } from './src/honesty/rewrite.js';
 import { openReply } from './src/chat/open-reply.js';
 import { SCREEN_SYSTEM } from './src/screen/intent.js';
 import { gatherFacts } from './src/briefing/facts.js';
@@ -2186,7 +2187,18 @@ export function createApp(config, deps = {}) {
 
       const honest = honestReply(reply, proofs);
       if (honest.changed) {
-        reply = honest.text;
+        // rewritten once by the laptop brain (same start of the prompt, so it is quick), else the honest sentence; what was said aloud is already corrected
+        reply = speaker || !final ? honest.text : await rewriteOnce({
+          reply, checked: honest, proofs,
+          ask: async (request) => {
+            const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(12_000)]);
+            let text = '';
+            for await (const part of ollama.chatStream({ model: CHAT_MODEL, think: false, keep_alive: KEEP_ALIVE, options: { num_ctx: NUM_CTX, num_predict: 400, temperature: 0.2 },
+              messages: [...messagesForOllama.map(bare), { role: 'assistant', content: reply }, { role: 'user', content: request }] }, { signal })) text += part.message?.content ?? '';
+            return text;
+          },
+        });
+        stopped.signal.throwIfAborted();
         flags.corrected = true;
         sse.send('replace', { text: reply });
       }

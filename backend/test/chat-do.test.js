@@ -61,7 +61,7 @@ describe('the words of an answer', () => {
     expect(r('I made your file!', { saved: [], proofs: { opened: [], files: [], changed: [], saved: [] } })).toMatch(/no finished file came out/);
   });
   it('a job that did not finish never sounds finished', () => {
-    expect(jobReply({ status: 'step_cap', final: { summary: '' }, proofs: { files: [], changed: [], opened: [] }, saved: [] })).toBe('I did not get it done: it took more steps than I am allowed. Nothing was saved.');
+    expect(jobReply({ status: 'step_cap', final: { summary: '' }, proofs: { files: [], changed: [], opened: [] }, saved: [] })).toBe('I did not get it done: it took more steps than I am allowed. Nothing was saved. What would help: a smaller wish, or “ask the big one: …” with the same words.');
     expect(jobReply({ status: 'verify_failed', final: {}, proofs, saved })).toMatch(/^qr\.py is on your Desktop\. But it is not fully checked\./);
     expect(jobReply({ status: 'finished', final: { summary: 'Done!', finishStatus: 'partial' }, proofs, saved })).toMatch(/not fully checked/);
   });
@@ -152,7 +152,7 @@ describe('in the chat', () => {
       { tool_calls: [toolCall('save_to', { path: 'qr_maker.txt', place: 'desktop' })] },
       { tool_calls: [toolCall('finish', { status: 'done', summary: 'It makes a QR code from your text.', changed_files: ['qr_maker.txt'], evidence: [], verification: 'ran it' })] },
     );
-    const r = await say('Make a QR code maker in Python and put it on my Desktop.');
+    const r = await say('Write a text about QR codes and put it on my Desktop.');
     expect(r.reply).toBe('qr_maker.txt is on your Desktop. It makes a QR code from your text.');
     expect(fs.readFileSync(path.join(desktop, 'qr_maker.txt'), 'utf8')).toBe('print("qr")\n');
     expect(r.events.some((e) => e.event === 'approval')).toBe(false);
@@ -174,13 +174,24 @@ describe('in the chat', () => {
     expect(fs.readFileSync(path.join(desktop, 'note (2).txt'), 'utf8')).toBe('from the job\n');
   });
   it('a job that makes nothing does not say it did', async () => {
-    stub.state.agentScript.push({ tool_calls: [toolCall('finish', { status: 'done', summary: 'I created qr.py on your Desktop!', changed_files: ['qr.py'], evidence: [], verification: 'none' })] });
-    expect((await say('Make a QR code maker in Python')).reply).toMatch(/no finished file came out/);
+    const lie = { tool_calls: [toolCall('finish', { status: 'done', summary: 'I created qr.py on your Desktop!', changed_files: ['qr.py'], evidence: [], verification: 'none' })] };
+    stub.state.agentScript.push(lie, lie, lie);
+    const r = await say('Make a QR code maker in Python');
+    expect(r.reply).toMatch(/^It is not all of what you asked for: there is no Python program \(\.py\) in the work folder\. What I have is in my work folder: .+ What would help: /);
+  });
+  it('sent back once, it does what was missing', async () => {
+    const write = (name) => ({ tool_calls: [toolCall('write_file', { path: name, content: 'print(1)\n' })] });
+    const fin = { tool_calls: [toolCall('finish', { status: 'done', summary: 'It prints a one.', changed_files: [], evidence: [], verification: 'ran it' })] };
+    stub.state.agentScript.push(write('one.txt'), fin, write('one.py'), fin);
+    const r = await say('Write a Python script that prints a one'); expect(r.reply).toMatch(/one\.py is on your Desktop/);
+    const { steps } = (await as(request(app).get(`/api/runs/${r.done.runId}`))).body;
+    expect(steps.find((s) => s.tool === 'finish' && s.decision === 'refused').result_json).toMatch(/no Python program/); expect(steps[0].result_json).toMatch(/"doneMeans":\["a Python program"\]/);
   });
   it('an ordinary answer that claims something: corrected on the screen and in the history', async () => {
     const r = await say('CLAIM something');
     expect(r.reply).toBe('Sure! I have not opened it. Anything else?');
-    expect(r.done.flags).toMatchObject({ corrected: true });
+    expect(r.done.flags).toMatchObject({ corrected: true }); // asked once to say it again; that said nothing useful, so the honest sentence stands
+    expect(JSON.stringify(stub.requests.at(-1).body ?? stub.requests.at(-1))).toMatch(/nothing shows that it was/);
     const stored = JSON.stringify((await as(request(app).get(`/api/chats/${r.chatId}`))).body);
     expect(stored).toContain('I have not opened it.');
     expect(stored).not.toContain('I have opened WhatsApp');

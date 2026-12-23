@@ -28,15 +28,16 @@ afterEach(() => { w.stub.state.door = undefined; });
 
 describe('do', () => {
   it('a wish without a file is a job too, and its answer is the result', async () => {
-    w.stub.state.agentScript.push(step(finish('The biggest file is film.mkv with 4 GB.')));
+    w.stub.state.agentScript.push(step(finish('The biggest file is film.mkv with 4 GB.')), step(['list_dir', { path: '.' }]), step(finish('The biggest file is film.mkv with 4 GB.')));
     const r = await say('Find the biggest file in my work folder');
+    expect(w.app.locals.runs.get(r.done.runId).steps.filter((s) => s.tool === 'finish' && s.decision === 'refused')).toHaveLength(1); // it had looked nowhere
     expect(r.reply).toBe('The biggest file is film.mkv with 4 GB.');
     expect(r.done.runId).toBeTruthy(); expect(fs.readdirSync(desktop)).toEqual([]);
     const { goal } = w.app.locals.runs.get(r.done.runId);
     expect(goal).toContain('Find the biggest file'); expect(goal).toMatch(/blocked/);
   });
   it('files that came out unasked are named with their place, not put on his Desktop', async () => {
-    w.stub.state.agentScript.push(step(['write_file', { path: 'list.txt', content: 'a\n' }]), step(finish('There are 3 of them.', { changed_files: ['list.txt'] })));
+    w.stub.state.agentScript.push(step(['write_file', { path: 'list.txt', content: 'a\n' }]), step(['list_dir', { path: '.' }]), step(finish('There are 3 of them.', { changed_files: ['list.txt'] })));
     const r = await say('Check the tables in the database');
     expect(r.reply).toMatch(/^There are 3 of them\. list\.txt is in my work folder: .+/); expect(fs.readdirSync(desktop)).toEqual([]);
   });

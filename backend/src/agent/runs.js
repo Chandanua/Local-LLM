@@ -12,6 +12,9 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { createSlot } from '../lib/slot.js';
+import { doneMeans, openPoints } from '../honesty/done-means.js';
+import { checkReply } from '../honesty/check.js';
+import { proofsOfRun } from '../honesty/proofs.js';
 import { cardOf, createGate } from '../permissions/gate.js';
 import { createMarks } from '../permissions/marks.js';
 import { createApprovals } from '../permissions/approvals.js';
@@ -415,6 +418,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           verification: details.verification ?? (status === 'finished' && !details.writtenFiles?.length && !handoff?.files?.length ? 'read-only run, nothing to verify' : 'not_run'),
           nextSteps: details.next_steps ?? [],
           finishStatus: details.status,
+          ...(details.openPoints ? { openPoints: details.openPoints } : {}),
           error: details.error,
           tokens: details.tokens,
           // 1B.2: who thought ({ id, name, steps }), when a bigger brain took over ({ why, step }), what a second brain still found
@@ -512,6 +516,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         };
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
+        const points = run.jobFolder && run.wish ? doneMeans(run.wish, run.place) : []; // MASTER I 3.2
         let llm = null;
         try {
           let sandbox = null;
@@ -534,7 +539,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               return await trace.final('sandbox_error', { error: `the work folder could not be made: ${err.message}` });
             }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
-            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(points.length ? { doneMeans: points.map((p) => p.text) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.
@@ -572,6 +577,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons,
             sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
+            ...(run.jobFolder && run.wish ? {
+              doneMeans: points.map((p) => p.text),
+              openPoints: ({ worked }) => openPoints(points, { workspace: run.workspace, worked }).map((p) => p.why),
+              unproven: (summary, written) => {
+                const proofs = proofsOfRun({ steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) });
+                const files = written.map((f) => path.resolve(run.workspace, f));
+                const { claims } = checkReply(summary, { ...proofs, saved: proofs.saved.length ? proofs.saved : undefined /* code hands the files over itself (do-job.js) */, changed: files, files: [...proofs.files, ...files], done: true });
+                return [...new Set(claims.filter((c) => !c.proven).map((c) => c.sentence))];
+              },
+            } : {}),
           });
         } catch (err) {
           await trace.final('provider_error', { error: err?.message ?? String(err) });

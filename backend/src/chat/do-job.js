@@ -6,6 +6,7 @@ import path from 'node:path';
 import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
+import { triedAndHelp } from '../honesty/tried.js';
 import { saveNewFile } from '../tools/deliver.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
@@ -63,7 +64,7 @@ const WHY_NOT = {
 // The answer, written from what is really there. proofs: proofsOfRun(run); saved: the files that reached his folders.
 // kept: { names, place, why, folder }: files that are finished and were not saved, because of him.
 // open: he asked for no file, so the summary is the answer; files that came out anyway are named with their folder.
-export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false }) {
+export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false, steps = [] }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
   const summary = String(final.summary ?? '').trim();
   const line = saved.length ? savedLine(saved) : '';
@@ -88,10 +89,15 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
     return saved.every((s) => summary.includes(s.name) && summary.toLowerCase().includes(PLACE_NAMES[s.place].toLowerCase())) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${summary}`;
   }
   if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
+  if (final.openPoints?.length) { // code found it unfinished: its own words do not count
+    const what = `It is not all of what you asked for: ${final.openPoints.join('; ')}.`;
+    return `${line ? `${line} But it` : 'It'}${what.slice(2)}${line || open ? '' : ` What I have is in my work folder: ${final.workspace}`} ${triedAndHelp('verify_failed', steps)}`;
+  }
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
-  if (line) return `${line} But it is not fully checked. ${why}`;
-  return `${why}${own || open ? '' : ' Nothing was saved.'}`;
+  const tried = own ? '' : ` ${triedAndHelp(status, steps)}`.trimEnd(); // what was tried, and what would help
+  if (line) return `${line} But it is not fully checked. ${why}${tried}`;
+  return `${why}${own || open ? '' : ' Nothing was saved.'}${tried}`;
 }
 
 // The files of a finished job that never reached his folder, newest last: what a person would call the result.
@@ -143,6 +149,6 @@ export function createDoJob({ runs, knownFolders }) {
       }
     }
     const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
-    return { runId, status: run.status, saved, tools, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place }) };
+    return { runId, status: run.status, saved, tools, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps }) };
   };
 }
