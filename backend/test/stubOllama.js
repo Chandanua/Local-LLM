@@ -52,6 +52,7 @@ function chat(json, entry, res, send, state) {
   if (props.facts) return asJson(state.memoryFacts ?? { facts: [] });
   if (props.lesson) return asJson(state.lesson ?? { summary: 'stub run summary', outcome: 'success', lesson: '' });
   if (props.lessons && props.outcome) return asJson({ summary: 'stub episode summary.', outcome: 'success', lessons: '' });
+  if (props.door) return asJson({ door: state.door ?? '' }); // 3.1: the router's question
   if (props.thing) return asJson({ thing: state.thing?.(json.messages.at(-1).content.trimEnd().split('\n').at(-1)) ?? '' }); // 1B.8: what kind of thing is this wish
   if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
   if (json.stream && state.chatScript[0]?.httpStatus) return send({ error: 'scripted failure' }, state.chatScript.shift().httpStatus);

@@ -100,15 +100,18 @@ import { createHostTools } from './src/tools/host.js';
 import { createDeliverTools } from './src/tools/deliver.js';
 import { createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
+import { route, routeWithModel } from './src/chat/router.js';
 import { createDoJob } from './src/chat/do-job.js';
 import { asksBack, honestReply, mergeProofs } from './src/honesty/reply.js';
 import { proofsOfRun } from './src/honesty/proofs.js';
 import { openReply } from './src/chat/open-reply.js';
-import { isScreenQuestion, SCREEN_SYSTEM } from './src/screen/intent.js';
+import { SCREEN_SYSTEM } from './src/screen/intent.js';
 import { gatherFacts } from './src/briefing/facts.js';
 import { createMonitors } from './src/briefing/monitors.js';
 import { DEFAULT_QUIET, isQuiet, normalizeQuiet } from './src/briefing/quiet.js';
-import { askWhen, confirmation, extractReminder } from './src/briefing/reminders.js';
+import { askWhen, confirmation, extractReminder, reminderText } from './src/briefing/reminders.js';
+import { asReminder, cannotRepeat, findAgain } from './src/briefing/again.js';
+import { findWhen, withoutSpans } from './src/briefing/when.js';
 import { createEvalSuite } from './src/jobs/eval-suite.js';
 import { createWorkspaceIndexer, workspaceScope } from './src/workspace/indexer.js';
 import { createWorkspaceWatcher } from './src/workspace/watcher.js';
@@ -450,6 +453,46 @@ export function createApp(config, deps = {}) {
     offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
   });
   const doJob = createDoJob({ runs, knownFolders });
+  // MASTER I 3.1: his own words, done: an app is opened by one tool call, everything else is a job. -> what answerByCode writes down, or null: this is no command
+  // ("start coding" when no app has that name). open: false = only look for an app.
+  const openWish = async (text, { chatId, signal, onEvent, phase = () => {} }) => {
+    const app1 = registry.get('open_app') && host?.resolveApp ? parseOpenApp(text) : null;
+    // "start coding", "run a marathon": those verbs count only when an app has that name; "open X" always gets a clear answer
+    if (!app1 || !(app1.verb === 'open' || app1.verb === 'launch' || await host.resolveApp(app1.name).then(() => true, () => false))) return null;
+    phase(`Opening ${app1.name}`);
+    const r = await runs.runTool({ goal: `Open ${app1.name}`, name: 'open_app', args: { name: app1.name }, chatId, signal, asked: true, onEvent });
+    return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
+  };
+  const jobWish = async (text, { chatId, marks = {}, signal, onEvent }) => {
+    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, chatId, marks, signal, onEvent });
+    const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
+    const cost = money.costOf(r.runId);
+    return {
+      reply: r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
+      meta: {
+        job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
+        private: sawPrivate(r.tools.map((name) => ({ role: 'tool', tool_name: name }))) || hideSecrets(text).text !== text || mayHoldSecret(text),
+        ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id), ...(cost ? { cost } : {}) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
+      },
+    };
+  };
+  // A planned wish that is due: done like a message of his, and answered in the chat it was planned in.
+  const doWish = async ({ text, chatId }, { title, signal, parked }) => {
+    const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one)
+    let asked = false;
+    const onEvent = (name, data) => {
+      if (name === 'parked') parked?.(data.parked);
+      if (name !== 'approval_request' || asked) return;
+      asked = true;
+      notify({ title: 'Jarvis has a question', body: `${data.question ?? 'It needs your OK.'} Open Runs to answer.`, runId: data.runId, urgent: true });
+    };
+    const turn = chatStore.addUserMessage(id, text, { planned: true });
+    const out = await openWish(text, { chatId: id, signal, onEvent }) ?? await jobWish(text, { chatId: id, signal, onEvent });
+    chatStore.addReply(id, turn.messageId, out.reply, { prompt_version: PROMPT_VERSION, planned: true, ...out.meta });
+    // he asked for this time, so quiet hours do not hold it; the answer itself stays out of the notification
+    await notify({ title: 'Planned job', body: `${title.slice(0, 120)}: the answer is in the chat.`, chatId: id, urgent: true });
+    return { runId: out.runId, chatId: id };
+  };
   // 1B.8: homework. What a bigger brain had to do is practised by the laptop brain in a quiet hour.
   const homework = createHomework({
     recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true,
@@ -686,7 +729,7 @@ export function createApp(config, deps = {}) {
       notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
       indexWorkspace: wsIndexer.run,
-      briefing, monitors, homework, say: character.say,
+      briefing, monitors, homework, doWish, say: character.say,
       checkBrains: async ({ signal }) => {
         ledger.tidy();
         const { cloud, off, mode } = brainSettings();
@@ -1771,73 +1814,94 @@ export function createApp(config, deps = {}) {
       }
     }
 
-    // P4.2 card item 6: "Forget ..." is answered from memory, without the model.
-    const forgot = turn && !again ? await memoryService.forget(asked).catch((err) => {
-      console.warn(`[chat ${res.locals.requestId}] forget check failed:`, err.message);
-      return null;
-    }) : null;
-    if (forgot) {
-      await answerByCode('memory', async () => ({
-        reply: forgot.reply, event: forgot.fact ? 'forgot' : null,
-        meta: { memoryForgot: forgot.fact ? { id: forgot.fact.id, predicate: forgot.fact.predicate, object: forgot.fact.object } : null },
-        done: { memoryForgot: forgot.fact?.id ?? null },
-      }));
-      return undefined;
-    }
+    // MASTER I 3.1, one door: clear cases by fixed rules, the rest by the laptop model with a forced answer. A question about the one before it is no new wish.
+    const askRouter = (prompt, format) => memoryGenerate(prompt, format, { numPredict: 20, signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(4000)]) });
+    const where = { now: Date.now(), tz: ownerZone() };
+    const withThings = attached.length > 0 || chatWorkspace !== null; // about attached files or a workspace: a chat answer (3.5 joins them)
+    const door = !turn || again ? 'answer' : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
+    if (stopped.signal.aborted) return markFailed('STOPPED');
 
-    // P5.5 card item 2: "remind me in 3 minutes to stretch" makes a reminder job (in your time zone) and is answered without the model.
-    // The model is asked only to split the sentence when no time could be found in it; its words go through the same time parser.
-    const askReminderModel = async (text) => JSON.parse(await memoryGenerate(
-      `Split this reminder request into the thing to remember and the time words, copied exactly as written. Request: ${JSON.stringify(text)}`,
-      { type: 'object', properties: { text: { type: 'string' }, when: { type: 'string' } }, required: ['text', 'when'] }, { numPredict: 80 },
-    ));
-    const reminder = turn && !again && config.jobs ? await extractReminder(asked, { tz: ownerZone(), askModel: askReminderModel }).catch((err) => {
-      console.warn(`[chat ${res.locals.requestId}] reminder check failed:`, err.message);
+    // "Forget ..." (P4.2 card item 6) and "remember that ...": memory answers, without a model.
+    const said = turn && !again ? await memoryService.forget(asked).then((f) => (f ? { ...f, forgot: true } : door === 'remember' ? memoryService.keep(asked, { chatId }) : null)).catch((err) => {
+      console.warn(`[chat ${res.locals.requestId}] memory check failed:`, err.message);
       return null;
     }) : null;
-    if (reminder) {
-      await answerByCode('reminders', async () => {
-        if (reminder.needsWhen) return { reply: askWhen(reminder.text) }; // a question stays plain
-        const job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
-        return { reply: confirmation(reminder), event: seriousReminder(reminder.text) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } }, done: { reminderJobId: job.id } };
+    if (said) {
+      await answerByCode('memory', async () => {
+        if (said.name) {
+          const { patch, error } = checkProfilePatch({ name: said.name });
+          if (error) return { reply: `I did not save that name: ${error}.` };
+          profileStore.update(patch);
+          return { reply: `Okay, I call you ${said.name}.` };
+        }
+        const fact = said.fact ? { id: said.fact.id, predicate: said.fact.predicate, object: said.fact.object } : null;
+        if (!said.forgot) return { reply: said.reply, meta: { memoryKept: fact, private: true } };
+        return { reply: said.reply, event: fact ? 'forgot' : null, meta: { memoryForgot: fact }, done: { memoryForgot: fact?.id ?? null } };
       });
       return undefined;
     }
 
-    const wantsApp = turn && !again && registry.get('open_app') && host?.resolveApp ? parseOpenApp(asked) : null;
-    // "start coding", "run a marathon": those verbs count only when an app has that name; "open X" always gets a clear answer
-    const isApp = wantsApp && (wantsApp.verb === 'open' || wantsApp.verb === 'launch' || await host.resolveApp(wantsApp.name).then(() => true, () => false));
-    if (isApp) {
-      await answerByCode('apps', async ({ phase, onEvent }) => {
-        phase(`Opening ${wantsApp.name}`);
-        const r = await runs.runTool({ goal: `Open ${wantsApp.name}`, name: 'open_app', args: { name: wantsApp.name }, chatId, signal: stopped.signal, asked: true, onEvent });
-        return { reply: openReply(wantsApp.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
+    // Words for Jarvis himself. (Who thinks, how he talks and "stop everything" were answered above.)
+    if (door === 'control') {
+      await answerByCode('jarvis', async () => {
+        const word = asked.toLowerCase();
+        if (/\bundo\b/.test(word)) return { reply: 'I cannot undo a job yet. New files I saved for you replaced nothing; you can delete them.' };
+        if (/\b(?:continue|resume|go on)\b/.test(word)) return { reply: 'Nothing is waiting to go on. Tell me what to do.' };
+        if (/\bwake up\b/.test(word)) return { reply: 'I am here.' };
+        if (/\b(?:sleep|night|quiet|silent|shut|mute|talking|listening)\b/.test(word)) return { reply: 'Okay. I say nothing until you write or call.' };
+        const active = runs.list({ limit: 50 }).filter((r) => r.session_id === chatId && ['queued', 'planning', 'running', 'waiting', 'verifying'].includes(r.status));
+        for (const r of active) runs.cancel(r.id);
+        return { reply: active.length ? 'Stopped.' : 'Nothing is running.' };
       });
       return undefined;
     }
 
-    // "Make a QR code maker in Python and put it on my Desktop." A question about attached files or a workspace stays a chat answer (I3 joins them).
-    const wish = turn && !attached.length && !chatWorkspace ? parseDoRequest(asked) : null;
-    if (wish) {
-      await answerByCode(AGENT_MODEL, async ({ onEvent }) => {
-        const r = await doJob({ message: asked, place: wish.place, chatId, marks, signal: stopped.signal, onEvent });
-        const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
-        const cost = money.costOf(r.runId);
-        return {
-          reply: r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
-          meta: {
-            job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
-            private: sawPrivate(r.tools.map((name) => ({ role: 'tool', tool_name: name }))) || hideSecrets(asked).text !== asked || mayHoldSecret(asked),
-            ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id), ...(cost ? { cost } : {}) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
-          },
-        };
+    // Later, or again and again (P5.5 card item 2). The model is asked only to split a sentence in which no time could be found; its words go through the
+    // same time parser.
+    if (door === 'schedule' && config.jobs) {
+      const askReminderModel = async (text) => JSON.parse(await memoryGenerate(
+        `Split this reminder request into the thing to remember and the time words, copied exactly as written. Request: ${JSON.stringify(text)}`,
+        { type: 'object', properties: { text: { type: 'string' }, when: { type: 'string' } }, required: ['text', 'when'] }, { numPredict: 80 },
+      ));
+      const wish = asReminder(asked);
+      const repeat = findAgain(wish);
+      const isReminder = (t) => /^remind me\b/i.test(t) || /\bset (?:a|an) (?:alarm|reminder)\b/i.test(t);
+      const plan = async () => {
+        if (repeat) {
+          const own = isReminder(repeat.rest) ? reminderText(repeat.rest) || 'Reminder' : null;
+          const job = own ? jobs.enqueue('reminder', { text: own }, { cron: repeat.cron, title: `Reminder: ${own.slice(0, 60)}` }) : jobs.enqueue('wish', { text: repeat.rest, chatId }, { cron: repeat.cron, maxAttempts: 1 });
+          return own ? { reply: `Reminder set, ${repeat.label}: ${own}.`, event: seriousReminder(own) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: own } }, done: { reminderJobId: job.id } }
+            : { reply: `Planned, ${repeat.label}: ${repeat.rest}. The answer will be in this chat. You find it under Jobs.`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+        }
+        if (cannotRepeat(wish)) return { reply: 'I can repeat something every 5, 10, 15, 20 or 30 minutes, every 1, 2, 3, 4, 6, 8 or 12 hours, or on days at a time. Which one do you want?' };
+        const reminder = await extractReminder(wish, { ...where, askModel: askReminderModel });
+        if (reminder?.needsWhen) return { reply: askWhen(reminder.text) }; // a question stays plain
+        if (reminder) {
+          const job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
+          return { reply: confirmation(reminder), event: seriousReminder(reminder.text) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } }, done: { reminderJobId: job.id } };
+        }
+        const when = findWhen(wish, where);
+        const later = when ? withoutSpans(wish, when.spans).replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '') : '';
+        if (!later || when.at <= Date.now() || !['do', 'look'].includes(route(later, where).door)) return null;
+        const job = jobs.enqueue('wish', { text: later, chatId }, { runAt: new Date(when.at).toISOString(), maxAttempts: 1 });
+        return { reply: `Planned for ${when.label}: ${later}. The answer will be in this chat. You find it under Jobs.`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+      };
+      const planned = await plan().catch((err) => { console.warn(`[chat ${res.locals.requestId}] planning failed:`, err.message); return null; });
+      if (planned) { await answerByCode('reminders', async () => planned); return undefined; }
+    }
+
+    // "Open WhatsApp", "Make a QR code maker and put it on my Desktop", "Find the biggest file": done, not talked about.
+    if (door === 'do' && !(withThings && !parseOpenApp(asked))) {
+      await answerByCode(AGENT_MODEL, async ({ phase, onEvent }) => {
+        const how = { chatId, marks, signal: stopped.signal, onEvent, phase };
+        return await openWish(asked, how) ?? jobWish(asked, how);
       });
       return undefined;
     }
 
     // P5.6 card item 3, I1: "what is on my screen?" is itself the yes for one look (no card), takes ONE picture of the primary screen through
     // the same policy and audit as an agent's tool call, and lets the local model describe it. The picture is shown to the model and never stored.
-    if (turn && !again && registry.get('screenshot') && isScreenQuestion(asked)) {
+    if (door === 'look' && registry.get('screenshot')) {
       await answerByCode(CHAT_MODEL, async ({ phase, onEvent }) => {
         // in a plain browser nobody can take the picture: say so at once, without a card
         if (host?.screenAvailable && !host.screenAvailable()) return { reply: 'Screen questions need the desktop app. Open Jarvis from its own window (not a browser tab) and ask again.' };

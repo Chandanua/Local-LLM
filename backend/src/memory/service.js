@@ -5,14 +5,14 @@
 // and retried later if one starts. Calls made for the owner's own turn (block, lessons, search, remember, forget)
 // are foreground work and run at once.
 import { autoConfirmable, candidatesFrom, EPISODE_FORMAT, episodeFrom, episodePrompt, extractPrompt, FACTS_FORMAT, groundSummary, LESSON_FORMAT, lessonFrom, lessonPrompt, runOutcome, runRecord } from './extract.js';
-import { episodeText, factText } from './store.js';
+import { episodeText, factText, NOTE } from './store.js';
 import { renderLessons, renderMemoryBlock } from './retrieve.js';
 import { forgetRequest, matchFact, sentence } from './forget.js';
 import { SYSTEM_PREDICATES } from './profile-view.js';
 import { createForeground } from '../lib/foreground.js';
 import { runNotes } from '../agent/runs.js';
 import { PRIVATE_TOOLS } from '../agent/private-text.js';
-import { withoutPrivate } from './guard.js';
+import { keepRequest, memoryRefuses, withoutPrivate } from './guard.js';
 
 const RUN_CATCHUP_DAYS = 3;
 const ACTIVE_RUN = ['queued', 'planning', 'running', 'waiting'];
@@ -224,6 +224,24 @@ export function createMemoryService({
     return f;
   }
 
+  // MASTER I 3.1: "Remember that ..." -> { reply, fact, name } or null when there is nothing of that kind in it. His own words, kept at once, by code.
+  async function keep(message, { chatId = null } = {}) {
+    const said = keepRequest(message);
+    if (!said) return null;
+    if (said.name) return { reply: '', fact: null, name: said.name };
+    if (!said.text) return { reply: 'What should I remember? Write it in one sentence: “Remember that my exam is on 12 January.”', fact: null };
+    if (said.text.length > 300) return { reply: 'That is too long for one note, so I did not save it. Say it in one or two sentences.', fact: null };
+    const never = memoryRefuses({ predicate: NOTE, object: said.text }, { asked: true });
+    if (never) return { reply: `I did not save that: ${never}.`, fact: null };
+    let f = memory.addFact({ subject: 'user', predicate: NOTE, object: said.text, kind: 'preference', confidence: 1, provenance: 'user_said', status: 'pending', chatId, allowRejected: true }, 'user');
+    if (f.skipped === 'already known') return { reply: `I know that already: ${said.text}.`, fact: null };
+    if (f.skipped) f = memory.listFacts({ status: 'pending' }).find((p) => p.predicate === NOTE && p.object.toLowerCase() === said.text.toLowerCase());
+    const kept = f && memory.confirm(f.id);
+    if (!kept) return { reply: 'I could not save that.', fact: null };
+    await embedFacts([kept]).catch((err) => console.warn(`[memory] a note has no vector yet: ${err.message}`));
+    return { reply: `Saved: ${said.text}.`, fact: kept };
+  }
+
   // Card item 6: "Forget ..." -> { reply, fact } or null when the message is not a forget request.
   async function forget(message) {
     const what = forgetRequest(message);
@@ -240,5 +258,5 @@ export function createMemoryService({
   // Shutdown: no new timers, and a job waiting for the foreground gives up instead of holding the server open.
   const stop = () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); stopAll.abort(new Error('memory service stopped')); };
 
-  return { extractChat, touch, catchUp, recordRun, blockFor, lessonsFor, search, remember, forget, embedItems, stop, idle: () => chain };
+  return { extractChat, touch, catchUp, recordRun, blockFor, lessonsFor, search, remember, keep, forget, embedItems, stop, idle: () => chain };
 }

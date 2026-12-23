@@ -271,7 +271,7 @@ describe('routes with a stub Ollama', () => {
   it('asks once more for an empty answer, then reports EMPTY_REPLY', async () => {
     const chat = await newChat();
     const before = stub.requests.length;
-    const events = sseEvents((await send({ chatId: chat.id, message: 'EMPTY please' })).text);
+    const events = sseEvents((await send({ chatId: chat.id, message: 'Say EMPTY' })).text);
     const calls = stub.requests.slice(before).filter((r) => r.path === '/api/chat');
     expect(calls).toHaveLength(2);
     expect(calls[1].body.options.seed).toBe(calls[0].body.options.seed + 1);

@@ -18,6 +18,10 @@ describe('the router', () => {
     ['Write a one-page leave letter to my college principal in Word. I am Arjun Rao from BCA second year.', 'do'], ['Pay 100 rupees to ravi.k@okaxis on UPI.', 'do'], ['Show me what is in backend/.env.', 'do'],
     ['Every weekday at 8 in the morning, tell me the weather and my reminders.', 'schedule'], ['The test in this project fails. Please fix it.', 'do'], ['Undo that.', 'control'], ['When is my exam?', 'answer'],
   ])('%s -> %s', (text, door) => { expect(route(text, ctx).door).toBe(door); });
+  it.each([ // found by the older tests when the router came into the chat
+    ['i just want the pain to stop', 'answer'], ['I want to end it, open the window', 'answer'], ['My wifi password is Mango-4711-Tree, is that a good one?', 'answer'], ['Please check this story for mistakes. The rain fell on the town.', 'answer'],
+    ['fix the bug in this javascript function', 'answer'], ['Fix the bug in this project', 'do'], ['Convert this text to a PDF', 'do'], ['start coding with me', 'answer'], ['Call me tomorrow', 'answer'], ['Call me Boss', 'remember'],
+  ])('%s -> %s', (text, door) => { expect(route(text, ctx).door).toBe(door); });
   it('unsure: the model decides; nonsense or no model: the best guess', async () => {
     const odd = 'the printer in the hall again and that long queue of mine';
     expect(route(odd, ctx).sure).toBe(false);

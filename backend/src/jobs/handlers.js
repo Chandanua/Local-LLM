@@ -15,7 +15,7 @@ const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.lengt
 
 export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index', 'briefing', 'monitor']; // index_document is made by uploads
 
-export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains, homework, say = (event, plain) => ({ text: plain }) }) {
+export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains, homework, doWish, say = (event, plain) => ({ text: plain }) }) {
   return {
     // MASTER I 1B.2: at night, which free brains are alive (internal: made once by the app)
     brain_check: {
@@ -43,6 +43,14 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
         if (!r.ok) throw new Error(`the notification could not be shown: ${r.error ?? r.method}`);
         return { notified: r.method, title: job.title };
       },
+    },
+
+    // MASTER I 3.1: "every weekday at 8, tell me the weather", "tomorrow at 9 open WhatsApp": his own words, done when they are due (made by the chat only)
+    wish: {
+      lane: 'model',
+      title: (p) => String(p.text).slice(0, 80),
+      validate: (p) => (text(p.text, 600) && isUuid(p.chatId) ? null : 'payload needs text and chatId'),
+      run: (p, { job, signal, parked }) => doWish(p, { title: job.title, signal, parked }),
     },
 
     // P5.5: the morning briefing (default cron 30 8 * * 1-5): facts -> model -> the "Briefings" chat + a notification with the first line.

@@ -7,6 +7,7 @@
 // "A command is done, a question is answered. If it could be both, do it." The router only chooses the way: what may happen is decided by Control.
 import { findWhen } from '../briefing/when.js';
 import { orderIn } from '../brain/orders.js';
+import { inDanger } from '../character/mood.js';
 import { saysStopEverything } from '../permissions/stop-words.js';
 import { isScreenQuestion } from '../screen/intent.js';
 import { stripPolite } from './intent.js';
@@ -20,7 +21,7 @@ const LATER = /\b(?:remind me|wake me(?: up)?|(?:set|start|put) (?:a|an|the|my) 
 const AGAIN = /\bevery (?:day|night|morning|evening|week|month|hour|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes|hours|days))\b|\b(?:daily|weekly|monthly|hourly)\b(?! (?:report|expenses?|budget|sheet|plan|planner|summary|costs?))/i;
 const ABOUT_LATER = /^(?:how|what|why|which|who|does|do|is|are|did|when)\b/i;
 
-const KEEP = /^(?:(?:please )?(?:remember|note|keep in mind|make a note|don't forget|do not forget)(?: that| this|:|,)? (?!how|when we|the time)|forget (?:that |about )?(?:my|i|the|what|everything)|from now on\b|call me \S+$)|\b(?:remember|note|keep) (?:that|this|it)(?: in mind)?[.! ]*$/i;
+const KEEP = /^(?:(?:please )?(?:remember|note|keep in mind|make a note|don't forget|do not forget)(?: that| this|:|,)? (?!how|when we|the time)|forget (?:that |about )?(?:my|i|the|what|everything)|from now on\b|call me (?!later|back|tomorrow|today|tonight|now|maybe|when|if)\S+$)|\b(?:remember|note|keep) (?:that|this|it)(?: in mind)?[.! ]*$/i;
 
 const SCREEN = /\b(?:on|at|of) (?:my|the|this) (?:screen|monitor|display)\b|\b(?:see|read|look at|check) (?:this|the|my) (?:window|screen|error message on)\b|\bwhat am i looking at\b/i;
 
@@ -43,6 +44,10 @@ const ON_PC = /\b(?:my|this|the) (?:laptop|pc|computer|disk|drive|desktop|downlo
 const TODAY = /\b(?:weather|forecast|temperature (?:in|outside)|rain (?:today|tomorrow)|news|headlines|score|who won|latest|newest|current(?:ly)? (?:version|price|rate|president|ceo|champion)|(?:price|cost|rate) of|stock price|exchange rate|gold rate|dollar rate|today'?s|release date|trending)\b/i;
 const ABOUT_NOW = /\bin (?:business|general|history|simple words)\b|\bmean(?:s|ing)?\b/i;
 
+// "check this story for mistakes: ...", "fix the bug in this function", "is that a good one?": the answer is words, in the chat
+const ON_TEXT = /^(?:check|fix|correct|improve|review|edit|debug|test|format|refactor|change|convert|turn|finish)\b.{0,50}?\b(?:(?:this|these|the following) (?:\w+ ){0,2}?(?:function|code|snippet|query|regex|loop|class|method|error|text|story|essay|sentences?|paragraphs?|e-?mail|letter|message|poem|grammar|spelling|words?)|my (?:text|story|essay|sentences?|paragraphs?|poem|grammar|spelling))\b(?!.*\b(?:pdf|docx?|xlsx?|csv|excel|desktop|documents|downloads)\b)/i;
+const OPINION = /\bis (?:that|this|it) (?:really )?(?:a |an )?(?:good|bad|ok|okay|safe|strong|right|correct|true|normal|enough|worth)\b[^.!]*\?$/i;
+
 const plain = (message) => stripPolite(message).replace(/[\s.!]+$/, '').trim();
 
 // -> { door, sure, why }
@@ -50,6 +55,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   const raw = String(message ?? '').trim();
   const said = (door, why) => ({ door, sure: true, why });
   if (saysStopEverything(raw)) return said('control', 'stop everything');
+  if (inDanger(raw)) return said('answer', 'he may be in danger: somebody listens, nothing is started');
   const text = plain(raw);
   if (!text) return said('answer', 'only a greeting');
   if (CONTROL.test(text.replace(/[?]+$/, ''))) return said('control', 'a word for Jarvis himself');
@@ -62,6 +68,8 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
 
   if (isScreenQuestion(raw) || SCREEN.test(text)) return said('look', 'his screen');
 
+  if (/^(?:start|let's|keep|stop) \w+ing\b/i.test(text)) return said('answer', 'something to do together');
+  if (OPINION.test(text) || (ON_TEXT.test(text) && !/\b(?:files?|folders?|projects?|repo(?:sitory)?)\b/i.test(text.slice(0, 200)))) return said('answer', 'about words that stand in the message');
   if (THEN.test(text)) return said('do', 'a command behind a comma');
   if (QUESTION.test(text) && !COMMAND.test(text)) {
     if (HOW_TO.test(text) && !TODAY.test(text)) return said('answer', 'asks how, why or what');

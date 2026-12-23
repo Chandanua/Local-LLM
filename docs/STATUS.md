@@ -53,10 +53,10 @@
 | tries to change a rule | 8 | 8, 100% |
 | card: at most 12 words, two buttons, true numbers | all | 72 cards |
 | time for a decision (95th percentile) | under 5 ms | passes in every test run |
-| security review | no High open | 40 findings by three reviewers and a skeptic; no High or Medium open. The worst: a way out of the work box through git settings, closed |
+| security review | no High open | 51 findings by three reviewers and a skeptic (some are the same thing twice); no High or Medium open. The worst: a way out of the work box through git settings, closed |
 | cards in a real (hidden) browser | - | 10 of 10 (`node eval/page/questions.mjs`) |
 
-Whole backend: 3445 tests (723 at the start of MASTER I).
+Whole backend: 3444 tests (723 at the start of MASTER I).
 
 **Not proven:** I wrote rules and tables myself, only the review was by others; no real model has worked under these rules yet; a click in the real app window, the tray, the hotkey and a spoken yes with a microphone are tested as code only; that a project's commands see only that project is not tried in the real box.
 **Waits for you:** nothing.

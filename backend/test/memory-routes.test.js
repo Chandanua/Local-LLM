@@ -74,7 +74,7 @@ describe('P4.2 memory through the API', () => {
 
   it('in a NEW chat the answer gets the memory block (user role, fenced) and the reply records memoryUsed', async () => {
     const second = await newChat();
-    await say(second.id, 'set up a new Node project for me, what package manager will you use?');
+    await say(second.id, 'What package manager is best for a new Node project?');
     const msgs = lastAnswerCall().body.messages;
     const block = msgs.find((m) => m.content.startsWith('<memory>'));
     expect(block.role).toBe('user');

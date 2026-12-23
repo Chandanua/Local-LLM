@@ -14,7 +14,17 @@ const MAX_AUTO_FILES = 5;
 const jobKind = (message) => { const kind = kindOf(message); return kind === 'talk' ? 'files' : kind; };
 const NOT_A_RESULT = /^(?:test[_-].*|.*[_.-]tests?\.\w+|\..*|requirements\.txt|.*\.(?:log|pyc|tmp))$/i;
 
-export const jobGoal = (message, place) => `${message.trim()}
+// place: null = nothing was said about a file: something is to be done or found out (MASTER I 3.1)
+export const jobGoal = (message, place) => (place ? fileGoal(message, place) : openGoal(message));
+const openGoal = (message) => `${message.trim()}
+
+How to work here:
+- He wants something done or found out now, not a talk about it. Use your tools; do not answer from memory what a tool can look up.
+- You are in a new, empty folder of your own. Commands run in a box without internet; python is ready.
+- Make a file only when he asked for one. Then save it with save_to, place "desktop".
+- If your tools cannot do it, do not pretend and do not write instructions as if it were done: call finish with status "blocked" and say in one sentence what is missing.
+- When it is done, call finish. The summary is your answer to him: one to three short sentences with the result itself.`;
+const fileGoal = (message, place) => `${message.trim()}
 
 How to work here:
 - You are in a new, empty folder. Write the files with write_file and test them with run_shell. There is no internet in the box; python is ready with qrcode, pillow, openpyxl, python-docx, python-pptx, pypdf, reportlab, matplotlib and pandas.
@@ -52,7 +62,8 @@ const WHY_NOT = {
 
 // The answer, written from what is really there. proofs: proofsOfRun(run); saved: the files that reached his folders.
 // kept: { names, place, why, folder }: files that are finished and were not saved, because of him.
-export function jobReply({ status: ended, final, proofs, saved, kept = null }) {
+// open: he asked for no file, so the summary is the answer; files that came out anyway are named with their folder.
+export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
   const summary = String(final.summary ?? '').trim();
   const line = saved.length ? savedLine(saved) : '';
@@ -60,6 +71,11 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null }) {
     if (!saved.length && kept?.names.length) {
       const many = kept.names.length > 1;
       return `${and(kept.names)} ${many ? 'are' : 'is'} finished, but not ${kept.place === 'desktop' ? 'on' : 'in'} your ${PLACE_NAMES[kept.place]}: ${WHY_NOT[kept.why]}. ${many ? 'They are' : 'It is'} in my work folder: ${kept.folder}`;
+    }
+    if (open && !saved.length) {
+      if (!summary || !checkReply(summary, { ...proofs, done: true }).ok) return 'I worked on it, but I cannot show that it is done. Look at the steps, or tell me a bit more and I will try again.';
+      const names = proofs.changed.map((f) => path.basename(f)).filter((n) => !NOT_A_RESULT.test(n)).slice(0, MAX_AUTO_FILES);
+      return names.length && final.workspace ? `${summary} ${and(names)} ${names.length > 1 ? 'are' : 'is'} in my work folder: ${final.workspace}` : summary;
     }
     if (!saved.length) {
       const check = checkReply(summary, { ...proofs, done: false });
@@ -75,7 +91,7 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null }) {
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
   if (line) return `${line} But it is not fully checked. ${why}`;
-  return `${why}${own ? '' : ' Nothing was saved.'}`;
+  return `${why}${own || open ? '' : ' Nothing was saved.'}`;
 }
 
 // The files of a finished job that never reached his folder, newest last: what a person would call the result.
@@ -90,8 +106,9 @@ function resultFiles(workspace) {
 
 export function createDoJob({ runs, knownFolders }) {
   // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
-  return async function doJob({ message, place, chatId = null, marks = {}, signal, onEvent = () => {} }) {
-    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: jobKind(message), marks, wish: message, place });
+  // place: null = no file asked for
+  return async function doJob({ message, place = null, chatId = null, marks = {}, signal, onEvent = () => {} }) {
+    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place });
     const { runId } = started;
     const cancel = () => runs.cancel(runId);
     if (signal?.aborted) cancel();
@@ -108,7 +125,7 @@ export function createDoJob({ runs, knownFolders }) {
     // The job says it is finished but forgot to hand the file over: code does it (a new file, nothing is replaced), if his rules and his answers in this
     // job allow it.
     let kept = null;
-    if (run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && proofs.changed.length) {
+    if (place && run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && proofs.changed.length) {
       const dir = (await knownFolders.get())?.[place];
       if (dir) {
         const files = resultFiles(final.workspace);
@@ -125,6 +142,6 @@ export function createDoJob({ runs, knownFolders }) {
       }
     }
     const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
-    return { runId, status: run.status, saved, tools, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept }) };
+    return { runId, status: run.status, saved, tools, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place }) };
   };
 }

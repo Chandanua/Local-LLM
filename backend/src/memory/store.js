@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 
 export const KINDS = Object.freeze(['profile', 'preference', 'project', 'event', 'lesson']);
 export const PENDING_DAYS = 14;
+export const NOTE = 'note'; // what he said to remember, in his own words
 export const EVENT_DAYS = 30; // an event fact drops out of retrieval after this (book: events expire)
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -93,8 +94,8 @@ export function createMemoryStore(store, { model = 'unknown', now = () => new Da
       const f = getFact(id);
       if (!f || f.supersededBy) return null;
       store.run("UPDATE facts SET status = 'confirmed', decided_at = ? WHERE id = ?", iso(), id);
-      // lessons pile up (many per subject); everything else has one live value per subject + predicate
-      if (f.kind !== 'lesson') {
+      // lessons and notes ("remember that ...") pile up; everything else has one live value per subject + predicate
+      if (f.kind !== 'lesson' && f.predicate !== NOTE) {
         for (const old of store.all(`SELECT id FROM facts WHERE subject = ? AND predicate = ? AND id <> ? AND ${LIVE}`, f.subject, f.predicate, id, iso())) {
           store.run('UPDATE facts SET superseded_by = ? WHERE id = ?', id, old.id);
           log(old.id, 'superseded', actor, { by: id });

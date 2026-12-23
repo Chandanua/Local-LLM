@@ -20,6 +20,17 @@ const LEAD = /^(?:(?:hey|ok|okay|so|and|also|but|then|now|jarvis|please|just|kin
 const REQUEST = /^(?:always )?(?:remember|note (?:that|this|it|down)|make a note|don'?t forget|do not forget|keep (?:it |this |that )?in mind|save (?:this|that|it) (?:for|in|to)|memori[sz]e)\b(?!\s*(?:what|when|who|whom|whose|where|which|why|how|if|whether)\b)/i;
 export const saysRemember = (text) => String(text ?? '').replace(/’/g, "'").split(/(?<=[.!?;\n,])\s*/).some((part) => { const t = part.trim().replace(LEAD, ''); return REQUEST.test(t) && !/^remember\s*\?/i.test(t); });
 
+// "Please remember that I park on level 2" -> { text } | { text: '' } when he names nothing | { name } for "call me Boss" | null
+export function keepRequest(message) {
+  const text = String(message ?? '').replace(/’/g, "'").replace(/\s+/g, ' ').trim().replace(LEAD, '').replace(/[\s.!]+$/, '');
+  const name = /^call me ([\p{L}][\p{L}.'-]{0,39})$/iu.exec(text);
+  if (name) return { name: name[1] };
+  if (/^from now on\b/i.test(text)) return { text };
+  if (/^(?:remember|note|keep|save) (?:this|that|it)(?: down| in mind)?$/i.test(text)) return { text: '' };
+  const m = /^(?:always )?(?:remember|note(?: down)?|keep in mind|make a note|don't forget|do not forget)(?: (?:that|this)\b)?[:,]?\s*(.*)$/i.exec(text);
+  return m && REQUEST.test(text) ? { text: m[1].trim() } : m && /^(?:note|keep in mind)\b/i.test(text) ? { text: m[1].trim() } : null;
+}
+
 // -> null when it may be kept, else why not. asked: he said "remember" himself.
 export function memoryRefuses({ predicate = '', object = '', quote = '' } = {}, { asked = false } = {}) {
   const name = String(predicate).replace(/_/g, ' ');
