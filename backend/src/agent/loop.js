@@ -62,6 +62,10 @@ export function toolPhase(name, args) {
       const place = PLACES[String(a.place ?? '').trim().toLowerCase()];
       return place ? `Saving ${what} to your ${place}` : `Saving ${what}`;
     }
+    case 'look_in_folder': return `Looking in ${short(baseName(a.path)) || 'a folder'}`;
+    case 'work_on': return `Copying ${short(baseName(a.path)) || 'your files'} to work on`;
+    case 'change_file': return `Bringing the changes back to ${short(baseName(a.path)) || 'your folder'}`;
+    case 'offer_branch': return 'Putting the changes on a branch';
     case 'add_package': return `Adding ${short([a.names ?? []].flat().join(', ')) || 'a package'}`;
     case 'download': { let what = ''; try { what = decodeURIComponent(baseName(new URL(a.url).pathname)); } catch { /* no name in it */ } return `Downloading ${short(what) || 'a file'}`; }
     case 'open_app': return `Opening ${short(String(a.name ?? '').trim()) || 'an app'}`;
@@ -156,7 +160,7 @@ export async function runAgent(run, deps) {
     return { passed: null, reason: deps.verify ? 'no checks ran' : 'no sandbox, so no checks could run' };
   };
   const end = async (status, details = {}) => {
-    const left = sentBack && !['finished', 'cancelled'].includes(status) ? deps.openPoints?.({ did }) ?? [] : [];
+    const left = sentBack && !['finished', 'cancelled'].includes(status) ? (await deps.openPoints?.({ did })) ?? [] : [];
     await trace.final(status, { ...(left.length ? { openPoints: left } : {}), tokens, writtenFiles: [...written], verified: verified(), ...(ups.length ? { up: ups } : {}), ...(thinkers.size ? { brains: [...thinkers.values()] } : {}), refused: refusedByRule, ...details });
     return status;
   };
@@ -428,7 +432,7 @@ export async function runAgent(run, deps) {
               trace.tool(step, toolCallId, call, { ok: false, args: call.args, result }, 'refused');
               messages.push({ role: 'tool', tool_name: 'finish', content: formatResult({ tool_result_id: toolCallId, ...result }) });
             };
-            const left = deps.openPoints?.({ did }) ?? [];
+            const left = (await deps.openPoints?.({ did })) ?? [];
             if (left.length && sentBack >= 2) {
               if (!refusedByRule && await goUp(`the result is not what was asked for: ${left.join('; ')}`, step)) { handed = true; break; }
               deps.deaf?.();
@@ -452,6 +456,10 @@ export async function runAgent(run, deps) {
           if (call.args.status !== 'done' && !refusedByRule && await goUp(`it gave up (${short(String(call.args.summary ?? ''), 300)})`, step)) { handed = true; break; }
           if (heardMore(call, toolCallId, step)) continue;
           deps.deaf?.(); // from here on a note would come too late, and he is told so
+          if (call.args.status === 'done') { // MASTER I 3.5: only a finished and checked job reaches his folders
+            await deps.handBack?.(step);
+            if (signal?.aborted) return end('cancelled');
+          }
           return end(call.args.status === 'blocked' ? 'blocked' : 'finished', { ...call.args, unknownEvidence, ...(review ? { review } : {}) });
         }
         // P3.8: the app's own checks already ran after the last change and nothing changed since, so a test or lint

@@ -12,7 +12,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { createSlot } from '../lib/slot.js';
-import { doneMeans, openPoints } from '../honesty/done-means.js';
+import { doneMeans, openPoints, wantsChange } from '../honesty/done-means.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { cardOf, createGate } from '../permissions/gate.js';
@@ -117,8 +117,9 @@ export function runNotes(store, runId) {
 // policy: { get() } (the live policy store). registry needs pathArgsOf and preview (P3.6).
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
+// folders: tools/folders.js (MASTER I 3.5), the private copies of his folders a job works on.
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, patienceMs = 60000 }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, patienceMs = 60000 }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
@@ -216,11 +217,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline, blockedDomains });
     // "Show StayNet's files to the big brain?" -> true | false. No answer for a while: the laptop goes on alone; a later yes counts from then on.
     const askShow = async () => {
-      const call = { name: 'show_project', args: { project: run.workspace } };
+      const his = run.jobFolder ? (folders?.copies(run.workspace) ?? []).map((c) => c.him) : [run.workspace];
+      for (const project of his) if (!(await askShowOne(project))) return false;
+      return true;
+    };
+    const askShowOne = async (project) => {
+      const call = { name: 'show_project', args: { project } };
       const d = gate.decide(call);
       if (d.decision !== 'ask') return d.decision === 'allow';
       const { question, ...card } = cardOf(d.asks);
-      const said = approvals.request({ runId: run.id, stepN: 0, toolCallId: 'project', tool: call.name, args: call.args, preview: run.workspace, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card }, { signal })
+      const said = approvals.request({ runId: run.id, stepN: 0, toolCallId: 'project', tool: call.name, args: call.args, preview: project, ruleId: d.ruleId, timeoutSec: policy.get().approvalTimeoutSec, once: true, question, card }, { signal })
         .then((answer) => {
           const yes = ['allow', 'allow_run'].includes(answer.decision);
           audit.record({ runId: run.id, stepN: 0, toolCallId: 'project', tool: call.name, mode: run.mode, ruleId: d.ruleId, args: call.args, decision: 'ask', resolution: yes ? 'allow' : answer.decision === 'timeout' ? 'timeout' : 'deny', resolvedBy: answer.resolvedBy, note: answer.note });
@@ -234,7 +240,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       return yes;
     };
     const aloud = (call) => JSON.stringify([call.name, call.args]);
-    const decide = async ({ step, toolCallId, call, rest = [] }) => {
+    const decide = async ({ step, toolCallId, call, rest = [], wait = single }) => {
       const ctx = { workspace: run.workspace };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
@@ -332,7 +338,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const patience = new Promise((resolve) => { timer = setTimeout(resolve, patienceMs, 'patience'); timer.unref?.(); });
         let out = await Promise.race([later, patience]);
         clearTimeout(timer);
-        if (out === 'patience' && single) {
+        if (out === 'patience' && wait) {
           emit(run.id, 'parked', { runId: run.id, parked: true });
           out = await later;
           emit(run.id, 'parked', { runId: run.id, parked: false });
@@ -459,7 +465,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
     // 1B.8: wish and place: his own words and where the result goes (a recipe is found and kept by them). practice: a job at night for the laptop brain,
     // with recipe (text) to learn from; it saves into its own folder, asks nobody, and ends when a job of his starts.
-    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null }) {
+    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null, takes = [] }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at, practice)
@@ -579,6 +585,33 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           run.recipeId = known?.id ?? null;
           run.known = known?.learned === true; // the laptop brain did one alone
           const gate = gateFor(run, controller.signal);
+          // What code does in this job (his folder in, the changes back) goes through the same gate and stands in the same list of steps as a call of the model.
+          const byCode = async (name, args, step, n) => {
+            const call = { name, args }; const toolCallId = `t${step}.code${n}`;
+            setPhase(id, toolPhase(name, args));
+            const g = await gate({ step, toolCallId, call, wait: true });
+            const at = Date.now();
+            const outcome = g.allowed ? await registry.call(name, args, { workspace: run.workspace, signal: controller.signal, sandbox, runId: id, chatId, wish: run.wish ?? run.goal, facts: g.facts }) : { ok: false, args, result: g.result };
+            g.executed?.(outcome, Date.now() - at);
+            trace.tool(step, toolCallId, call, outcome, g.decision);
+            return outcome;
+          };
+          const notesOnFiles = [];
+          for (const [n, p] of takes.entries()) { // MASTER I 3.5: his folder or file, as a private copy
+            const r = await byCode('work_on', { path: p }, 0, n + 1);
+            if (controller.signal.aborted) return await trace.final('cancelled', {});
+            if (!r.ok || r.result?.error) {
+              const reason = r.result?.error === 'denied by the user' ? 'you said no' : r.result?.error?.message ?? r.result?.reason ?? 'it could not be opened';
+              return await trace.final('blocked', { summary: `I did not open ${p}: ${reason}.`, notOpened: p });
+            }
+            const { here, from, copied, notCopied, tooBig, files } = r.result;
+            if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}`);
+          }
+          if (notesOnFiles.length) {
+            run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.`;
+            if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: () => (run.changedHis ? '' : 'nothing in the copy of his files has changed yet') });
+          }
+          const handBack = async (step) => { let n = 0; for (const c of await folders.toBringBack(run.workspace)) { n += 1; await byCode(c.name, c.args, step, n); if (controller.signal.aborted) return; } };
           if (run.jobFolder && run.wish && !practice) {
             handOvers.set(id, gate);
             if (handOvers.size > 20) handOvers.delete(handOvers.keys().next().value);
@@ -589,7 +622,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
             ...(run.jobFolder && run.wish ? {
               doneMeans: points.map((p) => p.text),
-              openPoints: ({ did }) => openPoints(points, { workspace: run.workspace, did }).map((p) => p.why),
+              openPoints: async ({ did }) => {
+                if (folders) run.changedHis = await folders.changed(run.workspace);
+                return openPoints(points, { workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: folders?.untouched(run.workspace) }).map((p) => p.why);
+              },
+              ...(folders ? { handBack } : {}),
               unproven: (summary, written) => {
                 const proofs = proofsOfRun({ steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) });
                 const files = written.map((f) => path.resolve(run.workspace, f));

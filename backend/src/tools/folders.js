@@ -1,0 +1,122 @@
+// MASTER I 3.5: his own folders. look_in_folder lists any folder of the PC, work_on brings a private copy of a folder or file into the job's work folder. When the
+// job is finished, code (never the model) brings back what was changed: change_file, or offer_branch for Jarvis's own source. All four pass the same gate.
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { asBranch } from '../files/branch.js';
+import { listFiles, makeCopy, whatChanged } from '../files/copy.js';
+import { realPlace } from '../files/place.js';
+import { isSecretPath } from '../permissions/secret-names.js';
+import { PLACES } from '../sandbox/known-folders.js';
+import { defineTool, errorResult } from './registry.js';
+
+const ROWS = 60;
+const inside = (root, p) => { const r = path.relative(root, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
+const matcher = (find) => { const t = String(find ?? '').trim().toLowerCase(); if (!t) return () => true; if (!/[*?]/.test(t)) return (n) => n.toLowerCase().includes(t); const parts = t.split(/([*?])/).map((p) => (p === '*' ? '.*' : p === '?' ? '.' : p.replace(/[^\p{L}\p{N}]/gu, '\\$&'))); const r = new RegExp(`^${parts.join('')}$`, 'isu'); return (n) => r.test(n.toLowerCase()); };
+// Copies of a job, by its work folder. root: his folder; dir: the copy; only: the files when he named files and not a folder.
+export function createFolders({ lock = () => null, knownFolders, undo, ownCode = [], chosen = () => false, limits }) {
+  const jobs = new Map();
+  const of = (workspace) => jobs.get(workspace) ?? [];
+  const isOwn = (p) => ownCode.some((d) => inside(d.toLowerCase(), p.toLowerCase()));
+  const placeOf = async (raw) => {
+    const word = String(raw ?? '').trim().toLowerCase().replace(/^my /, '');
+    const p = PLACES.includes(word) ? (await knownFolders.get())?.[word] : raw;
+    return realPlace(p, { lock });
+  };
+  const failed = (err) => errorResult(err.code ?? 'NOT_FOUND', err.message);
+  const factsOf = async (args) => { try { const at = await placeOf(args.path); return { real: at.path, isFolder: at.isFolder, chosen: chosen(at.path), folders: [at.isFolder ? at.path : path.dirname(at.path)] }; } catch (err) { return { problem: { code: err.code, message: err.message } }; } };
+  const changesOf = async (c) => {
+    const all = await whatChanged(c.dir, c.base, c.only);
+    return all;
+  };
+
+  const look = defineTool({
+    name: 'look_in_folder',
+    description: 'List files of any folder on his PC (full path like E:\\Photos, or desktop, documents, downloads). Give find to get only names with that text or pattern (*.pdf), deep to look in subfolders too, order size or date for the biggest or newest first. It returns counts and sizes. To read or change a file, use work_on.',
+    inputSchema: z.object({ path: z.string().min(1).max(1000), find: z.string().max(100).nullish(), deep: z.boolean().nullish(), order: z.enum(['name', 'size', 'date']).nullish() }),
+    readOnly: true, risk: 'medium', facts: factsOf,
+    execute: async ({ find, deep, order }, ctx) => {
+      const f = ctx.facts ?? {}; if (f.problem) return failed(f.problem);
+      if (!f.isFolder) { const s = fs.statSync(f.real); return { file: f.real, size: size(s.size), changed: day(s.mtimeMs), hint: 'Use work_on with this path to read or change it.' }; }
+      const fits = matcher(find); let files; let more = false; let folders = [];
+      if (deep) ({ files, more } = await listFiles(f.real, { untilMs: 8000 }));
+      else {
+        const entries = await fs.promises.readdir(f.real, { withFileTypes: true });
+        folders = entries.filter((e) => e.isDirectory() && fits(e.name) && !lock(path.join(f.real, e.name))).map((e) => e.name);
+        files = (await Promise.all(entries.filter((e) => e.isFile()).map(async (e) => { try { const s = await fs.promises.lstat(path.join(f.real, e.name)); return { rel: e.name, size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; } }))).filter(Boolean);
+      }
+      files = files.filter((x) => fits(path.posix.basename(x.rel)));
+      files.sort(order === 'size' ? (a, b) => b.size - a.size : order === 'date' ? (a, b) => b.mtimeMs - a.mtimeMs : (a, b) => a.rel.localeCompare(b.rel));
+      return { folder: f.real, fileCount: files.length, totalSize: size(files.reduce((n, x) => n + x.size, 0)), ...(folders.length ? { folders: folders.slice(0, ROWS), folderCount: folders.length } : {}), files: files.slice(0, ROWS).map((x) => ({ name: x.rel, size: size(x.size), changed: day(x.mtimeMs) })), ...(files.length > ROWS ? { note: `only the first ${ROWS} are listed; the counts are for all` } : {}), ...(more ? { incomplete: 'the folder is very big, not everything was looked at' } : {}) };
+    },
+  });
+
+  const workOn = defineTool({
+    name: 'work_on',
+    description: 'Get a private copy of one of his folders or files (full path) into your work folder, to read or change it there. What you change in the copy goes back to his folder by itself when you finish; he can undo it.',
+    inputSchema: z.object({ path: z.string().min(1).max(1000) }),
+    readOnly: true, risk: 'medium', facts: factsOf,
+    execute: async (_args, ctx) => {
+      const f = ctx.facts ?? {}; if (f.problem) return failed(f.problem);
+      const list = of(ctx.workspace); const root = f.isFolder ? f.real : path.dirname(f.real);
+      const had = list.find((c) => (f.isFolder ? !c.only && c.root === root : c.only?.includes(path.basename(f.real)) && c.root === root));
+      if (had) return { here: had.name, note: 'You already have this copy.' };
+      if (!f.isFolder && isSecretPath(path.basename(f.real))) return errorResult('SECRET_FILE', `${path.basename(f.real)} may hold secrets and is never read`);
+      if (/^[a-z]:\\?$/i.test(root) && f.isFolder) return errorResult('TOO_BIG', 'A whole drive cannot be copied. Use look_in_folder, then work_on for the folder or file you need.');
+      let name = path.basename(f.real).replace(/[^\p{L}\p{N}._()-]+/gu, '_');
+      let dir = ctx.workspace;
+      if (f.isFolder) { for (let n = 2; fs.existsSync(path.join(ctx.workspace, name)); n += 1) name = `${path.basename(root).replace(/[^\p{L}\p{N}._()-]+/gu, '_')}_${n}`; dir = path.join(ctx.workspace, name); } else {
+        name = path.basename(f.real);
+        if (fs.existsSync(path.join(dir, name))) { dir = path.join(ctx.workspace, `copy_${list.length + 1}`); name = `copy_${list.length + 1}/${name}`; }
+      }
+      const { base, left } = await makeCopy(root, dir, { wish: ctx.wish ?? '', only: f.isFolder ? null : [path.basename(f.real)], ...(limits ? { limits } : {}) });
+      if (!f.isFolder && !base.size) return errorResult('NOT_READ', `${name} could not be read (too big, or open in another program)`);
+      list.push({ root, dir, name, only: f.isFolder ? null : [path.basename(f.real)], base, own: isOwn(root), him: f.real }); jobs.set(ctx.workspace, list);
+      if (jobs.size > 40) jobs.delete(jobs.keys().next().value);
+      const files = [...base.keys()];
+      return {
+        copied: files.length, here: name, from: f.real, files: files.slice(0, ROWS),
+        ...(files.length > ROWS ? { note: `the first ${ROWS} of ${files.length} files are listed` } : {}),
+        ...(left.later || left.more ? { notCopied: `${left.later || 'some'} more files of this big folder; call work_on with the path of a subfolder or file you need` } : {}),
+        ...(left.huge.length ? { tooBig: left.huge.slice(0, 10) } : {}), ...(left.secret.length ? { closed: 'files that may hold passwords were left out' } : {}),
+      };
+    },
+  });
+
+  // The two that only code calls, when the job is finished. path/project: his folder.
+  const own = (args, ctx) => of(ctx.workspace).find((c) => c.him === (args.path ?? args.project));
+  const backFacts = async (args, ctx) => {
+    const c = own(args, ctx); if (!c) return { problem: { code: 'NO_COPY', message: 'there is no copy of that folder in this job' } };
+    const ch = await changesOf(c); const names = [...ch.changed, ...ch.added.map((r) => `${r} (new)`), ...ch.renamed.map((r) => `${r.from} -> ${r.to}`)];
+    return { root: c.root, changes: ch, count: names.length, names: names.slice(0, 500), chosen: chosen(c.root), folders: [c.root] };
+  };
+  const changeFile = defineTool({
+    name: 'change_file', description: 'Bring the changes of a copy back into his folder.', inputSchema: z.object({ path: z.string() }), readOnly: false, risk: 'medium', byCode: true, facts: backFacts,
+    execute: async (args, ctx) => {
+      const f = ctx.facts ?? {}; if (f.problem) return failed(f.problem); const c = own(args, ctx);
+      const r = await undo.bringBack({ id: ctx.runId, root: c.root, copy: c.dir, base: c.base, changes: f.changes, title: ctx.wish ?? '', chatId: ctx.chatId ?? null });
+      return { folder: c.root, ...r, removed: f.changes.removed };
+    },
+  });
+  const offerBranch = defineTool({
+    name: 'offer_branch', description: 'Put the changes of a copy on a branch for him to look at.', inputSchema: z.object({ project: z.string() }), readOnly: false, risk: 'medium', byCode: true, facts: backFacts,
+    execute: async (args, ctx) => {
+      const f = ctx.facts ?? {}; if (f.problem) return failed(f.problem); const c = own(args, ctx);
+      if ([...f.changes.changed, ...f.changes.added, ...f.changes.renamed.map((r) => r.to)].some(isSecretPath)) return errorResult('SECRET_FILE', 'a file that may hold passwords is never written');
+      return { folder: c.root, ...(await asBranch({ id: ctx.runId, root: c.root, copy: c.dir, changes: f.changes, title: ctx.wish ?? '' })) };
+    },
+  });
+
+  return {
+    tools: [look, workOn, changeFile, offerBranch],
+    copies: (workspace) => of(workspace).map(({ root, name, only, own: mine, him }) => ({ root, name, only, own: mine, him })),
+    // The calls that bring a finished job's changes back: only for copies in which something changed.
+    async toBringBack(workspace) { const out = []; for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length) out.push(c.own ? { name: 'offer_branch', args: { project: c.him } } : { name: 'change_file', args: { path: c.him } }); } return out; },
+    changed: async (workspace) => { for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
+    // Files that lie in the work folder as he gave them: they are not a result.
+    untouched(workspace) { const out = new Set(); for (const c of of(workspace)) for (const [rel, b] of c.base) { const p = path.join(c.dir, rel); try { if (fs.statSync(p).mtimeMs === b.copiedAt) out.add(p); } catch { /* gone */ } } return out; },
+    forget: (workspace) => jobs.delete(workspace),
+  };
+}

@@ -18,6 +18,12 @@ import { createSpeaker } from './src/voice/speaker.js';
 import { cleanForSpeech } from './src/voice/sentences.js';
 import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
 import { createCardWatch } from './src/llm/card.js';
+import { createFinder, drivesHere, namesIn } from './src/files/find.js';
+import { realPlace } from './src/files/place.js';
+import { createFolderList } from './src/files/his-folders.js';
+import { createUndo } from './src/files/undo.js';
+import { wantsChange } from './src/honesty/done-means.js';
+import { createFolders } from './src/tools/folders.js';
 import { createDownloadTool } from './src/tools/download.js';
 import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
@@ -101,7 +107,7 @@ import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
 import { createDeliverTools } from './src/tools/deliver.js';
-import { createKnownFolders } from './src/sandbox/known-folders.js';
+import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createDoJob } from './src/chat/do-job.js';
@@ -369,7 +375,8 @@ export function createApp(config, deps = {}) {
   const applyBlocked = () => blockedList.splice(0, blockedList.length, ...new Set([...config.blockedDomains, ...ownBlocked()]));
   applyBlocked();
   const openAnswers = new Set(); // the chat answers that are being written now, for "Stop everything"
-  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], ownCode: [fileURLToPath(new URL('..', import.meta.url))], blockedDomains: () => blockedList });
+  const ownSource = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
+  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], ownCode: [ownSource], blockedDomains: () => blockedList });
   // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
   const captureBridge = deps.captureBridge ?? createCaptureBridge();
   // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
@@ -383,7 +390,13 @@ export function createApp(config, deps = {}) {
   }) : null);
   // I1: his real Desktop, Documents and Downloads (asked from Windows once; tests set DESKTOP_DIR ...).
   const knownFolders = deps.knownFolders ?? createKnownFolders();
-  const registry = createRegistry([...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  // MASTER I 3.5: his folders. Every job keeps the old bytes first (30 days, 5 GB), so one Undo takes all of it back.
+  const lockPath = (p, o) => locks.path(p, o);
+  const undo = createUndo({ dir: path.join(DATA_DIR, 'undo'), lock: lockPath });
+  const hisFolders = createFolderList({ get: () => brainSetting('his_folders', []), set: (v) => setSetting('his_folders', v) });
+  const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
+  const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
+  const registry = createRegistry([...folders.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
@@ -425,6 +438,7 @@ export function createApp(config, deps = {}) {
     cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),
     // I1 (B5): a job without a project works in a new empty folder here, which the box sees as <AGENT_WS_LINUX>/jobs/...
     jobsRoot: JOBS_ROOT,
+    folders,
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project (2.2)
@@ -433,15 +447,16 @@ export function createApp(config, deps = {}) {
       const askHim = ({ signal, once = perJob() }) => { phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal, once, tell, run: run.id }); };
       // A project has its own setting for the big brain: Off there = never, Ask there = one yes for each job, also when everything else is on Free.
       let okHere = false;
-      const here = () => control.level('cloud', { folder: run.workspace });
+      const his = () => (run.jobFolder ? folders.copies(run.workspace).map((c) => c.him) : [run.workspace]); // a job in its own folder: his files it has a copy of
+      const here = () => Math.min(control.level('cloud'), ...his().map((p) => control.level('cloud', { folder: p })));
       const asksHere = () => here() === 1 && !perJob() && !okHere;
       return brain.forJob({
       job: { kind: run.kind ?? 'code', known: run.known === true, ...run.marks }, isPrivate: run.jobFolder ? sawPrivate : sawPrivateInProject, ref: run.id,
-      ...(run.jobFolder ? {} : {
-        mayShow: () => control.shown(run.workspace) && !asksHere(),
+      ...(run.jobFolder && !his().length ? {} : {
+        mayShow: () => his().every((p) => control.shown(p)) && !asksHere(),
         askShow: async (o) => {
           if (here() === 0) return false;
-          if (!control.shown(run.workspace)) { phase('Waiting for your Yes or No'); if (!(await askShow(o))) return false; }
+          if (!his().every((p) => control.shown(p))) { phase('Waiting for your Yes or No'); if (!(await askShow(o))) return false; }
           if (asksHere()) okHere = await askHim({ ...o, once: true });
           return !asksHere();
         },
@@ -458,7 +473,7 @@ export function createApp(config, deps = {}) {
     locks,
     offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
   });
-  const doJob = createDoJob({ runs, knownFolders });
+  const doJob = createDoJob({ runs, knownFolders, undo });
   // MASTER I 3.1: his own words, done: an app is opened by one tool call, everything else is a job. -> what answerByCode writes down.
   // wantedApp: null when this is no wish for an app ("start coding" when no app has that name)
   const wantedApp = async (text) => {
@@ -472,14 +487,40 @@ export function createApp(config, deps = {}) {
     const r = await runs.runTool({ goal: `Open ${app1.name}`, name: 'open_app', args: { name: app1.name }, chatId, signal, asked: true, onEvent });
     return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
   };
-  const jobWish = async (text, { chatId, marks = {}, signal, onEvent, onStart }) => {
-    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, chatId, marks, signal, onEvent, onStart });
+  // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
+  // -> { takes: [full paths], others } | { reply: why it cannot be done }
+  const placesFor = async (text, chosen = null) => {
+    const make = parseDoRequest(text);
+    const at = await findPlace(text).catch((err) => { console.warn('[find]', err.message); return null; });
+    if (at?.refused) return { reply: `I do not open that: ${at.refused}.` };
+    if (at?.missing && !make) return { reply: `I did not find “${at.missing}”. Tell me the folder it is in, or its full path.` };
+    // "put it on my Desktop" is where it goes, and for "how many files are in my Downloads" looking is enough
+    if (at?.path && !(at.known && (make || !wantsChange(text)))) return { takes: [at.path, ...(at.more ?? [])], others: at.others };
+    return { takes: chosen && !at?.known && (make || wantsChange(text) || /\b(?:this|the|my) (?:folder|project|code|files?|app)\b/i.test(text)) ? [chosen] : [], others: [] };
+  };
+  const asksAboutPlace = (text) => { const n = namesIn(text); return n.paths.length > 0 || (/\b(?:my|on [c-z]:|in my)\b/i.test(text) && Boolean(n.files.length || n.folder || (n.known && /\b(?:files?|photos?|pictures?|pdfs?|documents?|folders?|size|space|how (?:many|much|big)|what(?:'s| is) (?:in|on)|newest|biggest|largest|latest)\b/i.test(text)))); };
+  // The one Undo of a job. An undone job was no good job: the score table hears it.
+  const undoJob = async (id) => {
+    const r = await undo.undo(id);
+    if (r) { const run = runs.get(id); const top = proofsOfRun(run ?? {}).final.brains?.at(-1); if (top) scores.against({ ref: id, kind: jobKind(undo.info(id)?.title ?? ''), brain: top.id, source: 'undo' }); }
+    return r;
+  };
+  const undoReply = (r) => {
+    if (!r) return 'There is nothing to undo.';
+    const names = (l) => (l.length > 4 ? `${l.length} files` : l.join(', '));
+    return [r.undone.length ? `Undone: ${names(r.undone)} ${r.undone.length > 1 ? 'are' : 'is'} as before.` : '', r.both.length ? `You changed ${names(r.both.map((b) => b.rel))} afterwards, so I left yours and put the old version beside it: ${names(r.both.map((b) => b.old))}.` : '', ...r.failed.slice(0, 4).map((f) => `${f.rel} stays: ${f.why}.`)].filter(Boolean).join(' ') || 'Everything was already as before.';
+  };
+  const jobWish = async (text, { chatId, marks = {}, signal, onEvent, onStart, chosen = null }) => {
+    const at = await placesFor(text, chosen);
+    if (at.reply) return { reply: at.reply, event: null, runId: null, meta: { private: true } };
+    for (const p of at.takes) hisFolders.used(fs.statSync(p).isDirectory() ? p : path.dirname(p));
+    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, takes: at.takes, chatId, marks, signal, onEvent, onStart });
     const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
     const cost = money.costOf(r.runId);
     return {
-      reply: r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
+      reply: at.others.length && r.took.length ? `${r.reply}\nI took ${r.took[0]}. There ${at.others.length > 1 ? 'are others' : 'is another one'} with that name: ${at.others.slice(0, 3).join(', ')}` : r.reply, event: r.status === 'finished' && r.saved.length ? 'job_done' : null, runId: r.runId,
       meta: {
-        job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })) },
+        job: { runId: r.runId, status: r.status, saved: r.saved.map(({ name, place }) => ({ name, place })), ...(r.undo ? { undo: true } : {}) },
         private: sawPrivate(r.tools.map((name) => ({ role: 'tool', tool_name: name }))) || hideSecrets(text).text !== text || mayHoldSecret(text),
         ...(top ? { brain: { id: top.id, name: top.name, layer: layerOf(top.id), ...(cost ? { cost } : {}) } } : {}), ...(top && top.id !== LOCAL ? { sentRef: r.runId } : {}),
       },
@@ -750,6 +791,7 @@ export function createApp(config, deps = {}) {
       briefing, monitors, homework, doWish, say: character.say,
       checkBrains: async ({ signal }) => {
         ledger.tidy();
+        undo.tidy().catch((err) => console.warn('[undo] old versions could not be tidied:', err.message)); // 30 days, 5 GB
         const { cloud, off, mode } = brainSettings();
         if (cloud !== true || mode === 'offline' || !omniKey()) return { skipped: 'big brains are off' };
         const health = await createBrainCheck({ client: brainClient, brains: BRAINS, used: ledger.used })({ off, signal });
@@ -1324,6 +1366,33 @@ export function createApp(config, deps = {}) {
     if (out.ok && req.body.change.id === 'cloud' && req.body.change.level === 2 && !req.body.change.folder) setSetting('brain_cloud', true); // that click is his yes
     return out.ok ? res.json(controlView()) : sendError(res, 400, 'BAD_REQUEST', out.reason);
   });
+  // MASTER I 3.5: his folders. A new one comes only from Windows' own folder window, opened by the desktop app after a real click; the page can pin, forget and pick.
+  const foldersView = () => ({ folders: hisFolders.list().slice(0, 20).map((f) => ({ ...f, name: path.win32.basename(f.path) || f.path, there: fs.existsSync(f.path) })) });
+  app.post('/api/desktop/folder', (req, res) => {
+    if (!changeCode.check(req.body ?? {})) return sendError(res, 403, 'NOT_A_CLICK', 'Only your own click in the Jarvis app adds a folder');
+    const { folder, may } = req.body.change;
+    if (!['read', 'edit'].includes(may)) return sendError(res, 400, 'BAD_REQUEST', 'may must be read or edit');
+    let at; try { at = realPlace(folder, { lock: lockPath }); } catch (err) { return sendError(res, 400, 'BAD_FOLDER', err.message); }
+    if (!at.isFolder) return sendError(res, 400, 'BAD_FOLDER', 'That is a file, not a folder');
+    // "Only read" is a setting of Control for this folder, so the gate holds it for every tool
+    for (const id of ['edit', 'any']) { const out = control.apply({ folder: at.path, id, level: may === 'read' ? 0 : null }); if (!out.ok) return sendError(res, 400, 'BAD_REQUEST', out.reason); }
+    hisFolders.choose(at.path, may);
+    return res.json({ ...foldersView(), chosen: at.path });
+  });
+  app.get('/api/folders', (req, res) => res.set('Cache-Control', 'no-store').json(foldersView()));
+  app.post('/api/folders', (req, res) => {
+    const { path: p, pinned, forget } = req.body ?? {};
+    if (typeof p !== 'string' || !hisFolders.has(p)) return sendError(res, 404, 'NOT_FOUND', 'This folder is not on the list');
+    if (forget === true) hisFolders.forget(p); else hisFolders.pin(p, pinned === true);
+    return res.json(foldersView());
+  });
+  app.post('/api/runs/:id/undo', asyncRoute(async (req, res) => {
+    const info = isUuid(req.params.id) ? undo.info(req.params.id) : null;
+    if (!info) return sendError(res, 404, 'NOT_FOUND', 'There is nothing to undo for this job');
+    if (info.state !== 'done') return sendError(res, 409, 'ALREADY', 'This is undone already');
+    const result = await undoJob(info.id);
+    return res.json({ reply: undoReply(result), state: undo.info(info.id).state });
+  }));
   app.get('/api/control', (req, res) => res.set('Cache-Control', 'no-store').json(controlView()));
   // Stopping needs no proof: it only ever makes things stricter.
   // self: the answer that says so stays
@@ -1701,6 +1770,9 @@ export function createApp(config, deps = {}) {
 
     // P4.4: a workspace chosen in the composer is searched in addition to the chat's own files.
     let chatWorkspace = null;
+    // MASTER I 3.5: the folder he picked for this message, one of the list (a path that is not on it is refused)
+    const chosenFolder = typeof req.body.folder === 'string' && req.body.folder ? req.body.folder : null;
+    if (chosenFolder && !hisFolders.has(chosenFolder)) return sendError(res, 400, 'BAD_REQUEST', 'folder must be one you have chosen before');
     if (rawWorkspace !== undefined && rawWorkspace !== null && rawWorkspace !== '') {
       const ws = resolveWorkspace(rawWorkspace);
       if (ws.error) return sendError(res, 400, 'BAD_REQUEST', ws.error);
@@ -1797,7 +1869,7 @@ export function createApp(config, deps = {}) {
       sse.send('meta', { chatId, userMessageId: turn.messageId, model: AGENT_MODEL, sources: [], chat: turn.chat });
       const job = liveJobs.start({
         chatId, messageId: turn.messageId, text,
-        run: async ({ onEvent, started }) => writeDown(await jobWish(text, { chatId, marks, onEvent, onStart: started }).catch((err) => { logFailure(err); return { reply: failedText(err) }; })),
+        run: async ({ onEvent, started }) => writeDown(await jobWish(text, { chatId, marks, onEvent, onStart: started, chosen: chosenFolder }).catch((err) => { logFailure(err); return { reply: failedText(err) }; })),
       });
       const tell = passOn(sse);
       const deaf = liveJobs.listen(job, (name, data) => tell(name, data));
@@ -1880,8 +1952,10 @@ export function createApp(config, deps = {}) {
     const askRouter = (prompt, format) => memoryGenerate(prompt, format, { numPredict: 20, signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(4000)]) });
     const where = { now: Date.now(), tz: ownerZone() };
     const withThings = attached.length > 0 || chatWorkspace !== null; // about attached files or a workspace: a chat answer (3.5 joins them)
-    const door = !turn || again ? 'answer' : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
+    let door = !turn || again ? 'answer' : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
     if (stopped.signal.aborted) return markFailed('STOPPED');
+    // MASTER I 3.5: a question about a file or folder of his that is really there is a job: somebody has to look ("what does my notes.txt say?")
+    if (door === 'answer' && turn && !again && !withThings && asksAboutPlace(asked)) { const at = await placesFor(asked).catch(() => null); if (at?.takes?.length || (!at?.reply && namesIn(asked).known)) door = 'do'; }
 
     // "Forget ..." (P4.2 card item 6) and "remember that ...": memory answers, without a model.
     const said = turn && !again ? await memoryService.forget(asked).then((f) => (f ? { ...f, forgot: true } : door === 'remember' ? memoryService.keep(asked, { chatId }) : null)).catch((err) => {
@@ -1907,7 +1981,11 @@ export function createApp(config, deps = {}) {
     if (door === 'control') {
       await answerByCode('jarvis', async () => {
         const word = asked.toLowerCase();
-        if (/\bundo\b/.test(word)) return { reply: 'I cannot undo a job yet. New files I saved for you replaced nothing; you can delete them.' };
+        if (/\bundo\b/.test(word)) {
+          if (liveJobs.of(chatId).length) return { reply: 'A job is still running. Say “stop” first, or wait until it is done.' };
+          const mine = undo.all().find((u) => u.chatId === chatId && u.state === 'done');
+          return { reply: mine ? undoReply(await undoJob(mine.id)) : 'There is nothing in this chat that I can undo.', meta: { private: true, ...(mine ? { undone: mine.id } : {}) } };
+        }
         if (/\b(?:continue|resume|go on)\b/.test(word)) return { reply: 'Nothing is waiting to go on. Tell me what to do.' };
         if (/\bwake up\b/.test(word)) return { reply: 'I am here.' };
         if (/\b(?:sleep|night|quiet|silent|shut|mute|talking|listening)\b/.test(word)) return { reply: 'Okay. I say nothing until you write or call.' };

@@ -43,19 +43,21 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
 
   // changes: { changed, added, renamed } from whatChanged. base: what his files were when the copy was made.
   // -> { done: [{ kind, rel, from? }], both: [{ rel, mine }], failed: [{ rel, why }] }. mine: where Jarvis's version lies beside his.
-  async function bringBack({ id, root, copy, base, changes, title = '' }) {
+  // One job can have several folders: each is one call, and all of them are one Undo.
+  async function bringBack({ id, root, copy, base, changes, title = '', chatId = null }) {
     const place = realPlace(root, { lock, write: true }).path;
     const out = { done: [], both: [], failed: [] };
-    if (fs.existsSync(folderOf(id))) throw new Error('this job has already brought its changes back');
-    const steps = [];
-    const add = async (rel, make) => { try { if (isSecretPath(rel)) throw new Error('a file that may hold passwords is never written'); const s = await make(); if (s) steps.push({ rel, ...s }); } catch (err) { out.failed.push({ rel, why: why(err) }); } };
+    const list = load(id) ?? { id, title, chatId, at: now(), state: 'done', steps: [] };
+    if (list.state !== 'done' || list.steps.some((s) => s.root === place && s.kind !== 'new')) throw new Error('this job has already brought its changes back');
+    const first = list.steps.length; const steps = [];
+    const add = async (rel, make) => { try { if (isSecretPath(rel)) throw new Error('a file that may hold passwords is never written'); const s = await make(); if (s) steps.push({ root: place, rel, ...s }); } catch (err) { out.failed.push({ rel, why: why(err) }); } };
     await fsp.mkdir(folderOf(id), { recursive: true });
     for (const rel of changes.changed) {
       await add(rel, async () => {
         const file = target(place, rel); const old = await read(file); const mine = await fsp.readFile(path.join(copy, rel)); const after = sha(mine);
         if (old !== null && sha(old) === after) return null; // he made the same change himself
         if (old === null || sha(old) !== base.get(rel)?.hash) return { kind: 'both', after };
-        const kept = `${steps.length}.old`; const st = await fsp.stat(file);
+        const kept = `${first + steps.length}.old`; const st = await fsp.stat(file);
         await writeNew(path.join(folderOf(id), kept), old);
         return { kind: 'changed', before: sha(old), after, kept, times: [st.atimeMs, st.mtimeMs] };
       });
@@ -74,7 +76,8 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     // a version of mine beside his: its name is chosen now, so the list is complete before the first write
     const taken = new Set();
     for (const s of steps) if (s.kind === 'both') { const file = target(place, s.rel); const { dir: d, name, ext } = path.parse(file); let p = path.join(d, `${name} (Jarvis)${ext}`); if (fs.existsSync(p) || taken.has(p.toLowerCase())) p = freeName(p); taken.add(p.toLowerCase()); s.mine = path.relative(place, p).split(path.sep).join('/'); }
-    const list = { id, title, root: place, at: now(), state: 'done', steps };
+    if (!steps.length) return out;
+    list.steps.push(...steps);
     await save(id, list);
     for (const s of steps) {
       try {
@@ -96,15 +99,24 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     return out;
   }
 
+  // Files the job already put into his folders as new ones (Desktop ...): Undo takes them away again, if he has not changed them.
+  async function noteNew({ id, files, title = '', chatId = null }) {
+    const list = load(id) ?? { id, title, chatId, at: now(), state: 'done', steps: [] };
+    if (list.state !== 'done') return;
+    for (const p of files) { const after = await hashOf(p); if (after && !list.steps.some((s) => s.kind === 'new' && path.join(s.root, s.rel) === p)) list.steps.push({ root: path.dirname(p), rel: path.basename(p), kind: 'new', after }); }
+    if (!list.steps.length) return;
+    await fsp.mkdir(folderOf(id), { recursive: true }); await save(id, list);
+  }
+
   // -> { undone: [rel], both: [{ rel, old }], failed: [{ rel, why }] } or null when there is nothing to undo.
   async function undo(id) {
     const list = load(id);
     if (!list || list.state !== 'done') return null;
-    const place = realPlace(list.root, { lock, write: true }).path;
     const out = { undone: [], both: [], failed: [] };
     for (const s of [...list.steps].reverse()) {
       if (s.undone) continue;
       try {
+        const place = realPlace(s.root, { lock, write: true }).path;
         const rel = s.mine ?? s.rel; const file = target(place, rel); const is = await hashOf(file);
         if (s.kind === 'changed') {
           if (is === s.before) { s.undone = true; continue; }
@@ -130,7 +142,7 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     return out;
   }
 
-  function info(id) { const l = load(id); return l ? { id, title: l.title, root: l.root, at: l.at, state: l.state, files: l.steps.filter((s) => !s.failed).length } : null; }
+  function info(id) { const l = load(id); return l ? { id, title: l.title, chatId: l.chatId ?? null, roots: [...new Set(l.steps.map((s) => s.root))], at: l.at, state: l.state, files: l.steps.filter((s) => !s.failed).length } : null; }
   function all() { let ids = []; try { ids = fs.readdirSync(dir).filter((n) => ID.test(n)); } catch { /* none yet */ } return ids.map(info).filter(Boolean).sort((a, b) => b.at - a.at); }
 
   // 30 days, 5 GB: the oldest go first. Only folders this file made itself (they have a list of steps).
@@ -143,5 +155,5 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     }
     return gone;
   }
-  return { bringBack, undo, info, all, tidy };
+  return { bringBack, noteNew, undo, info, all, tidy };
 }

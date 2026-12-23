@@ -52,7 +52,7 @@ function kindIn(wish) {
 }
 
 // Tools that only look, or work in the job's own folder: they can find something out, but they change nothing for him. A tool that is not in this list does something.
-const ONLY_LOOKS = /^(?:todo|list_\w+|look_\w+|read_\w+|grep|search_\w+|memory_search|clipboard_read|screenshot|show_\w+|run_shell|write_file|apply_patch|add_package|browser_(?:navigate|snapshot|take_screenshot|tabs|wait_for|close|console_messages|network_requests|resize|hover))$/;
+const ONLY_LOOKS = /^(?:todo|list_\w+|look_\w+|work_on|read_\w+|grep|search_\w+|memory_search|clipboard_read|screenshot|show_\w+|run_shell|write_file|apply_patch|add_package|browser_(?:navigate|snapshot|take_screenshot|tabs|wait_for|close|console_messages|network_requests|resize|hover))$/;
 const OWN_NOTES = /^(?:todo|write_file|apply_patch)$/;
 // He wants something to be different afterwards ("lock the door", "pay Kiran"), not only to know something.
 const CHANGES = /^(?!(?:add|change|set|move) \d)(?:pay|buy|order|book|reserve|turn|switch|lock|unlock|print|install|uninstall|update|upgrade|push|pull|commit|send|mail|e-?mail|text|message|whatsapp|post|tweet|upload|share|call|ring|phone|delete|remove|empty|erase|rename|move|copy|close|quit|kill|set|change|add|put|play|pause|record|connect|disconnect|enable|disable|mute|unmute|shut|restart|reboot|download|merge|submit|cancel|subscribe|unsubscribe|follow|transfer|clean|tidy|organi[sz]e|sort|open|start|launch|increase|decrease|raise|lower|dim|save|backup|back up|sync|format|hide|minimi[sz]e|maximi[sz]e)\b/i; // ("add 5 and 7" is a sum)
@@ -92,6 +92,10 @@ export function doneMeans(wish, place) {
   return points.slice(0, 3);
 }
 
+// He wants his own files to be different afterwards (MASTER I 3.5).
+const EDITS = /^(?:fix|correct|edit|update|change|improve|shorten|rewrite|rename|sort|clean|tidy|refactor|proofread|add|remove|replace|format|translate|move|organi[sz]e|reorder|merge|split|continue|finish|work (?:in|on))\b/i;
+export const wantsChange = (wish) => EDITS.test(stripPolite(String(wish ?? '')));
+
 const SKIP = /^(?:\.|node_modules$|__pycache__$|venv$|dist-packages$)/;
 function filesIn(dir, depth = 3, out = []) {
   let entries = [];
@@ -111,8 +115,9 @@ function filesIn(dir, depth = 3, out = []) {
 }
 
 // The points that are still open -> [{ text, why }]. did: names of the tools that really did or found something.
-export function openPoints(points, { workspace, did = [] }) {
+// given: files that lie there as he gave them (a private copy of his): they are no result.
+export function openPoints(points, { workspace, did = [], given = new Set() }) {
   if (!points?.length) return [];
-  const files = workspace ? filesIn(workspace) : [];
+  const files = workspace ? filesIn(workspace).filter((f) => !given.has(f.path)) : [];
   return points.map((p) => ({ text: p.text, why: p.check({ files, did }) })).filter((p) => p.why);
 }

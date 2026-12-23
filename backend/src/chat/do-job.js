@@ -22,7 +22,8 @@ const openGoal = (message) => `${message.trim()}
 How to work here:
 - He wants something done or found out now, not a talk about it. Use your tools; do not answer from memory what a tool can look up.
 - You are in a new, empty folder of your own. Commands run in a box without internet; python is ready. add_package adds a package, download fetches a file from the web.
-- Make a file only when he asked for one. Then save it with save_to, place "desktop".
+- His own files: look_in_folder lists any folder of his PC, work_on gets a copy of a folder or file into your work folder.
+- Make a new file only when he asked for one. Then save it with save_to, place "desktop".
 - If your tools cannot do it, do not pretend and do not write instructions as if it were done: call finish with status "blocked" and say in one sentence what is missing.
 - When it is done, call finish. The summary is your answer to him: one to three short sentences with the result itself.`;
 const fileGoal = (message, place) => `${message.trim()}
@@ -30,6 +31,7 @@ const fileGoal = (message, place) => `${message.trim()}
 How to work here:
 - You are in a new, empty folder. Write the files with write_file and test them with run_shell. Commands have no internet: add_package adds a missing package, download fetches a file. Python is ready with qrcode, pillow, openpyxl, python-docx, python-pptx, pypdf, reportlab, matplotlib and pandas.
 - A program must run on its own: it takes its input as arguments, and asks with input() when started without them. It writes its output next to itself.
+- If you need a file of his, look_in_folder finds it and work_on gets a copy.
 - Test it once for real (run it, see that the output file is there). Fix what fails. Do not write separate test files.
 - When it works, save each finished file with save_to, place "${place}". Do not save test output.
 - Then call finish with a summary of one or two short sentences for the owner: what it is and how to use it.`;
@@ -46,12 +48,31 @@ const WHY = {
 };
 
 const and = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+const count = (names) => (names.length > 4 ? `${names.length} files` : and(names));
 export function savedLine(saved) {
   const places = [...new Set(saved.map((s) => s.place))];
   return places.map((p) => {
     const names = saved.filter((s) => s.place === p).map((s) => s.name);
     return `${and(names)} ${names.length > 1 ? 'are' : 'is'} on your ${PLACE_NAMES[p]}.`.replace(/ on your (Documents|Downloads)\./, ' in your $1.');
   }).join(' ');
+}
+
+// What reached his own folders (MASTER I 3.5). back: proofs.back
+export function backLine(back, workspace) {
+  const out = [];
+  for (const b of back) {
+    if (b.refused) { out.push(`${b.said === 'no' ? 'You said no, so your files are as they were' : `Your files are as they were: ${b.said === 'switched-off' ? 'changing them is switched off in Control' : b.refused}`}. My version is in my work folder: ${workspace}`); continue; }
+    if (b.branch) { out.push(`This is my own program, so I changed nothing in it: my version of ${count(b.files)} is on the branch ${b.branch} for you to look at.`); continue; }
+    const said = [];
+    const of = (kind) => b.done.filter((d) => d.kind === kind);
+    for (const [kind, word] of [['changed', 'changed'], ['added', 'added'], ['renamed', 'renamed']]) { const l = of(kind); if (l.length) said.push(`${word} ${kind === 'renamed' && l.length === 1 ? `${l[0].from} to ${l[0].rel}` : count(l.map((d) => d.rel))}`); }
+    if (said.length) out.push(`I ${and(said)} in ${b.folder}.`);
+    if (b.both.length) out.push(`You changed ${count(b.both.map((x) => x.rel))} meanwhile, so I left yours and put my version beside it: ${count(b.both.map((x) => x.mine))}.`);
+    for (const f of b.failed.slice(0, 3)) out.push(`${f.rel} is as it was: ${f.why}.`);
+    if (b.failed.length > 3) out.push(`So are ${b.failed.length - 3} more.`);
+    if (b.removed?.length) out.push(`I deleted nothing: ${count(b.removed)} ${b.removed.length > 1 ? 'are' : 'is'} still there.`);
+  }
+  return out.join(' ');
 }
 
 const WHY_NOT = {
@@ -67,8 +88,13 @@ const WHY_NOT = {
 export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false, steps = [] }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
   const summary = String(final.summary ?? '').trim();
-  const line = saved.length ? savedLine(saved) : '';
+  const back = backLine(proofs.back ?? [], final.workspace);
+  const line = [back, saved.length ? savedLine(saved) : ''].filter(Boolean).join(' ');
   if (status === 'finished') {
+    if (back) { // his own files: what really happened comes from code, its own words follow when they can be shown
+      const check = checkReply(summary, { ...proofs, saved: undefined, done: true });
+      return summary && check.ok ? `${line} ${summary}` : line;
+    }
     if (!saved.length && kept?.names.length) {
       const many = kept.names.length > 1;
       return `${and(kept.names)} ${many ? 'are' : 'is'} finished, but not ${kept.place === 'desktop' ? 'on' : 'in'} your ${PLACE_NAMES[kept.place]}: ${WHY_NOT[kept.why]}. ${many ? 'They are' : 'It is'} in my work folder: ${kept.folder}`;
@@ -103,20 +129,20 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
 }
 
 // The files of a finished job that never reached his folder, newest last: what a person would call the result.
-function resultFiles(workspace) {
+function resultFiles(workspace, given) {
   if (!workspace) return [];
   let entries;
   try { entries = fs.readdirSync(workspace, { withFileTypes: true }); } catch { return []; }
-  const files = entries.filter((e) => e.isFile() && !NOT_A_RESULT.test(e.name)).map((e) => e.name);
+  const files = entries.filter((e) => e.isFile() && !NOT_A_RESULT.test(e.name) && !given.has(e.name)).map((e) => e.name);
   const code = files.filter((n) => /\.(?:py|html?|js|bat|ps1|exe)$/i.test(n));
   return (code.length ? code : files).slice(0, MAX_AUTO_FILES).map((n) => path.join(workspace, n));
 }
 
-export function createDoJob({ runs, knownFolders }) {
+export function createDoJob({ runs, knownFolders, undo = null }) {
   // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
-  // place: null = no file asked for
-  return async function doJob({ message, place = null, chatId = null, marks = {}, signal, onEvent = () => {}, onStart = () => {} }) {
-    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place });
+  // place: null = no file asked for. takes: his folders and files this is about (full paths, from find.js)
+  return async function doJob({ message, place = null, takes = [], chatId = null, marks = {}, signal, onEvent = () => {}, onStart = () => {} }) {
+    const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place, takes });
     const { runId } = started;
     onStart(runId);
     const cancel = () => runs.cancel(runId);
@@ -134,10 +160,10 @@ export function createDoJob({ runs, knownFolders }) {
     // The job says it is finished but forgot to hand the file over: code does it (a new file, nothing is replaced), if his rules and his answers in this
     // job allow it.
     let kept = null;
-    if (place && run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && proofs.changed.length) {
+    if (place && run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && !proofs.back.length && proofs.changed.length) {
       const dir = (await knownFolders.get())?.[place];
       if (dir) {
-        const files = resultFiles(final.workspace);
+        const files = resultFiles(final.workspace, new Set(proofs.took.map((p) => path.basename(p)))); // (the file he gave is no result)
         for (const file of files) {
           const may = await runs.maySave(runId, path.basename(file), place);
           if (may !== 'allow') { kept = { names: files.map((f) => path.basename(f)), place, why: may, folder: final.workspace }; break; }
@@ -150,7 +176,9 @@ export function createDoJob({ runs, knownFolders }) {
         }
       }
     }
+    // one Undo for the whole job: also the new files go away again
+    if (undo && saved.length) await undo.noteNew({ id: runId, chatId, title: message, files: saved.map((s) => s.path) }).catch((err) => console.warn(`[do-job ${runId}] no undo for the new files: ${err.message}`));
     const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
-    return { runId, status: run.status, saved, tools, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps }) };
+    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length > 0, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps }) };
   };
 }

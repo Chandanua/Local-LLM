@@ -15,12 +15,13 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // online (MASTER I 1B.2): this call reaches the internet: true, or online(args) -> boolean. In Offline mode he is asked once before the first one.
 // facts(args, ctx) (MASTER I, I2, optional): what this call would really touch, found out by the tool itself: { count, names, size, commits, element, url ... }.
 // The gate decides on it, and the numbers on the card come from it. execute gets the very same facts as ctx.facts and touches nothing else.
+// byCode: only code calls it (after a job); no brain ever sees it.
 // shown(result) (optional): what a brain gets to see of the result; the whole one stays in the job's own record.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, denyScope, facts, execute, preview, precheck, shown }) {
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, denyScope, facts, execute, preview, precheck, shown, byCode = false }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, denyScope, facts, execute, preview, precheck, shown });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, denyScope, facts, execute, preview, precheck, shown, byCode });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -58,7 +59,7 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
 
   const exposed = (mode) => {
     const names = exposeFor(mode) ?? [];
-    return [...byName.values()].filter((t) => names.some((p) => matchesName(p, t.name)));
+    return [...byName.values()].filter((t) => !t.byCode && names.some((p) => matchesName(p, t.name)));
   };
 
   // Validation and path resolution shared by preview, precheck and call: { tool, args } or { error, args? }.

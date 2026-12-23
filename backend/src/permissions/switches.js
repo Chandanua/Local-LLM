@@ -66,7 +66,8 @@ const address = (args) => (/^\s*https?:/i.test(String(args?.target ?? '')) ? pag
 const TOOLS = Object.freeze({
   read_file: null, list_dir: null, grep: null, search_workspace: null, fs_read_text_file: null, fs_list_directory: null, fs_get_file_info: null, memory_search: null,
   finish: null, todo: null, notify: null, media_key: null,
-  write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: 'any', look_in_folder: 'pc',
+  write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
+  look_in_folder: (_a, _run, facts) => (facts?.chosen ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen ? null : 'pc'),
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg',
   open_app: 'apps', open_path: address, use_app: 'hand',
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',

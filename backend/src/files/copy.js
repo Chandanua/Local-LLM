@@ -50,7 +50,7 @@ async function copyOne(from, to) {
     const data = await fsp.readFile(from);
     await fsp.mkdir(path.dirname(to), { recursive: true });
     await fsp.writeFile(to, data, { flag: 'wx' });
-    return { size: data.length, mtimeMs: st.mtimeMs, hash: sha(data) };
+    return { size: data.length, mtimeMs: st.mtimeMs, hash: sha(data), copiedAt: (await fsp.stat(to)).mtimeMs };
   } catch { return null; }
 }
 
@@ -81,8 +81,9 @@ export async function bringMore(root, to, base, rels) {
 }
 
 // What the job did in its copy. -> { changed: [rel], added: [rel], renamed: [{ from, to }], removed: [rel] }
-export async function whatChanged(copy, base) {
-  const { files } = await listFiles(copy);
+// only: he named files, not a folder: the work folder has other things in it, and only these count.
+export async function whatChanged(copy, base, only = null) {
+  const files = only ? only.filter((rel) => fs.existsSync(path.join(copy, rel))).map((rel) => ({ rel })) : (await listFiles(copy)).files;
   const now = new Map(); const changed = []; const added = [];
   for (const f of files) {
     const was = base.get(f.rel); const hash = sha(await fsp.readFile(path.join(copy, f.rel))); now.set(f.rel, hash);

@@ -47,7 +47,7 @@ const SECRET_FIELD = /\bpass ?(?:word|code|phrase|key)?\b|\botp\b|\bone[- ]time\
 const PAYS = /\b(?:purchase(?: now| it)?|pay(?:ment)?(?: now| with| using| via| securely)?|buy(?: it)?(?: now)?|place (?:your |the |my )?order|proceed to (?:pay|checkout|buy)\w*|complete (?:the |my |your )?(?:purchase|order|payment)|check ?out(?! (?:our|the|this|these|my|more|how|what|some))|donate|add (?:a )?(?:new )?(?:card|bank|upi|payment)\w*|(?:send|transfer|withdraw|deposit) money|make (?:a )?payment|recharge now|start (?:my )?(?:membership|paid plan))\b/i;
 const NOT_PAYING = /\b(?:history|options?|methods?|terms|policy|guide|help|faq|how|learn|about|status|details|without|free)\b/i;
 
-const READERS = new Set(['read_file', 'list_dir', 'grep', 'search_workspace', 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info', 'look_in_folder', 'open_path']);
+const READERS = new Set(['read_file', 'list_dir', 'grep', 'search_workspace', 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info', 'look_in_folder', 'work_on', 'open_path']);
 const READ_PROGRAMS = new Set(['cat', 'less', 'more', 'head', 'tail', 'grep', 'rg', 'ls', 'wc', 'diff', 'file', 'stat', 'find', 'jq', 'git', 'echo', 'printf']);
 const TYPES = new Set(['browser_type', 'browser_fill_form', 'use_app', 'send_form', 'send_message', 'send_mail', 'sign_in']);
 const MANY = 5000; // files on one card; nobody can check more, so a longer list is refused

@@ -122,10 +122,10 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
         if (name === 'run_shell') files.push(...namedIn(args.command, at()), ...(folder ? [] : filesOf(at())));
       }
       for (const file of new Set(files)) if (zone(file)) add(outside, fileLabel(file));
-      if (folder && OPENS_FILES.has(name)) ownFiles = true;
+      if ((folder && OPENS_FILES.has(name)) || name === 'work_on') ownFiles = true;
       if (name === 'memory_search' && result.results?.length) add(personal, 'your memory');
       if (EYES[name] && name !== 'clipboard_write') add(personal, EYES[name][1]);
-      if (name === 'look_in_folder' || name === 'change_file') for (const abs of files.length ? files : [String(args.path ?? '')]) if (!named(abs) && !inChosen(abs)) add(personal, path.win32.basename(abs) || abs);
+      if (['look_in_folder', 'work_on', 'change_file'].includes(name)) for (const abs of files.length ? files : [String(args.path ?? '')]) if (!named(abs) && !inChosen(abs)) add(personal, path.win32.basename(abs) || abs);
     },
 
     // Before a tool runs. -> null (the switches decide) or { decision: 'deny' | 'ask', ruleId, reason }.
