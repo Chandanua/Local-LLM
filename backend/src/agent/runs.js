@@ -707,6 +707,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], renew, // 3.11
+            copies: () => folders?.copies(run.workspace) ?? [],
             sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {

@@ -16,8 +16,9 @@ import { moreTools, pickTools } from './pick-tools.js';
 import { makePlan } from './plan.js';
 import { agentPrompt, runNow, runSystem } from './prompts.js';
 import { forBrain } from './show.js';
-import { createWatch, errorLine, failed, mendOf } from './stuck.js';
+import { baseOfMissing, createWatch, errorLine, failed, mendOf } from './stuck.js';
 import { parseToolCalls, reaskPrompt, ToolFormatError } from './toolcalls.js';
+import { elsewhere, putRight, whereIs } from './where.js';
 
 export const DEFAULT_BUDGET = Object.freeze({
   maxSteps: 25, maxCallsPerStep: 4, maxTokens: 300000, maxMinutes: 20, maxFormatFailures: 3, numCtx: 32768, fixRounds: 3,
@@ -346,14 +347,17 @@ export async function runAgent(run, deps) {
           if (files.length) changes.push(`${call.name} ${JSON.stringify(call.args)}`);
         }
       } else {
-        if (!['not asked', 'waiting'].includes(gate.decision)) refusedByRule = true; // "not asked" = the call could not work at all (a patch that does not fit)
-        outcome = { ok: false, args: call.args, result: gate.result };
+        const his = gate.result?.rule === 'outside-workspace' ? elsewhere(call) : null; // a folder of his by its full path: it only took the wrong tool, that is no rule to respect
+        if (!his && !['not asked', 'waiting'].includes(gate.decision)) refusedByRule = true; // "not asked" = the call could not work at all (a patch that does not fit)
+        outcome = { ok: false, args: call.args, result: his ? { error: `${call.name} sees only your work folder`, hint: `look_in_folder lists a folder of his PC. work_on gets a copy of it, or of one file, into your work folder: call it with the path ${his}, then use the copy.` } : gate.result };
       }
       resultIds.add(toolCallId);
       trace.tool(step, toolCallId, call, outcome, gate.decision);
       return { outcome, ran: gate.allowed, files };
     };
-    const carryOut = async (call, toolCallId, step, rest = [], refused = null) => {
+    const carryOut = async (wanted, toolCallId, step, rest = [], refused = null) => {
+      const fix = refused ? null : putRight(wanted, { workspace: run.workspace, copies: deps.copies?.() ?? [], boxRoot: deps.sandbox?.root ?? null }); // 3.11: his folder and its copy, the job's own folder
+      const call = fix?.call ?? wanted;
       const answer = (result) => messages.push({ role: 'tool', tool_name: call.name, content: say({ tool_result_id: toolCallId, ...result }) });
       const before = refused ? null : watch.again(call); // 3.8: never the same call twice while nothing has changed
       if (before) {
@@ -365,10 +369,10 @@ export async function runAgent(run, deps) {
       let r = await attempt(call, toolCallId, step, rest, refused);
       if (!r) return;
       // 3.8: a known fault is mended by code. Every part of it is a call of its own: same rules, same record, same questions.
-      const mended = [];
+      const mended = fix ? [fix.say] : [];
       let now = call;
       while (r.ran && mended.length < 3) {
-        const mend = mendOf({ name: now.name, args: now.args, result: r.outcome.result }, { here: (n) => fs.existsSync(path.join(run.workspace, now.args?.cwd ?? '', n)) });
+        const mend = mendOf({ name: now.name, args: now.args, result: r.outcome.result }, { here: (n) => fs.existsSync(path.join(run.workspace, now.args?.cwd ?? '', n)), find: (n) => whereIs(run.workspace, n, { cwd: now.args?.cwd }) });
         if (!mend || mended.includes(mend.say)) break;
         if (mend.first) {
           if (!registry.get(mend.first.name) || (run.tools && !run.tools.has(mend.first.name))) break;
@@ -391,6 +395,8 @@ export async function runAgent(run, deps) {
         if (reply.he_said === 'yes' || reply.in_his_words) watch.moved();
       }
       const trouble = r.ran ? watch.note(call, r.outcome, { files: r.files, acts: registry.isWrite(call.name) }) : null;
+      const lies = trouble?.kind === 'missing' ? whereIs(run.workspace, baseOfMissing(r.outcome.result) ?? '') : null;
+      if (lies) trouble.hint = `It is not there, but there is ${lies} in your work folder.`;
       if (trouble) { // 3.11: twice on the same thing: think before the next step
         ways.push(`${call.name === 'run_shell' ? short(String(call.args?.command ?? '').replace(/\s+/g, ' '), 120) : call.name}: ${short(errorLine(r.outcome.result), 200)}`);
         hard ||= trouble.tries >= 2;

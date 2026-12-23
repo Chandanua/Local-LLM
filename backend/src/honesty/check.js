@@ -30,20 +30,33 @@ const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' &&
 const base = (p) => p.split(/[\\/]/).pop().trim().toLowerCase();
 const plain = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-// Every file the claim names must be there; a claim that names none needs any file.
-function filesProven(names, ...proofLists) {
-  const have = proofLists.flatMap(list).map(base);
-  return names.length ? names.every((n) => have.includes(n)) : have.length > 0;
+// "a chart from sales.csv", "converted notes.txt to notes.pdf": does the sentence name this file as what something was made from?
+const FROM = /(?:^|\s)(?:from|of|using|with|based on|converted|turned|merged|combined|joined|split|read|took)(?:\s+(?:the|your|all|both|two|three|four|five|\d+|files?|pdfs?|photos?))*\s*[(:]?$/;
+function madeFrom(text, name, names) {
+  let before = text.slice(0, text.indexOf(name));
+  for (let cut = true; cut;) {
+    cut = false; before = before.replace(/(?:[\s,;&`"'“”*]|\band\b)+$/, '');
+    for (const n of names) if (before.endsWith(n)) { before = before.slice(0, -n.length); cut = true; }
+  }
+  return FROM.test(before);
+}
+// Every file the claim names must be there; a claim that names none needs any file. A name with a space in it counts when the sentence says all of it.
+// sources: the files the work was made from. Beside a real result they need no proof of their own.
+function filesProven(claim, proofLists, sources = []) {
+  const names = claim.names ?? []; const have = proofLists.flatMap(list).map(base); if (!names.length) return have.length > 0;
+  const text = String(claim.sentence ?? '').toLowerCase(); const isIn = (l, n) => l.some((h) => h === n || (h.endsWith(` ${n}`) && text.includes(h)));
+  const from = list(sources).map(base);
+  return names.some((n) => isIn(have, n)) && names.every((n) => isIn(have, n) || (isIn(from, n) && (claim.kind === 'merge' || madeFrom(text, n, names))));
 }
 
-const PLACE = /\b(?:on|to|in|into|onto|inside)\s+(?:your|the)\s+(desktop|documents|downloads)\b/i;
+const PLACE = /\b(?:on|to|in|into|onto|inside)\s+(?:(?:your|the)\s+)?(desktop|documents|downloads)\b/i;
 // "I sorted 40 files into Pictures": tidy_folder moved something, and each file or folder that is named is really there now.
 const MOVES = /^(?:moved|put|placed|sorted|organi[sz]ed|tidied|cleaned)$/;
 const movedProven = (claim, proofs) => MOVES.test(claim.verb) && list(proofs.movedTo).length > 0 && (claim.names ?? []).every((n) => proofs.movedTo.some((d) => plain(path.basename(d)) === plain(n) || fs.existsSync(path.join(d, path.basename(String(n))))));
 function madeProven(claim, proofs) {
   const place = PLACE.exec(claim.sentence)?.[1]?.toLowerCase();
-  if (place && Array.isArray(proofs.saved)) return filesProven(claim.names ?? [], proofs.saved.filter((s) => s.place === place).map((s) => s.name));
-  return filesProven(claim.names ?? [], proofs.files, proofs.changed, proofs.downloaded);
+  if (place && Array.isArray(proofs.saved)) return filesProven(claim, [proofs.saved.filter((s) => s.place === place).map((s) => s.name)], proofs.sources);
+  return filesProven(claim, [proofs.files, proofs.changed, proofs.downloaded], proofs.sources);
 }
 
 // The thing an "opened"/"installed" sentence names, as far as plain words show it: capitalised words, or "the X package".
@@ -89,9 +102,9 @@ function proven(claim, proofs) {
   switch (claim.kind) {
     case 'open': return openProven(claim, proofs);
     case 'file': return madeProven(claim, proofs) || movedProven(claim, proofs);
-    case 'merge': return filesProven(names, proofs.merged, proofs.files);
-    case 'change': return filesProven(names, proofs.changed) || (!names?.length && count(proofs.windows)) || movedProven(claim, proofs);
-    case 'download': return filesProven(names, proofs.downloaded);
+    case 'merge': return filesProven(claim, [proofs.merged, proofs.files], proofs.sources);
+    case 'change': return filesProven(claim, [proofs.changed]) || (!names?.length && count(proofs.windows)) || movedProven(claim, proofs);
+    case 'download': return filesProven(claim, [proofs.downloaded]);
     case 'install': return installProven(claim, proofs);
     case 'schedule': return count(proofs.scheduled) && (!proofs.times || timeFits(claim.sentence, proofs.times));
     case 'delete': return count(proofs.deleted);

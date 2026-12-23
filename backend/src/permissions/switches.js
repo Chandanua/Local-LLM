@@ -70,7 +70,7 @@ const TOOLS = Object.freeze({
   finish: null, todo: null, notify: null, media_key: null,
   write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
   tidy_folder: (args, _run, facts) => (args?.try === true ? (facts?.chosen ? null : 'pc') : facts?.chosen ? 'edit' : 'any'),
-  look_in_folder: (_a, _run, facts) => (facts?.chosen ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen ? null : 'pc'),
+  look_in_folder: (_a, _run, facts) => (facts?.chosen || facts?.own ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen || facts?.own ? null : 'pc'), // (own: a place in the job's work folder)
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg', ask_him: null /* a question about the job; a yes there allows nothing */,
   to_pdf: null, run_in_project: 'cmd',
   open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); const page = facts?.kind === 'browser' && args?.action !== 'look'; return [big, page && 'click' /* a web page, only in his own browser */, 'hand'].filter(Boolean); },

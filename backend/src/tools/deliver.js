@@ -192,6 +192,16 @@ export async function saveNewFile(srcPath, destDir, wantedName, { maxBytes = MAX
   }
 }
 
+// A program that reaches into the work folder (a script of a skill, a path of the box) runs there and nowhere else.
+const PROGRAM = /\.(?:pyw?|[cm]?js|bat|cmd|ps1|sh|html?)$/i;
+const sourceOf = async (file) => { if (!PROGRAM.test(file)) return ''; try { const st = await fsp.stat(file); return st.size > 2 * 1024 * 1024 ? '' : await fsp.readFile(file, 'utf8'); } catch { return ''; } };
+export const tiedToJob = async (file) => /(?<![\w-])\.skills(?=[\\/'"])|\/home\/agent\//.test(await sourceOf(file));
+// its own modules that lie beside it: they have to be handed over too
+async function modulesBeside(file) {
+  const names = [...(await sourceOf(file)).matchAll(/^\s*(?:from|import)\s+([A-Za-z_]\w*)/gm)].map((m) => `${m[1]}.py`);
+  return [...new Set(names)].filter((n) => n !== path.basename(file) && fs.existsSync(path.join(path.dirname(file), n))).slice(0, 5);
+}
+
 export function createDeliverTools({ knownFolders }) {
   // places: a job that is only practice (homework/practice.js) saves into folders of its own, never into his
   async function folderOf(place, places) {
@@ -211,6 +221,7 @@ export function createDeliverTools({ knownFolders }) {
     const asGiven = await fsp.lstat(path.resolve(fs.realpathSync.native(workspace), given)).catch(() => null);
     if (asGiven?.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${given} is a link, not a file; only plain files are saved`);
     const st = await inspectSource(pathAbs, rel);
+    if (await tiedToJob(pathAbs)) throw new ToolError('NEEDS_MORE', `${rel} uses a file that exists only in your work folder (.skills or a path of the box), so it would not run on his PC. Write what it needs into the program itself, test it again, then save it.`);
     const dir = await folderOf(place, places);
     return { rel, bytes: st.size, dir, name: pickName(name, pathAbs) };
   }
@@ -250,10 +261,11 @@ export function createDeliverTools({ knownFolders }) {
     },
     execute: async (args, ctx) => {
       const p = await plan(args, ctx);
-      const saved = await saveNewFile(args.pathAbs, p.dir, args.name);
+      const saved = await saveNewFile(args.pathAbs, p.dir, args.name); const beside = await modulesBeside(args.pathAbs);
       return {
         saved: true, place: args.place, name: saved.name, path: saved.path, bytes: saved.bytes,
         ...(saved.name === p.name ? {} : { note: `${p.name} was already there and stays as it is, so this file is ${saved.name}.` }),
+        ...(beside.length ? { note: `It needs ${beside.join(' and ')} beside it: save that too, to the same place.` } : {}),
         changedFiles: [], // the work folder did not change: the agent loop must not check or list this Desktop path as a work file
       };
     },

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { asBranch } from '../files/branch.js';
 import { copyOne, listFiles, makeCopy, sha, whatChanged } from '../files/copy.js';
-import { realPlace } from '../files/place.js';
+import { insidePlace, PlaceError, realPlace } from '../files/place.js';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { PLACES } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
@@ -22,13 +22,22 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
   const jobs = new Map();
   const of = (workspace) => jobs.get(workspace) ?? [];
   const isOwn = (p) => ownCode.some((d) => inside(d.toLowerCase(), p.toLowerCase()));
-  const placeOf = async (raw) => {
-    const word = String(raw ?? '').trim().toLowerCase().replace(/^my /, '');
-    const p = PLACES.includes(word) ? (await knownFolders.get())?.[word] : raw;
-    return realPlace(p, { lock });
+  // ".", "sub", "sub/report.pdf" or the folder's own name: a place in the job's work folder. -> { path, isFolder, stat, rel }
+  const placeInJob = (raw, root) => {
+    let rel = raw.replace(/\\/g, '/').replace(/^(?:\.\/)+|\/+$/g, '').replace(/^\.$/, ''); const own = path.basename(root);
+    if ((rel === own || rel.startsWith(`${own}/`)) && !fs.existsSync(path.join(root, own))) rel = rel.slice(own.length + 1);
+    const at = rel ? insidePlace(root, rel) : root;
+    const closed = lock(at, { write: false }); if (closed) throw new PlaceError('LOCKED', closed.reason);
+    let stat; try { stat = fs.lstatSync(at); } catch { throw new PlaceError('NOT_FOUND', `"${raw}" is not in your work folder. A folder of his needs its full path, like E:\\Photos.`); }
+    return { path: at, isFolder: stat.isDirectory(), stat };
+  };
+  const placeOf = async (raw, workspace) => {
+    const text = String(raw ?? '').trim(); const word = text.toLowerCase().replace(/^my /, ''); const root = workspace ? fs.realpathSync.native(workspace) : null;
+    const at = PLACES.includes(word) ? realPlace((await knownFolders.get())?.[word], { lock }) : root && text && !/^(?:[a-z]:|[\\/])/i.test(text) ? placeInJob(text, root) : realPlace(raw, { lock });
+    return root && inside(root.toLowerCase(), at.path.toLowerCase()) ? { ...at, own: path.relative(root, at.path).split(path.sep).join('/') || '.' } : at;
   };
   const failed = (err) => errorResult(err.code ?? 'NOT_FOUND', err.message);
-  const factsOf = async (args) => { try { const at = await placeOf(args.path); return { real: at.path, isFolder: at.isFolder, chosen: chosen(at.path), folders: [at.isFolder ? at.path : path.dirname(at.path)] }; } catch (err) { return { problem: { code: err.code, message: err.message } }; } };
+  const factsOf = async (args, ctx) => { try { const at = await placeOf(args.path, ctx?.workspace); if (at.own) return { real: at.path, isFolder: at.isFolder, own: at.own }; return { real: at.path, isFolder: at.isFolder, chosen: chosen(at.path), folders: [at.isFolder ? at.path : path.dirname(at.path)] }; } catch (err) { return { problem: { code: err.code, message: err.message } }; } };
   const changesOf = async (c) => {
     return whatChanged(c.dir, c.base, c.only, { renames: c.renames });
   };
@@ -61,7 +70,10 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     readOnly: true, risk: 'medium', facts: factsOf,
     execute: async (_args, ctx) => {
       const f = ctx.facts ?? {}; if (f.problem) return failed(f.problem);
+      if (f.own) return { here: f.own, note: 'It is already in your work folder: read or change it right there.' };
       const list = of(ctx.workspace); const root = f.isFolder ? f.real : path.dirname(f.real);
+      const around = f.isFolder ? null : list.find((c) => !c.only && inside(c.root.toLowerCase(), f.real.toLowerCase())); const there = around && path.join(around.dir, path.relative(around.root, f.real));
+      if (there && fs.existsSync(there)) return { here: `${around.name}/${path.relative(around.root, f.real).split(path.sep).join('/')}`, note: 'You already have it, in your copy of that folder.' };
       const had = list.find((c) => (f.isFolder ? !c.only && c.root === root : c.only?.includes(path.basename(f.real)) && c.root === root));
       if (had) return { here: had.name, note: 'You already have this copy.' };
       if (!f.isFolder && isSecretPath(path.basename(f.real))) return errorResult('SECRET_FILE', `${path.basename(f.real)} may hold secrets and is never read`);

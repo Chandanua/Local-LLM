@@ -44,15 +44,21 @@ const add = (kind, name) => ({ kind: 'module', first: { name: 'add_package', arg
 
 const onlyNumber = (command) => { const all = [...new Set(command.match(/(?<![\w.])\d{4,5}(?![\w.])/g) ?? [])]; return all.length === 1 ? all[0] : null; }; // Python does not say which port was busy
 
+// "can't open file 'sub/word.py'", "cat: b.jpg: No such file or directory" -> the name that is not where the command looked for it
+const goneOf = (text) => (/can't open file '([^'\n]+)'/.exec(text) ?? /No such file or directory: '([^'\n]+)'/.exec(text) ?? /(?:^|[\s:])'?([^\s:'"][^:'"\n]*?)'?: No such file or directory/m.exec(text) ?? /Cannot find module '([^'\n]*[\\/][^'\n]+\.\w+)'/.exec(text))?.[1] ?? null;
+export const baseOfMissing = (result) => goneOf(textOf(result))?.split(/[\\/]/).pop() || null;
+const EDGE = '\\s"\'`;|&<>()=,'; // what parts the words of a command
+
 // -> { kind, first: a call to make before, command: the corrected command, say: what was done } or null. here(name): is there a file or folder of this name in the work folder?
-export function mendOf({ name, args, result }, { here = () => false } = {}) {
+// find(name): where the one file with this name lies, as seen from the command's folder, or null (where.js)
+export function mendOf({ name, args, result }, { here = () => false, find = () => null } = {}) {
   if (name !== 'run_shell' || !failed({ ok: true, result })) return null;
   const command = String(args?.command ?? '');
   const text = textOf(result);
   let m = /No module named '([^']+)'/.exec(text);
   if (m) {
     const top = m[1].split('.')[0];
-    if (!NAME.test(top) || here(`${top}.py`) || here(top)) return null; // his own module: a wrong folder, not a missing package
+    if (!NAME.test(top) || here(`${top}.py`) || here(top) || find(`${top}.py`)) return null; // his own module or a script of a skill: a wrong folder, not a missing package
     return add('python', Object.hasOwn(PACKAGE_OF, top) ? PACKAGE_OF[top] : top);
   }
   m = /Cannot find (?:module|package) '([^']+)'/.exec(text);
@@ -70,6 +76,12 @@ export function mendOf({ name, args, result }, { here = () => false } = {}) {
     return { kind: 'port', command: command.replace(new RegExp(`\\b${port}\\b`, 'g'), next), say: `used port ${next}, because ${port} is busy` };
   }
   if (/UnicodeEncodeError/.test(text) && !/PYTHONUTF8/.test(command)) return { kind: 'encoding', command: `export PYTHONUTF8=1 PYTHONIOENCODING=utf-8; ${command}`, say: 'switched the output to UTF-8' };
+  const gone = baseOfMissing(result); const to = gone && find(gone);
+  if (to) { // it lies in another folder of the job: the words of the command that mean it
+    const words = [...new Set(command.match(new RegExp(`[^${EDGE}]+`, 'g')) ?? [])].filter((w) => w.split(/[\\/]/).pop().toLowerCase() === gone.toLowerCase() && w.replace(/^\.\//, '') !== to);
+    const now = words.reduce((c, w) => c.replace(new RegExp(`(^|[${EDGE}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[${EDGE}])`, 'g'), (_m, before) => `${before}${/ /.test(to) && !/["']/.test(before) ? `"${to}"` : to}`), command);
+    if (now !== command) return { kind: 'path', command: now, say: `${gone} lies at ${to}, as seen from ${args?.cwd && args.cwd !== '.' ? args.cwd : 'your work folder'}` };
+  }
   if (/No such file|can't open file|not found|Cannot find/i.test(text)) { // "python src\main.py": bash eats the backslash. Only words the error itself complains about.
     const bare = text.replace(/\\/g, '');
     const words = [...command.matchAll(/(?:\.\\)?[\w.-]+(?:\\[\w.-]+)+/g)].map((x) => x[0]).filter((w) => bare.includes(w.replace(/\\/g, '')));

@@ -113,10 +113,10 @@ export function fileNames(text) {
   const out = [];
   for (const m of s.matchAll(QUOTED_NAME)) out.push(baseName(m[1]));
   for (const m of s.matchAll(BARE_NAME)) {
-    const n = baseName(m[1]);
+    const n = baseName(m[1]).replace(/^\((?![^)]*\))/, ''); // "(a.pdf, b.pdf)"
     if (!out.some((q) => q === n || q.endsWith(` ${n}`))) out.push(n);
   }
-  return [...new Set(out)].filter((n) => n && !TECH.test(n));
+  return [...new Set(out)].filter((n) => /[\p{L}\p{N}].*\./u.test(n) && !TECH.test(n)); // ("(.docx)" is a kind of file, no name)
 }
 
 // Code, quoted lines, quotes, addresses and emphasis marks become blanks of the same length: the sentences keep their place.

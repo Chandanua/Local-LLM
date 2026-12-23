@@ -96,6 +96,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
   collect(said);
   const add = (list, what) => { if (what && !list.includes(what)) list.push(what); };
   const named = (file) => { const w = new Set(words(said)); const base = path.win32.basename(file); const stemOf = words(base.replace(/\.[^.]*$/, '')); return said.toLowerCase().includes(base.toLowerCase()) || (stemOf.length > 0 && stemOf.every((x) => w.has(x))); };
+  const inOwn = (file) => { const own = at(); if (!own) return false; const rel = path.win32.relative(own, path.win32.resolve(own, file)); return !rel.startsWith('..') && !path.win32.isAbsolute(rel); }; // the job's own work folder
   const inChosen = (file) => Boolean(folder) && !path.win32.relative(folder, file).startsWith('..') && !path.win32.isAbsolute(path.win32.relative(folder, file));
 
   return {
@@ -128,7 +129,8 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
       if ((folder && OPENS_FILES.has(name)) || name === 'work_on') ownFiles = true;
       if (name === 'memory_search' && result.results?.length) add(personal, 'your memory');
       if (EYES[name] && name !== 'clipboard_write') add(personal, EYES[name][1]);
-      if (['look_in_folder', 'work_on', 'change_file', 'tidy_folder'].includes(name)) for (const abs of files.length ? files : [String(args.path ?? '')]) if (!named(abs) && !inChosen(abs)) add(personal, path.win32.basename(abs) || abs);
+      const real = [result.folder, result.file, result.from].filter((p) => p && typeof p === 'string');
+      if (['look_in_folder', 'work_on', 'change_file', 'tidy_folder'].includes(name)) for (const abs of files.length ? files : real.length ? real : [String(args.path ?? '')]) if (!named(abs) && !inChosen(abs) && !(folder ? false : inOwn(abs))) add(personal, path.win32.basename(abs) || abs);
     },
 
     // Before a tool runs. -> null (the switches decide) or { decision: 'deny' | 'ask', ruleId, reason }.

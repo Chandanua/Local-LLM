@@ -8,11 +8,11 @@ const realFile = (p) => { try { const st = fs.statSync(p); return st.isFile() &&
 
 // run: { steps } from runs.get(id) -> proofs, plus saved: [{ name, path, place }] and workspace.
 export function proofsOfRun(run) {
-  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], deleted: 0, pushed: 0, windows: 0, movedTo: [] };
+  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, windows: 0, movedTo: [] };
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json) ?? {};
   for (const step of steps) {
-    if (step.kind === 'sandbox') proofs.given.push(...(parse(step.result_json)?.given ?? [])); // what he attached, as it was at the start
+    if (step.kind === 'sandbox') { const given = parse(step.result_json)?.given ?? []; proofs.given.push(...given); proofs.sources.push(...given.map((g) => g.name)); } // what he attached, as it was at the start
     if (step.kind !== 'tool') continue;
     const row = parse(step.result_json);
     if ((step.tool === 'change_file' || step.tool === 'offer_branch') && row?.truncated) { // a row of an older job that was cut: done, only the list is missing
@@ -28,7 +28,7 @@ export function proofsOfRun(run) {
     else if (step.tool === 'save_to' && r.saved === true && realFile(r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place });
     else if (step.tool === 'download' && r.downloaded === true) { proofs.downloaded.push(r.name); if (r.place && realFile(r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place }); }
     else if (step.tool === 'add_package' && r.added) proofs.installed.push(...r.added);
-    else if (step.tool === 'work_on' && r.copied) proofs.took.push(r.from);
+    else if (step.tool === 'work_on' && r.copied) { proofs.took.push(r.from); proofs.sources.push(...(r.files ?? [r.from]).map((f) => String(f).split(/[\\/]/).pop())); }
     else if (step.tool === 'tidy_folder' && r.moved > 0) proofs.movedTo.push(...Object.keys(r.into ?? {}).map((d) => path.join(r.folder, d)));
     else if (step.tool === 'delete_files' && r.deleted) proofs.deleted += r.deleted.length;
     else if (step.tool === 'delete_model' && r.deleted) proofs.deleted += 1;

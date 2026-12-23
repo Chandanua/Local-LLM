@@ -42,7 +42,7 @@ describe.runIf(win)('his files', () => {
     await undo.undo(`job${n}`); expect([read(his, 'a.txt'), read(his, 'b.txt')]).toEqual(['teh a', 'teh b']);
   });
   it('files-2: a folder and a file in it: the same file does not go back twice', async () => {
-    put(his, { 'a.txt': 'teh a', 'c.txt': 'c' }); await run('work_on', { path: his }); await run('work_on', { path: path.join(his, 'a.txt') }); put(ws, { [`${path.basename(his)}/c.txt`]: 'cc', 'a.txt': 'the a' });
+    put(his, { 'a.txt': 'teh a', 'c.txt': 'c' }); await run('work_on', { path: path.join(his, 'a.txt') }); await run('work_on', { path: his }); /* (the other way round the file is taken from the folder's copy) */ put(ws, { [`${path.basename(his)}/c.txt`]: 'cc', 'a.txt': 'the a' });
     await back(); expect([read(his, 'a.txt'), read(his, 'c.txt')]).toEqual(['the a', 'cc']);
   });
 
