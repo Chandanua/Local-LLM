@@ -66,6 +66,7 @@ import { CARE_LINE, CARE_NUMBER, inDanger, seriousChat, seriousReminder } from '
 import { cleanRemark, remarkFits, remarkPrompt } from './src/character/remark.js';
 import { homeShare } from './src/brain/home.js';
 import { readThing, THING_FORMAT, thingPrompt } from './src/homework/alike.js';
+import { createExamples, ENOUGH } from './src/homework/examples.js';
 import { createHomework } from './src/homework/practice.js';
 import { createRecipes, recipeText } from './src/homework/recipes.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
@@ -78,7 +79,7 @@ import { createServices } from './src/brain/services.js';
 import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
 import { bare, createBrain } from './src/brain/socket.js';
 import { isThin, takesItBack } from './src/brain/thin.js';
-import { AGENT_PROMPT_VERSION } from './src/agent/prompts.js';
+import { AGENT_PROMPT_VERSION, agentPrompt } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
 import { USER_DECISIONS } from './src/permissions/approvals.js';
@@ -415,6 +416,11 @@ export function createApp(config, deps = {}) {
   const homework = createHomework({
     recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true,
     soon: config.jobs, generate: (prompt, { signal } = {}) => laptopSays(prompt, { signal }), pc: deps.pc ?? (() => captureBridge.pc()), ...(deps.homework ?? {}), log: (m) => console.log(m),
+  });
+  // ... and the good examples for a training of the model itself, counted here and written out only when he asks
+  const examples = createExamples({
+    store: db, get: (id) => runs.get(id), owner: () => ({ name: profileStore.get().name === 'the user' ? [] : profileStore.get().name }), recipeBy: (id) => recipes.get(id)?.madeBy ?? null, notebook: fileURLToPath(new URL('./training', import.meta.url)),
+    start: () => ({ system: agentPrompt('run_system.md', { assistantName: 'Jarvis', name: 'the user', workspace: '/work/jobs/example', mode: 'auto', date: new Date().toDateString() }), tools: registry.schemas('auto') }),
   });
   // 1B.12: the laptop brain adds one remark behind a finished answer (character/remark.js): a tiny second call that goes on from the same messages, so
   // little is read twice. Code decides whether the line may stand there. Too slow, no idea, not allowed: then there is none.
@@ -1078,7 +1084,7 @@ export function createApp(config, deps = {}) {
   const modeInForce = () => { const { mode, cloud } = brainSettings(); return cloud === false ? 'offline' : isBrainMode(mode) ? mode : 'smart'; };
   // 1B.8: what the laptop brain practises. The files of a recipe are not sent, only what it is about.
   const homeworkView = () => ({
-    on: brainSetting('brain_homework', true) === true, atWork: homework.atWork(),
+    on: brainSetting('brain_homework', true) === true, atWork: homework.atWork(), examples: { good: examples.count(), enough: ENOUGH },
     recipes: recipes.list().map(({ id, wish, kind, madeBy, status, tries, note, used, createdAt, learnedAt }) => ({ id, wish: wish.slice(0, 200), kind, madeBy, status, tries, note, used, createdAt, learnedAt })),
   });
   const brainView = () => ({
@@ -1116,6 +1122,13 @@ export function createApp(config, deps = {}) {
     if (!recipes.due(true).length) return sendError(res, 409, 'NOTHING', 'There is nothing to practise right now');
     jobs.enqueue('homework', { now: true }, { title: 'Homework, now', maxAttempts: 1 });
     return res.status(202).json(brainView());
+  });
+  app.post('/api/brain/examples', (req, res) => {
+    if (examples.count() < ENOUGH) return sendError(res, 409, 'TOO_FEW', `A training pays from ${ENOUGH} good examples on`);
+    const { folder } = examples.write(path.join(DATA_DIR, 'training'));
+    const view = brainView();
+    view.homework.examples.folder = folder;
+    return res.status(201).json(view);
   });
   app.delete('/api/brain/recipes/:id', (req, res) => (recipes.remove(req.params.id) ? res.json(brainView()) : sendError(res, 404, 'NOT_FOUND', 'This one is gone already')));
   // 1B.9: a service he connected: which model, what for, its price; what it offers; one tiny call; his Yes or No to an amount

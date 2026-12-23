@@ -370,6 +370,14 @@ describe('through the app', () => {
     expect((await brainView()).homework.atWork).toBeNull();
   });
 
+  it('the examples for a training are counted, and written only when there are enough', async () => {
+    const view = (await as(request(app).get('/api/settings/brain'))).body.homework.examples;
+    expect(view).toEqual({ good: expect.any(Number), enough: 500 });
+    const no = await as(request(app).post('/api/brain/examples')).send({});
+    expect(no.status).toBe(409);
+    expect(no.body.error.code).toBe('TOO_FEW');
+    expect(fs.existsSync(path.join(base, `data${n}`, 'training'))).toBe(false);
+  });
   it('his switch, his "forget", and "practise now"', async () => {
     const r = await taught();
     expect((await as(request(app).put('/api/settings/brain')).send({ homework: 'yes' })).status).toBe(400);

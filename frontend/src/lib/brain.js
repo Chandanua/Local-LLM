@@ -41,6 +41,7 @@ export const answerMoney = (id, yes) => ask(`/api/brain/question/${encodeURIComp
 // 1B.8, homework: practise now (it stops when he asks something), and forget how one job is done
 const change = async (url, method) => { try { set({ data: await ask(url, method), problem: '' }); } catch (err) { set({ problem: err.message }); } };
 export const practiseNow = () => change('/api/brain/homework', 'POST');
+export const writeExamples = () => change('/api/brain/examples', 'POST');
 export const forgetRecipe = (id) => change(`/api/brain/recipes/${encodeURIComponent(id)}`, 'DELETE');
 
 // body: { mode } | { cloud } | { off } | { first } | { limit } | { rate } | { homework }. -> true when it was saved

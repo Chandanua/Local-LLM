@@ -344,6 +344,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           ...(run.kind ? { kind: run.kind } : {}),
           ...(details.brains ? { brains: details.brains } : {}),
           ...(details.up ? { up: details.up } : {}),
+          ...(run.recipeId ? { recipe: run.recipeId } : {}), // 1B.8: it had the recipe of an earlier job in front of it
           ...(details.review ? { review: details.review } : {}),
         };
         insertStep(run.id, lastStep + 1, { kind: 'final', result: final });

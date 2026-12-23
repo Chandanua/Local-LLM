@@ -1,5 +1,5 @@
 // MASTER I 1B.8: what the laptop brain practises. A job a bigger brain had to do is kept as a recipe, repeated at night, and stays at home once it works.
-import { forgetRecipe, practiseNow, saveBrain } from '../lib/brain.js';
+import { forgetRecipe, practiseNow, saveBrain, writeExamples } from '../lib/brain.js';
 
 const TRIES = 3;
 const STATE = {
@@ -12,7 +12,7 @@ const STATE = {
 const BTN = 'rounded-lg border border-[#1f2933] px-2 py-0.5 text-xs text-[#e5e7eb] hover:border-[#22d3ee] disabled:opacity-40';
 
 export default function HomeworkCard({ homework }) {
-  const { on, atWork, recipes } = homework;
+  const { on, atWork, recipes, examples } = homework;
   const waiting = recipes.some((r) => r.status === 'new' || r.status === 'ready');
   return (
     <div className="mt-3">
@@ -37,6 +37,12 @@ export default function HomeworkCard({ homework }) {
         </ul>
       )}
       {waiting && !atWork && <button type="button" className={`mt-2 ${BTN}`} onClick={practiseNow}>Practise now</button>}
+      {examples?.good > 0 && (
+        <p className="mt-2 text-xs text-[#9ca3af]">
+          Good examples for a real training: {examples.good} of {examples.enough}.{' '}
+          {examples.folder ? <>They are in {examples.folder}. Read README.md there first.</> : examples.good >= examples.enough && <button type="button" className={BTN} onClick={writeExamples}>Write the examples into a folder</button>}
+        </p>
+      )}
     </div>
   );
 }
