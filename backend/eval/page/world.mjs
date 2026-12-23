@@ -15,7 +15,7 @@ const FRONTEND = fileURLToPath(new URL('../../../frontend', import.meta.url));
 const TOKEN = 'page-test-token-0123456789abcdef-0123456789';
 const FINISH = { status: 'done', summary: 'Made it.', changed_files: [], evidence: [], verification: 'none' };
 
-export async function openWorld({ port = 3002, pagePort = 5199, deps = {}, env = {}, width = 1280, height = 800 } = {}) {
+export async function openWorld({ port = 3002, pagePort = 5199, deps = {}, env = {}, width = 1280, height = 800, args = [] } = {}) {
   if (os.freemem() < 3 * 1024 ** 3) throw new Error('less than 3 GB of memory is free: not now');
   delete process.env.OMNIROUTE_API_KEY; // never his real key
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'llm-page-')));
@@ -31,7 +31,7 @@ export async function openWorld({ port = 3002, pagePort = 5199, deps = {}, env =
   // (the variables of this process win over backend/.env, so the page server never uses his token)
   const vite = spawn(process.execPath, [path.join(FRONTEND, 'node_modules/vite/bin/vite.js'), '--port', String(pagePort), '--strictPort', '--host', 'localhost'], { cwd: FRONTEND, env: { ...process.env, PORT: String(port), API_TOKEN: TOKEN }, windowsHide: true, stdio: 'pipe' });
   await new Promise((resolve, reject) => { vite.stdout.on('data', (d) => { if (String(d).includes('Local')) resolve(); }); vite.on('exit', () => reject(new Error('the page server did not start'))); setTimeout(reject, 30000, new Error('the page server was too slow')).unref(); });
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ channel: 'msedge', headless: true, args });
   const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(`error: ${e.message}`));

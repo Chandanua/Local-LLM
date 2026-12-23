@@ -1,12 +1,13 @@
 // MASTER I 3.5: the folder a message is about. A new one is chosen in Windows' own window (desktop app); the list has the ones used before, pinned first.
 import { useEffect, useState } from 'react';
+import { isQuick } from '../lib/desktop.js';
 
 const ROW = 'flex w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-[#22d3ee]/10';
 const MAY = { read: 'only read', edit: 'read and edit' };
 
 export default function FolderPicker({ chosen, onChoose, onError }) {
   const [folders, setFolders] = useState([]);
-  const canAdd = typeof window.desktop?.chooseFolder === 'function';
+  const canAdd = typeof window.desktop?.chooseFolder === 'function' && !isQuick(); // (Windows' own window opens only from a click in the main window)
   useEffect(() => {
     let live = true;
     fetch('/api/folders').then((r) => (r.ok ? r.json() : null)).then((d) => { if (live && d) setFolders(d.folders); }).catch(() => {});

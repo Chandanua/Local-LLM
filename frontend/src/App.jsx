@@ -150,10 +150,11 @@ function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  // Quick-ask: each time the window opens it starts a fresh chat (unless a reply is still being written) and puts the cursor in the box.
+  // Quick-ask: each time the window opens it starts a fresh chat (unless a reply is still being written, or a job of this chat runs: it may have a question) and puts the
+  // cursor in the box.
   const quickOpenRef = useRef(null);
   quickOpenRef.current = () => {
-    if (!busyKeys.length) handleNewChat();
+    if (!busyKeys.length && !jobsHere().length) handleNewChat();
     setTimeout(() => [...document.querySelectorAll('textarea')].find((t) => t.offsetParent !== null && !t.disabled)?.focus(), 60); // the composer (other text boxes may be hidden)
   };
   useEffect(() => {
@@ -282,6 +283,7 @@ function App() {
     }
     dropJob(job);
   };
+  const jobsHere = () => liveJobs.filter((j) => j.chat === activeKey || j.chat === activeChatId);
   const handleStopJob = (job) => { fetch(`/api/runs/${encodeURIComponent(job.runId)}/cancel`, { method: 'POST' }).catch(() => {}); };
 
   // Changes the messages of one chat.
@@ -338,6 +340,9 @@ function App() {
       return busy ? [...others, key] : others;
     });
   };
+
+  // The window is hidden (in the tray, or quick-ask that lost the focus) but still listens, so the backend sends no sign by itself: this does.
+  const tellHim = (chatId) => { if (document.hidden) desktopBridge()?.notify({ title: 'Jarvis has a question', body: 'Open the chat to answer Yes or No.', chatId }); };
 
   // Shows the user's message at once, streams the answer, and on failure marks that message (never a fake reply).
   // extras (P2.7): { attachments: [{ fileId, name }], askFiles, workspace } — files go as data, never inside the text.
@@ -438,6 +443,7 @@ function App() {
               );
             }
           } else if (name === 'approval') {
+            tellHim(chatId);
             stream.setApproval(line, data); // P5.6: the card ("Should I look at your screen?") shows in place of the answer until you click
           } else if (name === 'approval_done') {
             stream.setApproval(line, null);
@@ -445,10 +451,12 @@ function App() {
             if (job && name === 'audio' && !job.spoke) { job.spoke = true; speech.begin(); } // its voice starts numbering again
             speech.handle(name, data);
           } else if (name === 'ask_brain') {
+            tellHim(chatId);
             setAskBrain((prev) => [...prev, { n: data.id, key, id: data.id, job: job?.runId }]); // a job waits for his Yes or No
           } else if (name === 'ask_brain_done') {
             setAskBrain((prev) => prev.filter((q) => q.id !== data.id));
           } else if (name === 'ask_money') {
+            tellHim(chatId);
             setAskMoney((prev) => [...prev, { key, id: data.id, text: data.text, job: job?.runId }]);
           } else if (name === 'ask_money_done') {
             setAskMoney((prev) => prev.filter((q) => q.id !== data.id));
@@ -545,7 +553,15 @@ function App() {
     window.addEventListener('jarvis:stop-everything', stopAll);
     return () => window.removeEventListener('jarvis:stop-everything', stopAll);
   }, [speech]);
-  const handleStop = () => { speech.stop(); controllersRef.current.get(activeKey)?.abort(); };
+  // Stop (the button, the voice screen, "stop" said aloud): the answer that is being written; if there is none, the jobs of this chat. -> how many jobs were ended
+  const handleStop = () => {
+    speech.stop();
+    const writing = controllersRef.current.get(activeKey);
+    if (writing) { writing.abort(); return 0; }
+    const jobs = jobsHere();
+    jobs.forEach(handleStopJob);
+    return jobs.length;
+  };
 
   // P5.3: you talked over the assistant. Same stop as the button; the reply is marked interrupted (in the chat, and on the server when it was stored already).
   const handleBarge = ({ mark = true } = {}) => {
@@ -627,7 +643,7 @@ function App() {
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow
           questions={questions}
-          liveJobs={liveJobs.filter((j) => j.chat === activeKey || j.chat === activeChatId)}
+          liveJobs={jobsHere()}
           onStopJob={handleStopJob}
           chat={activeChat}
           onSendMessage={handleSendMessage}

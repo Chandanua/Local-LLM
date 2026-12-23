@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
+import { isQuick } from '../lib/desktop.js';
 import { getReady } from '../lib/ready.js';
 import { useVoice } from '../lib/useVoice.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
@@ -185,6 +186,7 @@ export default function ChatInput({
     const dir = items.find((i) => i.webkitGetAsEntry?.()?.isDirectory)?.getAsFile();
     if (!dir) { handleFilesSelected({ target: { files: e.dataTransfer.files, value: '' } }); return; }
     if (!window.desktop?.dropFolder) { setUploadError('A folder can be dropped only in the Jarvis app.'); return; }
+    if (isQuick()) { setUploadError('Open the main window to choose a folder.'); return; }
     const out = await window.desktop.dropFolder(dir);
     if (out?.ok) { setFolder(out.folder); setUploadError(''); } else if (out?.error) setUploadError(out.error);
   };
@@ -208,6 +210,7 @@ export default function ChatInput({
     else setTimeout(() => sendWhenFree(text, meta, tries + 1), 100);
   };
 
+  const stoppedText = (jobs) => (jobs > 1 ? 'Stopped. The jobs of this chat are ended.' : jobs ? 'Stopped. The job is ended.' : 'Stopped.');
   const onVoiceWords = (text, meta, { confidence, noSpeechProb }) => {
     const waiting = approvalsRef.current?.pending[0] ?? null;
     const d = decide(text, { confidence, noSpeechProb }, { approvalWaiting: Boolean(waiting) });
@@ -220,10 +223,10 @@ export default function ChatInput({
         if (control) speechRef.current.say('Everything is stopped.');
       });
     } else if (d.act === 'stop') {
-      onStop?.();
+      const ended = onStop?.();
       if (waiting?.runId) { approvalsRef.current.answer(waiting, 'deny'); approvalsRef.current.cancelRun(waiting.runId); }
       waiting?.drop?.(); // "stop" is no answer to "Use big brains?": it does not switch them off
-      setNotice(waiting?.runId ? 'Stopped. I said no to the question and ended the job.' : 'Stopped.');
+      setNotice(waiting?.runId ? 'Stopped. I said no to the question and ended the job.' : stoppedText(ended));
       if (d.text) sendWhenFree(d.text, meta);
     } else if (d.act === 'approve' && !approvalsRef.current.isAnswer(waiting)) {
       setNotice('That came too early or too late. The question once more:');
@@ -426,7 +429,7 @@ export default function ChatInput({
           notice={notice}
           error={voice.error || speech.error}
           pending={approvals.pending}
-          onStop={() => { onStop?.(); setNotice('Stopped.'); }}
+          onStop={() => setNotice(stoppedText(onStop?.()))}
           onLeave={() => { speech.stop(); voice.toggleHandsFree(); }}
         />
       )}

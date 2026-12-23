@@ -9,7 +9,8 @@ export default function UndoButton({ runId }) {
     setState('busy');
     try {
       const res = await fetch(`/api/runs/${runId}/undo`, { method: 'POST' });
-      if (res.ok) { setText((await res.json()).reply); setState('done'); } else { setText((await readApiError(res)).message); setState(res.status === 409 ? 'done' : ''); }
+      if (res.ok) { const out = await res.json(); setText(out.reply); setState(out.state === 'undone' ? 'done' : ''); } // (a file that was open: he can press it again)
+      else { setText((await readApiError(res)).message); setState(res.status === 409 ? 'done' : ''); }
     } catch { setText('The backend did not answer.'); setState(''); }
   };
   return (
