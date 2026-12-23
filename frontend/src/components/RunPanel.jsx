@@ -1,7 +1,7 @@
 // P3.4 (book 4.8): start a run and pick one of the recent runs.
 import { useState } from 'react';
 import { formatTimestamp } from '../lib/time.js';
-import { statusLabel } from '../lib/runs.js';
+import { statusLabel, wishOf } from '../lib/runs.js';
 import StatusChip from './StatusChip.jsx';
 
 export default function RunPanel({ info, runs, selectedRunId, onStart, onSelect, starting, error }) {
@@ -90,10 +90,10 @@ export default function RunPanel({ info, runs, selectedRunId, onStart, onSelect,
               <button
                 type="button"
                 onClick={() => onSelect(run.id)}
-                aria-label={`${run.goal} (${statusLabel(run.status)})`}
+                aria-label={`${wishOf(run.goal)} (${statusLabel(run.status)})`}
                 className={`w-full rounded-md px-3 py-2 text-left transition-colors ${run.id === selectedRunId ? 'bg-[#111827]' : 'hover:bg-[#0b1120]'}`}
               >
-                <span className="line-clamp-2 text-[13px] text-[#e5e7eb]">{run.goal}</span>
+                <span className="line-clamp-2 text-[13px] text-[#e5e7eb]">{wishOf(run.goal)}</span>
                 <span className="mt-1 flex items-center justify-between gap-2">
                   <StatusChip status={run.status} small />
                   <span className="text-[10px] text-[#6b7280]">{formatTimestamp(run.started_at)}</span>

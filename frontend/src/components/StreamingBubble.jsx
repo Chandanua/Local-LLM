@@ -5,11 +5,12 @@ const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${
 
 // The answer while it is being written. While a job runs: its true phase with a running clock (MASTER I 3.3). Tokens arrive in the stream store; this re-renders at most once per
 // animation frame. The finished message is added to the chat by App.
-export default function StreamingBubble({ stream, streamKey, onGrow }) {
+// onStop: a job that runs beside the chat has its own Stop. startedAt: when the job began (after a reload).
+export default function StreamingBubble({ stream, streamKey, onGrow, onStop = null, startedAt: since = null }) {
   const [text, setText] = useState(() => stream.text(streamKey));
   const [approval, setApproval] = useState(() => stream.approval?.(streamKey) ?? null);
   const [phase, setPhase] = useState(() => stream.phase?.(streamKey) ?? null);
-  const [startedAt] = useState(() => Date.now());
+  const [startedAt] = useState(() => since ?? Date.now());
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export default function StreamingBubble({ stream, streamKey, onGrow }) {
             <span className="h-1.5 w-1.5 rounded-full bg-[#22d3ee]" aria-hidden="true" />
             <span>{phase.text}</span>
             <span className="tabular-nums text-[#9ca3af]" aria-hidden="true">{clock(now - startedAt)}</span>
+            {onStop && <button type="button" onClick={onStop} className="ml-1 rounded-md border border-[#374151] px-2 py-0.5 text-xs text-[#e5e7eb] hover:bg-[#1f2937]">Stop</button>}
           </div>
         ) : (
           <div className="w-fit rounded-2xl border border-[#1f2933] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[13px] text-[#9ca3af] shadow-cyan">

@@ -473,7 +473,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');
       lined += 1;
       const work = (async () => {
-        let free = await slot.take();
+        let free = await slot.take(controller.signal);
         if (controller.signal.aborted) {
           try {
             return await traceFor(run).final('cancelled', {});
@@ -504,7 +504,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           lined += 1;
           if (controller.signal.aborted) return;
           if (slot.busy()) setPhase(id, 'Waiting for another job to finish');
-          free = await slot.take();
+          free = await slot.take(controller.signal);
           release = hold();
           run.startedAt += Date.now() - since;
           emit(id, 'parked', { runId: id, parked: false });

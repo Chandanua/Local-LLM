@@ -2447,7 +2447,7 @@ export function createApp(config, deps = {}) {
     unsubscribe = runs.subscribe(id, (name, data) => sse.send(name, data), () => {
       sse.send('end', { runId: id });
       close();
-    }, { after }) ?? (() => {});
+    }, { after, phases: req.query.phases === '1' }) ?? (() => {});
     if (!closed) { // questions that wait right now are not among the stored steps
       for (const q of cloudAsk.ofRun(id)) sse.send('ask_brain', { runId: id, ...q });
       for (const q of questions.ofRun(id)) sse.send('ask_money', { runId: id, ...q });

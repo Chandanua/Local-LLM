@@ -71,6 +71,12 @@ describe('while a job runs', () => {
     expect(r.events.filter((e) => e.event === 'phase').map((e) => e.data.text)).toContain('Waiting for another job to finish');
     expect(fs.readdirSync(desktop).sort()).toEqual(['one.txt', 'two.txt']);
   });
+  it('a job in the queue stops at once, not when the one before it is done', async () => {
+    const { job } = await start(); const second = say('Make a text file two.txt and put it on my Desktop'); second.catch(() => {});
+    let two; await vi.waitFor(async () => { [, two] = (await w.get(`/api/chats/${chat}`)).body.jobs; expect(two).toBeTruthy(); }, 3000);
+    await w.post(`/api/runs/${two.runId}/cancel`, {}); expect((await second).reply).toBe('Stopped. Nothing was saved.'); expect(pending()).toHaveLength(1);
+    w.stub.state.agentScript.push(step(['finish', { ...FINISH, summary: 'one.txt is on your Desktop.' }])); await yes(); expect((await job).reply).toBe('one.txt is on your Desktop.');
+  });
   it('"stop" ends the jobs of this chat, and both answers say so', async () => {
     const { job } = await start();
     expect((await say('stop')).reply).toBe('Stopped.'); expect((await job).reply).toBe('Stopped. Nothing was saved.'); expect(fs.readdirSync(desktop)).toEqual([]);

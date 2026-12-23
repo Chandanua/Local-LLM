@@ -13,6 +13,7 @@ import ControlPanel from './components/ControlPanel.jsx';
 import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
+import { followRun } from './lib/runs.js';
 import { streamChat } from './lib/streamChat.js';
 import { desktopBridge, isQuick, parseHash } from './lib/desktop.js';
 import { useBriefingVoice } from './lib/useBriefing.js';
@@ -41,6 +42,14 @@ function App() {
   // Chats whose answer is being written; each has its own AbortController for the Stop button.
   const [busyKeys, setBusyKeys] = useState([]);
   const [stream] = useState(createStreamStore);
+  // MASTER I 3.1: jobs that run beside the chat: { key: their line in the stream store, chat: the chat's key, runId, startedAt }. The chat itself stays free.
+  const [liveJobs, setLiveJobs] = useState([]);
+  const liveRef = useRef(new Set()); // run ids that are shown already
+  const addJob = (job) => { liveRef.current.add(job.runId); setLiveJobs((prev) => [...prev.filter((j) => j.runId !== job.runId), job]); };
+  const dropJob = (job) => {
+    liveRef.current.delete(job.runId); stream.clear(job.key); setLiveJobs((prev) => prev.filter((j) => j.runId !== job.runId));
+    setAskBrain((prev) => prev.filter((q) => q.job !== job.runId)); setAskMoney((prev) => prev.filter((q) => q.job !== job.runId));
+  };
   const controllersRef = useRef(new Map());
   const interruptedRef = useRef(new Set()); // P5.3: chats whose running reply was talked over: the saved reply gets interrupted: true
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -238,10 +247,39 @@ function App() {
         const merged = localKey ? { ...chat, localKey } : chat;
         return [merged, ...prev.filter((c) => c.id !== chat.id)];
       });
+      for (const job of chat.jobs ?? []) if (!liveRef.current.has(job.runId)) followJob(chat.id, job);
     } catch (err) {
       console.error('Failed to load chat', err);
     }
   };
+
+  // A job that was running before this page was opened (or was started in another window): its line comes back, and its answer when it is done.
+  const followJob = async (chatId, { runId, startedAt }) => {
+    const job = { key: `run-${runId}`, chat: chatId, runId, startedAt: Date.parse(startedAt) };
+    stream.start(job.key); addJob(job);
+    await followRun(runId, {
+      phases: true,
+      onEvent: (name, data) => {
+        if (name === 'phase') stream.setPhase(job.key, { text: data.text, at: Date.now() });
+        else if (name === 'approval_request') stream.setApproval(job.key, data);
+        else if (name === 'approval_resolved') stream.setApproval(job.key, null);
+        else if (name === 'ask_brain') setAskBrain((prev) => [...prev.filter((q) => q.id !== data.id), { n: data.id, key: job.key, id: data.id, job: runId }]);
+        else if (name === 'ask_brain_done') setAskBrain((prev) => prev.filter((q) => q.id !== data.id));
+        else if (name === 'ask_money') setAskMoney((prev) => [...prev.filter((q) => q.id !== data.id), { key: job.key, id: data.id, text: data.text, job: runId }]);
+        else if (name === 'ask_money_done') setAskMoney((prev) => prev.filter((q) => q.id !== data.id));
+      },
+    });
+    for (let i = 0; i < 20; i += 1) { // the answer is written a moment after the job has ended
+      const chat = await fetch(`/api/chats/${encodeURIComponent(chatId)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (chat && !chat.jobs?.some((j) => j.runId === runId)) {
+        setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, ...chat, localKey: c.localKey } : c)));
+        break;
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+    }
+    dropJob(job);
+  };
+  const handleStopJob = (job) => { fetch(`/api/runs/${encodeURIComponent(job.runId)}/cancel`, { method: 'POST' }).catch(() => {}); };
 
   // Changes the messages of one chat.
   const updateMessages = (key, change) => {
@@ -350,6 +388,8 @@ function App() {
 
     let meta = null;
     let done = null;
+    let line = key; // where this answer is being written in the stream store
+    let job = null;
     let failure = null;
     const talking = speech.on || extras.conversation === true; // P5.3: in a voice conversation the reply is always spoken
     try {
@@ -369,12 +409,17 @@ function App() {
         signal: controller.signal,
         detachOnDone: talking, // the text is final at `done`; the audio keeps arriving without holding the chat
         onEvent: (name, data) => {
-          if (name === 'token') {
-            stream.append(key, data.t);
+          if (name === 'job') { // it became a job: it gets a line of its own, and the chat is free again
+            job = { key: `run-${data.runId}`, chat: key, runId: data.runId, startedAt: Date.now() };
+            line = job.key;
+            stream.start(line); addJob(job);
+            if (controllersRef.current.get(key) === controller) { controllersRef.current.delete(key); setBusy(key, false); stream.clear(key); }
+          } else if (name === 'token') {
+            stream.append(line, data.t);
           } else if (name === 'replace') {
-            stream.replace(key, data.text); // I1: a sentence claimed something that did not happen; the server corrected it
+            stream.replace(line, data.text); // I1: a sentence claimed something that did not happen; the server corrected it
           } else if (name === 'phase') {
-            stream.setPhase(key, { text: data.text, at: Date.now() });
+            stream.setPhase(line, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
             if (data.askBrain === true) askAfter(key, false);
@@ -388,21 +433,22 @@ function App() {
               );
             }
           } else if (name === 'approval') {
-            stream.setApproval(key, data); // P5.6: the card ("Should I look at your screen?") shows in place of the answer until you click
+            stream.setApproval(line, data); // P5.6: the card ("Should I look at your screen?") shows in place of the answer until you click
           } else if (name === 'approval_done') {
-            stream.setApproval(key, null);
+            stream.setApproval(line, null);
           } else if (name === 'audio' || name === 'speech_error' || name === 'speech_done') {
+            if (job && name === 'audio' && !job.spoke) { job.spoke = true; speech.begin(); } // its voice starts numbering again
             speech.handle(name, data);
           } else if (name === 'ask_brain') {
-            setAskBrain((prev) => [...prev, { n: data.id, key, id: data.id }]); // a job waits for his Yes or No
+            setAskBrain((prev) => [...prev, { n: data.id, key, id: data.id, job: job?.runId }]); // a job waits for his Yes or No
           } else if (name === 'ask_brain_done') {
             setAskBrain((prev) => prev.filter((q) => q.id !== data.id));
           } else if (name === 'ask_money') {
-            setAskMoney((prev) => [...prev, { key, id: data.id, text: data.text }]);
+            setAskMoney((prev) => [...prev, { key, id: data.id, text: data.text, job: job?.runId }]);
           } else if (name === 'ask_money_done') {
             setAskMoney((prev) => prev.filter((q) => q.id !== data.id));
           } else if (name === 'brain') {
-            setLayerByChat((prev) => ({ ...prev, [key]: data.layer }));
+            if (!job) setLayerByChat((prev) => ({ ...prev, [key]: data.layer }));
           } else if (name === 'done') {
             done = data;
             if (data.askBrain === true) askAfter(key, !data.brainMode); // the laptop did not know it, or he asked for the big one
@@ -423,7 +469,7 @@ function App() {
         return;
       }
 
-      const content = stream.text(key);
+      const content = stream.text(line);
       const sources = meta?.sources?.length ? meta.sources : undefined;
       if (result.aborted) {
         if (content) addReply({ content, sources, meta: { flags: { stopped: true, ...(interruptedRef.current.delete(key) ? { interrupted: true } : {}) } } });
@@ -442,13 +488,14 @@ function App() {
       markFailed(err?.code ? { code: err.code, message: err.message } : { code: 'NETWORK', message: 'Could not reach the backend' });
     } finally {
       if (talking && done) speech.attach(controller); // so Stop can still end the sound
+      if (job) dropJob(job);
       if (controllersRef.current.get(key) === controller) {
         controllersRef.current.delete(key);
         setBusy(key, false);
         stream.clear(key);
         setLayerByChat(({ [key]: _, ...rest }) => rest);
-        setAskMoney((prev) => prev.filter((q) => q.key !== key));
-        setAskBrain((prev) => prev.filter((q) => !(q.id && q.key === key))); // the job is over, nobody waits for it
+        setAskMoney((prev) => prev.filter((q) => q.job || q.key !== key));
+        setAskBrain((prev) => prev.filter((q) => q.job || !(q.id && q.key === key))); // the job is over, nobody waits for it
       }
     }
   };
@@ -561,6 +608,8 @@ function App() {
         <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
         <ChatWindow
           questions={questions}
+          liveJobs={liveJobs.filter((j) => j.chat === activeKey || j.chat === activeChatId)}
+          onStopJob={handleStopJob}
           chat={activeChat}
           onSendMessage={handleSendMessage}
           onEnsureChat={() => ensureServerChat(activeChat)}

@@ -5,6 +5,8 @@ import { createSseParser } from './sse.js';
 
 const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
 export const isActive = (status) => ACTIVE.has(status);
+// his own words, without what the job is told about how to work
+export const wishOf = (goal) => String(goal ?? '').split('\n\nHow to work here:')[0];
 
 const MAX_TRIES = 8;
 // The server sends a ping every 15 s. Nothing at all for this long means the connection is dead even if it was
@@ -18,7 +20,8 @@ const wait = (ms, signal) => new Promise((resolve) => {
 // Follows /api/runs/:id/events until the run ends or `signal` aborts. After a network error or 35 s of silence it
 // reconnects with ?after=<last seq seen>, so nothing is shown twice and nothing is missed (waits 1, 2, 4, 8, 10... s;
 // 8 tries). onEvent(name, data); onConnection({ state: 'live' | 'reconnecting' | 'ended' | 'failed', attempt?, error? }).
-export async function followRun(runId, { onEvent, onConnection, signal, stallMs = STALL_MS }) {
+// phases: true also gets 'phase' { text, since }.
+export async function followRun(runId, { onEvent, onConnection, signal, stallMs = STALL_MS, phases = false }) {
   let after = 0;
   let failures = 0;
   while (!signal?.aborted) {
@@ -30,8 +33,8 @@ export async function followRun(runId, { onEvent, onConnection, signal, stallMs 
     let lastBytes = Date.now();
     const watchdog = setInterval(() => { if (Date.now() - lastBytes > stallMs) connection.abort(); }, 1000);
     try {
-      const query = after ? `?after=${after}` : '';
-      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/events${query}`, { signal: connection.signal });
+      const query = [after && `after=${after}`, phases && 'phases=1'].filter(Boolean).join('&');
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/events${query && `?${query}`}`, { signal: connection.signal });
       if (!res.ok || !res.headers.get('content-type')?.includes('text/event-stream')) {
         const error = await readApiError(res);
         if ([401, 403, 404].includes(res.status)) { // waiting will not fix these

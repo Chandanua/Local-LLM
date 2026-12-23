@@ -4,7 +4,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
 import {
-  emptyRun, followRun, formatDuration, formatTokens, isActive, prettyResult, reduceRunEvent,
+  emptyRun, followRun, formatDuration, formatTokens, isActive, prettyResult, reduceRunEvent, wishOf,
 } from '../lib/runs.js';
 import StatusChip from './StatusChip.jsx';
 import { brainProblem, saveBrain } from '../lib/brain.js';
@@ -193,7 +193,7 @@ export default function RunTimeline({ runId, onChanged }) {
             ) : null}
           </span>
         </div>
-        <h2 className="text-base font-semibold text-[#f3f4f6]">{meta?.goal ?? 'Loading...'}</h2>
+        <h2 className="text-base font-semibold text-[#f3f4f6]">{meta ? wishOf(meta.goal) : 'Loading...'}</h2>
         {cancelError ? <p className="text-xs text-[#f87171]">{cancelError}</p> : null}
         {showAudit ? (
           <div className="rounded-xl border border-[#1f2933] bg-[#0a0e14] p-3">

@@ -9,6 +9,8 @@ const FOLLOW_PX = 120;
 
 export default function ChatWindow({
   questions,
+  liveJobs = [],
+  onStopJob,
   chat,
   onSendMessage,
   isBusy = false,
@@ -96,33 +98,16 @@ export default function ChatWindow({
           hasMessages ? (
             <>
               <MessageList messages={chat.messages} onRetry={onRetry} onContinue={onContinue} isBusy={isBusy} pendingFacts={pendingFacts} onMemoryChanged={onMemoryChanged} />
+              {liveJobs.map((j) => <StreamingBubble key={j.key} stream={stream} streamKey={j.key} startedAt={j.startedAt} onGrow={followStream} onStop={() => onStopJob(j)} />)}
               {isBusy && <StreamingBubble key={chatKey} stream={stream} streamKey={chatKey} onGrow={followStream} />}
             </>
           ) : (
             <div className="flex h-full items-center justify-center animate-fadeIn">
               <div className="max-w-xl text-center text-[#6b7280]">
-                <h2 className="mb-3 text-3xl font-bold bg-gradient-to-r from-[#22d3ee] to-[#0e7490] bg-clip-text text-transparent animate-shimmer">
+                <h2 className="mb-3 text-3xl font-bold text-[#e5e7eb]">
                   {hello.hi || 'Start a new chat'}
                 </h2>
                 <p className="mb-6 min-h-5 text-sm">{hello.line}</p>
-                <div className="grid gap-3 text-left text-sm md:grid-cols-2">
-                  {[
-                    'Explain React hooks like I am a beginner.',
-                    'Give me 3 ideas for a weekend project.',
-                    'Help me write a short email to my manager.',
-                    'Explain what a large language model is.',
-                  ].map((prompt, index) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => onSendMessage && onSendMessage(prompt)}
-                      className="rounded-xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-3 text-left text-[#e5e7eb] hover:border-[#22d3ee] hover:shadow-cyan hover:scale-[1.02] transition-all duration-300 transform animate-fadeIn cursor-pointer"
-                      style={{ animationDelay: `${index * 0.1}s` }}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
           )
