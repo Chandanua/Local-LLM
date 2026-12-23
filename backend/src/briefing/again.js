@@ -4,7 +4,15 @@ import { stripPolite } from '../chat/intent.js';
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const NAME = (i) => DAYS[i][0].toUpperCase() + DAYS[i].slice(1);
 const DAY = `(?:${DAYS.join('|')})s?`;
-const EVERY = new RegExp(`\\bevery\\s+(?:(\\d{1,2})\\s+(minutes?|hours?)|(day|weekday|weekend|week|month|hour|morning|afternoon|evening|night)|(${DAY}(?:\\s*(?:,|and|,\\s*and)\\s*${DAY})*))\\b|\\b(daily|weekly|monthly|hourly)\\b`, 'i');
+const EVERY = new RegExp(`\\bevery\\s+(?:(\\d{1,2})\\s+(minutes?|hours?)|(day|weekday|weekend|week|month|hour|morning|afternoon|evening|night)|(${DAY}(?:\\s*(?:,|and|,\\s*and)\\s*${DAY})*))\\b`, 'i');
+// "remind me daily at 7", "tell me the news weekly": how often. "the weekly report", "read daily news": the name of a thing. How often stands alone: no article before it, no noun behind it.
+const ADVERB = /(?<!\b(?:the|a|an|my|our|your|his|her|their|its|this|that|next|last|new|old|and|or)\s+)\b(daily|weekly|monthly|hourly)\b(?=\s*(?:$|[,.;:])|\s+(?:to|at|on|in|from|for|before|after|until|with|and(?!\s+(?:daily|weekly|monthly|hourly)))\b)|^(?:remind\s+me\s+)?(daily|weekly|monthly|hourly)\b(?=\s+(?:tell|show|send|give|read|check|open|play|make|remind|do|run|back|clean)\b)/i;
+// "remind me tomorrow at 9 that every day counts": the day before "to" or "that" says once
+const LEAD = /\bremind\s+me\b(.*?)(?:\b(?:to|that|about)\b|$)/i;
+const ONCE = /(?<!\b(?:from|starting|beginning|since)\s+)\b(?:today|tonight|tomorrow|this\s+(?:morning|afternoon|evening)|next\s+\w+day)\b/i;
+const WEEK_DAY = new RegExp(`\\bon\\s+(${DAY}(?:\\s*(?:,|and|,\\s*and)\\s*${DAY})*)\\b`, 'i');
+const MONTH_DAY = /\bon\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b|\bon\s+(?:the|day)\s+(\d{1,2})\b/i;
+const nth = (d) => `${d}${d > 10 && d < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][d % 10] ?? 'th'}`;
 const AT = /\bat\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*(a\.?m\b\.?|p\.?m\b\.?))?(?:\s+in\s+the\s+(morning|afternoon|evening)|\s+at\s+(night))?|\bat\s+(noon|midnight)\b/i;
 // a question or a story about something that happens every day is no wish
 const NO_WISH = /^(?:how|what|why|which|who|when|where|is|are|does|do|did|i|we|he|she|they|it|my)\b/i;
@@ -14,11 +22,12 @@ const tidy = (s) => s.replace(/\s+/g, ' ').replace(/\s+([,.;:!?])/g, '$1').repla
 export function findAgain(message) {
   const text = stripPolite(message);
   if (!text || text.length > 600 || NO_WISH.test(text)) return null;
-  const every = EVERY.exec(text);
-  if (!every) return null;
-  const [, n, unit, word, days, adverb] = every;
+  const every = EVERY.exec(text) ?? ADVERB.exec(text);
+  if (!every || ONCE.test(LEAD.exec(text)?.[1] ?? '')) return null;
+  const adverb = /^(?:remind\s+me\s+)?(daily|weekly|monthly|hourly)$/i.exec(every[0])?.[1];
+  const [, n, unit, word, days] = adverb ? [] : every;
   const what = (word ?? { daily: 'day', weekly: 'week', monthly: 'month', hourly: 'hour' }[adverb?.toLowerCase()] ?? '').toLowerCase();
-  let rest = text.slice(0, every.index) + ' ' + text.slice(every.index + every[0].length);
+  let rest = text.slice(0, every.index) + (adverb ? every[0].slice(0, -adverb.length) : '') + ' ' + text.slice(every.index + every[0].length);
   const wish = () => { const r = tidy(rest); return r.split(' ').length > 1 ? r : null; };
   const out = (cron, label) => { const r = wish(); return r ? { cron, label, rest: r } : null; };
 
@@ -49,8 +58,13 @@ export function findAgain(message) {
     }
   }
   const clock = `${pad(hour)}:${pad(minute)}`;
-  if (what === 'month') return out(`${minute} ${hour} 1 * *`, `on the 1st of every month at ${clock}`);
-  const list = days ? [...new Set(days.toLowerCase().split(/\s*(?:,|\band\b)\s*/).filter(Boolean).map((d) => DAYS.indexOf(d.replace(/days$/, 'day'))))].sort()
+  const take = (re) => { const m = re.exec(rest); if (m) rest = rest.slice(0, m.index) + ' ' + rest.slice(m.index + m[0].length); return m; };
+  if (what === 'month') {
+    const on = take(MONTH_DAY); const d = on ? Number(on[1] ?? on[2]) : 1;
+    return d < 1 || d > 31 ? null : out(`${minute} ${hour} ${d} * *`, `on the ${nth(d)} of every month${d > 28 ? ' that has one' : ''} at ${clock}`);
+  }
+  const named = days ?? (what === 'week' ? take(WEEK_DAY)?.[1] : null); // "every week on Friday"
+  const list = named ? [...new Set(named.toLowerCase().split(/\s*(?:,|\band\b)\s*/).filter(Boolean).map((d) => DAYS.indexOf(d.replace(/days$/, 'day'))))].sort()
     : what === 'weekend' ? [0, 6] : what === 'week' ? [1] : null;
   if (list) {
     const names = [...list].sort((a, b) => (a || 7) - (b || 7)).map(NAME);

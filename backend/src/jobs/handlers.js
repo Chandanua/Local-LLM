@@ -1,4 +1,5 @@
-// P4.3 job types (card item 3), each { lane, validate(payload) -> problem | null, title(payload), run(payload, ctx) }.
+// P4.3 job types (card item 3), each { lane, validate(payload) -> problem | null, title(payload), run(payload, ctx), again, brokeOff(payload) }.
+// again: false = when the PC or Jarvis stopped in the middle of it, it is not run once more by itself; brokeOff(payload) may tell him.
 // ctx = { job, signal, attempt, progress(done, total, note) }. A handler throws to fail (the scheduler retries).
 //   reminder        light lane: a Windows notification with the text.
 //   agent_run       a run of the agent (plan or act). An act run that asks for approval notifies you and waits.
@@ -15,7 +16,7 @@ const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.lengt
 
 export const API_TYPES = ['reminder', 'agent_run', 'extract_facts', 'eval_suite', 'workspace_index', 'briefing', 'monitor']; // index_document is made by uploads
 
-export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains, homework, doWish, say = (event, plain) => ({ text: plain }) }) {
+export function createHandlers({ notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch = 32, runEval, indexWorkspace, briefing, monitors, checkBrains, homework, doWish, wishBrokeOff = () => {}, say = (event, plain) => ({ text: plain }) }) {
   return {
     // MASTER I 1B.2: at night, which free brains are alive (internal: made once by the app)
     brain_check: {
@@ -50,7 +51,9 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
       lane: 'model',
       title: (p) => String(p.text).slice(0, 80),
       validate: (p) => (text(p.text, 600) && isUuid(p.chatId) ? null : 'payload needs text and chatId'),
-      run: (p, { job, signal, parked }) => doWish(p, { title: job.title, signal, parked }),
+      again: false, // half of it may have happened already: never a second time by itself
+      brokeOff: (p) => wishBrokeOff(p),
+      run: (p, { job, signal, parked, patch }) => doWish(p, { title: job.title, signal, parked, movedTo: (chatId) => patch({ chatId }) }),
     },
 
     // P5.5: the morning briefing (default cron 30 8 * * 1-5): facts -> model -> the "Briefings" chat + a notification with the first line.

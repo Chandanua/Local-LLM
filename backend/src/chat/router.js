@@ -15,7 +15,7 @@ import { stripPolite } from './intent.js';
 export const DOORS = Object.freeze(['answer', 'do', 'schedule', 'remember', 'look', 'control']);
 const w = (list) => `(?:${list})`;
 
-const CONTROL = /^(?:stop|stop it|stop that|cancel|cancel (?:it|that|the job)|pause|continue|go on|resume|undo|undo (?:that|it|the last (?:job|change|one))|(?:go to )?sleep|sleep now|wake up|good ?night jarvis|(?:be|stay) (?:quiet|silent)(?: for .{1,20})?|quiet|shut up|mute yourself|stop (?:talking|listening))$/i;
+const CONTROL = /^(?:stop|stop it|stop that|stop (?:working|doing (?:it|this|that)|what you(?:'re| are) doing|(?:this|that|the|your) (?:job|work|task))(?: on (?:it|this|that))?|(?:halt|abort)(?: (?:it|this|that|the job))?|never ?mind|leave it|undo your (?:last )?(?:job|work|changes?)|cancel|cancel (?:it|that|the job)|pause|continue|go on|resume|undo|undo (?:that|it|the last (?:job|change|one))|(?:go to )?sleep|sleep now|wake up|good ?night jarvis|(?:be|stay) (?:quiet|silent)(?: for .{1,20})?|quiet|shut up|mute yourself|stop (?:talking|listening))$/i;
 
 const LATER = /\b(?:remind me|wake me(?: up)?|(?:set|start|put) (?:a|an|the|my) .{0,20}?(?:alarm|timer|reminder)|(?:do not|don't) let me forget)\b/i;
 const AGAIN = /\bevery (?:day|night|morning|evening|week|month|hour|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes|hours|days))\b|\b(?:daily|weekly|monthly|hourly)\b(?! (?:report|expenses?|budget|sheet|plan|planner|summary|costs?|schedule|time ?table|table|calendar|routine|meetings?|tasks?|newsletter|news|limit|goals?))/i;
@@ -107,6 +107,7 @@ export async function routeWithModel(message, { ask, signal, ...ctx } = {}) {
   if (first.sure || !ask) return first;
   try {
     const { door } = JSON.parse(await ask(routerPrompt(message), FORMAT, { signal }));
-    return DOORS.includes(door) ? { door, sure: true, why: 'the model' } : first;
+    // "I pressed undo in Word": a guess of the small model stops nothing and undoes nothing. Orders to Jarvis himself count only when a rule above knows them.
+    return DOORS.includes(door) && door !== 'control' ? { door, sure: true, why: 'the model' } : first;
   } catch (err) { if (signal?.aborted) throw err; return first; }
 }

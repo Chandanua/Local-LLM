@@ -27,6 +27,8 @@ beforeEach(async () => {
   w.make({ omniKey: '', host, boxFor: () => null, notify: async (n) => { told.push(n); return { ok: true }; }, knownFolders: createKnownFolders({ env: { DESKTOP_DIR: desktop } }) });
   w.app.locals.control.apply({ id: 'desk', level: 1 });
   await w.as((await import('supertest')).default(w.app).put('/api/settings/character')).send({ level: 'serious' });
+  // (at night "Job finished" waits for the morning: these tests have to pass at any time of the day)
+  expect((await w.as((await import('supertest')).default(w.app).put('/api/settings/notifications')).send({ quietHours: { enabled: false } })).status).toBe(200);
   chat = await w.newChat();
 });
 

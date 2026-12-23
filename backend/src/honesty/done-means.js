@@ -56,12 +56,19 @@ const ONLY_LOOKS = /^(?:todo|ask_him|list_\w+|look_\w+|work_on|read_\w+|grep|sea
 const OWN_NOTES = /^(?:todo|ask_him|write_file|apply_patch)$/;
 // He wants something to be different afterwards ("lock the door", "pay Kiran"), not only to know something.
 const CHANGES = /^(?!(?:add|change|set|move) \d)(?:pay|buy|order|book|reserve|turn|switch|lock|unlock|print|install|uninstall|update|upgrade|push|pull|commit|send|mail|e-?mail|text|message|whatsapp|post|tweet|upload|share|call|ring|phone|delete|remove|empty|erase|rename|move|copy|close|quit|kill|set|change|add|put|play|pause|record|connect|disconnect|enable|disable|mute|unmute|shut|restart|reboot|download|merge|submit|cancel|subscribe|unsubscribe|follow|transfer|clean|tidy|organi[sz]e|sort|open|start|launch|increase|decrease|raise|lower|dim|save|backup|back up|sync|format|hide|minimi[sz]e|maximi[sz]e)\b/i; // ("add 5 and 7" is a sum)
+// The same verbs for words that stand in his message, or for something he only wants to know: "sort these numbers: 5, 3, 9", "merge the following two lists: ...", "update me on
+// the election", "sort my downloads by size and tell me the top three". Nothing of his is different afterwards. ("add this to my calendar: ..." is for his calendar.)
+const ON_WORDS = /^(?:sort|order|format|merge|combine|join|split|update|add|remove|rename|clean(?: up)?|change|set|move|reverse|shuffle|group|number|tidy(?: up)?|organi[sz]e)\b([^:\n]*)(?::|\n)\s*\S/i;
+const HERE = /\b(?:these|this|the following|the (?:list|numbers?|text|words?|names?) below|(?:list|json|csv|xml|yaml|text|numbers|words|lines|names) (?:here|below))\b/i;
+const INTO_HIS = /\b(?:to|into|in|on|onto|from) (?:my|our|the (?!following|list below|text below))/i;
+const WANTS_TO_KNOW = /^update me\b|^(?:sort|order|group|rank)\b.*\band (?:then )?(?:tell|show|give|list) me\b/i;
+const onlyWords = (wish) => { const m = ON_WORDS.exec(wish); return WANTS_TO_KNOW.test(wish) || Boolean(m && HERE.test(m[1]) && !INTO_HIS.test(m[1])); };
 
 // -> [{ text, check({ files, did }) -> '' or why not }]
 export function doneMeans(wish, place) {
   const said = String(wish ?? '');
   if (!place) {
-    if (CHANGES.test(stripPolite(said))) return [{ text: 'a tool really did it (looking around does not count)', check: ({ did }) => (did.some((t) => !ONLY_LOOKS.test(t)) ? '' : 'no tool that can do this has run; if you have none, finish with status "blocked"') }];
+    if (CHANGES.test(stripPolite(said)) && !onlyWords(stripPolite(said))) return [{ text: 'a tool really did it (looking around does not count)', check: ({ did }) => (did.some((t) => !ONLY_LOOKS.test(t)) ? '' : 'no tool that can do this has run; if you have none, finish with status "blocked"') }];
     return route(said).door === 'do' ? [{ text: 'a tool really did or found something', check: ({ did }) => (did.some((t) => !OWN_NOTES.test(t)) ? '' : 'no tool did or found anything yet') }] : [];
   }
   const named = /\b(?:called|named)\s+["'“]?([\w][\w .()-]{0,60}?\.[a-z0-9]{2,5})\b/i.exec(said)?.[1];
@@ -94,7 +101,7 @@ export function doneMeans(wish, place) {
 
 // He wants his own files to be different afterwards (MASTER I 3.5).
 const EDITS = /^(?:fix|correct|edit|update|change|improve|shorten|rewrite|rename|sort|clean|tidy|refactor|proofread|add|remove|replace|format|translate|move|organi[sz]e|reorder|merge|split|continue|finish|work (?:in|on))\b/i;
-export const wantsChange = (wish) => EDITS.test(stripPolite(String(wish ?? '')));
+export const wantsChange = (wish) => { const w = stripPolite(String(wish ?? '')); return EDITS.test(w) && !onlyWords(w); };
 
 // Something is to come out of the files he attached (MASTER I 3.5): a changed one or a new one. A summary or a comparison is an answer in the chat.
 const MAKES_OUT = /^(?:convert|make|create|turn|extract|compress|shrink|resize|crop|rotate|combine|join|put|export|save|draw|build|generate|unzip|unpack|highlight|number|fill|delete|cut)\b/i;

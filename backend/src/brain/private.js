@@ -20,11 +20,13 @@ const LEANS = [/^\s*(?:and|but|so|or|then|also|why|really|what about|how about|h
 const POLITE = /^(?:thanks?|thank you|thx|ok(?:ay)?|great|nice|cool|perfect|good|hi|hello|hey|bye)\b[^?]{0,20}$/i; // says nothing about the answer
 export const leansOn = (message) => { const text = String(message ?? '').trim(); return !POLITE.test(text) && (text.split(/\s+/).length <= 3 || LEANS.some((r) => r.test(text))); };
 
-// The messages of a chat that never leave: every private answer with its question. last: the newest answer is one of them, so a follow-up belongs here.
+// The messages of a chat that never leave: every private answer with its question, and every earlier question without an answer. last: the newest answer is one of them, so a follow-up belongs here.
 export function privateParts(messages) {
   const ids = new Set();
   let last = false;
   messages.forEach((m, i) => {
+    // a question of his that has no answer (its job still runs, or it broke off): nobody has looked yet whether it is about his things, so it stays here
+    if (m.role === 'user' && i < messages.length - 1 && messages[i + 1].role !== 'assistant') ids.add(m.id);
     if (m.role !== 'assistant') return;
     last = madeFromPrivate(m.meta);
     if (!last) return;

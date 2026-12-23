@@ -16,6 +16,9 @@ const MAX_AUTO_FILES = 5;
 // what no rule knows is still a job that makes or handles a file, never "talk"
 const jobKind = (message) => { const kind = kindOf(message); return kind === 'talk' ? 'files' : kind; };
 const NOT_A_RESULT = /^(?:test[_-].*|.*[_.-]tests?\.\w+|\..*|requirements\.txt|.*\.(?:log|pyc|tmp))$/i;
+// what a skill has the brain write on the way (skills/*/SKILL.md): a result only when there is nothing else
+const ON_THE_WAY = /^(?:(?:text|slides|notes)\.md|(?:data|changes|questions)\.json|part_\d+\.\w+)$/i;
+const results = (names) => { const all = names.filter((n) => !NOT_A_RESULT.test(n)); const real = all.filter((n) => !ON_THE_WAY.test(n)); return real.length ? real : all; };
 
 // place: null = nothing was said about a file: something is to be done or found out (MASTER I 3.1)
 export const jobGoal = (message, place) => (place ? fileGoal(message, place) : openGoal(message));
@@ -109,7 +112,7 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
     }
     if (open && !saved.length) {
       if (!summary || !checkReply(summary, { ...proofs, done: true }).ok) return 'I worked on it, but I cannot show that it is done. Look at the steps, or tell me a bit more and I will try again.';
-      const names = proofs.changed.map((f) => path.basename(f)).filter((n) => !NOT_A_RESULT.test(n)).slice(0, MAX_AUTO_FILES);
+      const names = results(proofs.changed.map((f) => path.basename(f))).slice(0, MAX_AUTO_FILES);
       return names.length && final.workspace ? `${summary} ${and(names)} ${names.length > 1 ? 'are' : 'is'} in my work folder: ${final.workspace}` : summary;
     }
     if (!saved.length) {
@@ -147,7 +150,7 @@ function resultFiles(workspace, given, attached = null) {
   if (!workspace) return [];
   let entries;
   try { entries = fs.readdirSync(workspace, { withFileTypes: true }); } catch { return []; }
-  const files = entries.filter((e) => e.isFile() && !NOT_A_RESULT.test(e.name) && !given.has(e.name)).map((e) => e.name);
+  const files = results(entries.filter((e) => e.isFile() && !given.has(e.name)).map((e) => e.name));
   const code = files.filter((n) => /\.(?:py|html?|js|bat|ps1|exe)$/i.test(n));
   if (attached) { const good = files.filter((n) => attached.has(n) || !/\.(?:py|js|bat|ps1|exe|sh)$/i.test(n)); return (good.length ? good : code).slice(0, MAX_AUTO_FILES).map((n) => path.join(workspace, n)); }
   return (code.length ? code : files).slice(0, MAX_AUTO_FILES).map((n) => path.join(workspace, n));

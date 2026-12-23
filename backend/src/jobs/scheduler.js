@@ -5,6 +5,7 @@
 // then move on to their next time. Two lanes:
 //   model: one job at a time, started only when no chat answer or agent run holds the foreground (they wait);
 //   light: jobs that never touch the model (reminders) start at once, so a long indexing job cannot delay them.
+// A type with again: false (a wish of his: half of it may have happened) is never done a second time by itself: one-off -> failed with a note, cron -> its next time.
 // Missed runs (the laptop was off): due within the last 24 hours -> run once at start; older -> cron jobs skip to
 // their next time, one-off jobs fail with a clear note.
 import { randomUUID } from 'node:crypto';
@@ -89,12 +90,21 @@ export function createScheduler({
   const runsOf = (id, limit = 20) => store.all('SELECT * FROM job_runs WHERE job_id = ? ORDER BY id DESC LIMIT ?', id, limit)
     .map((r) => ({ attempt: r.attempt, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, result: parse(r.result), error: r.error }));
 
+  // Stopped in the middle, and it must not be done twice (again: false).
+  function brokeOff(r, why) {
+    const note = `${why} while it ran. Look at what is done, then say it again.`;
+    update(r.id, r.cron ? { status: 'queued', run_at: iso(nextCron(r.cron, now())), attempts: 0, lease_until: null, progress: null, last_error: note } : { status: 'failed', lease_until: null, progress: null, last_error: note });
+    try { handlers[r.type].brokeOff?.(parse(r.payload) ?? {}); } catch (err) { log.warn?.(`[jobs] ${r.title}: ${err.message}`); }
+    log.warn?.(`[jobs] ${r.title}: ${why} while it ran; it is not done twice`);
+  }
+
   // At start: rows left 'running' by a process that died are put back; missed due times are handled (see top).
   function recover() {
     const t = now();
     for (const r of store.all("SELECT * FROM jobs WHERE status = 'running'")) {
       if (running.has(r.id)) continue;
       store.run("UPDATE job_runs SET status = 'interrupted', ended_at = ?, error = 'the backend stopped while it ran' WHERE job_id = ? AND status = 'running'", iso(t), r.id);
+      if (handlers[r.type]?.again === false) { brokeOff(r, 'the PC stopped'); continue; }
       update(r.id, { status: 'queued', lease_until: null, progress: null, attempts: Math.max(0, r.attempts - 1) }); // not its fault
       log.warn?.(`[jobs] ${r.title}: the backend stopped while it ran; it runs again`);
     }
@@ -124,6 +134,7 @@ export function createScheduler({
     const ctx = {
       job: toView(r), signal: controller.signal, attempt,
       parked: (yes) => { entry.lane = yes ? 'light' : handler?.lane ?? 'model'; if (yes) schedule(0); }, // it only waits for his answer: other jobs may start
+      patch: (fields) => { const now1 = row(r.id); if (now1) update(r.id, { payload: JSON.stringify({ ...parse(now1.payload), ...fields }) }); }, // the next times get it too
       progress: (done, total, note) => {
         const t = now();
         if (t - lastProgress < 500 && done < total) return; // a row write at most twice a second
@@ -143,7 +154,9 @@ export function createScheduler({
         const message = String(err?.message ?? err).slice(0, 1000);
         if (stopped && controller.signal.aborted) {
           store.run("UPDATE job_runs SET status = 'interrupted', ended_at = ?, error = ? WHERE id = ?", iso(now()), 'the backend stopped', runId);
-          if (row(r.id)) update(r.id, { status: 'queued', lease_until: null, progress: null, attempts: attempt - 1 });
+          if (!row(r.id)) return;
+          if (handler?.again === false) brokeOff(row(r.id), 'Jarvis was closed');
+          else update(r.id, { status: 'queued', lease_until: null, progress: null, attempts: attempt - 1 });
           return;
         }
         store.run("UPDATE job_runs SET status = 'failed', ended_at = ?, error = ? WHERE id = ?", iso(now()), message, runId);

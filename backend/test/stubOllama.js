@@ -52,7 +52,7 @@ function chat(json, entry, res, send, state) {
   if (props.facts) return asJson(state.memoryFacts ?? { facts: [] });
   if (props.lesson) return asJson(state.lesson ?? { summary: 'stub run summary', outcome: 'success', lesson: '' });
   if (props.lessons && props.outcome) return asJson({ summary: 'stub episode summary.', outcome: 'success', lessons: '' });
-  if (props.door) return asJson({ door: state.door ?? '' }); // 3.1: the router's question
+  if (props.door) return state.door === 'HANG' ? undefined : asJson({ door: state.door ?? '' }); // 3.1: the router's question (HANG: it never answers)
   if (props.thing) return asJson({ thing: state.thing?.(json.messages.at(-1).content.trimEnd().split('\n').at(-1)) ?? '' }); // 1B.8: what kind of thing is this wish
   if (json.format) return send({ message: { role: 'assistant', content: '{"summary":"stub summary"}' }, ...FINAL });
   if (json.stream && state.chatScript[0]?.httpStatus) return send({ error: 'scripted failure' }, state.chatScript.shift().httpStatus);
@@ -118,7 +118,7 @@ function streamAnswer(json, entry, res, state) {
 
 export async function startStubOllama() {
   const requests = [];
-  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set(), remark: 'NONE', remarks: [] };
+  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set(), remark: 'NONE', remarks: [], models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -142,7 +142,13 @@ export async function startStubOllama() {
         if (state.embedFails) { res.statusCode = 500; return res.end('{"error":"stub: no embeddings"}'); }
         return send({ embeddings: json.input.map((t) => (String(t).includes('OFFTOPIC') ? [0, 1, 0] : [1, 0, 0])) });
       }
-      if (req.url === '/api/tags') return send({ models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] });
+      if (req.url === '/api/tags') return send({ models: state.models });
+      if (req.url === '/api/delete') { // like the real one: 404 when there is no such model
+        const at = state.models.findIndex((m) => m.name === json?.model);
+        if (at < 0) return send({ error: 'model not found' }, 404);
+        state.models.splice(at, 1);
+        return send({});
+      }
       if (req.url === '/api/show') return send({ capabilities: ['completion'] });
       if (req.url === '/api/ps') return send({ models: [] });
       if (req.url === '/api/version') return send({ version: 'stub' });

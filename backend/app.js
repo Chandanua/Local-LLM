@@ -132,7 +132,7 @@ import { createMonitors } from './src/briefing/monitors.js';
 import { DEFAULT_QUIET, isQuiet, normalizeQuiet } from './src/briefing/quiet.js';
 import { askWhen, confirmation, extractReminder, reminderText } from './src/briefing/reminders.js';
 import { asReminder, cannotRepeat, findAgain } from './src/briefing/again.js';
-import { findWhen, withoutSpans } from './src/briefing/when.js';
+import { findWhen, withoutSpans, zonedParts } from './src/briefing/when.js';
 import { createEvalSuite } from './src/jobs/eval-suite.js';
 import { createWorkspaceIndexer, workspaceScope } from './src/workspace/indexer.js';
 import { createWorkspaceWatcher } from './src/workspace/watcher.js';
@@ -566,6 +566,7 @@ export function createApp(config, deps = {}) {
   const jobWish = async (text, { chatId, marks = {}, signal, onEvent, onStart, chosen = null, files = null }) => {
     const his = files?.length ? files : chosen ? [] : lastGiven(chatId, text);
     const at = his.length ? { takes: [], others: [] } : await placesFor(text, chosen);
+    if (signal?.aborted) return { reply: 'Stopped. Nothing was saved.', event: null, runId: null, unbegun: true, meta: { private: true } };
     if (at.reply) return { reply: at.reply, event: null, runId: null, meta: { private: true } };
     for (const p of at.takes) hisFolders.used(fs.statSync(p).isDirectory() ? p : path.dirname(p));
     const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, takes: at.takes, given: his, chatId, marks: his.length ? { ...marks, private: true } : marks /* what he attached stays on this laptop, like in the chat */, signal, onEvent, onStart });
@@ -589,26 +590,35 @@ export function createApp(config, deps = {}) {
     },
   });
   // A planned wish that is due: done like a message of his, and answered in the chat it was planned in.
-  const doWish = async ({ text, chatId }, { title, signal, parked }) => {
-    const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one)
+  const doWish = async ({ text, chatId }, { title, signal, parked, movedTo }) => {
+    const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one, and it is the one for all the next times)
+    if (id !== chatId) movedTo?.(id);
     const turn = chatStore.addUserMessage(id, text, { planned: true });
     const app1 = await wantedApp(text);
     // a job of its chat like any other: seen there with its question and its Stop (and a sign on the desktop while nobody looks)
     let failure = null;
     const job = liveJobs.start({
       chatId: id, messageId: turn.messageId, text, planned: true,
-      run: async ({ onEvent, started }) => {
+      run: async ({ onEvent, started, signal: halted }) => {
         const pass = (name, data) => { if (name === 'parked') parked?.(data.parked); onEvent(name, data); };
-        const r = await (app1 ? openWish(app1, { chatId: id, signal, onEvent: pass }) : lookup.fact(text) ? factAnswer(text, { chatId: id, signal, onEvent: pass }) : jobWish(text, { chatId: id, signal, onEvent: pass, onStart: started })).catch((err) => { failure = err; throw err; });
+        const how = { chatId: id, signal: signal ? AbortSignal.any([signal, halted]) : halted, onEvent: pass };
+        const r = await (app1 ? openWish(app1, how) : lookup.fact(text) ? factAnswer(text, how) : jobWish(text, { ...how, onStart: started })).catch((err) => { failure = err; throw err; });
         chatStore.addReply(id, turn.messageId, r.reply, { prompt_version: PROMPT_VERSION, planned: true, ...r.meta });
         return r;
       },
     });
     const out = await job.done;
     if (!out) throw failure ?? new Error('the planned job broke off');
+    if (signal?.aborted) throw signal.reason; // he closed Jarvis (or deleted the plan) in the middle of it: that is not "done"
     // he asked for this time, so quiet hours do not hold it; the answer itself stays out of the notification
     await notify({ title: 'Planned job', body: `${title.slice(0, 120)}: the answer is in the chat.`, chatId: id, urgent: true });
     return { runId: out.runId, chatId: id };
+  };
+  // The PC stopped in the middle of a planned wish: its message in the chat gets an answer, so that he knows.
+  const wishBrokeOff = ({ text, chatId }) => {
+    const messages = chatStore.load(chatId)?.messages ?? [];
+    const at = messages.findLastIndex((m) => m.role === 'user' && m.meta?.planned && m.content === text);
+    if (at >= 0 && messages[at + 1]?.role !== 'assistant') chatStore.addReply(chatId, messages[at].id, 'This planned job broke off, because Jarvis stopped while it ran. Look at what is done, then say it again.', { prompt_version: PROMPT_VERSION, planned: true, private: true });
   };
   // 1B.8: homework. What a bigger brain had to do is practised by the laptop brain in a quiet hour.
   const homework = createHomework({
@@ -639,11 +649,17 @@ export function createApp(config, deps = {}) {
       return line;
     } catch { return ''; }
   };
-  // What earlier turns of this chat really did (the last 10 runs, and reminders that still wait).
-  const chatProofs = (chatId) => mergeProofs([
-    ...db.all('SELECT id FROM runs WHERE session_id = ? ORDER BY started_at DESC LIMIT 10', chatId).map((r) => proofsOfRun(runs.get(r.id))),
-    { scheduled: db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'reminder' AND status = 'queued'")?.n ?? 0 },
-  ]);
+  // What is really kept, whatever he says now ("thanks", "is my reminder set?"): the reminders and planned wishes that still wait, and the facts he told in this chat.
+  // before: what this chat was before his message. everything: also the reminders of other chats.
+  const keptProofs = (chatId, before, { everything = false } = {}) => {
+    const own = new Set(before.flatMap((m) => [m.meta?.reminder?.jobId, m.meta?.planned?.jobId]));
+    const waiting = db.all("SELECT id, run_at FROM jobs WHERE type IN ('reminder', 'wish') AND status IN ('queued', 'running')").filter((r) => everything || own.has(r.id));
+    const gone = new Set(before.map((m) => m.meta?.memoryForgot?.id));
+    const kept = before.flatMap((m, i) => (m.meta?.memoryKept && !gone.has(m.meta.memoryKept.id) ? [`${m.meta.memoryKept.object ?? ''} ${before[i - 1]?.content ?? ''}`] : []));
+    return { scheduled: waiting.length, times: waiting.map((r) => { const p = zonedParts(Date.parse(r.run_at), ownerZone()); return `${p.h}:${p.mi}`; }), kept, keptNow: everything ? kept.length > 0 : Boolean(before.at(-1)?.meta?.memoryKept) };
+  };
+  // What earlier turns of this chat really did (the last 10 runs).
+  const chatProofs = (chatId, before) => ({ ...mergeProofs(db.all('SELECT id FROM runs WHERE session_id = ? ORDER BY started_at DESC LIMIT 10', chatId).map((r) => proofsOfRun(runs.get(r.id)))), ...keptProofs(chatId, before, { everything: true }) });
   const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
   function resetRag(chatId) {
@@ -847,7 +863,7 @@ export function createApp(config, deps = {}) {
       notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
       indexWorkspace: wsIndexer.run,
-      briefing, monitors, homework, doWish, say: character.say,
+      briefing, monitors, homework, doWish, wishBrokeOff, say: character.say,
       checkBrains: async ({ signal }) => {
         ledger.tidy();
         undo.tidy().catch((err) => console.warn('[undo] old versions could not be tidied:', err.message)); // 30 days, 5 GB
@@ -1477,6 +1493,7 @@ export function createApp(config, deps = {}) {
     const others = [...openAnswers].filter((c) => c !== self);
     for (const c of others) c.abort();
     const jobs = runs.stopAll();
+    liveJobs.stopAll(); // also a job that is only being prepared: it must not begin now
     control.stop();
     return { answers: others.length, jobs };
   };
@@ -1881,12 +1898,13 @@ export function createApp(config, deps = {}) {
     }
 
     // 1B.2: "no, I meant ..." counts against whoever gave the answer before (an answer written by code alone is nobody's fault).
-    if (turn && takesItBack(message)) {
+    // While a job of this chat runs he means that one: it hears his words further down.
+    if (turn && takesItBack(message) && !liveJobs.of(chatId).length) {
       const before = chatStore.load(chatId)?.messages ?? [];
       const at = before.findLastIndex((m) => m.role === 'assistant');
-      const who = at > 0 ? before[at].meta?.brain?.id : null;
-      recipes.forgetRun(before[at].meta.job?.runId);
-      if (who) scores.against({ ref: before[at].meta.job?.runId ?? before[at].id, kind: jobKind(before[at - 1].content), brain: who, source: 'meant' });
+      const was = at > 0 ? before[at].meta ?? {} : null;
+      if (was?.job) recipes.forgetRun(was.job.runId);
+      if (was?.brain?.id) scores.against({ ref: was.job?.runId ?? before[at].id, kind: jobKind(before[at - 1].content), brain: was.brain.id, source: 'meant' });
     }
 
     // Stop button or closed tab: stop the model. This listens on res, not req: req 'close' fires as soon as
@@ -1907,6 +1925,14 @@ export function createApp(config, deps = {}) {
       } catch (saveError) {
         console.error(`[chat ${res.locals.requestId}] could not mark the message as failed`, saveError);
       }
+    };
+
+    // Stop (or a closed page) before anything was begun: nothing is started any more, the message says so, and a connection that is still open gets its end.
+    const stoppedNow = () => {
+      if (!stopped.signal.aborted) return false;
+      markFailed('STOPPED');
+      if (!res.headersSent && !res.closed) sendError(res, 409, 'STOPPED', 'Stopped before an answer');
+      return true;
     };
 
     // ---- 1B.12: in a serious moment nothing funny is said, by code or by a brain.
@@ -1943,17 +1969,22 @@ export function createApp(config, deps = {}) {
     };
     const failedText = (err) => `That did not work: ${String(err?.message ?? err).slice(0, 160)}`;
 
-    // A job: this answer only listens to it. Closing the window does not stop it (his Stop, "stop" and "Stop everything" do).
+    // A job: this answer only listens to it. Closing the window does not stop it (his Stop, "stop" and "Stop everything" do) once it has begun. Before that, while his
+    // files are being looked for, the page has no job yet that it could stop: the end of the connection is the Stop.
     const answerByJob = async (text) => {
       const sse = openSse(res);
       sse.send('meta', { chatId, userMessageId: turn.messageId, model: AGENT_MODEL, sources: [], chat: turn.chat });
       const job = liveJobs.start({
         chatId, messageId: turn.messageId, text,
-        run: async ({ onEvent, started }) => writeDown(await jobWish(text, { chatId, marks, onEvent, onStart: started, chosen: chosenFolder, files: attached.map((f) => given.get(chatId, f.fileId)).filter(Boolean) }).catch((err) => { logFailure(err); return { reply: failedText(err) }; })),
+        run: async ({ onEvent, started, signal }) => {
+          const out = await jobWish(text, { chatId, marks, signal, onEvent, onStart: started, chosen: chosenFolder, files: attached.map((f) => given.get(chatId, f.fileId)).filter(Boolean) }).catch((err) => { logFailure(err); return { reply: failedText(err) }; });
+          if (out.unbegun && res.closed) { markFailed('STOPPED'); return null; } // the page shows it the same way
+          return writeDown(out);
+        },
       });
       const tell = passOn(sse);
       const deaf = liveJobs.listen(job, (name, data) => tell(name, data));
-      const gone = new Promise((resolve) => { res.on('close', () => { deaf(); resolve(null); }); });
+      const gone = new Promise((resolve) => { const left = () => { deaf(); if (!job.runId) job.halt(); resolve(null); }; if (res.closed) left(); else res.on('close', left); });
       const out = await Promise.race([job.done, gone]);
       if (!out) { sse.close(); return; }
       sse.send('token', { t: out.text });
@@ -2044,7 +2075,7 @@ export function createApp(config, deps = {}) {
     const where = { now: Date.now(), tz: ownerZone() };
     const withThings = attached.length > 0 || chatWorkspace !== null; // about attached files or a project to search in: fixed rules only
     let door = !turn || again ? 'answer' : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
-    if (stopped.signal.aborted) return markFailed('STOPPED');
+    if (stoppedNow()) return undefined;
     // MASTER I 3.5: with files attached. Something is to come out of them, or the chat cannot read them: a job. Else the answer stands in the chat.
     if (attached.length && turn && !again && ['do', 'answer', 'control'].includes(door)) {
       const unread = attached.every((f) => !indexedFiles.some((x) => x.fileId === f.fileId));
@@ -2052,12 +2083,14 @@ export function createApp(config, deps = {}) {
     }
     // MASTER I 3.5: a question about a file or folder of his that is really there is a job: somebody has to look ("what does my notes.txt say?")
     if (door === 'answer' && turn && !again && !withThings && asksAboutPlace(asked)) { const at = await placesFor(asked).catch(() => null); if (at?.takes?.length || (!at?.reply && namesIn(asked).known)) door = 'do'; }
+    if (stoppedNow()) return undefined;
 
     // "Forget ..." (P4.2 card item 6) and "remember that ...": memory answers, without a model.
     const said = turn && !again ? await memoryService.forget(asked).then((f) => (f ? { ...f, forgot: true } : door === 'remember' ? memoryService.keep(asked, { chatId }) : null)).catch((err) => {
       console.warn(`[chat ${res.locals.requestId}] memory check failed:`, err.message);
       return null;
     }) : null;
+    if (!said && stoppedNow()) return undefined;
     if (said) {
       await answerByCode('memory', async () => {
         if (said.name) {
@@ -2085,7 +2118,7 @@ export function createApp(config, deps = {}) {
         if (/\b(?:continue|resume|go on)\b/.test(word)) return { reply: 'Nothing is waiting to go on. Tell me what to do.' };
         if (/\bwake up\b/.test(word)) return { reply: 'I am here.' };
         if (/\b(?:sleep|night|quiet|silent|shut|mute|talking|listening)\b/.test(word)) return { reply: 'Okay. I say nothing until you write or call.' };
-        if (!liveJobs.stop(chatId)) return { reply: 'Nothing is running.' };
+        if (!liveJobs.stop(chatId)) return { reply: /\b(?:mind|leave)\b/.test(word) ? 'Okay.' : 'Nothing is running.' };
         return { reply: 'Stopped.' };
       });
       return undefined;
@@ -2110,6 +2143,7 @@ export function createApp(config, deps = {}) {
         }
         if (cannotRepeat(wish)) return { reply: 'I can repeat something every 5, 10, 15, 20 or 30 minutes, every 1, 2, 3, 4, 6, 8 or 12 hours, or on days at a time. Which one do you want?' };
         const reminder = await extractReminder(wish, { ...where, askModel: askReminderModel });
+        if (stopped.signal.aborted) return null;
         if (reminder?.needsWhen) return { reply: askWhen(reminder.text) }; // a question stays plain
         if (reminder) {
           const job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
@@ -2123,11 +2157,13 @@ export function createApp(config, deps = {}) {
       };
       const planned = await plan().catch((err) => { console.warn(`[chat ${res.locals.requestId}] planning failed:`, err.message); return null; });
       if (planned) { await answerByCode('reminders', async () => planned); return undefined; }
+      if (stoppedNow()) return undefined;
     }
 
     // "Open WhatsApp", "Make a QR code maker and put it on my Desktop", "Find the biggest file": done, not talked about.
     if (door === 'do' && !(chatWorkspace && !attached.length && !parseOpenApp(asked))) {
       const app1 = await wantedApp(asked);
+      if (stoppedNow()) return undefined;
       if (app1) await answerByCode('apps', ({ phase, onEvent }) => openWish(app1, { chatId, signal: stopped.signal, onEvent, phase }));
       else await answerByJob(asked);
       return undefined;
@@ -2252,7 +2288,8 @@ export function createApp(config, deps = {}) {
     let ttftMs = null;
     // P5.2: with speak: true every finished sentence is synthesised in order and sent as an `audio` event. A failure ends the sound only.
     // I1 (3.2): this answer has no hands, so a claim needs a proof from earlier work in this chat, and only when he asks about it.
-    const proofs = chatId && asksBack(message) ? chatProofs(chatId) : {};
+    const earlier = chatSoFar.slice(0, -1);
+    const proofs = !turn ? {} : asksBack(message) ? chatProofs(chatId, earlier) : keptProofs(chatId, earlier);
     const speaker = speak ? createSpeaker({
       fix: (sentence) => honestReply(sentence, proofs).text,
       tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal,

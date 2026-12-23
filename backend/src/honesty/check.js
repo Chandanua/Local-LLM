@@ -2,7 +2,8 @@
 // every unproven sentence for one honest sentence. Pure: the caller looks at the world (files that exist and are not empty, windows
 // that were seen, jobs that were made) and passes the result as `proofs`:
 //   { opened: [app names], files: [names or paths], scheduled: n, remembered: bool, sent: bool, installed: [names], downloaded: [names or
-//     paths], saved: [{ name, place }] (when given, "on your Desktop" needs a file saved there, not one in a work folder), deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
+//     paths], times: ['17:0'] (when given, a schedule claim that names a clock time needs one of them), kept: [facts he told], keptNow: bool (a memory claim that names nothing
+//     is about the last answer), saved: [{ name, place }] (when given, "on your Desktop" needs a file saved there, not one in a work folder), deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
 import fs from 'node:fs';
 import path from 'node:path';
 import { findClaims, sentenceSpans } from './claims.js';
@@ -71,6 +72,17 @@ function installProven(claim, proofs) {
 
 const count = (n) => Number(n) > 0;
 
+// "I will remind you at 5 PM": when it names a time, something must really be planned for that time.
+const CLOCKS = /\b(\d{1,2})[:.](\d{2})\s*([ap])?\.?m?\b|\b(\d{1,2})\s*([ap])\.?m\b|\bat\s+(\d{1,2})\b(?![:.]\d)/gi;
+const timeFits = (sentence, times) => [...String(sentence).matchAll(CLOCKS)].every((m) => {
+  const h = Number(m[1] ?? m[4] ?? m[6]); const mi = Number(m[2] ?? 0); const half = (m[3] ?? m[5] ?? '').toLowerCase();
+  return times.some((t) => { const [th, tm] = t.split(':').map(Number); return tm === mi && (half ? th === (h % 12) + (half === 'p' ? 12 : 0) : th % 12 === h % 12 && (h <= 12 || th === h)); });
+});
+// "I noted that you park on level 2": one of the kept facts must be the one it speaks of.
+const SMALL = new Set('that this your yours have will keep kept mind noted note notes remember remembered saved save memory about know from with okay sure already memorised memorized they there what when where which'.split(' '));
+const telling = (s) => new Set((String(s).toLowerCase().match(/\p{L}{4,}|\d+/gu) ?? []).filter((x) => !SMALL.has(x)));
+const keptProven = (sentence, proofs) => { const said = telling(sentence); return said.size ? list(proofs.kept).some((k) => [...telling(k)].some((x) => said.has(x))) : proofs.keptNow === true; };
+
 function proven(claim, proofs) {
   const names = claim.names ?? [];
   switch (claim.kind) {
@@ -80,10 +92,10 @@ function proven(claim, proofs) {
     case 'change': return filesProven(names, proofs.changed) || (!names?.length && count(proofs.windows)) || movedProven(claim, proofs);
     case 'download': return filesProven(names, proofs.downloaded);
     case 'install': return installProven(claim, proofs);
-    case 'schedule': return count(proofs.scheduled);
+    case 'schedule': return count(proofs.scheduled) && (!proofs.times || timeFits(claim.sentence, proofs.times));
     case 'delete': return count(proofs.deleted);
     case 'rename': return count(proofs.renamed);
-    case 'memory': return proofs.remembered === true;
+    case 'memory': return proofs.remembered === true || keptProven(claim.sentence, proofs);
     case 'send': return proofs.sent === true;
     case 'look': return proofs.looked === true;
     default: return false;
@@ -93,7 +105,7 @@ function proven(claim, proofs) {
 // -> { ok, claims: [{ kind, verb, sentence, start, end, names, proven }] }
 export function checkReply(text, proofs = {}) {
   const p = proofs ?? {};
-  const claims = findClaims(text).map((c) => ({ ...c, proven: c.kind === 'done' ? false : proven(c, p) }));
+  const claims = findClaims(text).map((c) => ({ ...c, proven: c.kind === 'done' ? false : proven(c, p), ...(c.kind === 'schedule' && count(p.scheduled) ? { planned: true } : {}) }));
   // "Done!" alone needs proofs.done. When the caller does not say, it stands only on other claims that are all proven.
   const others = claims.filter((c) => c.kind !== 'done');
   const done = p.done === undefined ? others.length > 0 && others.every((c) => c.proven) : p.done === true;
@@ -101,7 +113,7 @@ export function checkReply(text, proofs = {}) {
   return { ok: claims.every((c) => c.proven), claims };
 }
 
-const honestFor = (claim) => (claim.kind === 'install' && /\buninstalled\b/i.test(claim.sentence) ? 'Nothing was uninstalled.' : HONEST[claim.kind] ?? HONEST.done);
+const honestFor = (claim) => (claim.planned ? 'Nothing is planned for that time.' : claim.kind === 'install' && /\buninstalled\b/i.test(claim.sentence) ? 'Nothing was uninstalled.' : HONEST[claim.kind] ?? HONEST.done);
 
 // The same text with each unproven sentence replaced; a repeat of an honest sentence is dropped, with its empty list line.
 export function honestText(text, claims = []) {
