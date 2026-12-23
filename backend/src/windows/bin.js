@@ -37,41 +37,45 @@ export function readNote(buf) {
 export const KEPT = /^[a-z]:\\\$recycle\.bin\\s-1-[\d-]+\\\$r[a-z0-9]{6}(?:\.[^\\/:*?"<>|]*)?$/i;
 const noteOf = (kept) => path.join(path.dirname(kept), path.basename(kept).replace(/^\$R/i, '$I'));
 
-export function createBin({ run = runFixed, now = Date.now } = {}) {
+// where in the bin a file lies that went there just now
+async function findKept(sid, file, since) {
+  const dir = path.join(`${file.slice(0, 2)}\\`, '$Recycle.Bin', sid);
+  let best = null;
+  for (const n of await fsp.readdir(dir).catch(() => [])) {
+    if (!/^\$I/i.test(n)) continue;
+    const p = path.join(dir, n);
+    try { if ((await fsp.stat(p)).mtimeMs < since - 5000) continue; const note = readNote(await fsp.readFile(p)); const kept = path.join(dir, n.replace(/^\$I/i, '$R')); if (note?.path.toLowerCase() === file.toLowerCase() && fs.existsSync(kept) && (!best || note.at >= best.at)) best = { at: note.at, kept }; } catch { /* another one's */ }
+  }
+  return best?.kept ?? null;
+}
+
+export function createBin({ run = runFixed, now = Date.now, exists = fs.existsSync, find = findKept } = {}) {
   const looked = new Map();
   const drive = async (letter, signal) => { // asked once in ten minutes
     const had = looked.get(letter); if (had && now() - had.at < 600000) return had.it;
     const it = await run(LOOK, { JARVIS_DRIVE: letter }, { signal, timeoutMs: 20000 }); looked.set(letter, { at: now(), it }); return it;
   };
-  async function find(sid, file, since) {
-    const dir = path.join(`${file.slice(0, 2)}\\`, '$Recycle.Bin', sid);
-    let best = null;
-    for (const n of await fsp.readdir(dir).catch(() => [])) {
-      if (!/^\$I/i.test(n)) continue;
-      const p = path.join(dir, n);
-      try { if ((await fsp.stat(p)).mtimeMs < since - 5000) continue; const note = readNote(await fsp.readFile(p)); const kept = path.join(dir, n.replace(/^\$I/i, '$R')); if (note?.path.toLowerCase() === file.toLowerCase() && fs.existsSync(kept) && (!best || note.at >= best.at)) best = { at: note.at, kept }; } catch { /* another one's */ }
-    }
-    return best?.kept ?? null;
-  }
   return {
-    // files: [{ path, size }] (real paths). -> { gone: [{ path, kept }], failed: [{ path, why }] }
+    // files: [{ path, size }] (real paths). -> { gone: [{ path, kept }], failed: [{ path, why }] }, also when it is stopped or runs into its time limit in the middle: what
+    // lies in the bin by then needs its Undo.
     async put(files, { signal } = {}) {
-      const gone = []; const failed = []; const byDrive = new Map();
+      const gone = []; const failed = []; const byDrive = new Map(); let over = null; // why nothing more is tried
+      const broke = (err) => { over = signal?.aborted ? 'it was stopped before' : `Windows did not finish: ${String(err?.message ?? err).slice(0, 100)}`; return null; };
       for (const f of files) { const d = f.path.slice(0, 2).toUpperCase(); byDrive.set(d, [...(byDrive.get(d) ?? []), f]); }
       for (const [letter, list] of byDrive) {
-        const b = await drive(letter, signal);
+        const b = over ? null : await drive(letter, signal).catch(broke); if (!b) { failed.push(...list.map((f) => ({ path: f.path, why: over }))); continue; }
         const no = b.off ? `the Recycle Bin of ${letter} is switched off, so it would be gone for good` : b.fixed !== true ? `${letter} has no Recycle Bin, so it would be gone for good` : null;
         const most = b.max || Number(b.size) * 0.04;
         const ok = [];
         for (const f of list) { if (no) failed.push({ path: f.path, why: no }); else if (f.size > most) failed.push({ path: f.path, why: 'it is too big for the Recycle Bin, so it would be gone for good' }); else if (f.path.length > 250) failed.push({ path: f.path, why: 'its path is too long for the Recycle Bin' }); else ok.push(f); }
         for (let i = 0; i < ok.length; i += 60) {
-          const part = ok.slice(i, i + 60); const since = now();
-          const one = async (some) => (await run(RECYCLE, { JARVIS_PATHS: JSON.stringify(some.map((f) => f.path)) }, { signal, timeoutMs: 120000 })).code;
-          let code = await one(part);
+          const part = ok.slice(i, i + 60); const since = now(); if (over) { failed.push(...part.map((f) => ({ path: f.path, why: over }))); continue; }
+          const one = async (some) => { try { return (await run(RECYCLE, { JARVIS_PATHS: JSON.stringify(some.map((f) => f.path)) }, { signal, timeoutMs: 120000 })).code; } catch (err) { return broke(err); } };
+          const code = await one(part);
           for (const f of part) {
             let why = code;
-            if (code !== 0 && part.length > 1 && fs.existsSync(f.path)) why = await one([f]); // one file that is open must not keep the others
-            if (fs.existsSync(f.path)) { failed.push({ path: f.path, why: CODES[why] ?? `Windows did not do it (code ${why})` }); continue; }
+            if (!over && code !== 0 && part.length > 1 && exists(f.path)) why = await one([f]); // one file that is open must not keep the others
+            if (exists(f.path)) { failed.push({ path: f.path, why: over ?? CODES[why] ?? `Windows did not do it (code ${why})` }); continue; }
             gone.push({ path: f.path, kept: await find(b.sid, f.path, since) });
           }
         }

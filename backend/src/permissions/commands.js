@@ -90,7 +90,7 @@ export function simpleCommands(input, { windows = false, depth = 0, textOnly = f
     } else if (c === "'") {
       const end = endOfQuote(i);
       if (end < 0) { ok = false; break; }
-      quoted ||= word === null; word = `${word ?? ''}${text.slice(i + 1, end)}`; i = end;
+      quoted ||= word === null; word = `${word ?? ''}${text.slice(i + 1, end)}${windows && text[end + 1] === "'" ? "'" : ''}`; i = end; // (PowerShell: '' in quotes is one ')
     } else if (c === '"') {
       const end = endOfQuote(i);
       if (end < 0) { ok = false; break; }
@@ -102,6 +102,7 @@ export function simpleCommands(input, { windows = false, depth = 0, textOnly = f
           inside(text.slice(k + 1, last)); word += VAR; k = last;
         } else word += text[k];
       }
+      if (windows && text[end + 1] === '"') word += '"';
       i = end;
     } else if (c === '$' && text[i + 1] === '"' && !windows && !textOnly) continue; // $"…" is read like "…"
     else if (c === '$' && text[i + 1] === "'" && !windows && !textOnly) { // $'\x2eenv'

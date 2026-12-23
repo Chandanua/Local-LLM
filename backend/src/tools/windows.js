@@ -85,13 +85,25 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     precheck: async (args) => wrong(args.command) ?? (args.undo && wrong(args.undo) ? errorResult('BAD_UNDO', 'The command for undo is not a plain change of Windows. Leave it out or write it plainly.') : null),
     execute: async (args, ctx) => {
       const no = wrong(args.command); if (no) return no;
-      let back = await wayBack(args.command, (c) => command(c, { signal: ctx.signal })).catch(() => []);
-      if (!back.length && args.undo && !wrong(args.undo) && !closed(args.undo)) back = [args.undo];
-      const r = await command(args.command, { signal: ctx.signal, timeoutMs: 120000, max: 1500 });
-      if (!r.ok) return errorResult(ADMIN.test(r.errors.join(' ')) ? 'NEEDS_ADMIN' : 'FAILED', ADMIN.test(r.errors.join(' ')) ? 'Windows wants admin rights for this. That is for him to do himself: tell him where to click.' : r.errors.join(' ').slice(0, 600));
-      if (back.length) await note(ctx, [{ kind: 'command', back }]);
+      const what = describe(args.command).say ?? 'the command ran';
+      const { back, stays } = await wayBack(args.command, (c) => command(c, { signal: ctx.signal })).catch(() => ({ back: [], stays: [what] }));
+      ctx.signal?.throwIfAborted();
+      // It broke off (an error, the time limit, his Stop): what is different by then gets its Undo all the same.
+      const half = async () => {
+        const now = back.length ? await wayBack(args.command, (c) => command(c, { timeoutMs: 20000 })).catch(() => null) : null; const moved = back.filter((c) => !now?.back.includes(c));
+        if (moved.length) await note(ctx, [{ kind: 'command', back: moved }]);
+        return moved.length > 0;
+      };
+      let r; try { r = await command(args.command, { signal: ctx.signal, timeoutMs: 120000, max: 1500 }); } catch (err) { await half(); throw err; }
+      if (!r.ok) {
+        const admin = ADMIN.test(r.errors.join(' ')); const part = await half() ? ' A part of it was changed before that; his Undo puts it back.' : '';
+        return errorResult(admin ? 'NEEDS_ADMIN' : 'FAILED', `${admin ? 'Windows wants admin rights for this. That is for him to do himself: tell him where to click.' : r.errors.join(' ').slice(0, 600)}${part}`);
+      }
+      // What code cannot look up is put back by the command the brain gave for it; what code knows for sure comes after that and wins.
+      const whole = stays.length && args.undo && !wrong(args.undo) && !closed(args.undo) ? { back: [args.undo, ...back] } : { back, ...(stays.length ? { stays } : {}) };
+      if (whole.back.length) await note(ctx, [{ kind: 'command', ...whole }]);
       // what it printed is not given back: a brain on the internet may see the answer of a change, and never what a look shows
-      return { changed: true, what: describe(args.command).say ?? 'the command ran', canUndo: back.length > 0 };
+      return { changed: true, what, canUndo: whole.back.length > 0 && !whole.stays, ...(whole.back.length && whole.stays ? { onlyPartly: `Undo does not put this back: ${whole.stays.join('; ')}` } : {}) };
     },
   });
 
@@ -129,8 +141,8 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     precheck: async ({ name }) => problemOf(await programs.find(name)),
     execute: async (_args, ctx) => {
       const f = ctx.facts ?? {}; const no = problemOf(f); if (no || !f.id) return no ?? errorResult('NOT_FOUND', 'no such program');
-      const r = await programs.install(f.id, { signal: ctx.signal });
-      return r.ok ? { installed: f.name, id: f.id, version: f.version } : errorResult('NOT_INSTALLED', `${f.name} is not installed: ${r.said || `code ${r.code}`}`);
+      const r = await programs.install(f.id, { signal: ctx.signal, version: f.version }); const why = r.said || `code ${r.code}`;
+      return r.ok ? { installed: f.name, id: f.id, version: r.there ?? f.version } : errorResult('NOT_INSTALLED', r.there ? `${f.name} ${r.there} is still there as before; version ${f.version} was not installed: ${why}` : `${f.name} is not installed: ${why}`);
     },
   });
   const remove = defineTool({
@@ -186,7 +198,7 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     execute: async (_args, ctx) => {
       const f = ctx.facts ?? {}; if (f.problem || !f.program) return errorResult(f.code ?? 'NOT_FOUND', f.problem ?? 'nothing to run');
       const r = await runs(f.program, f.dir, { signal: ctx.signal });
-      return { exitCode: r.exitCode, ...(r.timedOut ? { stopped: 'it was still running after 5 minutes' } : {}), output: r.output || '(nothing)', ...(r.more ? { cut: 'only the end is shown' } : {}) };
+      return { exitCode: r.exitCode, ...(r.timedOut ? { stopped: 'it was still running after 5 minutes' } : {}), ...(r.stillRuns ? { stillRuns: 'a program that it started runs on in the background on his PC' } : {}), output: r.output || '(nothing)', ...(r.more ? { cut: 'only the end is shown' } : {}) };
     },
   });
 

@@ -40,7 +40,7 @@ export function createLevels({ run = runFixed, now = () => new Date() } = {}) {
       let seconds = GRACE;
       if (at) { const [h, m] = at.split(':').map(Number); const t = now(); const then = new Date(t); then.setHours(h, m, 0, 0); if (then <= t) then.setDate(then.getDate() + 1); seconds = Math.max(GRACE, Math.round((then - t) / 1000)); }
       await run(SCRIPTS.off, { JARVIS_HOW: action === 'restart' ? '/r' : '/s', JARVIS_SECONDS: String(seconds) }, o);
-      return { planned: action, inSeconds: seconds, note: 'He can still say “cancel the shutdown”.' };
+      return { planned: action, inSeconds: seconds, note: 'Windows closes his programs without asking then: tell him to save his work. He can still say “cancel the shutdown”.' };
     },
   };
 }

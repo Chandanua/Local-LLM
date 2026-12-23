@@ -29,10 +29,12 @@ describe('what a command changes, in plain words and by code', () => {
 
   it('the way back comes from what is there now', async () => {
     const look = async (c) => ({ out: /reg query/.test(c) ? '\r\nHKEY_CURRENT_USER\\Software\r\n    AppsUseLightTheme    REG_DWORD    0x1\r\n' : '"Status","StartType"\r\n"Running","Automatic"' });
-    expect(await wayBack(DARK, look)).toEqual(["reg add 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize' /v 'AppsUseLightTheme' /t REG_DWORD /d '1' /f"]);
-    expect(await wayBack(DARK, async () => ({ out: '' }))).toEqual([expect.stringMatching(/^reg delete .*AppsUseLightTheme/)]);
-    expect(await wayBack('Set-Service -Name Spooler -StartupType Disabled', look)).toEqual(["Set-Service -Name 'Spooler' -StartupType Automatic"]);
-    expect(await wayBack('Clear-DnsClientCache', look)).toEqual([]);
+    expect(await wayBack(DARK, look)).toEqual({ back: ["New-ItemProperty -LiteralPath 'Registry::HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize' -Name 'AppsUseLightTheme' -PropertyType DWord -Value 1 -Force"], stays: [] });
+    expect((await wayBack(DARK, async () => ({ out: '' }))).back).toEqual([expect.stringMatching(/^Remove-ItemProperty .*AppsUseLightTheme/)]);
+    expect((await wayBack('Set-Service -Name Spooler -StartupType Disabled', look)).back).toEqual(["Set-Service -Name 'Spooler' -StartupType Automatic"]);
+    expect(await wayBack('Clear-DnsClientCache', look)).toEqual({ back: [], stays: [] }); expect((await wayBack('Set-Culture en-IN', look)).stays).toEqual(['set the region to en-IN']);
+    const power = async (c) => ({ out: /getactive/.test(c) ? 'Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)' : '      Maximum Possible Setting: 0xffffffff\r\n    Current AC Power Setting Index: 0x00000384\r\n    Current DC Power Setting Index: 0x0000012c' });
+    expect((await wayBack('powercfg /change monitor-timeout-ac 0; powercfg /x standby-timeout-dc 30; powercfg /setactive SCHEME_MIN', power)).back).toEqual(['powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e', 'powercfg /change standby-timeout-dc 5', 'powercfg /change monitor-timeout-ac 15']);
   });
 });
 
@@ -151,7 +153,7 @@ describe.runIf(win)('in the chat', () => {
     const r = await withCard('Switch my PC to dark mode', 'allow');
     expect(r.card?.question).toBe('Switch your apps to the dark look?'); expect(JSON.stringify(r.card)).toContain('AppsUseLightTheme');
     expect(ran).toContain(DARK); expect(r.text).toMatch(/dark mode/);
-    await w.chat(chat, 'undo that'); expect(ran.at(-1)).toMatch(/^reg add .*AppsUseLightTheme.*'1'/);
+    await w.chat(chat, 'undo that'); expect(ran.at(-1)).toMatch(/^New-ItemProperty .*AppsUseLightTheme.*-Value 1 -Force$/);
   });
   it('installing shows the publisher and runs the exact id', async () => {
     plan(toolCall('install_program', { name: '7-Zip' }), done('7-Zip is installed now.'));

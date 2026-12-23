@@ -112,7 +112,8 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     await fsp.mkdir(folderOf(id), { recursive: true }); await save(id, list);
   }
 
-  // What was not a file of the copy (MASTER I 3.6): { kind: 'bin', root, rel, kept } lies in the Recycle Bin; { kind: 'command', back: [commands] } was a change of Windows.
+  // What was not a file of the copy (MASTER I 3.6): { kind: 'bin', root, rel, kept } lies in the Recycle Bin; { kind: 'command', back: [commands], stays? } was a change of Windows
+  // (stays: the parts of it for which nobody knows how it was before).
   async function note({ id, title = '', chatId = null, steps }) {
     const list = load(id) ?? { id, title, chatId, at: now(), state: 'done', steps: [] };
     if (list.state !== 'done') return;
@@ -129,7 +130,12 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
       if (s.undone) continue;
       try {
         if (s.kind === 'bin') { await bin.back({ path: target(realPlace(s.root, { lock, write: true }).path, s.rel), kept: s.kept }); s.undone = true; out.undone.push(s.rel); continue; }
-        if (s.kind === 'command') { for (const c of s.back) await command(c); s.undone = true; if (!out.undone.includes(s.rel)) out.undone.push(s.rel); continue; }
+        if (s.kind === 'command') {
+          for (const c of s.back) await command(c);
+          s.undone = true; const what = s.stays?.length ? 'a part of what I changed in Windows' : s.rel; if (!out.undone.includes(what)) out.undone.push(what);
+          for (const x of s.stays ?? []) out.failed.push({ rel: `“${x}”`, why: 'I do not know how that was before' });
+          continue;
+        }
         const place = realPlace(s.root, { lock, write: true }).path;
         if (s.kind === 'moved') { // tidy_folder: known by size and time, for files can be huge. The step was written down before the move, so it may never have happened.
           const it = target(place, s.rel); const back = target(place, s.from);

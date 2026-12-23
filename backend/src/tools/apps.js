@@ -9,6 +9,12 @@ const TOOK_OVER = 'He pressed Esc or moved the mouse: he took over. Do not touch
 const short = (t, n) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const line = (e) => `${e.id} ${e.role} "${short(e.name || (e.key ? `(no name: ${e.key})` : '(no name)'), 80)}"${e.value ? ` = "${short(e.value, 120)}"` : ''}${e.on ? ' [on]' : ''}${e.off ? ' [grey]' : ''}${e.focus ? ' [here]' : ''}${e.password ? ' [password: only he]' : ''}`;
 const plain = (t) => String(t ?? '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// Two buttons with one name ("Delete" in every row of a list): the text that stands before this one says which it is.
+const NAMES_A_ROW = new Set(['Text', 'ListItem', 'DataItem', 'TreeItem', 'Group', 'Header', 'HeaderItem', 'Hyperlink', 'Edit']);
+const rowOf = (all, e) => {
+  if (!e || all.filter((x) => x.role === e.role && plain(x.name) === plain(e.name)).length < 2) return '';
+  return short(all.slice(0, Math.max(0, all.findIndex((x) => x.id === e.id))).findLast((x) => NAMES_A_ROW.has(x.role) && x.name && plain(x.name) !== plain(e.name))?.name, 60);
+};
 
 export function createAppTools({ hands = createHands(), lock = () => null, port, platform = process.platform } = {}) {
   if (platform !== 'win32') return { tools: [], end: async () => {}, pause: () => {}, close: () => {} };
@@ -27,8 +33,8 @@ export function createAppTools({ hands = createHands(), lock = () => null, port,
     const t = String(target ?? '').trim(); const id = /^#?(\d+)$/.exec(t)?.[1];
     if (id && job.seen.has(Number(id))) return job.seen.get(Number(id));
     const want = plain(t); const by = s.elements.filter((e) => e.role !== 'Text' && plain(e.name) === want); const near = by.length ? by : s.elements.filter((e) => e.role !== 'Text' && want && ` ${plain(e.name)} `.includes(` ${want} `));
-    if (near.length === 1 || (by.length && by.every((e) => e.role === by[0].role && e.name === by[0].name))) return near[0];
-    return { problem: near.length ? `Several fit “${short(t, 40)}”. Give the number: ${near.slice(0, 8).map(line).join('; ')}` : `There is no “${short(t, 40)}” in this window now. Use action look.`, code: near.length ? 'WHICH_ONE' : 'NOT_FOUND' };
+    if (near.length === 1) return near[0]; // (several with the very same name are several, too)
+    return { problem: near.length ? `Several fit “${short(t, 40)}”. Give the number: ${near.slice(0, 8).map((e) => { const row = rowOf(s.elements, e); return `${line(e)}${row ? ` (at "${row}")` : ''}`; }).join('; ')}` : `There is no “${short(t, 40)}” in this window now. Use action look.`, code: near.length ? 'WHICH_ONE' : 'NOT_FOUND' };
   };
   const wants = (a) => (['click', 'open', 'type'].includes(a.action) && !String(a.target ?? '').trim() ? 'Say in target which button or field: its number or its name.' : a.action === 'type' && !a.text ? 'Give the text to type.' : a.action === 'key' && !a.key ? 'Give the key.' : null);
 
@@ -49,7 +55,7 @@ export function createAppTools({ hands = createHands(), lock = () => null, port,
       if (element && element.hwnd !== undefined && element.hwnd !== win.hwnd) return { problem: 'This number belongs to another window. Use action look.', code: 'CHANGED' };
       const focus = s.elements.find((e) => e.focus) ?? null; const step = closedStep({ win, element: element ?? focus, ...args }, { lock }); if (step) return { problem: step, code: 'CLOSED_STEP' };
       const it = element ?? focus;
-      return { ...more, focus, ...(it ? { element: { ...it, ...(it.password ? { type: 'password' } : {}) } } : {}) };
+      return { ...more, focus, ...(it ? { element: { ...it, ...(it.password ? { type: 'password' } : {}), ...(element && rowOf(s.elements, it) ? { row: rowOf(s.elements, it) } : {}) } } : {}) };
     } catch (err) { return { problem: err.message, code: err.code ?? 'FAILED' }; }
   };
   const view = (s, find) => { const f = plain(find); const all = s.elements.filter((e) => !f || plain(`${e.name} ${e.value ?? ''}`).includes(f)); const some = all.slice(0, 90).map(line); return { window: short(s.title, 100), see: some.join('\n') || '(nothing with a name)', ...(all.length > some.length || s.more ? { more: 'not all are shown; give find to get only names with that word' } : {}), ...(s.nameless > 3 && s.nameless * 2 > s.elements.length ? { note: 'Most things in this window have no names, so it can hardly be used this way.' } : {}) }; };

@@ -81,22 +81,51 @@ export function describe(command) {
 }
 
 const quote = (v) => `'${String(v).replaceAll("'", "''")}'`;
-// Reads what is there now for the settings code knows (registry values, power times, services) and writes the command that puts it back. -> [command] (empty: not known)
+const KIND = { REG_SZ: 'String', REG_EXPAND_SZ: 'ExpandString', REG_DWORD: 'DWord', REG_QWORD: 'QWord', REG_BINARY: 'Binary', REG_MULTI_SZ: 'MultiString' };
+// what "reg query" shows of a value -> the words that write it again, or null
+function valueOf(type, raw) {
+  if (type === 'REG_SZ' || type === 'REG_EXPAND_SZ') return quote(raw);
+  if (type === 'REG_DWORD' || type === 'REG_QWORD') return /^0x[0-9a-f]{1,16}$/i.test(raw) ? BigInt(raw).toString() : null;
+  if (type === 'REG_BINARY') return /^(?:[0-9a-f]{2})*$/i.test(raw) ? `([byte[]](${(raw.match(/../g) ?? []).map((b) => parseInt(b, 16)).join(',')}))` : null;
+  return type === 'REG_MULTI_SZ' ? `@(${raw.split('\\0').map(quote).join(',')})` : null;
+}
+// Registry: the old value, or that there was none. With the cmdlet, not reg.exe: PowerShell 5.1 takes the inner quotes away from what it hands to a program. -> command or null
+async function registryBack(key, name, look) {
+  if (!key || !name || !/^(?:registry::)?hk/i.test(key) || /[*?[\]]/.test(key) || /[*?[\],]/.test(name) || /^\(default\)$/i.test(name)) return null; // several at once: not for sure
+  const at = regKey(key); const r = await look(`reg query ${quote(at)} /v ${quote(name)}`); const where = `-LiteralPath ${quote(`Registry::${at}`)} -Name ${quote(name)}`;
+  const m = new RegExp(`^ {4}${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} {4}(REG_\\w+)(?: {4}(.*?))?\\r?$`, 'im').exec(r.out ?? '');
+  if (!m) return `Remove-ItemProperty ${where}`;
+  const value = valueOf(m[1], m[2] ?? ''); return value === null ? null : `New-ItemProperty ${where} -PropertyType ${KIND[m[1]]} -Value ${value} -Force`;
+}
+async function serviceBack(p, words, look) {
+  const s = named(words, 'name|n', 0); if (!s || !/^[\w$.-]+$/.test(s)) return null;
+  const r = await look(`Get-Service -Name ${quote(s)} | Select-Object Status, StartType | ConvertTo-Csv -NoTypeInformation`); const m = /"(\w+)","(\w+)"/.exec(String(r.out).split(/\r?\n/).slice(1).join('\n')); if (!m) return null;
+  const state = `${m[1] === 'Running' ? 'Start' : 'Stop'}-Service -Name ${quote(s)}`;
+  if (p !== 'set-service') return [state];
+  const back = [...(named(words, 'startuptype|starttype|st') ? [`Set-Service -Name ${quote(s)} -StartupType ${m[2]}`] : []), ...(named(words, 'status') ? [state] : [])]; return back.length ? back : null;
+}
+const POWER = { monitor: 'SUB_VIDEO VIDEOIDLE', standby: 'SUB_SLEEP STANDBYIDLE', hibernate: 'SUB_SLEEP HIBERNATEIDLE', disk: 'SUB_DISK DISKIDLE' };
+async function powerBack(words, look) {
+  const [how, what] = [words[1], words[2]].map((w) => String(w ?? '').toLowerCase());
+  if (/^[/-](?:s|setactive)$/.test(how)) { const m = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i.exec((await look('powercfg /getactivescheme')).out ?? ''); return m ? [`powercfg /setactive ${m[0]}`] : null; }
+  const m = /^(monitor|standby|hibernate|disk)-timeout-(ac|dc)$/.exec(what); if (!/^[/-](?:change|x)$/.test(how) || !m) return null;
+  const now = [...String((await look(`powercfg /query SCHEME_CURRENT ${POWER[m[1]]}`)).out ?? '').matchAll(/:\s*0x([0-9a-f]{8})\s*$/gim)].slice(-2); // the last two lines: plugged in, on battery (the words before them are in his language)
+  return now.length === 2 ? [`powercfg /change ${what} ${Math.round(parseInt(now[m[2] === 'ac' ? 0 : 1][1], 16) / 60)}`] : null;
+}
+// Nothing stays changed by these (Explorer is started again by Windows itself), so there is nothing to put back.
+const PASSES = (p, words) => /^(?:restart-(?:service|netadapter)|clear-dnsclientcache|ipconfig)$/.test(p) || (/^(?:stop-process|kill|spps|taskkill|start-process|saps)$/.test(p) && words.some((w) => /^explorer(?:\.exe)?$/i.test(w)));
+
+// Reads what is there now for the settings code knows (registry values, power, services) and writes the commands that put it back.
+// -> { back: [command], stays: [what no command here puts back, in plain words] }
 export async function wayBack(command, look) {
-  const { commands } = simpleCommands(command, { windows: true }); const back = [];
+  const { commands } = simpleCommands(command, { windows: true }); const back = []; const stays = [];
   for (const c of commands) {
-    const { words } = c; const p = program(words[0]); let key; let name;
-    if (['set-itemproperty', 'sp', 'new-itemproperty', 'remove-itemproperty', 'rp'].includes(p)) { key = named(words, 'path|literalpath|p', 0); name = named(words, 'name|n', 1); }
-    if (p === 'reg' && /^(?:add|delete)$/i.test(words[1]) && words.some((w) => /^\/v$/i.test(w))) { key = words[2]; name = words[words.findIndex((w) => /^\/v$/i.test(w)) + 1]; }
-    if (key && name && /^(?:registry::)?hk/i.test(key)) {
-      const at = regKey(key); const r = await look(`reg query ${quote(at)} /v ${quote(name)}`);
-      const m = new RegExp(`^\\s+${name.replace(/[.*+?^${'$'}{}()|[\\]\\\\]/g, '\\$&')}\\s+(REG_\\w+)\\s*(.*?)\\s*$`, 'im').exec(r.out ?? '');
-      if (m) { const [, type, value] = m; back.push(`reg add ${quote(at)} /v ${quote(name)} /t ${type} /d ${quote(type === 'REG_DWORD' ? String(parseInt(value, 16)) : value)} /f`); } else back.push(`reg delete ${quote(at)} /v ${quote(name)} /f`);
-    } else if (/^(?:set|start|stop)-service$/.test(p)) {
-      const s = named(words, 'name|n', 0); if (!s || !/^[\w$.-]+$/.test(s)) continue;
-      const r = await look(`Get-Service -Name ${quote(s)} | Select-Object Status, StartType | ConvertTo-Csv -NoTypeInformation`); const m = /"(\w+)","(\w+)"/.exec(String(r.out).split(/\r?\n/).slice(1).join('\n'));
-      if (m) back.push(p === 'set-service' ? `Set-Service -Name ${quote(s)} -StartupType ${m[2]}` : m[1] === 'Running' ? `Start-Service -Name ${quote(s)}` : `Stop-Service -Name ${quote(s)}`);
-    }
+    const { words } = c; const p = program(words[0]); let mine = null;
+    if (['set-itemproperty', 'sp', 'new-itemproperty', 'remove-itemproperty', 'rp'].includes(p)) mine = await registryBack(named(words, 'path|literalpath|p', 0), named(words, 'name|n', 1), look);
+    else if (p === 'reg' && /^(?:add|delete)$/i.test(words[1]) && words.some((w) => /^\/v$/i.test(w))) mine = await registryBack(words[2], words[words.findIndex((w) => /^\/v$/i.test(w)) + 1], look);
+    else if (/^(?:set|start|stop)-service$/.test(p)) mine = await serviceBack(p, words, look);
+    else if (p === 'powercfg') mine = await powerBack(words, look);
+    if (mine) back.push(...[mine].flat()); else if (!PASSES(p, words)) stays.push(sayOne(c) ?? `what “${clean(p).slice(0, 40)}” did`);
   }
-  return back.reverse();
+  return { back: back.reverse(), stays };
 }

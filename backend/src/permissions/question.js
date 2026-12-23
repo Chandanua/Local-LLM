@@ -92,7 +92,7 @@ const ABOUT = {
     return { say: (t) => `send the form on ${host}${which.length && which.length <= 2 ? ` with your ${and(which.map((w) => t(w, 1)))}` : ''}`, brief: 'send a form', verb: 'send a form', scope: same(args), details: fields.length ? fields.map(([k, v]) => `${clean(k)}: ${clean(typeof v === 'object' ? same(v) : v)}`).join('\n') : args.command, open: true };
   },
   cfile: ({ args }, { run }) => { const project = args.project ?? run.project ?? run.workspace; const one = /\.[a-z0-9]{1,5}$/i.test(base(project)); return { say: (t) => (one ? `show ${t(base(project), 6)} to the big brain` : `show ${t(base(project), 5) || 'this project'}’s files to the big brain`), brief: 'show files', verb: 'show files', scope: String(project), covers: 'Counts for this project until you take it back in Control.' }; },
-  pow: ({ args }) => { const at = /^\d{1,2}:\d{2}$/.test(String(args.at ?? '')) ? `at ${args.at}` : 'now'; const a = `${args.action ?? ''} ${args.command ?? ''}`.toLowerCase(); return { say: () => (/restart|reboot|\/r\b/.test(a) ? `restart the PC ${at}` : /sleep|suspend|hibernat/.test(a) ? `put the PC to sleep ${at}` : `shut down the PC ${at}`), brief: 'shut down', verb: 'shut down', scope: same(args), details: args.command }; },
+  pow: ({ args }) => { const at = /^\d{1,2}:\d{2}$/.test(String(args.at ?? '')) ? `at ${args.at}` : 'now'; const a = `${args.action ?? ''} ${args.command ?? ''}`.toLowerCase(); return { say: () => (/restart|reboot|\/r\b/.test(a) ? `restart the PC ${at}` : /sleep|suspend|hibernat/.test(a) ? `put the PC to sleep ${at}` : `shut down the PC ${at}`), brief: 'shut down', verb: 'shut down', scope: same(args), details: [/sleep|suspend|hibernat|lock/.test(a) ? '' : 'Programs are closed without asking. Save your work first.', args.command].filter(Boolean).join('\n') }; },
   [UNKNOWN]: ({ name, args }) => ({ say: (t) => (name === 'run_shell' ? 'run this command in my safe box' : `use the tool ${t(clean(name).replace(/_/g, ' '), 8) || 'below'}`), verb: 'use a tool', scope: same([name, args]), details: name === 'run_shell' ? args.command : same(args), open: true }),
 };
 
@@ -102,7 +102,7 @@ function inApp(args, facts) {
   const it = args.action === 'key' ? facts?.focus : facts?.element; const app = clean(facts?.name ?? args.app);
   const button = clean(it?.name) || clean(it?.key) || 'a button without a name'; const wrote = args.action === 'type' ? args.text : facts?.typed;
   return {
-    say: (t) => (args.action === 'type' ? `type this in ${t(app, 4) || 'this app'}` : args.action === 'key' ? `press ${upper(String(args.key))} in ${t(app, 4) || 'this app'}` : `press “${t(button, 6)}” in ${t(app, 4) || 'this app'}`),
+    say: (t) => (args.action === 'type' ? `type this in ${t(app, 4) || 'this app'}` : args.action === 'key' ? `press ${upper(String(args.key))} in ${t(app, 4) || 'this app'}` : `press “${t(button, 6)}”${clean(it?.row) ? ` at “${t(clean(it.row), 4)}”` : ''} in ${t(app, 4) || 'this app'}`),
     brief: `press a button in ${cut(app, 2, 20) || 'an app'}`, verb: 'press it', scope: same(args), covers: ONE, details: [facts?.title && `Window: ${facts.title}`, wrote && `Text: ${wrote}`].filter(Boolean).join('\n'), open: Boolean(wrote),
   };
 }

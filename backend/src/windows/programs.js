@@ -48,10 +48,12 @@ export function createPrograms({ winget = runWinget, now = Date.now } = {}) {
       const { row, offers } = pick(readTable(r.out), name);
       return row ? { id: row.id, name: row.name, version: row.version } : { problem: offers?.length ? `Which one is meant? No installed program is called exactly “${name}”.` : `No installed program is called “${name}”.`, offers };
     },
-    async install(id, { signal } = {}) {
+    // version: the one on the card. -> { ok, there: the version that is there now or null, code, said }
+    async install(id, { signal, version = '' } = {}) {
       const r = await winget(['install', '--id', id, '--exact', '--source', 'winget', '--silent', '--accept-package-agreements', '--disable-interactivity'], { signal, timeoutMs: 900000 });
-      const there = await winget(['list', '--id', id, '--exact', '--disable-interactivity']); known.clear();
-      return { ok: there.code === 0 && readTable(there.out).length > 0, code: r.code, said: r.out.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[a-z]{3}/i.test(l)).at(-1)?.slice(0, 200) ?? '' };
+      const list = await winget(['list', '--id', id, '--exact', '--disable-interactivity']); known.clear();
+      const there = list.code === 0 ? readTable(list.out)[0]?.version.replace(/^[<>]\s*/, '') ?? null : null;
+      return { ok: there !== null && (r.code === 0 || there === version), there, code: r.code, said: r.out.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[a-z]{3}/i.test(l)).at(-1)?.slice(0, 200) ?? '' };
     },
     async remove(id, { signal } = {}) {
       const r = await winget(['uninstall', '--id', id, '--exact', '--silent', '--disable-interactivity'], { signal, timeoutMs: 600000 });

@@ -41,7 +41,8 @@ export function programOfRun(run, dir, { exists = fs.existsSync } = {}) {
 }
 
 const KEEP = 6000;
-// -> { exitCode, output, more, timedOut }; stopped with everything it started when the time is over or he says stop
+// -> { exitCode, output, more, timedOut, stillRuns }; stopped with everything it started when the time is over or he says stop. Something it left in the background (a server) may
+// hold its output for hours: two seconds after the command itself has ended nobody waits any more (stillRuns).
 export function runProgram({ file, args }, dir, { signal, timeoutMs = 300000 } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('stopped')); return; }
@@ -49,14 +50,22 @@ export function runProgram({ file, args }, dir, { signal, timeoutMs = 300000 } =
     let tail = ''; let size = 0; let timedOut = false;
     const take = (d) => { size += d.length; tail = (tail + d.toString('utf8')).slice(-KEEP * 2); };
     child.stdout.on('data', take); child.stderr.on('data', take);
-    const end = () => { if (child.pid) spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill()); };
+    let waits; let settled = false;
+    const finish = (code, more = {}) => {
+      if (settled) return; settled = true; over(); clearTimeout(waits); child.stdout.destroy(); child.stderr.destroy();
+      if (signal?.aborted) { reject(signal.reason ?? new Error('stopped')); return; }
+      // eslint-disable-next-line no-control-regex
+      const text = tail.replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '').trim(); resolve({ exitCode: code, output: text.slice(-KEEP), more: size > KEEP, timedOut, ...more });
+    };
+    const end = () => {
+      if (child.exitCode !== null || child.signalCode !== null) { finish(child.exitCode, { stillRuns: true }); return; } // (its number may belong to another program by now)
+      clearTimeout(waits); waits = setTimeout(() => finish(null), 5000);
+      if (child.pid) spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+    };
     const timer = setTimeout(() => { timedOut = true; end(); }, timeoutMs); signal?.addEventListener('abort', end, { once: true });
     const over = () => { clearTimeout(timer); signal?.removeEventListener('abort', end); };
-    child.on('error', (err) => { over(); reject(err); });
-    child.on('close', (code) => {
-      over(); if (signal?.aborted) { reject(signal.reason ?? new Error('stopped')); return; }
-      // eslint-disable-next-line no-control-regex
-      const text = tail.replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '').trim(); resolve({ exitCode: code, output: text.slice(-KEEP), more: size > KEEP, timedOut });
-    });
+    child.on('error', (err) => { settled = true; over(); clearTimeout(waits); reject(err); });
+    child.on('exit', (code) => { clearTimeout(waits); waits = setTimeout(() => finish(code, timedOut ? {} : { stillRuns: true }), 2000); });
+    child.on('close', (code) => finish(code));
   });
 }
