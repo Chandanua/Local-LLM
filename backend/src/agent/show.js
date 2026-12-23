@@ -19,9 +19,10 @@ export function forBrain(result, { blocks = true, cap = RESULT_CAP } = {}) {
   const parts = names.map((k) => {
     let text = result[k].replace(/\s+$/, ''); let note = '';
     if (text.length > room && Number.isInteger(result.startLine) && k === 'content') { // read_file: the first lines, and where to go on
-      text = text.slice(0, Math.max(text.lastIndexOf('\n', room), Math.min(200, room)));
-      const last = result.startLine + text.split('\n').length - 1;
-      note = `\n(shown up to line ${last}; read on with startLine ${last + 1})`;
+      const end = text.lastIndexOf('\n', room); const whole = end > room / 2; // a very long line is cut in the middle, and he is told so
+      text = text.slice(0, whole ? end : room);
+      const last = result.startLine + text.split('\n').length - 1; const more = !(result.totalLines <= last);
+      note = whole ? `\n(shown up to line ${last}; read on with startLine ${last + 1})` : `\n(line ${last} is longer than this and is cut here; get the rest of it with run_shell${more ? `, the lines after it with startLine ${last + 1}` : ''})`;
     } else if (text.length > room) text = ends(text, Math.floor(room * 0.4), Math.floor(room * 0.6) - 130).text;
     const f = fence(text);
     return `${k}:\n${f}\n${text}\n${f}${note}`;

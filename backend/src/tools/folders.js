@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { asBranch } from '../files/branch.js';
-import { listFiles, makeCopy, whatChanged } from '../files/copy.js';
+import { copyOne, listFiles, makeCopy, sha, whatChanged } from '../files/copy.js';
 import { realPlace } from '../files/place.js';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { PLACES } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
+import { resolveInWorkspace } from './workspace.js';
 
 const ROWS = 60;
 const NEW_NAME = /\brenam\w*\b|\b(?:give|gave)\b[^.]{0,60}\bname\b|\bchange the (?:file ?)?name\b/i; // he wants another name for his file
@@ -119,6 +120,26 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     changed: async (workspace) => { for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length) return true; } return false; },
     // his files that the job has taken out of its copy; in his folder they are still there
     async gone(workspace) { const out = []; for (const c of of(workspace)) for (const rel of (await changesOf(c)).removed) out.push(path.join(c.root, rel)); return out; },
+    // Another try of the same job (3.11): every copy is again what it was at the start. aside(name in the work folder) puts away what the failed try made of it.
+    // -> the names of the files that are back, or null: his own file has changed meanwhile or cannot be read (nothing was touched then)
+    async renew(workspace, aside) {
+      const plans = [];
+      for (const c of of(workspace)) {
+        const ch = await changesOf(c); const lost = [...ch.changed, ...ch.removed, ...ch.renamed.map((r) => r.from)];
+        for (const rel of lost) { const now = await fs.promises.readFile(path.join(c.root, rel)).then(sha, () => null); if (now !== c.base.get(rel).hash) return null; }
+        plans.push({ c, lost, made: [...ch.changed, ...ch.added, ...ch.renamed.map((r) => r.at ?? r.to)] });
+      }
+      const back = []; const nameOf = (c, rel) => path.relative(workspace, path.join(c.dir, rel)).split(path.sep).join('/');
+      for (const { c, lost, made } of plans) {
+        for (const rel of made) aside(nameOf(c, rel));
+        for (const rel of lost) {
+          const got = await copyOne(path.join(c.root, rel), resolveInWorkspace(workspace, nameOf(c, rel)));
+          if (got?.hash !== c.base.get(rel).hash) return null;
+          c.base.set(rel, got); back.push(nameOf(c, rel));
+        }
+      }
+      return back;
+    },
     // Has this job changed its copy of this folder (or of one in it, or round it)?
     async changedCopy(workspace, dir) { for (const c of of(workspace)) if (inside(c.root.toLowerCase(), dir.toLowerCase()) || inside(dir.toLowerCase(), c.root.toLowerCase())) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
     // Files that lie in the work folder as he gave them: they are not a result.

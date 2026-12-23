@@ -11,30 +11,36 @@ export const TRIES_DIR = '.tries';
 const INSIDE = /^(?:todo|ask_him|list_\w+|look_\w+|work_on|read_\w+|grep|search_\w+|web_search|memory_search|run_shell|write_file|apply_patch|add_package|browser_(?:navigate|navigate_back|snapshot|find|take_screenshot|wait_for|close))$/;
 export const stayedInside = (did) => did.every((t) => INSIDE.test(t));
 
-// files: what this try has written, by its name in the work folder. his: names of his copies and of what he attached (they stay where they are).
+export const isHis = (rel, his) => his.some((h) => rel === h || rel.startsWith(`${h}/`));
+
+// One file of the work folder, by its name there, goes to .tries/<n>. Throws when it is gone or its real place is somewhere else.
+export function setAside(workspace, rel, n) {
+  const from = resolveInWorkspace(workspace, rel); // the real place: a link never takes us out of the work folder
+  if (!fs.lstatSync(from).isFile()) return false;
+  const to = resolveInWorkspace(workspace, path.posix.join(TRIES_DIR, String(n), rel));
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.renameSync(from, to);
+  return true;
+}
+
+// files: what this try has written, by its name in the work folder. his: names of his copies and of what he attached (they are made new from his own files, see runs.js).
 // -> { aside: [moved to .tries/<n>], left: [still there, changed] }
 export function putAside(workspace, files, n, his = []) {
   const aside = []; const left = [];
   for (const f of files) {
     const rel = String(f).replace(/\\/g, '/');
-    if (his.some((h) => rel === h || rel.startsWith(`${h}/`))) { left.push(rel); continue; }
-    try {
-      const from = resolveInWorkspace(workspace, rel); // the real place: a link never takes us out of the work folder
-      if (!fs.lstatSync(from).isFile()) continue;
-      const to = resolveInWorkspace(workspace, path.posix.join(TRIES_DIR, String(n), rel));
-      fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.renameSync(from, to);
-      aside.push(rel);
-    } catch (err) { if (err?.code !== 'ENOENT') left.push(rel); }
+    if (isHis(rel, his)) continue;
+    try { if (setAside(workspace, rel, n)) aside.push(rel); } catch (err) { if (err?.code !== 'ENOENT') left.push(rel); }
   }
   return { aside, left };
 }
 
 const names = (list) => (list.length > 6 ? `${list.slice(0, 6).join(', ')} and ${list.length - 6} more` : list.join(', '));
-export const afreshNote = ({ why, ways = [], n, aside = [], left = [], web = '' }) => [
+export const afreshNote = ({ why, ways = [], n, aside = [], left = [], back = [], web = '' }) => [
   `An earlier try at this did not work: ${why}.`,
   ways.length ? `What went wrong in it:\n${ways.slice(-5).map((w) => `- ${w}`).join('\n')}` : '',
   aside.length ? `Its files are put aside in ${TRIES_DIR}/${n}: ${names(aside)}. They did not work, so do not simply copy them back.` : '',
+  back.length ? `His files are again as he gave them: ${names(back)}. What has to be done to them has to be done again.` : '',
   left.length ? `These files still hold its changes: ${names(left)}. Read them before you trust them.` : '',
   web,
   'Start again from the beginning, in a different and simpler way.',

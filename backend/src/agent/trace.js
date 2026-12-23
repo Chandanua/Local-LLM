@@ -73,7 +73,7 @@ export function buildTrace(run, steps, audit, { now = Date.now() } = {}) {
       }
       case 'sandbox':
         // "deliver" is your click after the run, maybe days later: listed, but not part of the run's time
-        add(row, 'checks', data.phase === 'deliver' ? 'Delivered the branch (your click)' : data.phase === 'folder' ? 'Made the work folder' : 'Got the sandbox ready', data.durationMs, {
+        add(row, 'checks', data.phase === 'deliver' ? 'Delivered the branch (your click)' : data.phase === 'folder' ? 'Made the work folder' : data.phase === 'again' ? 'Your files as you gave them, for another try' : 'Got the sandbox ready', data.durationMs, {
           ok: !data.error, summary: clip(data.error ?? data.branch ?? data.workspace, 300), ...(data.phase === 'deliver' ? { afterRun: true } : {}),
         });
         break;

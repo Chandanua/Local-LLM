@@ -243,11 +243,12 @@ describe('in a job of the laptop brain', () => {
     const up = await job(five(), { big: [finish()] });
     expect([up.status, up.end.tries, up.end.up]).toEqual(['finished', undefined, [expect.objectContaining({ step: 5 })]]);
   });
-  it('copies of his files stay where they are and are named', async () => {
-    box = broken;
-    const r = await job([(ws) => { fs.mkdirSync(path.join(ws, 'Trip')); return write('Trip/a.txt', 'changed'); }, write('mine.txt'), ...five(), finish()], { his: () => ['Trip'] });
-    expect(r.asked[7].messages.at(-1).content).toMatch(/put aside in \.tries\/1: mine\.txt[\s\S]*still hold its changes: Trip\/a\.txt/);
-    expect(fs.readFileSync(path.join(r.workspace, 'Trip', 'a.txt'), 'utf8')).toBe('changed');
+  it('his files are made new before the next try, and named; where that cannot be done, there is no next try', async () => {
+    box = broken; const renewed = [];
+    const r = await job([(ws) => { fs.mkdirSync(path.join(ws, 'Trip')); return write('Trip/a.txt', 'changed'); }, write('mine.txt'), ...five(), finish()], { his: () => ['Trip'], renew: async (n) => { renewed.push(n); return ['Trip/a.txt']; } });
+    expect(r.asked[7].messages.at(-1).content).toMatch(/put aside in \.tries\/1: mine\.txt[\s\S]*His files are again as he gave them: Trip\/a\.txt/); expect(r.asked[7].messages.at(-1).content).not.toContain('still hold its changes');
+    expect(renewed).toEqual([1]); expect(r.end.writtenFiles).toEqual([]);
+    const no = await job([...five(), finish()], { his: () => ['Trip'], renew: async () => null }); expect(no.end.tries).toBeUndefined(); expect(no.status).toBe('stuck');
   });
 });
 

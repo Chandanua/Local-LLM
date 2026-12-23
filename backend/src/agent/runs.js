@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { setAside } from './afresh.js';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { createSlot } from '../lib/slot.js';
 import { doneMeans, openPoints, wantsChange, wantsFile } from '../honesty/done-means.js';
@@ -17,6 +18,7 @@ import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, createQuestions, readAnswer } from '../tools/ask.js';
 import { errorQuery } from '../tools/web-search.js';
+import { resolveInWorkspace } from '../tools/workspace.js';
 import { cardOf, createGate } from '../permissions/gate.js';
 import { createMarks } from '../permissions/marks.js';
 import { createApprovals } from '../permissions/approvals.js';
@@ -463,6 +465,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           verification: details.verification ?? (status === 'finished' && !details.writtenFiles?.length && !handoff?.files?.length ? 'read-only run, nothing to verify' : 'not_run'),
           nextSteps: details.next_steps ?? [],
           finishStatus: details.status,
+          ...(details.refused ? { refused: true } : {}), // a rule or his No stopped something: the answer says what would allow it, and it is no example to learn from
           ...(details.openPoints ? { openPoints: details.openPoints } : {}),
           error: details.error,
           tokens: details.tokens,
@@ -481,7 +484,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         store.run('UPDATE runs SET status = ?, ended_at = ? WHERE id = ?', status, endedAt, run.id);
         setPhase(run.id, endPhase(status), endedAt); // the same "since" as GET shows later from ended_at
         try { // the score table: how well did this brain do at this kind of job
-          onResult?.({ run, status, final: { ...final, refused: details.refused === true }, seconds: (Date.parse(endedAt) - (run.startedAt ?? Date.parse(endedAt))) / 1000 });
+          onResult?.({ run, status, final: final, seconds: (Date.parse(endedAt) - (run.startedAt ?? Date.parse(endedAt))) / 1000 });
         } catch (err) { console.warn(`[runs] the result of ${run.id} was not counted: ${err.message}`); }
         emit(run.id, 'status', { runId: run.id, status });
         emitterOf(run.id).emit('end');
@@ -564,7 +567,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
         const points = run.jobFolder && run.wish ? doneMeans(run.wish, run.place) : []; // MASTER I 3.2
-        const asGiven = []; const stillGiven = () => asGiven.filter((f) => { try { const s = fs.statSync(path.join(run.workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => path.join(run.workspace, f.name));
+        const asGiven = []; const uploads = new Map(); const stillGiven = () => asGiven.filter((f) => { try { const s = fs.statSync(path.join(run.workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => path.join(run.workspace, f.name));
         let llm = null;
         try {
           let sandbox = null; let fits = []; let skillText = '';
@@ -589,7 +592,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             for (const f of given) { // MASTER I 3.5: what he attached in the chat, as a copy; nothing goes back to his PC from here
               let { name } = f; for (let n = 2; fs.existsSync(path.join(run.workspace, name)); n += 1) name = `${n}_${f.name}`;
               const to = path.join(run.workspace, name); fs.copyFileSync(f.path, to); const s = fs.statSync(to);
-              asGiven.push({ name, size: s.size, mtimeMs: s.mtimeMs });
+              asGiven.push({ name, size: s.size, mtimeMs: s.mtimeMs }); uploads.set(name, f.path);
             }
             // MASTER I 3.7: how this kind of work is done well, with its scripts. Without them the job goes on as before.
             try { fits = run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
@@ -679,6 +682,22 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             run.goal = `${run.goal}\n\nHe attached ${asGiven.length > 1 ? 'these files' : 'this file'} for it. ${asGiven.length > 1 ? 'They lie' : 'It lies'} in your work folder:\n${asGiven.map((f) => `- ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`).join('\n')}\n- "This", "it" and "the file" mean ${asGiven.length > 1 ? 'these files' : 'this file'}.`;
             if (wantsFile(run.wish)) points.push({ text: 'the finished file is there', check: ({ files }) => (files.length ? '' : 'no new file is there, and what he attached is as it was') });
           }
+          // 3.11: another try starts with his files as he gave them; what the failed one made of them goes to .tries/<n>. -> the names that are back, or null: it cannot be done
+          const renew = async (n) => {
+            try {
+              const same = new Set(stillGiven()); const lost = asGiven.filter((f) => !same.has(path.join(run.workspace, f.name)));
+              if (!lost.every((f) => fs.existsSync(uploads.get(f.name)))) return null;
+              const aside = (rel) => setAside(run.workspace, rel, n);
+              const back = folders ? await folders.renew(run.workspace, aside) : [];
+              if (!back) return null;
+              for (const f of lost) {
+                const to = resolveInWorkspace(run.workspace, f.name); if (fs.existsSync(to)) aside(f.name);
+                fs.copyFileSync(uploads.get(f.name), to); const s = fs.statSync(to); f.size = s.size; f.mtimeMs = s.mtimeMs;
+              }
+              if (back.length + lost.length) insertStep(id, 0, { kind: 'sandbox', result: { phase: 'again', ...(lost.length ? { given: lost } : {}), workspace: run.workspace } });
+              return [...back, ...lost.map((f) => f.name)];
+            } catch (err) { console.warn(`[run ${id}] no other try: ${err.message}`); return null; }
+          };
           const handBack = async (step) => { let n = 0; for (const c of await folders.toBringBack(run.workspace)) { n += 1; await byCode(c.name, c.args, step, n); if (controller.signal.aborted) return; } };
           if (run.jobFolder && run.wish && !practice) {
             handOvers.set(id, gate);
@@ -687,7 +706,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
-            help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], // 3.11
+            help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], renew, // 3.11
             sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {

@@ -8,7 +8,7 @@ import { copyInternetMark } from './internet-mark.js';
 
 const fsp = fs.promises;
 const MB = 1024 * 1024;
-export const SKIP_FOLDERS = new Set(['node_modules', '.git', '.hg', '.svn', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.cache', '.packages', '.next', '.gradle', '$recycle.bin', 'system volume information']);
+export const SKIP_FOLDERS = new Set(['node_modules', '.git', '.hg', '.svn', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.cache', '.packages', '.tries', '.next', '.gradle', '$recycle.bin', 'system volume information']);
 const JUNK = /(?:^|\/)(?:thumbs\.db|desktop\.ini|\.ds_store|~\$[^/]*)$|\.(?:pyc|pyo|tmp|crdownload|part)$/i;
 export const LIMITS = Object.freeze({ files: 3000, bytes: 300 * MB, oneFile: 60 * MB, lookMs: 2500 });
 export const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -44,7 +44,7 @@ const wordsOf = (t) => new Set(String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}
 const namedIn = (rel, wish, words) => { const base = path.posix.basename(rel).toLowerCase(); return String(wish ?? '').toLowerCase().includes(base) ? 2 : [...wordsOf(base.replace(/\.[^.]*$/, ''))].some((w) => words.has(w)) ? 1 : 0; };
 
 // One file of his into the copy. -> { size, mtimeMs, hash } or null (gone, a link, locked by another program)
-async function copyOne(from, to) {
+export async function copyOne(from, to) {
   try {
     const st = await fsp.lstat(from);
     if (!st.isFile()) return null;
@@ -85,7 +85,7 @@ export async function bringMore(root, to, base, rels, { lock = () => null } = {}
   return got;
 }
 
-// What the job did in its copy. -> { changed: [rel], added: [rel], renamed: [{ from, to }], removed: [rel] }
+// What the job did in its copy. -> { changed: [rel], added: [rel], renamed: [{ from, to, at? }], removed: [rel] } (at: where the file with the new name lies, when that is not `to`)
 // only: he named files, not a folder: the work folder has other things in it, and only these count. renames: he asked for another name, so the same bytes under
 // a new name are his file.
 export async function whatChanged(copy, base, only = null, { renames = false } = {}) {
@@ -104,9 +104,9 @@ export async function whatChanged(copy, base, only = null, { renames = false } =
   if (only && renames && removed.length) {
     const fresh = (await listFiles(copy)).files.filter((f) => !base.has(f.rel));
     for (const from of [...removed]) {
-      const was = base.get(from); let to = null;
-      for (const f of fresh) if (!to && f.size === was.size && f.size > 0 && sha(await fsp.readFile(path.join(copy, f.rel))) === was.hash) to = path.posix.basename(f.rel);
-      if (to && to.toLowerCase() !== from.toLowerCase()) { renamed.push({ from, to }); removed = removed.filter((r) => r !== from); }
+      const was = base.get(from); let to = null; let at = null;
+      for (const f of fresh) if (!to && f.size === was.size && f.size > 0 && sha(await fsp.readFile(path.join(copy, f.rel))) === was.hash) { at = f.rel; to = path.posix.basename(at); }
+      if (to && to.toLowerCase() !== from.toLowerCase()) { renamed.push({ from, to, ...(at === to ? {} : { at }) }); removed = removed.filter((r) => r !== from); }
     }
   }
   return { changed, added, renamed, removed };

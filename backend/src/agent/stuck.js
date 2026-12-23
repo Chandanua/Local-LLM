@@ -105,6 +105,7 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
     again(call) {
       const b = broken.get(keyOf(call));
       if (!b || b.at !== changed) return null;
+      if (b.free) { b.free = false; return null; }
       return { error: 'this exact call has already failed, and nothing has changed since, so it was not run again', it_said: b.error, hint: `${b.hint} Do not repeat it: take another way.` };
     },
     // after a call that really ran. -> { kind, hint, tries } for a failure, else null
@@ -119,12 +120,16 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
       const { kind, hint } = kindOf(outcome.result);
       last = errorLine(outcome.result);
       if (call.name === 'run_shell') shell = last;
-      broken.set(keyOf(call), { at: changed, error: last, hint });
+      // The box was asleep, or a server did not answer: the reason lies outside the job, so the same call may be tried once more. (A command has no network, and takes as long again.)
+      const passes = outcome.result?.error?.code === 'SANDBOX_DOWN' || (call.name !== 'run_shell' && ['network', 'time'].includes(kind));
+      broken.set(keyOf(call), { at: changed, error: last, hint, free: passes && !broken.has(keyOf(call)) });
       const t = tries.get(thing) ?? { n: 0, since: now() };
       t.n += 1;
       tries.set(thing, t);
       return { kind, hint, tries: t.n };
     },
+    // he has said something ("I closed it"): what failed before may work now
+    moved() { changed += 1; },
     // his answer took time that is not his fault
     waited(ms) { for (const t of tries.values()) t.since += ms; },
     // after a step: one sentence for the model when nothing new came out of the last two, 'stuck' when that did not help either

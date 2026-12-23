@@ -9,8 +9,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { estimateTokens } from '../llm/budget.js';
+import { ASK } from '../tools/ask.js';
 import { keepOutput } from '../tools/cut.js';
-import { afreshNote, MAX_TRIES, putAside, stayedInside } from './afresh.js';
+import { afreshNote, isHis, MAX_TRIES, putAside, stayedInside } from './afresh.js';
 import { moreTools, pickTools } from './pick-tools.js';
 import { makePlan } from './plan.js';
 import { agentPrompt, runNow, runSystem } from './prompts.js';
@@ -130,8 +131,8 @@ export function attachImages(messages, images, text) {
 }
 const sizeOf = (messages) => estimateTokens(JSON.stringify(messages.map((m) => (m.images ? { ...m, images: undefined } : m))), 'code') + messages.reduce((n, m) => n + (m.images?.length ?? 0) * IMAGE_TOKENS, 0);
 
-// Book 8.2.3: past 70% of num_ctx, everything but the system message and the last 8 messages becomes one note.
-async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, step }) {
+// Book 8.2.3: past 70% of num_ctx, everything but the system message and the last 8 messages becomes one note. fixed(): what has to be known word for word to the end.
+async function compactIfNeeded(messages, { llm, budget, goal, fixed, signal, trace, step }) {
   const size = sizeOf(messages);
   if (size < budget.numCtx * 0.7 || messages.length <= 10) return messages;
   const middle = messages.slice(1, -8);
@@ -143,7 +144,7 @@ async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, ste
   }).join('\n');
   const reply = await llm.chat({ messages: [{ role: 'user', content: agentPrompt('compact.md', { goal, transcript }) }], signal });
   trace.model(step, reply, { kind: 'compact', validCall: null });
-  return [messages[0], ...stays, { role: 'user', content: `Progress so far: ${reply.message?.content ?? ''}` }, ...messages.slice(-8)];
+  return [messages[0], ...stays, { role: 'user', content: `Progress so far: ${reply.message?.content ?? ''}\n\n${fixed()}` }, ...messages.slice(-8)];
 }
 
 // run: { id, goal, workspace, mode, seed, planFirst? }. deps: { llm, registry, trace, budget, signal, profile, now, gate, sandbox, verify }.
@@ -151,7 +152,7 @@ async function compactIfNeeded(messages, { llm, budget, goal, signal, trace, ste
 // reflect(step, check), phase(text) (optional), final(status, details) (may be async). gate({ step, toolCallId, call }) -> { allowed, decision,
 // result?, executed?(outcome, ms) } (P3.6; without it every call runs). verify({ step, changed, signal }) -> { passed,
 // checks, note } (P3.8; without it nothing is checked). help (3.11): what helps the laptop brain, a list of config.laptopHelp. his(): names in the work folder that
-// are copies of his files. Returns the final status.
+// are copies of his files; renew(n): makes them again as he gave them, before try n + 1 (null = not possible). Returns the final status.
 export async function runAgent(run, deps) {
   const { llm, registry, trace, signal } = deps;
   let strong; let budget; let from; // 1B.3: big brains get longer jobs. The limits count from the moment somebody else took over.
@@ -181,6 +182,10 @@ export async function runAgent(run, deps) {
   let webSaid = '';
   let hard = false; // the next step needs thought
   let shown = null; // the tools the laptop brain sees; { show, more }
+  const heard = []; // what he said while it runs and what he answered: that lives as long as the job, whatever happens to the talk
+  const heardText = () => (heard.length ? `He has also said, while you were working on this:\n${heard.map((h) => `- ${h}`).join('\n')}` : '');
+  const doneMeans = deps.doneMeans?.length ? `Done means (the app checks this before the job can end):\n${deps.doneMeans.map((p) => `- ${p}`).join('\n')}` : '';
+  const nowText = () => runNow({ workspace: run.workspace, mode: run.mode, date: (deps.now ?? new Date()).toDateString(), more: shown?.more ?? [] });
   const pick = () => {
     if (!help.has('tools')) return null;
     const names = registry.schemas(run.mode).map((t) => t.function.name).filter((n) => n !== 'todo' && (!run.tools || run.tools.has(n)));
@@ -215,12 +220,15 @@ export async function runAgent(run, deps) {
   const afresh = async (why, step) => {
     if (!help.has('tries') || !firstWords || strong || run.practice || refusedByRule || signal?.aborted || tries.length + 1 >= MAX_TRIES) return false;
     if (open.length || !stayedInside(did) || Date.now() - from.at > budget.maxMinutes * 60000) return false;
+    const his = deps.his?.() ?? [];
+    const back = his.length ? await deps.renew?.(tries.length + 1) : []; // what a failed try did to his files must not reach him, and not be done to them twice
+    if (!back || signal?.aborted) return false;
     llm.saw?.(messages); // what it has seen still counts when its talk is thrown away
     tries.push({ why, step });
     trace.phase?.(`Trying it another way (${tries.length + 1} of ${MAX_TRIES})`);
-    const { aside, left } = run.jobFolder ? putAside(run.workspace, written, tries.length, deps.his?.() ?? []) : { aside: [], left: [...written] };
-    for (const f of [...written]) if (aside.includes(String(f).replace(/\\/g, '/'))) written.delete(f);
-    messages = [...firstWords(), { role: 'user', content: afreshNote({ why, ways, n: tries.length, aside, left, web: webSaid }) }];
+    const { aside, left } = run.jobFolder ? putAside(run.workspace, written, tries.length, his) : { aside: [], left: [...written] };
+    for (const f of [...written]) { const rel = String(f).replace(/\\/g, '/'); if (aside.includes(rel) || isHis(rel, his)) written.delete(f); }
+    messages = [...firstWords(), ...(heard.length ? [{ role: 'user', content: heardText() }] : []), { role: 'user', content: afreshNote({ why, ways, n: tries.length, aside, left, back, web: webSaid }) }];
     ways = []; did.length = 0; touched.clear(); changes.length = 0; pictures.length = 0;
     failures = 0; nudged = false; finishRefused = false; failedRounds = 0; lastFailedChange = null; lastCheck = null; sentBack = 0; claimsSentBack = false;
     from.step = step; from.tokens = tokens; hard = true; // the time is one for all tries
@@ -265,10 +273,12 @@ export async function runAgent(run, deps) {
       ...(deps.lessons ? [{ role: 'user', content: deps.lessons, home: true }] : []), // from his memory: only the laptop brain sees it
       ...(deps.recipe ? [{ role: 'user', content: deps.recipe, home: true }] : []), // 1B.8: how a job like this one was done before; the same rule
       { role: 'user', content: run.goal },
-      ...(deps.doneMeans?.length ? [{ role: 'user', content: `Done means (the app checks this before the job can end):\n${deps.doneMeans.map((p) => `- ${p}`).join('\n')}` }] : []),
-      { role: 'user', content: `${plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN}\n\n${runNow({ workspace: run.workspace, mode: run.mode, date: (deps.now ?? new Date()).toDateString(), more: shown?.more ?? [] })}` }, // what changes comes last (3.11)
+      ...(doneMeans ? [{ role: 'user', content: doneMeans }] : []),
+      { role: 'user', content: `${plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN}\n\n${nowText()}` }, // what changes comes last (3.11)
     ];
     messages = firstWords();
+    // What stays word for word when a long talk is shortened (his memory and the recipe stay as messages of their own).
+    const fixed = () => [deps.skills, `The job:\n${run.goal}`, doneMeans, heardText(), nowText()].filter(Boolean).join('\n\n');
     hard = !plan && Boolean(run.place || ['code', 'documents', 'study'].includes(run.kind)); // a bigger job without a plan of its own: think first
     let reviews = 0; // 1B.3: how often a second brain looked at the result
     let reviewedOk = false;
@@ -372,6 +382,12 @@ export async function runAgent(run, deps) {
         r = { ...again, files: [...r.files, ...again.files] };
       }
       const shown = registry.shown?.(call.name, r.outcome.result) ?? r.outcome.result;
+      const reply = call.name === ASK && r.ran ? r.outcome.result : null;
+      if (reply && 'he_said' in reply) {
+        const line = `You asked him “${short(String(call.args?.question ?? ''), 200)}”: ${reply.he_said ? `he said ${reply.he_said}` : 'he gave no answer'}${reply.in_his_words ? `, in his words: ${reply.in_his_words}` : ''}`;
+        if (!heard.includes(line)) heard.push(line);
+        if (reply.he_said === 'yes' || reply.in_his_words) watch.moved();
+      }
       const trouble = r.ran ? watch.note(call, r.outcome, { files: r.files, acts: registry.isWrite(call.name) }) : null;
       if (trouble) { // 3.11: twice on the same thing: think before the next step
         ways.push(`${call.name === 'run_shell' ? short(String(call.args?.command ?? '').replace(/\s+/g, ' '), 120) : call.name}: ${short(errorLine(r.outcome.result), 200)}`);
@@ -389,9 +405,10 @@ export async function runAgent(run, deps) {
       }
     };
     // MASTER I 3.1: what he said while the job runs
-    const hear = () => { for (const text of deps.notes?.() ?? []) messages.push({ role: 'user', content: `He says while you work: ${text}\nThis is part of the job now. Change what it asks for, then go on.` }); };
+    const newWords = () => { const said = deps.notes?.() ?? []; if (said.length) { heard.push(...said); watch.moved(); } return said; };
+    const hear = () => { for (const text of newWords()) messages.push({ role: 'user', content: `He says while you work: ${text}\nThis is part of the job now. Change what it asks for, then go on.` }); };
     const heardMore = (call, toolCallId, step) => { // at the finish line: he has added something, so it is not finished
-      const said = deps.notes?.() ?? [];
+      const said = newWords();
       if (!said.length) return false;
       const result = { error: 'he has just added something, so the job is not finished yet', he_says: said, hint: 'Do that too, then call finish again.' };
       resultIds.add(toolCallId);
@@ -420,7 +437,7 @@ export async function runAgent(run, deps) {
       const tools = strong || !shown ? every : every.filter((t) => shown.show.includes(t.function.name)); // 3.11: at most ten of them; the others work too
       trace.phase?.('Thinking');
       llm.saw?.(messages);
-      messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, signal, trace, step });
+      messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, fixed, signal, trace, step });
 
       const calm = tries.length ? { temperature: 0.2 + 0.2 * tries.length } : {}; // a new try is to be a different one
       let reply = await llm.chat({ messages, tools, seed: run.seed + step, signal, hard: hard && help.has('think'), ...calm });
