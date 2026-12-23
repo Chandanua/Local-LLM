@@ -32,8 +32,8 @@ function fileNamesOf(url) {
   return names.filter(Boolean);
 }
 
-// -> null when the address may be used, else the reason it may not. `extra` is the owner's list (BLOCKED_DOMAINS).
-export function blockedReason(raw, extra = []) {
+// Banks and payments only (MASTER I 2.3: this lock has no switch). -> null, or why this site is never opened.
+export function bankReason(raw, extra = []) {
   const web = checkWebUrl(raw);
   if (!web.ok) return null; // not a public web address at all: another rule (not_public) handles it
   const host = web.url.hostname.toLowerCase().replace(/\.+$/, '').replace(/^www\./, ''); // "paypal.com." (a trailing dot) is the same site
@@ -41,7 +41,15 @@ export function blockedReason(raw, extra = []) {
     const domain = normalizeDomain(entry);
     if (domain && (host === domain || host.endsWith(`.${domain}`))) return `${host} is a banking or payment site (${domain}); do that yourself`;
   }
-  if (WORD.test(host)) return `${host} looks like a banking or payment site; do that yourself`;
+  return WORD.test(host) ? `${host} looks like a banking or payment site; do that yourself` : null;
+}
+
+// -> null when the address may be used, else the reason it may not. `extra` is the owner's list (BLOCKED_DOMAINS).
+export function blockedReason(raw, extra = []) {
+  const bank = bankReason(raw, extra);
+  if (bank) return bank;
+  const web = checkWebUrl(raw);
+  if (!web.ok) return null;
   for (const name of fileNamesOf(web.url)) {
     const ext = /\.([a-z0-9]{1,12})$/i.exec(name)?.[1]?.toLowerCase();
     if (ext && DOWNLOAD_EXTENSIONS.includes(ext)) return `.${ext} files are downloads, and downloads are not done by the agent`;
