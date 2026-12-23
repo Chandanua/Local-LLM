@@ -20,7 +20,7 @@ export default function HomeworkCard({ homework }) {
         <input type="checkbox" checked={on} onChange={(e) => saveBrain({ homework: e.target.checked })} /> Practise at night
       </label>
       <p className="mt-1 text-xs text-[#9ca3af]">
-        When a bigger brain had to do a job, this laptop keeps how it was done and practises it while you are away. That makes it better at your jobs, not as clever as a brain a hundred times its size.
+        When a bigger brain had to do a job, this laptop keeps how it was done and practises it while you are away. That makes it better at your jobs, not as clever as a brain a hundred times its size. A job it did well by itself is kept as an example too.
       </p>
       {atWork && <p role="status" className="mt-2 text-xs text-[#22d3ee]">Practising now: {atWork.wish}</p>}
       {recipes.length > 0 && (
@@ -29,7 +29,7 @@ export default function HomeworkCard({ homework }) {
             <li key={r.id} className="flex items-baseline gap-3 text-xs">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[#e5e7eb]" title={r.wish}>{r.wish}</span>
-                <span className="text-[#9ca3af]">{STATE[r.status]?.(r) ?? r.status}. Shown by {r.madeBy}.{r.note && r.status !== 'learned' ? ` ${r.note}` : ''}</span>
+                <span className="text-[#9ca3af]">{STATE[r.status]?.(r) ?? r.status}. {r.madeBy === 'the laptop brain' ? 'It did this one by itself.' : `Shown by ${r.madeBy}.`}{r.note && r.status !== 'learned' ? ` ${r.note}` : ''}</span>
               </span>
               <button type="button" className={BTN} onClick={() => forgetRecipe(r.id)} aria-label={`Forget how to do: ${r.wish}`}>Forget</button>
             </li>

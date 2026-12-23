@@ -3,22 +3,26 @@
 // wide rm and downloads, anything else asks. The harness, not the model, finds the files a command changed.
 import path from 'node:path';
 import { z } from 'zod';
+import { ends } from './cut.js';
 import { defineTool } from './registry.js';
 
 const HEAD = 3000;
 const TAIL = 3000;
+const SHORT = 4000; // longer output goes to a file, when the job has a place for it
 
-// What the model reads: sandbox paths made workspace-relative, long output cut in the middle.
-export function forModel(text, root) {
+// What the model reads: sandbox paths made workspace-relative, long output cut in the middle. keep(text) -> the file that holds all of it, or null (3.11).
+export function forModel(text, root, keep = null) {
   let s = String(text ?? '');
   if (root && root !== '/') s = s.split(`${root}/`).join('').split(root).join('.');
+  const file = s.length > SHORT ? keep?.(s) : null;
+  if (file) return `${ends(s, 1500, 2300).text}\n(all of it is in ${file}: read_file or grep)`;
   if (s.length <= HEAD + TAIL + 200) return s;
   return `${s.slice(0, HEAD)}\n[... ${s.length - HEAD - TAIL} characters cut ...]\n${s.slice(-TAIL)}`;
 }
 
 // Files under the workspace changed since $MARK, without .git, node_modules and git-ignored files (run at the root).
 export const CHANGED_SINCE = [
-  'list=$(find . -newer "$MARK" -type f -not -path "./.git/*" -not -path "*/node_modules/*" -not -path "./.packages/*" -not -path "./.skills/*" -printf "%P\\n" 2>/dev/null | head -n 500)',
+  'list=$(find . -newer "$MARK" -type f -not -path "./.git/*" -not -path "*/node_modules/*" -not -path "./.packages/*" -not -path "./.skills/*" -not -path "./.output/*" -not -path "./.tries/*" -printf "%P\\n" 2>/dev/null | head -n 500)',
   'rm -f "$MARK"',
   '[ -z "$list" ] && exit 0',
   'ign=$(printf "%s\\n" "$list" | git check-ignore --stdin 2>/dev/null)',
@@ -63,8 +67,8 @@ export const runShell = defineTool({
       exitCode: r.exitCode,
       status: r.status,
       ...(r.timedOut ? { timedOut: true } : {}),
-      stdout: forModel(r.stdout, sb.root),
-      stderr: forModel(r.stderr, sb.root),
+      stdout: forModel(r.stdout, sb.root, ctx.keep && ((t) => ctx.keep('stdout', t))),
+      stderr: forModel(r.stderr, sb.root, ctx.keep && ((t) => ctx.keep('stderr', t))),
       ...(r.truncated ? { outputCapped: true } : {}),
       durationMs: r.durationMs,
       ...(changedFiles?.length ? { changedFiles } : {}),

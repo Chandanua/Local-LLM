@@ -149,5 +149,7 @@ export function createWatch({ ways = WAYS, minutes = MINUTES, now = Date.now } =
     helped() { for (const t of tries.values()) { t.n = Math.min(t.n, ways - 2); t.since = now(); } },
     // somebody else goes on: he gets five ways of his own, but what has failed stays known
     takenOver() { tries.clear(); quiet = 0; told = 0; },
+    // 3.11: the same brain starts again: what the tools have answered may be new to it once more
+    anew() { tries.clear(); seen.clear(); quiet = 0; told = 0; fresh = false; last = ''; shell = ''; },
   };
 }

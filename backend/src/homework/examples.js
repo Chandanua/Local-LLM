@@ -6,6 +6,7 @@ import path from 'node:path';
 import { BRAINS } from '../brain/brains.js';
 import { createOutgoing } from '../brain/outgoing.js';
 import { isSerious } from '../character/mood.js';
+import { OWN } from './recipes.js';
 
 export const ENOUGH = 500;
 // Whose work may teach another model, checked on 23 December 2026 (links in training/README.md): the Qwen and Granite models on this laptop and Qwen 3.8 at Groq
@@ -25,9 +26,9 @@ const clip = (s) => (s.length > MAX_RESULT ? `${s.slice(0, MAX_RESULT)} ... (cut
 export function exampleFrom(run, { owner = {}, recipeBy = () => null } = {}) {
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json);
-  if (run?.status !== 'finished' || run.practice || !final?.jobFolder || final.up?.length || final.refused || final.verified?.passed === false) return null;
+  if (run?.status !== 'finished' || run.practice || !final?.jobFolder || final.up?.length || final.tries?.length || final.refused || final.verified?.passed === false) return null;
   if (!final.brains?.length || !final.brains.every(mayTeach)) return null;
-  if (final.recipe && !TEACHER_NAMES.has(recipeBy(final.recipe))) return null;
+  if (final.recipe && recipeBy(final.recipe) !== OWN && !TEACHER_NAMES.has(recipeBy(final.recipe))) return null; // its own way of an earlier job (3.11) is nobody else's text
   const messages = [{ role: 'user', content: run.goal }];
   let calls = 0; let bad = 0;
   for (const s of steps) {

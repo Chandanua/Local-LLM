@@ -58,6 +58,12 @@ describe('a recipe from a finished job', () => {
       { do: 'save', path: 'out.xlsx', place: 'desktop', name: 'out.xlsx' },
     ]);
   });
+  it('3.11: after a fresh start only the steps of the last try count', () => {
+    const at = (n, r) => ({ ...r, n });
+    const run = finishedRun([at(1, row('write_file', { path: 'old.py' }, { path: 'old.py' })), at(2, ran('python old.py --x')), at(5, row('write_file', { path: 'new.py' }, { path: 'new.py' })), at(6, ran('python new.py'))],
+      { files: { 'old.py': 'left over', 'new.py': 'works' }, saved: [], final: { tries: [{ why: 'stuck', step: 4 }], changedFiles: ['new.py'] } });
+    expect(recipeFrom(run, { wish: WISH, kind: 'code', place: 'desktop', madeBy: 'x' })).toMatchObject({ steps: [{ do: 'write', path: 'new.py' }, { do: 'run', command: 'python new.py' }], files: [{ path: 'new.py' }] });
+  });
   it('the old work folder by its full name becomes "here"', () => {
     const run = finishedRun([], { files: { 'a.py': 'x' }, saved: ['a.py'] });
     run.steps.unshift(row('write_file', { path: 'a.py' }, { path: 'a.py' }), ran(`python /home/agent/ws/jobs/${path.basename(run.workspace)}/a.py && cd "/home/agent/ws/jobs/${path.basename(run.workspace)}"`));
@@ -370,6 +376,39 @@ describe('through the app', () => {
     expect((await brainView()).homework.atWork).toBeNull();
   });
 
+  it('3.11: a job it finished alone is kept as an example, run again in the box, and given to the next job like it; nothing to practise', async () => {
+    stub.state.thing = (wish) => (/qr code/i.test(wish) ? 'QR code maker' : 'snake game');
+    local(...work('print("made at home")\n'));
+    const first = await say(WISH);
+    expect(first.done.brain).toMatchObject({ id: 'local' });
+    await vi.waitFor(() => expect(recipes().list()).toMatchObject([{ madeBy: 'the laptop brain', status: 'new' }]));
+    expect(await later().quietHour({ force: true })).toEqual({ practised: [] }); // only run again in the box (in the real app right after the job)
+    expect(recipes().list()[0]).toMatchObject({ status: 'learned', tries: 1 });
+    expect(commands.filter((c) => c.command === 'python qr.py hi')).toHaveLength(2);
+    expect(await later().quietHour({ force: true })).toEqual({ skipped: 'nothing to practise' });
+    local(...work('print("again")\n'));
+    await say('Create a python program that makes a QR code from my links, on my desktop');
+    const asked = stub.requests.filter((q) => q.body?.tools?.length).at(-1).body.messages;
+    expect(asked.some((m) => m.role === 'user' && m.content.includes('print("made at home")'))).toBe(true);
+    expect(recipes().list()).toHaveLength(1); // the second one was done with the first one's help: no example of its own
+    expect(sent).toEqual([]);
+    // he takes it back: nothing to learn from
+    expect((await as(request(app).post(`/api/runs/${first.done.runId}/undo`)).send({})).status).toBe(200);
+    expect(recipes().list()).toEqual([]);
+  });
+  it('3.11: what is no example: a file of his in it, a private or an open job, one with a recipe, practice', async () => {
+    local(...work('print("made at home")\n'));
+    const { done } = await say(WISH);
+    await vi.waitFor(() => expect(recipes().list()).toHaveLength(1));
+    const run = { id: done.runId, wish: WISH, kind: 'code', place: 'desktop', marks: {} };
+    const info = { status: 'finished', final: { finishStatus: 'done', brains: [{ id: 'local', name: 'x', steps: 4 }] } };
+    for (const odd of [{ his: true }, { recipeId: 'r' }, { marks: { private: true } }, { place: null }, { practice: true }]) expect(later().learn({ run: { ...run, ...odd }, ...info }), JSON.stringify(odd)).toBeNull();
+    for (const status of ['failed', 'cancelled', 'verify_failed']) expect(later().learn({ run, ...info, status })).toBeNull();
+    const again = later().learn({ run, ...info });
+    expect(again).not.toBeNull();
+    await again;
+    expect(recipes().list()).toHaveLength(1); // the same wish: the newest way stays
+  });
   it('the examples for a training are counted, and written only when there are enough', async () => {
     const view = (await as(request(app).get('/api/settings/brain'))).body.homework.examples;
     expect(view).toEqual({ good: expect.any(Number), enough: 500 });

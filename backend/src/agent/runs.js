@@ -121,7 +121,7 @@ export function runNotes(store, runId) {
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // folders: tools/folders.js (MASTER I 3.5), the private copies of his folders a job works on.
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, skills = null, patienceMs = 60000 }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, help = [], profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, skills = null, patienceMs = 60000 }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
@@ -460,6 +460,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           ...(run.kind ? { kind: run.kind } : {}),
           ...(details.brains ? { brains: details.brains } : {}),
           ...(details.up ? { up: details.up } : {}),
+          ...(details.tries ? { tries: details.tries } : {}), // 3.11: why the laptop brain started again
           ...(run.recipeId ? { recipe: run.recipeId } : {}), // 1B.8: it had the recipe of an earlier job in front of it
           ...(details.review ? { review: details.review } : {}),
         };
@@ -505,7 +506,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       if (!practice) notes.set(id, []);
       const jobFolder = !workspace;
       const run = {
-        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place,
+        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place, his: takes.length + given.length > 0,
         ...(practice ? { practice: true, recipe, skipMemory: true, tools: PRACTICE_TOOLS } : {}),
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
@@ -638,6 +639,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
           const sorts = fits.some((s) => s.name === 'tidy-folder') ? takes.filter(isFolder) : [];
           if (sorts.length) {
+            run.needs = ['tidy_folder'];
             run.goal = `${run.goal}\n\nThe folder he means: ${sorts.join(' and ')}. It is not copied; use tidy_folder with this path.`;
             points.push({ text: 'the files in his folder are really sorted', check: ({ did }) => (did.some((t) => ['tidy_folder', 'delete_files'].includes(t)) ? '' : 'nothing in the folder has moved yet') });
           }
@@ -667,6 +669,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
+            help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], // 3.11
             sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {

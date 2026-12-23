@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fillTemplate, promptText } from '../llm/prompts/index.js';
+import { moreTools } from './pick-tools.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts');
 const FILES = ['run_system.md', 'planner.md', 'reask.md', 'compact.md'];
@@ -20,4 +21,4 @@ export const agentPrompt = (file, values) => fillTemplate(TEXT[file], values);
 export const runSystem = ({ assistantName, name }) => agentPrompt('run_system.md', { rules: fillTemplate(promptText('base.md'), { assistantName, name }) });
 runSystem({ assistantName: 'a', name: 'n' });
 // What changes stands at the end of the first messages (3.11).
-export const runNow = ({ workspace, mode, date, more = [] }) => `Now: ${date}. Your work folder: ${workspace} (all paths are relative to it). Mode: ${mode}.${more.length ? `\nMore tools you can call by name when you need them: ${more.join(', ')}.` : ''}`;
+export const runNow = ({ workspace, mode, date, more = [] }) => `Now: ${date}. Your work folder: ${workspace} (all paths are relative to it). Mode: ${mode}.${more.length ? `\n${moreTools(more)}` : ''}`;

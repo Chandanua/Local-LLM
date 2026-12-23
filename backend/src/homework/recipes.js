@@ -10,7 +10,9 @@ import { otherFiles, sameWords, thingKey } from './alike.js';
 const MAX_FILE = 40000; // characters kept of one file ...
 const MAX_FILES = 80000; // ... and of all files of a recipe
 const MAX_TEXT = 7000; // what the laptop brain is shown of a recipe: about 2,000 tokens
-const KEEP = 60; // recipes; the oldest that are not learned go first
+const KEEP = 60; // recipes; the oldest that are not learned go first ...
+const KEEP_OWN = 25; // ... and no more than this from the laptop brain itself, so that they never push out what a bigger one has shown it
+export const OWN = 'the laptop brain'; // MASTER I 3.11: a job it finished alone, kept as an example
 const TRIES = 3; // then a bigger brain keeps doing it
 const HOUR = 3600000;
 
@@ -27,8 +29,9 @@ export function recipeFrom(run, { wish, kind, place, madeBy, chatId = null }) {
   const rel = (p) => path.relative(dir, path.resolve(dir, String(p ?? ''))).split(path.sep).join('/');
   const here = new RegExp(`/[^\\s'"]*/${path.basename(dir)}(?=[/\\s'"]|$)`, 'g'); // the old work folder by its full name
   const steps = []; const files = new Map();
+  const after = final.tries?.at(-1)?.step ?? -1; // 3.11: what the tries before did is no part of the way that worked
   for (const row of run.steps ?? []) {
-    if (row.kind !== 'tool') continue;
+    if (row.kind !== 'tool' || (row.n ?? 0) <= after) continue;
     const { ok, result } = parse(row.result_json, {});
     const args = parse(row.args_json, {});
     if (!ok || !result || result.error) continue;
@@ -101,6 +104,8 @@ export function createRecipes({ store, name = null, now = () => new Date(), log 
         id, recipe.runId, recipe.chatId ?? null, recipe.kind, recipe.wish, recipe.place, recipe.madeBy, JSON.stringify(recipe.steps), JSON.stringify(recipe.files), JSON.stringify(recipe.results), at());
       const extra = store.get('SELECT COUNT(*) AS n FROM recipes').n - KEEP;
       if (extra > 0) store.run("DELETE FROM recipes WHERE id IN (SELECT id FROM recipes WHERE id <> ? ORDER BY status = 'learned', created_at LIMIT ?)", id, extra);
+      const own = store.get('SELECT COUNT(*) AS n FROM recipes WHERE made_by = ?', OWN).n - KEEP_OWN;
+      if (own > 0) store.run('DELETE FROM recipes WHERE id IN (SELECT id FROM recipes WHERE made_by = ? AND id <> ? ORDER BY used > 0, created_at LIMIT ?)', OWN, id, own);
       set(id, { thing: await nameOf(recipe.wish) });
       return id;
     },
@@ -138,5 +143,7 @@ export function createRecipes({ store, name = null, now = () => new Date(), log 
         .filter((r) => force || ((r.createdAt < today || now().getTime() - Date.parse(r.createdAt) > 6 * HOUR) && (!r.triedAt || r.triedAt < lately)));
     },
     remove: (id) => store.run('DELETE FROM recipes WHERE id = ?', id).changes > 0,
+    // he undid that job, or said that it was not what he meant: nothing to learn from
+    forgetRun: (runId) => (runId ? store.run('DELETE FROM recipes WHERE run_id = ?', runId).changes > 0 : false),
   };
 }

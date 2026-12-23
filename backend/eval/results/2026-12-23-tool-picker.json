@@ -1,0 +1,12 @@
+{
+  "what": "MASTER I 3.11: does the laptop brain see the tools it needs among at most 10? (eval/tools/picks.mjs, no model)",
+  "gate": "every needed tool shown in at least 95% of the wishes",
+  "tools": 46,
+  "firstRuns": [
+    { "list": "picks-unseen-2026-12-23.json", "wishes": 64, "ok": 54, "percent": 84, "note": "first version of the rules" },
+    { "list": "picks-unseen-2-2026-12-23.json", "wishes": 47, "ok": 37, "percent": 79, "note": "after tuning on the first list" },
+    { "list": "picks-unseen-3-2026-12-23.json", "wishes": 44, "ok": 42, "percent": 95, "note": "after the change of principle: this is the honest number" }
+  ],
+  "afterwards": "all four lists 100% (tuned on them, so no proof)",
+  "aMiss": "is soft: a tool that is not shown is named in the prompt with a few words and works when it is called"
+}

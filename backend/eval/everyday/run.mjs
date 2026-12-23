@@ -268,7 +268,7 @@ async function main() {
       door: { type: 'string', default: 'before' }, label: { type: 'string' }, only: { type: 'string' }, repeat: { type: 'string', default: '1' },
       selftest: { type: 'boolean', default: false }, 'skip-needs': { type: 'string', default: '' }, 'min-idle': { type: 'string', default: '300' },
       mode: { type: 'string', default: 'smart' }, brain: { type: 'string' },
-      model: { type: 'string' }, ctx: { type: 'string' }, 'think-jobs': { type: 'string' }, 'think-chat': { type: 'string' }, 'penalty-jobs': { type: 'string' }, 'penalty-chat': { type: 'string' },
+      model: { type: 'string' }, ctx: { type: 'string' }, 'think-jobs': { type: 'string' }, 'think-chat': { type: 'string' }, 'penalty-jobs': { type: 'string' }, 'laptop-help': { type: 'string' }, 'penalty-chat': { type: 'string' },
     },
   });
   const only = opt.only ? new Set(opt.only.split(',').map((s) => s.trim()).filter(Boolean)) : null;
@@ -281,7 +281,7 @@ async function main() {
 
   const { createDoor } = await import(`./doors/${opt.door.replace(/[^a-z0-9-]/gi, '')}.mjs`);
   if (!['smart', 'offline', 'free', 'online'].includes(opt.mode)) throw new Error(`--mode ${opt.mode}: smart, offline, free or online`);
-  const laptop = Object.fromEntries(Object.entries({ CHAT_MODEL: opt.model, NUM_CTX: opt.ctx, THINK_JOBS: opt['think-jobs'], THINK_CHAT: opt['think-chat'], PENALTY_JOBS: opt['penalty-jobs'], PENALTY_CHAT: opt['penalty-chat'] }).filter(([, v]) => v !== undefined));
+  const laptop = Object.fromEntries(Object.entries({ CHAT_MODEL: opt.model, NUM_CTX: opt.ctx, THINK_JOBS: opt['think-jobs'], THINK_CHAT: opt['think-chat'], PENALTY_JOBS: opt['penalty-jobs'], LAPTOP_HELP: opt['laptop-help'], PENALTY_CHAT: opt['penalty-chat'] }).filter(([, v]) => v !== undefined));
   const door = await createDoor({ paths, jobs, mode: opt.mode, brain: opt.brain ?? null, env: laptop, visible: opt.model ? [opt.model] : [] });
   const notes = door.client.notifications();
   const meta = {

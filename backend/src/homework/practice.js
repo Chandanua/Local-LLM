@@ -13,7 +13,7 @@ import { proofsOfRun } from '../honesty/proofs.js';
 import { Yielded } from '../lib/foreground.js';
 import { filesOpen, repeatRecipe } from './box.js';
 import { sameWords } from './alike.js';
-import { recipeFrom, recipeText } from './recipes.js';
+import { OWN, recipeFrom, recipeText } from './recipes.js';
 
 const GB = 2 ** 30;
 const PER_NIGHT = 4;
@@ -59,8 +59,8 @@ export async function judge(run, recipe, { sandbox, signal }) {
 }
 
 // recipes: createRecipes(). generate(prompt, { signal }) asks the laptop brain. pc() -> { idleSeconds, battery } or null when nobody can tell (the desktop
-// app is not open). enabled(): his switch. boxFor(folder): the box of a job in its own folder. soon: a new recipe is repeated in the box right after the job.
-export function createHomework({ recipes, runs, scores, foreground, generate, pc, boxFor, jobsRoot, enabled = () => true, soon = true, freeBytes = os.freemem, now = () => new Date(), log = () => {} }) {
+// app is not open). enabled(): his switch. ownToo (3.11): a job the laptop brain finished alone is kept as an example as well. boxFor(folder): the box of a job in its own folder. soon: a new recipe is repeated in the box right after the job.
+export function createHomework({ recipes, runs, scores, foreground, generate, pc, boxFor, jobsRoot, enabled = () => true, ownToo = false, soon = true, freeBytes = os.freemem, now = () => new Date(), log = () => {} }) {
   const closing = new AbortController();
   let atWork = null; // { wish, since }: what is practised right now
   let folders = 0;
@@ -77,6 +77,7 @@ export function createHomework({ recipes, runs, scores, foreground, generate, pc
       r = { ok: false, note: String(err?.message ?? err).slice(0, 200) };
     }
     recipes.tested(recipe.id, r);
+    if (recipe.madeBy === OWN && recipe.status === 'new') { if (r.ok) recipes.tried(recipe.id, { ok: true }); else recipes.remove(recipe.id); } // it did this one itself: nothing to practise
     return r;
   }
 
@@ -133,9 +134,13 @@ export function createHomework({ recipes, runs, scores, foreground, generate, pc
       const outside = brains.filter((b) => b.id !== LOCAL).sort((a, b) => b.steps - a.steps)[0];
       const good = status === 'finished' && final.finishStatus !== 'partial' && final.verified?.passed !== false && !final.review?.open?.length;
       if (run.recipeId && brains.some((b) => b.id === LOCAL) && status !== 'cancelled' && !final.refused) recipes.used(run.recipeId, { ok: good && !final.up?.length });
-      if (!good || !outside || !enabled()) return null;
-      const recipe = recipeFrom(runs.get(run.id), { wish: run.wish, kind: run.kind, place: run.place ?? 'desktop', madeBy: outside.name, chatId: run.chatId });
-      if (!recipe) return null;
+      if (!good || !enabled()) return null;
+      // its own work is an example only when it stands alone: a file he asked for, nothing of his in it, no recipe that helped, and code can see that it is right
+      if (!outside && (!ownToo || !run.place || run.his || run.recipeId || run.marks?.private || !brains.length)) return null;
+      const done = runs.get(run.id);
+      if (!outside && proofsOfRun(done).took.length) return null;
+      const recipe = recipeFrom(done, { wish: run.wish, kind: run.kind, place: run.place ?? 'desktop', madeBy: outside?.name ?? OWN, chatId: run.chatId });
+      if (!recipe || (!outside && !recipe.steps.some((s) => s.do !== 'save'))) return null;
       return recipes.add(recipe).then((id) => { const r = recipes.get(id); return r && soon && !closing.signal.aborted ? repeat(r, { signal: closing.signal }) : null; })
         .catch((err) => { if (!closing.signal.aborted) log(`[homework] no recipe from ${run.id}: ${err?.message ?? err}`); });
     },
@@ -153,6 +158,7 @@ export function createHomework({ recipes, runs, scores, foreground, generate, pc
           if (now().getTime() > until) break;
           progress(done.length, Math.min(list.length, PER_NIGHT), r.wish.slice(0, 80));
           if (r.status === 'new' && !(await repeat(r, { signal })).ok) { done.push({ wish: r.wish.slice(0, 80), ok: false, note: recipes.get(r.id)?.note }); continue; }
+          if (r.status === 'new' && r.madeBy === OWN) continue;
           // steps aside at once for a chat answer or a job of his
           const p = await foreground.background('homework', (s) => practise(recipes.get(r.id), { signal: s }), { stop: signal, maxYields: 1 });
           done.push({ wish: p.wish.slice(0, 80), ok: p.ok, note: p.note });

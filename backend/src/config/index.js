@@ -71,9 +71,11 @@ function wordList(env, name, words) {
   if (v === 'all') return words;
   if (v === 'none') return Object.freeze([]);
   const list = v.split(',').map((k) => k.trim()).filter(Boolean);
-  const odd = list.find((k) => !words.includes(k));
-  if (odd) throw bad(name, odd, `every entry must be one of ${words.join(', ')} (or just: all, none)`);
-  return Object.freeze(list);
+  const not = list.every((k) => k.startsWith('-')); // "-think": all but this one
+  const plain = list.map((k) => (not ? k.slice(1) : k));
+  const odd = plain.find((k) => !words.includes(k));
+  if (odd !== undefined) throw bad(name, odd, `every entry must be one of ${words.join(', ')} (all of them with a minus: everything else), or just: all, none`);
+  return Object.freeze(not ? words.filter((k) => !plain.includes(k)) : plain);
 }
 
 function kindList(env, name, fallback) {

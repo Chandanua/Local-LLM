@@ -2,6 +2,7 @@
 // MASTER I 1B.8: which model is the best laptop brain for HIS jobs, and with which settings? The same jobs for everybody, on the bench (doors/bench.mjs).
 //   node eval/everyday/contest.mjs --base qwen3.5:4b --others gemma4:e2b-it-qat,granite4.2:3b [--rounds 3] [--label 2026-12-23-contest]
 //   node eval/everyday/contest.mjs --base qwen3.5:4b --others "qwen3.5:4b think-jobs=all"          settings are written behind the name
+//   ... --others "qwen3.5:4b help=none,qwen3.5:4b help=-think"          what helps the laptop brain (MASTER I 3.11): tools, blocks, files, think, tries, examples
 // The rule, written down before any run (MASTER I 1B.8): a new one wins with at least 2 more finished jobs and no more than 25% slower, and without more
 // false claims. Finished = median over the rounds. Slower = the jobs both of them finished, median seconds against median seconds.
 // After round 1 a challenger that is 3 or more jobs behind is out (it cannot win any more); everybody else gets all rounds.
@@ -27,9 +28,9 @@ export function entryOf(text) {
   const [name, ...rest] = text.trim().split(/\s+/);
   const args = ['--model', name];
   for (const r of rest) {
-    const m = /^(ctx|think-jobs|think-chat|penalty-jobs|penalty-chat)=([\w,.]+)$/.exec(r);
-    if (!m) throw new Error(`"${r}" is no setting: ctx=…, think-jobs=…, think-chat=…, penalty-jobs=…, penalty-chat=…`);
-    args.push(`--${m[1]}`, m[2]);
+    const m = /^(ctx|think-jobs|think-chat|penalty-jobs|penalty-chat|help)=([\w,.-]+)$/.exec(r);
+    if (!m) throw new Error(`"${r}" is no setting: ctx=…, think-jobs=…, think-chat=…, penalty-jobs=…, penalty-chat=…, help=…`);
+    args.push(`--${m[1] === 'help' ? 'laptop-help' : m[1]}${m[2].startsWith('-') ? `=${m[2]}` : ''}`, ...(m[2].startsWith('-') ? [] : [m[2]]));
   }
   return { name: text.trim().replace(/\s+/g, ' '), args, tag: text.trim().replace(/[^A-Za-z0-9.]+/g, '-') };
 }

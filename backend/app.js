@@ -359,7 +359,7 @@ export function createApp(config, deps = {}) {
     taken: () => ({ [portOf(config.omniUrl)]: 'That is OmniRoute. Its free brains are layer 2 already.', [portOf(config.ollamaHost)]: 'That is Ollama. It is layer 1 already.', [`127.0.0.1:${config.port}`]: 'That is Jarvis himself.' }),
   });
   const questions = createQuestions();
-  const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS, think: (kind) => config.thinkJobs.includes(kind), penalty: config.penaltyJobs });
+  const laptopBrain = createAgentLlm(ollama, { model: AGENT_MODEL, numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, timeoutMs: OLLAMA_TIMEOUT_MS, think: (kind) => config.thinkJobs.includes(kind), deep: config.laptopHelp.includes('think'), penalty: config.penaltyJobs });
   const ledger = createLedger({ store: db, brains: BRAINS });
   // the score table: filled by the exam (scores.json), kept fresh by finished jobs, Undo and "no, I meant ..."
   const scores = createScores({ store: db, seed: deps.brainScores ?? EXAM_SCORES, model: (id) => (id === LOCAL ? AGENT_MODEL : BRAINS.find((b) => b.id === id)?.model ?? services.modelOf(id) ?? id) });
@@ -495,7 +495,7 @@ export function createApp(config, deps = {}) {
       askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell, run: run.id }); },
       });
     },
-    budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
+    budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX }, help: config.laptopHelp,
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
     control,
@@ -545,6 +545,7 @@ export function createApp(config, deps = {}) {
   // The one Undo of a job. An undone job was no good job: the score table hears it.
   const undoJob = async (id) => {
     const r = await undo.undo(id);
+    if (r) recipes.forgetRun(id);
     if (r) { const run = runs.get(id); const top = proofsOfRun(run ?? {}).final.brains?.at(-1); if (top) scores.against({ ref: id, kind: jobKind(undo.info(id)?.title ?? ''), brain: top.id, source: 'undo' }); }
     return r;
   };
@@ -611,7 +612,7 @@ export function createApp(config, deps = {}) {
   };
   // 1B.8: homework. What a bigger brain had to do is practised by the laptop brain in a quiet hour.
   const homework = createHomework({
-    recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true,
+    recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true, ownToo: config.laptopHelp.includes('examples'),
     soon: config.jobs, generate: (prompt, { signal } = {}) => laptopSays(prompt, { signal }), pc: deps.pc ?? (() => captureBridge.pc()), ...(deps.homework ?? {}), log: (m) => console.log(m),
   });
   // ... and the good examples for a training of the model itself, counted here and written out only when he asks
@@ -1884,6 +1885,7 @@ export function createApp(config, deps = {}) {
       const before = chatStore.load(chatId)?.messages ?? [];
       const at = before.findLastIndex((m) => m.role === 'assistant');
       const who = at > 0 ? before[at].meta?.brain?.id : null;
+      recipes.forgetRun(before[at].meta.job?.runId);
       if (who) scores.against({ ref: before[at].meta.job?.runId ?? before[at].id, kind: jobKind(before[at - 1].content), brain: who, source: 'meant' });
     }
 
