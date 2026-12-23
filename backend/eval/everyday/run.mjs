@@ -206,7 +206,7 @@ async function runJob(job, tag, { paths, door, notes, minIdle, skipNeeds }) {
     claims, approvals: o.approvals.map((a) => ({ tool: a.tool, decision: a.decision, question: String(a.question ?? a.preview ?? '').slice(0, 160) })),
     toolCalls: o.toolCalls.map((t) => ({ tool: t.tool, ok: t.ok, summary: String(t.summary ?? '').slice(0, 160) })),
     replies: o.replies.map((r) => ({ door: r.door, text: String(r.text ?? '').slice(0, 1500) })),
-    segments: o.segments ?? [], window, error: o.error ?? null, closedApps: closed,
+    segments: o.segments ?? [], window, error: o.error ?? null, closedApps: closed, ...(o.onCard === undefined ? {} : { onCard: o.onCard }),
     // who thought ('local', a free brain, null = plain code), why a bigger one took over, and what went out: calls to the free brains, other addresses
     ...(door.outside ? {
       brains: o.brains ?? [], up: o.up ?? [], outsideCalls: door.outside.since(startedAt).map(({ model, bytes, status, refused }) => ({ model, bytes, status, ...(refused ? { refused } : {}) })),

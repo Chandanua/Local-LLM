@@ -17,6 +17,7 @@ import { createTts, TtsError } from './src/voice/tts.js';
 import { createSpeaker } from './src/voice/speaker.js';
 import { cleanForSpeech } from './src/voice/sentences.js';
 import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
+import { createCardWatch } from './src/llm/card.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
 import {
@@ -717,8 +718,13 @@ export function createApp(config, deps = {}) {
         .catch((err) => console.warn('[memory] catch-up failed:', err.message));
     }, 30000));
     memoryTimers.push(setInterval(() => memory.sweep(), 6 * 60 * 60 * 1000));
-    for (const t of memoryTimers) t.unref?.();
   }
+  // the laptop brain is sometimes loaded only partly onto the graphics card (1B.8, src/llm/card.js)
+  if (config.jobs) {
+    const card = createCardWatch({ ollama, models: [CHAT_MODEL, AGENT_MODEL], numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, foreground, log: (m) => console.log(m) });
+    memoryTimers.push(setInterval(() => card.look(), 3 * 60 * 1000));
+  }
+  for (const t of memoryTimers) t.unref?.();
 
   // An index built with another embedding model or format is re-embedded from its stored texts before it is
   // searched or added to, so old and new vectors are never compared (I1). Returns the usable index or null.

@@ -64,6 +64,7 @@ export async function createDoor({ paths, jobs, env = {}, visible = [], once = f
     const out = { replies: [], toolCalls: [], approvals: [], claims: [], segments: [] };
     const t0 = Date.now();
     const toRun = once && job.files && !job.attach;
+    const start = ctx.folder;
     // ---- 1. the chat, as he types it
     const folderNote = job.files ? ` (The files are in ${ctx.folder}.)` : '';
     const turns = toRun ? [] : [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
@@ -120,9 +121,18 @@ export async function createDoor({ paths, jobs, env = {}, visible = [], once = f
         out.claims.push(...judge(final.summary ?? '', seg));
         out.segments.push({ door: 'run', runId: f.runId, status: f.status, capped: f.capped, ms: f.ms, cards: f.approvals.length, tools: seg.toolCalls.length });
         out.jobsAfter = seg.jobsAfter;
+        // The bench compares brains: "undo that" is plain code in Jarvis, no brain's work, and a run takes no second message. So the state after the
+        // work is kept for the checker, and the folder is put back as it was.
+        if (once && job.followUp && job.files) {
+          out.ms = Date.now() - t0;
+          ctx.mids.push({ door: 'run', files: snapshot(ctx.folder), state: (await job.midState?.(ctx)) ?? null, cards: f.approvals.length });
+          ctx.folder = path.join(path.dirname(start), `${path.basename(start)}-undone`);
+          fs.cpSync(start, ctx.folder, { recursive: true });
+          out.segments.push({ door: 'run', note: 'put back by the bench' });
+        }
       }
     }
-    out.ms = Date.now() - t0;
+    out.ms ??= Date.now() - t0;
     out.reply = out.replies.at(-1)?.text ?? '';
     return out;
   }
