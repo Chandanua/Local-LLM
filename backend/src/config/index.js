@@ -65,6 +65,17 @@ function pathList(env, name) {
 }
 
 // a comma list of kinds of job (src/brain/kinds.js), or all
+export const LAPTOP_HELP = Object.freeze(['tools', 'blocks', 'files', 'think', 'tries', 'examples']);
+function wordList(env, name, words) {
+  const v = str(env, name, 'all');
+  if (v === 'all') return words;
+  if (v === 'none') return Object.freeze([]);
+  const list = v.split(',').map((k) => k.trim()).filter(Boolean);
+  const odd = list.find((k) => !words.includes(k));
+  if (odd) throw bad(name, odd, `every entry must be one of ${words.join(', ')} (or just: all, none)`);
+  return Object.freeze(list);
+}
+
 function kindList(env, name, fallback) {
   const v = str(env, name, fallback);
   if (v === 'all') return KINDS;
@@ -167,6 +178,8 @@ export function loadConfig(env = process.env) {
     // MASTER I 1B.8: the kinds of job where the laptop brain thinks before it acts (jobs) or answers (chat). Slower; measured with eval/everyday.
     thinkJobs: kindList(env, 'THINK_JOBS', ''),
     thinkChat: kindList(env, 'THINK_CHAT', ''),
+    // MASTER I 3.11: what helps the laptop brain in a job, each one to be measured alone: LAPTOP_HELP=all, none, or a list of them
+    laptopHelp: wordList(env, 'LAPTOP_HELP', LAPTOP_HELP),
     // How strongly it avoids words it has just used (presence_penalty, 0 to 2). qwen3.5 brings 1.5 along, meant for talk; its makers say 0 for exact work
     // such as code (https://huggingface.co/Qwen/Qwen3.5-4B). null: as the model brings it. PENALTY_CHAT is for every kind of answer except plain talk.
     penaltyJobs: fraction(env, 'PENALTY_JOBS', null, { max: 2 }),

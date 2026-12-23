@@ -11,7 +11,7 @@ import path from 'node:path';
 import { estimateTokens } from '../llm/budget.js';
 import { formatResult } from '../tools/registry.js';
 import { makePlan } from './plan.js';
-import { agentPrompt } from './prompts.js';
+import { agentPrompt, runNow, runSystem } from './prompts.js';
 import { createWatch, failed, mendOf } from './stuck.js';
 import { parseToolCalls, reaskPrompt, ToolFormatError } from './toolcalls.js';
 
@@ -215,13 +215,7 @@ export async function runAgent(run, deps) {
       if (signal?.aborted) return end('cancelled');
     }
 
-    const system = agentPrompt('run_system.md', {
-      assistantName: deps.profile?.assistantName || 'Jarvis',
-      name: deps.profile?.name || 'the user',
-      workspace: run.workspace,
-      mode: run.mode,
-      date: (deps.now ?? new Date()).toDateString(),
-    });
+    const system = runSystem({ assistantName: deps.profile?.assistantName || 'Jarvis', name: deps.profile?.name || 'the user' });
     messages = [
       { role: 'system', content: system },
       ...(deps.skills ? [{ role: 'user', content: deps.skills }] : []), // MASTER I 3.7: how this kind of work is done well
@@ -230,7 +224,7 @@ export async function runAgent(run, deps) {
       ...(deps.recipe ? [{ role: 'user', content: deps.recipe, home: true }] : []), // 1B.8: how a job like this one was done before; the same rule
       { role: 'user', content: run.goal },
       ...(deps.doneMeans?.length ? [{ role: 'user', content: `Done means (the app checks this before the job can end):\n${deps.doneMeans.map((p) => `- ${p}`).join('\n')}` }] : []),
-      { role: 'user', content: plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN },
+      { role: 'user', content: `${plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN}\n\n${runNow({ workspace: run.workspace, mode: run.mode, date: (deps.now ?? new Date()).toDateString() })}` }, // what changes comes last (3.11)
     ];
     let reviews = 0; // 1B.3: how often a second brain looked at the result
     let reviewedOk = false;

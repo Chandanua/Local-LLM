@@ -92,7 +92,7 @@ import { createServices } from './src/brain/services.js';
 import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
 import { bare, createBrain } from './src/brain/socket.js';
 import { isThin, takesItBack } from './src/brain/thin.js';
-import { AGENT_PROMPT_VERSION, agentPrompt } from './src/agent/prompts.js';
+import { AGENT_PROMPT_VERSION, runSystem } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
 import { createControl } from './src/permissions/control.js';
@@ -617,7 +617,7 @@ export function createApp(config, deps = {}) {
   // ... and the good examples for a training of the model itself, counted here and written out only when he asks
   const examples = createExamples({
     store: db, get: (id) => runs.get(id), owner: () => ({ name: profileStore.get().name === 'the user' ? [] : profileStore.get().name }), recipeBy: (id) => recipes.get(id)?.madeBy ?? null, notebook: fileURLToPath(new URL('./training', import.meta.url)),
-    start: () => ({ system: agentPrompt('run_system.md', { assistantName: 'Jarvis', name: 'the user', workspace: '/work/jobs/example', mode: 'auto', date: new Date().toDateString() }), tools: registry.schemas('auto') }),
+    start: () => ({ system: runSystem({ assistantName: 'Jarvis', name: 'the user' }), tools: registry.schemas('auto') }),
   });
   // 1B.12: the laptop brain adds one remark behind a finished answer (character/remark.js): a tiny second call that goes on from the same messages, so
   // little is read twice. Code decides whether the line may stand there. Too slow, no idea, not allowed: then there is none.

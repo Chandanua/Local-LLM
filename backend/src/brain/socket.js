@@ -51,7 +51,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   // onAsk({ id, name, layer }): who is asked right now (1B.11, the light shows it).
   // purse: what this job or answer has cost and may cost; askMoney({ text, amount, signal }) -> true | false: the question with the amount (money.js).
   // carries: a Map that lives as long as the job (see stepKey); end: a brain that stays there between the steps (Claude Code) goes home with it.
-  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, job = { kind: 'talk' }, out, onText, onRestart, onAsk, handOver = false, avoid = [], trusted = false, ref = null, chatId = null, purse = createPurse(), askMoney = null, carries = null }) {
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, hard = false, job = { kind: 'talk' }, out, onText, onRestart, onAsk, handOver = false, avoid = [], trusted = false, ref = null, chatId = null, purse = createPurse(), askMoney = null, carries = null }) {
     signal?.throwIfAborted();
     const started = now();
     const before = purse.spent;
@@ -70,7 +70,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         if (!nobodyElse && !ready(LOCAL)) { tried.push({ brain: LOCAL, code: 'RESTING' }); continue; }
         onAsk?.({ id: LOCAL, name: local.model, layer: 1 });
         try {
-          const reply = await local.chat({ messages: messages.map(bare), tools, format, temperature, seed, signal, kind: job.kind, onText: (t) => { shown = true; onText?.(t); } });
+          const reply = await local.chat({ messages: messages.map(bare), tools, format, temperature, seed, signal, kind: job.kind, hard, onText: (t) => { shown = true; onText?.(t); } });
           return { ...reply, latencyMs: now() - started, brain: LOCAL, brainName: local.model, tried, ...(kept ? { kept } : {}), ...cost() };
         } catch (err) {
           if (signal?.aborted || nobodyElse) throw err;

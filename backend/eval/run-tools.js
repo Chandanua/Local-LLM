@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createOllama } from '../src/llm/ollama.js';
 import { createAgentLlm } from '../src/agent/llm.js';
-import { AGENT_PROMPT_VERSION, agentPrompt } from '../src/agent/prompts.js';
+import { AGENT_PROMPT_VERSION, runNow, runSystem } from '../src/agent/prompts.js';
 import { checkCalls, reaskPrompt } from '../src/agent/toolcalls.js';
 import { createRegistry } from '../src/tools/registry.js';
 import { READ_ONLY_TOOLS } from '../src/tools/readonly.js';
@@ -258,9 +258,7 @@ async function main() {
   const llm = createAgentLlm(ollama, { model, numCtx, keepAlive: '10m', timeoutMs: 300000, think });
   const { registry, mcp, carryOut } = await setUp();
   const tools = registry.schemas(mode);
-  const system = agentPrompt('run_system.md', {
-    assistantName: 'Jarvis', name: 'the user', workspace: WORKSPACE, mode, date: new Date().toDateString(),
-  });
+  const system = `${runSystem({ assistantName: 'Jarvis', name: 'the user' })}\n\n${runNow({ workspace: WORKSPACE, mode, date: new Date().toDateString() })}`;
 
   // Warm-up (not measured): loads the model, so the first case does not pay for it. Then where it runs.
   console.log(`warming up ${model} at num_ctx ${numCtx} ...`);

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fillTemplate } from '../llm/prompts/index.js';
+import { fillTemplate, promptText } from '../llm/prompts/index.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts');
 const FILES = ['run_system.md', 'planner.md', 'reask.md', 'compact.md'];
@@ -15,3 +15,9 @@ export const AGENT_PROMPT_VERSION = FILES
   .slice(0, 12);
 
 export const agentPrompt = (file, values) => fillTemplate(TEXT[file], values);
+
+// MASTER I part C: his ten rules, the same for every brain, then how a job works. Nothing in it changes from job to job, so the model server can use the start again.
+export const runSystem = ({ assistantName, name }) => agentPrompt('run_system.md', { rules: fillTemplate(promptText('base.md'), { assistantName, name }) });
+runSystem({ assistantName: 'a', name: 'n' });
+// What changes stands at the end of the first messages (3.11).
+export const runNow = ({ workspace, mode, date, more = [] }) => `Now: ${date}. Your work folder: ${workspace} (all paths are relative to it). Mode: ${mode}.${more.length ? `\nMore tools you can call by name when you need them: ${more.join(', ')}.` : ''}`;

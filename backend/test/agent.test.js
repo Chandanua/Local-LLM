@@ -93,7 +93,7 @@ describe('agent loop (book 8.2)', () => {
     expect(last.messages.at(-1).content).toContain('"tool_result_id":"t2.1"');
     expect(last.tools.map((t) => t.function.name).sort()).toEqual(['finish', 'grep', 'list_dir', 'read_file']);
     expect(last.messages[0].role).toBe('system');
-    expect(last.messages[0].content).toContain(workspace);
+    expect(last.messages[0].content).not.toContain(workspace); expect(last.messages.filter((x) => x.role === 'user').some((x) => x.content.includes(`Your work folder: ${workspace}`))).toBe(true);
   });
 
   it('evidence pointing at a tool result that never existed is reported', async () => {
