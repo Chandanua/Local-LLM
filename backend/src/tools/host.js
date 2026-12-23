@@ -28,7 +28,7 @@ export function createHostTools(host) {
       name: 'open_path',
       description: 'Open a folder or a document (text, PDF, picture, Office file, audio, video) on this PC with its normal app, or open an https:// web address in the default browser. Only folders listed in the settings are allowed; programs and scripts are never opened.',
       inputSchema: z.object({ target: z.string().min(1).max(2000).describe('An absolute path inside an allowed folder, or an https:// address') }).strict(),
-      readOnly: false, risk: 'medium', online: ({ target }) => /^\s*https?:/i.test(String(target ?? '')),
+      readOnly: false, risk: 'medium', online: ({ target }) => /^\s*https?:/i.test(String(target ?? '')), factsOnline: false,
       precheck: wrap(async ({ target }) => { host.checkTarget(target); return null; }),
       preview: async ({ target }) => {
         try {

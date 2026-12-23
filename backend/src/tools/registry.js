@@ -15,13 +15,15 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // online (MASTER I 1B.2): this call reaches the internet: true, or online(args) -> boolean. In Offline mode he is asked once before the first one.
 // facts(args, ctx) (MASTER I, I2, optional): what this call would really touch, found out by the tool itself: { count, names, size, commits, element, url ... }.
 // The gate decides on it, and the numbers on the card come from it. execute gets the very same facts as ctx.facts and touches nothing else.
+// factsOnline (optional): do facts() and precheck() themselves go to the internet (how big a download is, what a registry says)? Not said: as online says. The gate
+// asks them only after its rules have let the call through (runs.js); false = they look only at what is on this PC.
 // byCode: only code calls it (after a job); no brain ever sees it.
 // shown(result) (optional): what a brain gets to see of the result; the whole one stays in the job's own record.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, denyScope, facts, execute, preview, precheck, shown, byCode = false }) {
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, factsOnline, denyScope, facts, execute, preview, precheck, shown, byCode = false }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, denyScope, facts, execute, preview, precheck, shown, byCode });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, factsOnline, denyScope, facts, execute, preview, precheck, shown, byCode });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -83,12 +85,15 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
     return { tool, args };
   };
 
+  const online = (name, args) => { const o = byName.get(name)?.online ?? true; return typeof o === 'function' ? o(args ?? {}) : o; };
+
   return {
     get: (name) => byName.get(name),
     names: () => [...byName.keys()],
     isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
     pathArgsOf: (name) => byName.get(name)?.pathArgs ?? [],
-    online: (name, args) => { const o = byName.get(name)?.online ?? true; return typeof o === 'function' ? o(args ?? {}) : o; },
+    online,
+    factsOnline: (name, args) => { const t = byName.get(name); return Boolean(t && (t.facts || t.precheck)) && (t.factsOnline ?? online(name, args)); },
     denyScope: (name, args, info) => byName.get(name)?.denyScope?.(args ?? {}, info),
     // P4.5: tools of MCP servers come and go with their server.
     register(tool) {

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { sha } from './copy.js';
+import { copyInternetMark } from './internet-mark.js';
 import { insidePlace, realPlace } from './place.js';
 
 const fsp = fs.promises;
@@ -48,9 +49,12 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     const place = realPlace(root, { lock, write: true }).path;
     const out = { done: [], both: [], failed: [] };
     const list = load(id) ?? { id, title, chatId, at: now(), state: 'done', steps: [] };
-    if (list.state !== 'done' || list.steps.some((s) => s.root === place && ['changed', 'added', 'renamed', 'both'].includes(s.kind))) throw new Error('this job has already brought its changes back');
+    // Two named files of one folder are two calls with the same root; the same file never goes back twice.
+    const before = new Set(list.steps.filter((s) => s.root === place && ['changed', 'added', 'renamed', 'both'].includes(s.kind)).flatMap((s) => [s.rel, s.from ?? s.rel]));
+    const news = [...changes.changed, ...changes.added, ...changes.renamed.map((r) => r.to)]; const again = news.filter((rel) => before.has(rel));
+    if (list.state !== 'done' || (before.size && again.length === news.length)) throw new Error('this job has already brought its changes back');
     const first = list.steps.length; const steps = [];
-    const add = async (rel, make) => { try { if (isSecretPath(rel)) throw new Error('a file that may hold passwords is never written'); const s = await make(); if (s) steps.push({ root: place, rel, ...s }); } catch (err) { out.failed.push({ rel, why: why(err) }); } };
+    const add = async (rel, make) => { try { if (before.has(rel)) throw new Error('this job has changed it already'); if (isSecretPath(rel)) throw new Error('a file that may hold passwords is never written'); const s = await make(); if (s) steps.push({ root: place, rel, ...s }); } catch (err) { out.failed.push({ rel, why: why(err) }); } };
     await fsp.mkdir(folderOf(id), { recursive: true });
     for (const rel of changes.changed) {
       await add(rel, async () => {
@@ -63,7 +67,7 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
       });
     }
     for (const rel of changes.added) {
-      await add(rel, async () => { const file = target(place, rel); const after = sha(await fsp.readFile(path.join(copy, rel))); const there = await hashOf(file); return there === after ? null : there === null ? { kind: 'added', after } : { kind: 'both', after }; });
+      await add(rel, async () => { const file = target(place, rel); const after = sha(await fsp.readFile(path.join(copy, rel))); const there = await hashOf(file); return there === after ? null : there === null ? { kind: 'added', after } : { kind: 'both', after, there: true }; });
     }
     for (const { from, to } of changes.renamed) {
       await add(to, async () => {
@@ -82,7 +86,7 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     for (const s of steps) {
       try {
         const rel = s.mine ?? s.rel; const file = target(place, rel);
-        if (s.kind === 'renamed') { s.made = await makeFolders(place, path.dirname(file)); await fsp.rename(target(place, s.from), file); out.done.push({ kind: s.kind, rel: s.rel, from: s.from }); continue; }
+        if (s.kind === 'renamed') { if (s.from.toLowerCase() !== s.rel.toLowerCase() && fs.existsSync(file)) throw new Error('there is already a file with the new name'); s.made = await makeFolders(place, path.dirname(file)); await fsp.rename(target(place, s.from), file); out.done.push({ kind: s.kind, rel: s.rel, from: s.from }); continue; }
         const data = await fsp.readFile(path.join(copy, s.rel));
         if (sha(data) !== s.after) throw new Error('the copy changed while it was brought back');
         if (s.kind === 'changed') {
@@ -90,8 +94,8 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
           try { await writeOver(file, data); } catch (err) { if (await hashOf(file) !== s.before) await writeOver(file, await fsp.readFile(path.join(folderOf(id), s.kept))); throw err; }
           out.done.push({ kind: s.kind, rel: s.rel });
         } else {
-          s.made = await makeFolders(place, path.dirname(file)); await writeNew(file, data);
-          if (s.kind === 'both') out.both.push({ rel: s.rel, mine: s.mine }); else out.done.push({ kind: s.kind, rel: s.rel });
+          s.made = await makeFolders(place, path.dirname(file)); await writeNew(file, data); await copyInternetMark(path.join(copy, s.rel), file);
+          if (s.kind === 'both') out.both.push({ rel: s.rel, mine: s.mine, ...(s.there ? { there: true } : {}) }); else out.done.push({ kind: s.kind, rel: s.rel });
         }
       } catch (err) { s.failed = true; out.failed.push({ rel: s.rel, why: why(err) }); }
     }
@@ -161,7 +165,7 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     return out;
   }
 
-  function info(id) { const l = load(id); return l ? { id, title: l.title, chatId: l.chatId ?? null, roots: [...new Set(l.steps.map((s) => s.root).filter(Boolean))], at: l.at, state: l.state, files: l.steps.filter((s) => !s.failed).length } : null; }
+  function info(id) { const l = load(id); return l ? { id, title: l.title, chatId: l.chatId ?? null, roots: [...new Set(l.steps.map((s) => s.root).filter(Boolean))], at: l.at, state: l.state, ...(l.undoneAt ? { undoneAt: l.undoneAt } : {}), files: l.steps.filter((s) => !s.failed).length } : null; }
   function all() { let ids = []; try { ids = fs.readdirSync(dir).filter((n) => ID.test(n)); } catch { /* none yet */ } return ids.map(info).filter(Boolean).sort((a, b) => b.at - a.at); }
 
   // 30 days, 5 GB: the oldest go first. Only folders this file made itself (they have a list of steps).

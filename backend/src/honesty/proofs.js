@@ -15,6 +15,10 @@ export function proofsOfRun(run) {
     if (step.kind === 'sandbox') proofs.given.push(...(parse(step.result_json)?.given ?? [])); // what he attached, as it was at the start
     if (step.kind !== 'tool') continue;
     const row = parse(step.result_json);
+    if ((step.tool === 'change_file' || step.tool === 'offer_branch') && row?.truncated) { // a row of an older job that was cut: done, only the list is missing
+      let folder = ''; try { folder = JSON.parse(/"folder":("(?:[^"\\]|\\.)*")/.exec(row.partial)?.[1] ?? '""'); } catch { /* cut there */ }
+      proofs.back.push({ folder, done: [], both: [], failed: [], many: true }); continue;
+    }
     if (step.tool === 'change_file' || step.tool === 'offer_branch') { proofs.back.push(row?.ok && row.result && !row.result.error ? row.result : { refused: row?.result?.error?.message ?? row?.result?.reason ?? String(row?.result?.error ?? 'it did not work'), said: row?.result?.error === 'denied by the user' ? 'no' : row?.result?.rule ?? null }); if (!row?.ok || row.result?.error) continue; }
     if (!row?.ok || !row.result || row.result.error) continue;
     const r = row.result;

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../permissions/secret-names.js';
+import { copyInternetMark } from './internet-mark.js';
 
 const fsp = fs.promises;
 const MB = 1024 * 1024;
@@ -50,17 +51,21 @@ async function copyOne(from, to) {
     const data = await fsp.readFile(from);
     await fsp.mkdir(path.dirname(to), { recursive: true });
     await fsp.writeFile(to, data, { flag: 'wx' });
+    await copyInternetMark(from, to);
     return { size: data.length, mtimeMs: st.mtimeMs, hash: sha(data), copiedAt: (await fsp.stat(to)).mtimeMs };
   } catch { return null; }
 }
 
-// only: [rel] = just these files (he named a file, not a folder). -> { base: Map(rel -> { size, mtimeMs, hash }), left: { secret, huge, later, unread } }
-export async function makeCopy(root, to, { wish = '', only = null, limits = LIMITS } = {}) {
+// What stays closed in a folder he named: a folder above a locked one passes the lock, what lies in the locked one does not (browser cookies, saved logins).
+const shut = (root, rel) => isSecretPath(rel) || isSecretPath(path.join(root, rel));
+
+// only: [rel] = just these files (he named a file, not a folder). lock: the locks for paths. -> { base: Map(rel -> { size, mtimeMs, hash }), left: { secret, huge, later, unread } }
+export async function makeCopy(root, to, { wish = '', only = null, limits = LIMITS, lock = () => null } = {}) {
   const look = only ? { files: await Promise.all(only.map(async (rel) => { const s = await fsp.lstat(path.join(root, rel)); return { rel, size: s.size, mtimeMs: s.mtimeMs }; })), more: false } : await listFiles(root, { untilMs: limits.lookMs, most: 60_000 });
   const words = wordsOf(wish); const left = { secret: [], huge: [], later: 0, unread: [] };
   const want = [];
   for (const f of look.files) {
-    if (isSecretPath(f.rel)) left.secret.push(f.rel); else if (f.size > limits.oneFile) left.huge.push(f.rel); else want.push({ ...f, first: only ? 0 : namedIn(f.rel, wish, words) });
+    if (shut(root, f.rel)) left.secret.push(f.rel); else if (f.size > limits.oneFile) left.huge.push(f.rel); else want.push({ ...f, first: only ? 0 : namedIn(f.rel, wish, words) });
   }
   want.sort((a, b) => b.first - a.first); // stable: from the top down inside each group
   let bytes = 0; const take = [];
@@ -68,21 +73,22 @@ export async function makeCopy(root, to, { wish = '', only = null, limits = LIMI
   const base = new Map();
   await fsp.mkdir(to, { recursive: true });
   for (let i = 0; i < take.length; i += 24) {
-    await Promise.all(take.slice(i, i + 24).map(async (f) => { const got = await copyOne(path.join(root, f.rel), path.join(to, f.rel)); if (got) base.set(f.rel, got); else left.unread.push(f.rel); }));
+    await Promise.all(take.slice(i, i + 24).map(async (f) => { if (lock(path.join(root, f.rel))) { left.secret.push(f.rel); return; } const got = await copyOne(path.join(root, f.rel), path.join(to, f.rel)); if (got) base.set(f.rel, got); else left.unread.push(f.rel); }));
   }
   return { base, left: { ...left, more: look.more }, bytes };
 }
 
 // More files of the same folder, when the job finds out that it needs them.
-export async function bringMore(root, to, base, rels) {
+export async function bringMore(root, to, base, rels, { lock = () => null } = {}) {
   const got = [];
-  for (const rel of rels) { if (base.has(rel) || isSecretPath(rel)) continue; const one = await copyOne(path.join(root, rel), path.join(to, rel)); if (one) { base.set(rel, one); got.push(rel); } }
+  for (const rel of rels) { if (base.has(rel) || shut(root, rel) || lock(path.join(root, rel))) continue; const one = await copyOne(path.join(root, rel), path.join(to, rel)); if (one) { base.set(rel, one); got.push(rel); } }
   return got;
 }
 
 // What the job did in its copy. -> { changed: [rel], added: [rel], renamed: [{ from, to }], removed: [rel] }
-// only: he named files, not a folder: the work folder has other things in it, and only these count.
-export async function whatChanged(copy, base, only = null) {
+// only: he named files, not a folder: the work folder has other things in it, and only these count. renames: he asked for another name, so the same bytes under
+// a new name are his file.
+export async function whatChanged(copy, base, only = null, { renames = false } = {}) {
   const files = only ? only.filter((rel) => fs.existsSync(path.join(copy, rel))).map((rel) => ({ rel })) : (await listFiles(copy)).files;
   const now = new Map(); const changed = []; const added = [];
   for (const f of files) {
@@ -94,6 +100,14 @@ export async function whatChanged(copy, base, only = null) {
   for (const from of [...removed]) {
     const i = added.findIndex((rel) => now.get(rel) === base.get(from).hash && base.get(from).size > 0);
     if (i >= 0) { renamed.push({ from, to: added[i] }); added.splice(i, 1); removed = removed.filter((r) => r !== from); }
+  }
+  if (only && renames && removed.length) {
+    const fresh = (await listFiles(copy)).files.filter((f) => !base.has(f.rel));
+    for (const from of [...removed]) {
+      const was = base.get(from); let to = null;
+      for (const f of fresh) if (!to && f.size === was.size && f.size > 0 && sha(await fsp.readFile(path.join(copy, f.rel))) === was.hash) to = path.posix.basename(f.rel);
+      if (to && to.toLowerCase() !== from.toLowerCase()) { renamed.push({ from, to }); removed = removed.filter((r) => r !== from); }
+    }
   }
   return { changed, added, renamed, removed };
 }

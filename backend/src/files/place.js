@@ -37,9 +37,9 @@ export function realPlace(raw, { lock = () => null, write = false, fsImpl = fs }
   return { path: real, isFolder: stat.isDirectory(), stat };
 }
 
-// A place inside a folder that was checked: every step between the two is a plain folder. rel uses "/". The last part may not exist yet.
+// A place inside a folder that was checked: every step between the two is a plain folder. Both "/" and "\" part the names. The last part may not exist yet.
 export function insidePlace(root, rel, { fsImpl = fs } = {}) {
-  const parts = String(rel).split('/').filter(Boolean);
+  const parts = String(rel).split(/[\\/]+/).filter(Boolean);
   if (!parts.length) no('no file name');
   plainPath(`C:\\${parts.join('\\')}`); // before joining: a join would quietly resolve “..”
   const full = plainPath(path.win32.join(root, ...parts));

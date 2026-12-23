@@ -59,7 +59,7 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     description: 'Look something up on this PC with simple PowerShell commands that only read, joined with |: processes, disks, battery, services, network, event log, settings. Example: Get-Process | Sort-Object WS -Descending | Select-Object -First 5 Name, WS. No $variables of your own and no files here (look_in_folder is for files).',
     inputSchema: z.object({ command: z.string().min(2).max(2000) }).strict(),
     readOnly: true, risk: 'medium',
-    online: (args) => readLook(args?.command).reaches,
+    online: (args) => readLook(args?.command).reaches, factsOnline: false,
     precheck: async (args, ctx) => noLook(args, ctx),
     execute: async (args, ctx) => {
       const not = noLook(args, ctx); if (not) return not;
@@ -180,7 +180,7 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
     name: 'run_in_project',
     description: 'Run a command of his own project on Windows itself, in a folder he opened for editing: npm install, npm test, npm run <script>, or py <file>. For everything else, and for your changed copy, use run_shell.',
     inputSchema: z.object({ path: z.string().min(3).max(1000).describe('The full path of the project folder'), run: z.string().min(2).max(300).describe('npm install, npm test, npm run build, py main.py') }).strict(),
-    readOnly: false, risk: 'high', online: (args) => parseRun(args?.run).net === true,
+    readOnly: false, risk: 'high', online: (args) => parseRun(args?.run).net === true, factsOnline: false,
     facts: project,
     precheck: async (args, ctx) => { const f = await project(args, ctx); return f.problem ? errorResult(f.code, f.problem) : null; },
     execute: async (_args, ctx) => {

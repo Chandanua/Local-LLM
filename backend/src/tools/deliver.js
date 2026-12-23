@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { defineTool } from './registry.js';
 import { ToolError, relativeTo } from './workspace.js';
 import { PLACES, isFullPath } from '../sandbox/known-folders.js';
+import { copyInternetMark } from '../files/internet-mark.js';
 
 const fsp = fs.promises; // looked up on every call, so a test can stage a race by replacing fs.promises.open
 
@@ -156,25 +157,6 @@ async function copyInto(src, out, label) {
     if (total > MAX_SAVE_BYTES) throw new ToolError('TOO_BIG', `${label} grew over ${MAX_SAVE_BYTES / 1048576} MB while it was being saved`);
     let done = 0;
     while (done < bytesRead) done += (await out.write(buf, done, bytesRead - done)).bytesWritten;
-  }
-}
-
-// Windows' "came from the internet" mark lives in a side stream that a copy of the bytes leaves behind. It is carried
-// over, so Windows still warns before the saved copy runs. Best effort: WSL folders and some drives have no such stream.
-async function copyInternetMark(src, dest) {
-  if (process.platform !== 'win32') return;
-  try {
-    const h = await fsp.open(`${src}:Zone.Identifier`, 'r');
-    let mark;
-    try {
-      const { bytesRead, buffer } = await h.read(Buffer.alloc(4096), 0, 4096, 0);
-      mark = buffer.subarray(0, bytesRead);
-    } finally {
-      await h.close();
-    }
-    if (mark.length) await fsp.writeFile(`${dest}:Zone.Identifier`, mark, { flag: 'wx' });
-  } catch {
-    // no mark, or the drive keeps none
   }
 }
 

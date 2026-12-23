@@ -130,7 +130,7 @@ export function createAgentBrowser({ blocked = () => null, proxy = createWebProx
   const tools = (call) => {
     // The card shows what a call does; "Deny" covers the same card again (denyScope), not another page or element.
     const make = (name, description, inputSchema, more) => defineTool({
-      name, description, inputSchema, readOnly: false, risk: 'high', online: true, denyScope: (args) => more.preview(args), ...more,
+      name, description, inputSchema, readOnly: false, risk: 'high', online: true, factsOnline: false, denyScope: (args) => more.preview(args), ...more,
     });
     return [
       make('browser_navigate', 'Open a public web page and read its text. Needs the full address. Pages on this PC or the local network cannot be opened.', z.object({

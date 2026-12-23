@@ -9,7 +9,8 @@ import { realPlace } from './place.js';
 const fsp = fs.promises;
 const flat = (t) => String(t).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const EXT = 'txt|md|docx?|xlsx?|pptx?|pdf|csv|json|ya?ml|xml|html?|css|jsx?|tsx?|mjs|py|ipynb|java|kt|c|cc|cpp|h|cs|go|rs|rb|php|sh|bat|ps1|sql|toml|ini|log|png|jpe?g|gif|webp|svg|mp3|wav|mp4|mkv|mov|zip|srt|tex|rtf|odt|epub';
-const FULL = /(["'“‘]?)([a-z]:[\\/][^"'”’<>|?*\n]*)/gi;
+// a path ends where the next one begins ("compare E:\a.csv and E:\b.csv")
+const FULL = /(["'“‘]?)([a-z]:[\\/](?:(?!\s["'“‘]?[a-z]:[\\/])[^"'”’<>|?*\n])*)/gi;
 const NAMED_FILES = new RegExp(`(?:["'“‘]([^"'”’\\\\/:]{1,120}\\.(?:${EXT}))["'”’])|((?:[\\p{L}\\p{N}_()\\[\\]&+#@-][\\p{L}\\p{N}_.()\\[\\]&+#@-]*)\\.(?:${EXT}))(?![\\w])`, 'giu');
 const FOLDER = /^[\s\S]*\b(?:my|the|in|into|from|inside)\s+["'“‘]?([\p{L}\p{N}][\p{L}\p{N} _.&+#-]{0,60}?)["'”’]?\s+(?:folder|directory|project|repo(?:sitory)?)\b/iu;
 const FOLDER_CALLED = /\b(?:folder|directory|project|repo(?:sitory)?)\s+(?:called\s+|named\s+)?["'“‘]([^"'”’\\/:]{1,80})["'”’]|\b(?:folder|directory|project|repo(?:sitory)?)\s+(?:called|named)\s+([\p{L}\p{N}][\p{L}\p{N}_.&+#-]{0,60})/iu;
@@ -19,9 +20,10 @@ const DOC = /\b(?:in|of|from|on|at|open|read|fix|edit|update|change|improve|shor
 const DRIVE = /\b(?:on|in|from|at)\s+(?:my\s+|the\s+)?(?:drive\s+)?([c-z])(?::(?![\\/]\w)|\s+drive\b)/i;
 const NOT_A_NAME = /^(?:own|new|other|same|whole|current|work|safe|work ?space|recycle|this|that|it|desktop|documents|downloads|mail|e-?mail|inbox|calendar|screen|clipboard|memory|computer|laptop|pc|phone|life|name|day|head|friend|mom|dad|boss)$/i;
 
+const plainQuotes = (t) => String(t ?? '').replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
 // What his words name. -> { paths: [text], files, folder, doc, known, drive }
 export function namesIn(message) {
-  const text = String(message ?? '').replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  const text = plainQuotes(message);
   const paths = [...text.matchAll(FULL)].map((m) => m[2]);
   const rest = text.replace(FULL, ' ');
   const folder = (FOLDER_CALLED.exec(rest)?.slice(1).find(Boolean) ?? FOLDER.exec(rest)?.[1] ?? PROJECT.exec(rest)?.[1])?.replace(/^(?:my|the)\s+/i, '').trim();
@@ -78,10 +80,16 @@ export function createFinder({ knownFolders, drives, recents = () => [], lock = 
   return async function find(message) {
     const n = namesIn(message);
     const first = await one(n, message);
-    if (!first?.path || n.paths.length || n.files.length < 2) return first;
+    const rest = n.paths.length ? n.paths.slice(1, 8).map((p) => ({ ...n, paths: [p] })) : n.files.slice(1).map((file) => ({ ...n, file }));
+    if (!first?.path || !rest.length) return first;
     const more = [];
-    for (const file of n.files.slice(1)) { const r = await one({ ...n, file }, message); if (!r?.path) return r; more.push(r.path); }
-    return { ...first, more };
+    for (const x of rest) {
+      const r = await one(x, message);
+      // "convert E:\a.docx to E:\b.pdf": the second one is still to be made
+      if (!r?.path && x.paths.length && r?.missing && /\b(?:as|to|into|called|named)\s+["']?$/i.test(plainQuotes(message).split(x.paths[0])[0])) continue;
+      if (!r?.path) return r; if (r.path !== first.path && !more.includes(r.path)) more.push(r.path);
+    }
+    return more.length ? { ...first, more } : first;
   };
   async function one(n, message) {
     const open = (p) => realPlace(p, { lock });

@@ -179,7 +179,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     const row = {
       run_id: runId, n, kind: fields.kind, model: fields.model ?? null, tier: fields.tier ?? null, tool: fields.tool ?? null,
       args_json: fields.args === undefined ? null : JSON.stringify(fields.args),
-      result_json: fields.result === undefined ? null : clip(JSON.stringify(fields.result)),
+      result_json: fields.result === undefined ? null : clip(JSON.stringify(fields.result), ['change_file', 'offer_branch'].includes(fields.tool) ? 4 * 1024 * 1024 : undefined) /* what changed in his folders is told from this row */,
       decision: fields.decision ?? null, tokens_in: fields.tokensIn ?? null, tokens_out: fields.tokensOut ?? null,
       latency_ms: fields.latencyMs ?? null, done_reason: fields.doneReason ?? null, valid_call: fields.validCall ?? null,
       error: fields.error ?? null, created_at: now(),
@@ -268,6 +268,18 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       return { allowed: false, decision: 'waiting', result: { status: 'waiting for his answer', hint: WAITING_HINT }, later: said };
     };
     const aloud = (call) => JSON.stringify([call.name, call.args]);
+    // What the rules say about a call. Where the tool has to ask the internet for its facts (how big, what a registry says), the rules come first: a call that is not
+    // allowed, or that needs his yes for going out at all, sends nothing. early: decided without facts.
+    const decided = async (call, ctx) => {
+      const shut = gate.closed(call);
+      if (shut) return { d: shut };
+      if (registry.factsOnline(call.name, call.args)) {
+        const d = gate.decide(call);
+        if (d.decision === 'deny' || (d.decision === 'ask' && d.asks.some((a) => a.exact || a.line === 'offline'))) return { d, early: true };
+      }
+      const facts = await registry.facts(call.name, call.args, ctx);
+      return { facts, d: gate.decide(call, facts) };
+    };
     const decide = async ({ step, toolCallId, call, rest = [], wait = single }) => {
       if (call.name === ASK) return askOnce({ step, toolCallId, call, wait });
       const ctx = { workspace: run.workspace };
@@ -275,10 +287,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
       const look = async () => {
         try {
-          const shut = gate.closed(call);
-          if (shut) return { d: shut };
-          const facts = await registry.facts(call.name, call.args, ctx);
-          return { facts, d: gate.decide(call, facts) };
+          return await decided(call, ctx);
         } catch (err) {
           return { d: { decision: 'deny', ruleId: 'policy-error', reason: err.message, located: [], lines: [], asks: [] } };
         }
@@ -289,10 +298,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       });
       const refused = (decision, result) => ({ allowed: false, decision, result });
 
-      let answer = null;
+      let answer = null; let seen = {};
       // Decided again after every yes, with new facts: what runs is what the card said. If it changed, that yes does not fit and he is asked again.
       for (let round = 0; round < 4; round += 1) {
-        const { facts, d } = await look();
+        // (after a no nothing is looked up once more: what he saw is what he said no to)
+        seen = answer?.decision === 'deny' ? { ...seen, d: gate.decide(call, seen.facts) } : await look();
+        const { facts, d, early } = seen;
         if (d.decision === 'allow') {
           const id = write(d, answer ? { decision: 'ask', resolution: 'allow', resolvedBy: 'user', note: answer.note }
             : d.byHim ? { decision: 'ask', resolution: 'allow', resolvedBy: 'user', note: 'he said yes to this earlier in this job' } : { decision: 'allow', resolvedBy: 'policy', note: d.reason });
@@ -317,7 +328,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           return refused('rejected', { error: 'denied by the user', note: answer ? answer.note ?? undefined : 'Already refused in this job; not asked again.', hint: USER_HINT });
         }
         // P3.7: a call that cannot work (a patch that does not apply) fails here, before he is asked.
-        const blocked = await registry.precheck(call.name, call.args, ctx);
+        const blocked = early ? null : await registry.precheck(call.name, call.args, ctx);
         if (blocked) {
           write(d, { decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: redact(`not asked: ${blocked.error?.message ?? 'the call cannot work'}`) });
           return refused('not asked', blocked);
@@ -332,9 +343,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           for (const other of rest) {
             if (other.name === 'finish') break;
             try {
-              if (gate.closed(other)) continue;
-              const more = gate.decide(other, await registry.facts(other.name, other.args, ctx));
-              if (more.decision !== 'ask' || more.ruleId === 'offline' || await registry.precheck(other.name, other.args, ctx)) continue;
+              const { d: more, early: soon } = await decided(other, ctx);
+              if (more.decision !== 'ask' || more.ruleId === 'offline' || (!soon && await registry.precheck(other.name, other.args, ctx))) continue;
               for (const a of more.asks) if (!asks.some((x) => gate.keyOf(x) === gate.keyOf(a))) asks.push(a);
             } catch { /* it is looked at again when its turn comes */ }
           }
@@ -387,12 +397,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // After the job, for what code does in its name: the same rules and his same answers, but nobody is asked any more. -> 'allow' | 'off' | 'no' | 'ask' | 'rules'
     const afterwards = async (call) => {
       let d;
-      try { d = gate.decide(call, await registry.facts(call.name, call.args, { workspace: run.workspace })); } catch (err) { d = { decision: 'deny', ruleId: 'policy-error', reason: err.message }; }
+      try { ({ d } = await decided(call, { workspace: run.workspace })); } catch (err) { d = { decision: 'deny', ruleId: 'policy-error', reason: err.message }; }
       const may = d.decision === 'allow';
       audit.record({ runId: run.id, stepN: 0, toolCallId: 'after', tool: call.name, mode: run.mode, ruleId: d.ruleId, args: call.args, decision: may ? 'allow' : 'deny', resolvedBy: 'policy', note: may ? 'after the job, by code' : d.reason ?? 'nobody is asked after the job' });
       return may ? 'allow' : d.decision === 'ask' ? 'ask' : d.no ? 'no' : d.ruleId === 'switched-off' ? 'off' : 'rules';
     };
-    return Object.assign(decide, { askShow, afterwards });
+    return Object.assign(decide, { askShow, afterwards, heard: marks.heard, noted: marks.noted, given: marks.given });
   }
 
   function traceFor(run) {
@@ -539,7 +549,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           emit(id, 'parked', { runId: id, parked: true });
           const since = Date.now();
           let stop;
-          await Promise.race([until, new Promise((resolve) => { stop = resolve; if (controller.signal.aborted) resolve(); controller.signal.addEventListener('abort', resolve, { once: true }); })]);
+          const came = await Promise.race([until, new Promise((resolve) => { stop = resolve; if (controller.signal.aborted) resolve(); controller.signal.addEventListener('abort', resolve, { once: true }); })]);
           controller.signal.removeEventListener('abort', stop);
           lined += 1;
           if (controller.signal.aborted) return;
@@ -549,6 +559,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           run.startedAt += Date.now() - since;
           emit(id, 'parked', { runId: id, parked: false });
           if (!controller.signal.aborted) setStatus(id, 'running');
+          return came;
         };
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
@@ -623,11 +634,18 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           run.recipeId = known?.id ?? null;
           run.known = known?.learned === true; // the laptop brain did one alone
           const gate = gateFor(run, controller.signal);
+          gate.given(asGiven.map((f) => f.name));
           // What code does in this job (his folder in, the changes back) goes through the same gate and stands in the same list of steps as a call of the model.
           const byCode = async (name, args, step, n) => {
             const call = { name, args }; const toolCallId = `t${step}.code${n}`;
             setPhase(id, toolPhase(name, args));
-            const g = await gate({ step, toolCallId, call, wait: true });
+            let g = await gate({ step, toolCallId, call });
+            while (g.later) { // no answer yet: another job may have the place meanwhile
+              const said = await park(g.later.then((r) => ({ r })));
+              if (controller.signal.aborted) return { ok: false, args, result: g.result };
+              g = said?.r ?? await gate({ step, toolCallId, call }); // (r: nobody answered in time)
+              setPhase(id, toolPhase(name, args));
+            }
             const at = Date.now();
             const outcome = g.allowed ? await registry.call(name, args, { workspace: run.workspace, signal: controller.signal, sandbox, runId: id, chatId, wish: run.wish ?? run.goal, facts: g.facts }) : { ok: false, args, result: g.result };
             g.executed?.(outcome, Date.now() - at);
@@ -650,12 +668,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               const reason = r.result?.error === 'denied by the user' ? 'you said no' : r.result?.error?.message ?? r.result?.reason ?? 'it could not be opened';
               return await trace.final('blocked', { summary: `I did not open ${p}: ${reason}.`, notOpened: p });
             }
-            const { here, from, copied, notCopied, tooBig, files } = r.result;
-            if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}`);
+            const { here, from, copied, notCopied, tooBig, notReadable, files } = r.result;
+            if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}${notReadable ? ` There, but not readable now (open in another program?): ${notReadable.join(', ')}. Tell him; do not make them new.` : ''}`);
           }
           if (notesOnFiles.length) {
             run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.`;
-            if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: () => (run.changedHis ? '' : 'nothing in the copy of his files has changed yet') });
+            if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: ({ did }) => (run.changedHis || did.some((t) => ['delete_files', 'tidy_folder'].includes(t)) ? '' : run.goneHis?.length ? `nothing is deleted by taking it out of the copy: use delete_files with the full path (${run.goneHis.slice(0, 5).join(', ')}${run.goneHis.length > 5 ? ', ...' : ''})` : 'nothing in the copy of his files has changed yet') });
           }
           if (asGiven.length) {
             run.goal = `${run.goal}\n\nHe attached ${asGiven.length > 1 ? 'these files' : 'this file'} for it. ${asGiven.length > 1 ? 'They lie' : 'It lies'} in your work folder:\n${asGiven.map((f) => `- ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`).join('\n')}\n- "This", "it" and "the file" mean ${asGiven.length > 1 ? 'these files' : 'this file'}.`;
@@ -670,20 +688,21 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], // 3.11
-            sandbox, verify, recipe: known?.text ?? '', notes: () => notes.get(id)?.splice(0) ?? [], deaf: () => notes.delete(id),
+            sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {
               const query = errorQuery(error); const call = { name: 'web_search', args: { query } };
               if (!query || (await gate.afterwards(call)) !== 'allow') return null;
               const r = await registry.call(call.name, call.args, { workspace: run.workspace, signal: controller.signal, runId: id });
               const list = r.ok && !r.result?.error ? r.result.results ?? [] : [];
+              if (list.length) gate.noted({ name: call.name, args: call.args, result: r.result }); // strangers wrote these texts
               insertStep(id, 0, { kind: 'tool', tool: call.name, args: call.args, decision: 'allow', result: { toolCallId: 'lookup', ok: list.length > 0, summary: `${list.length} found`, result: { query, results: list } } });
               return list.length ? list.map((x) => `- ${x.title} (${x.link})\n${x.text}`).join('\n').slice(0, 2500) : null;
             } } : {}),
             ...(run.jobFolder && run.wish ? {
               doneMeans: points.map((p) => p.text),
               openPoints: async ({ did }) => {
-                if (folders) run.changedHis = await folders.changed(run.workspace);
+                if (folders) { run.changedHis = await folders.changed(run.workspace); run.goneHis = run.changedHis ? [] : await folders.gone(run.workspace); }
                 return openPoints(points, { workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) }).map((p) => p.why);
               },
               ...(folders ? { handBack } : {}),

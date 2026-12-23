@@ -73,7 +73,7 @@ const TOOLS = Object.freeze({
   look_in_folder: (_a, _run, facts) => (facts?.chosen ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen ? null : 'pc'),
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg', ask_him: null /* a question about the job; a yes there allows nothing */,
   to_pdf: null, run_in_project: 'cmd',
-  open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); return big ? [big, 'hand'] : 'hand'; },
+  open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); const page = facts?.kind === 'browser' && args?.action !== 'look'; return [big, page && 'click' /* a web page, only in his own browser */, 'hand'].filter(Boolean); },
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
   browser_click: (_args, _run, facts) => clickLine(facts?.element), browser_type: 'click', download: (args) => (args?.place ? ['dl', 'desk'] : 'dl'),
   look_at_windows: (args) => { const r = readLook(args?.command); return r.reaches ? 'web' : r.ok ? null : UNKNOWN /* the tool refuses it before he is asked */; }, set_level: null,

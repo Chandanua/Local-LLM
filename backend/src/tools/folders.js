@@ -11,6 +11,7 @@ import { PLACES } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
 
 const ROWS = 60;
+const NEW_NAME = /\brenam\w*\b|\b(?:give|gave)\b[^.]{0,60}\bname\b|\bchange the (?:file ?)?name\b/i; // he wants another name for his file
 const inside = (root, p) => { const r = path.relative(root, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
@@ -28,8 +29,7 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
   const failed = (err) => errorResult(err.code ?? 'NOT_FOUND', err.message);
   const factsOf = async (args) => { try { const at = await placeOf(args.path); return { real: at.path, isFolder: at.isFolder, chosen: chosen(at.path), folders: [at.isFolder ? at.path : path.dirname(at.path)] }; } catch (err) { return { problem: { code: err.code, message: err.message } }; } };
   const changesOf = async (c) => {
-    const all = await whatChanged(c.dir, c.base, c.only);
-    return all;
+    return whatChanged(c.dir, c.base, c.only, { renames: c.renames });
   };
 
   const look = defineTool({
@@ -71,9 +71,9 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
         name = path.basename(f.real);
         if (fs.existsSync(path.join(dir, name))) { dir = path.join(ctx.workspace, `copy_${list.length + 1}`); name = `copy_${list.length + 1}/${name}`; }
       }
-      const { base, left } = await makeCopy(root, dir, { wish: ctx.wish ?? '', only: f.isFolder ? null : [path.basename(f.real)], ...(limits ? { limits } : {}) });
+      const { base, left } = await makeCopy(root, dir, { wish: ctx.wish ?? '', only: f.isFolder ? null : [path.basename(f.real)], lock, ...(limits ? { limits } : {}) });
       if (!f.isFolder && !base.size) return errorResult('NOT_READ', `${name} could not be read (too big, or open in another program)`);
-      list.push({ root, dir, name, only: f.isFolder ? null : [path.basename(f.real)], base, own: isOwn(root), him: f.real }); jobs.set(ctx.workspace, list);
+      list.push({ root, dir, name, only: f.isFolder ? null : [path.basename(f.real)], base, own: isOwn(root), him: f.real, renames: NEW_NAME.test(ctx.wish ?? '') }); jobs.set(ctx.workspace, list);
       if (jobs.size > 40) jobs.delete(jobs.keys().next().value);
       const files = [...base.keys()];
       return {
@@ -81,6 +81,7 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
         ...(files.length > ROWS ? { note: `the first ${ROWS} of ${files.length} files are listed` } : {}),
         ...(left.later || left.more ? { notCopied: `${left.later || 'some'} more files of this big folder; call work_on with the path of a subfolder or file you need` } : {}),
         ...(left.huge.length ? { tooBig: left.huge.slice(0, 10) } : {}), ...(left.secret.length ? { closed: 'files that may hold passwords were left out' } : {}),
+        ...(left.unread.length ? { notReadable: left.unread.slice(0, 10) } : {}),
       };
     },
   });
@@ -114,7 +115,10 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     copies: (workspace) => of(workspace).map(({ root, name, only, own: mine, him }) => ({ root, name, only, own: mine, him })),
     // The calls that bring a finished job's changes back: only for copies in which something changed.
     async toBringBack(workspace) { const out = []; for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length) out.push(c.own ? { name: 'offer_branch', args: { project: c.him } } : { name: 'change_file', args: { path: c.him } }); } return out; },
-    changed: async (workspace) => { for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
+    // (what is only gone from the copy is no change: nothing is ever deleted that way)
+    changed: async (workspace) => { for (const c of of(workspace)) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length) return true; } return false; },
+    // his files that the job has taken out of its copy; in his folder they are still there
+    async gone(workspace) { const out = []; for (const c of of(workspace)) for (const rel of (await changesOf(c)).removed) out.push(path.join(c.root, rel)); return out; },
     // Has this job changed its copy of this folder (or of one in it, or round it)?
     async changedCopy(workspace, dir) { for (const c of of(workspace)) if (inside(c.root.toLowerCase(), dir.toLowerCase()) || inside(dir.toLowerCase(), c.root.toLowerCase())) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
     // Files that lie in the work folder as he gave them: they are not a result.

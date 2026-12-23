@@ -25,10 +25,10 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
   const put = (map, a) => map.set(a.line, [...(map.get(a.line) ?? []), keyOf(a)]);
   const deny = (ruleId, reason, located = []) => ({ decision: 'deny', ruleId, reason, located, lines: [], asks: [] });
 
-  // A yes for this one address or text only, whatever the switch says (marks.js).
+  // A yes for this one address or text only, whatever the switch says (marks.js). Said before anybody could know how big it is, it does not count for a very big one.
   const thisOne = (line, call, facts, marked) => {
     const a = askAbout(line, call, { run, facts, letters: marked?.letters });
-    return { ...a, exact: true, scope: `outside ${JSON.stringify([call.name, call.args])}`, details: a.details ?? JSON.stringify(call.args), covers: 'Counts for this one only.', open: true };
+    return { ...a, exact: true, scope: `outside ${JSON.stringify([call.name, call.args, facts?.mustAsk === true])}`, details: a.details ?? JSON.stringify(call.args), covers: 'Counts for this one only.', open: true };
   };
   function levelFor(line, call, located, facts) {
     const folders = new Set([run.workspace, ...located.map((l) => l.abs), ...placesOf(call.args, facts).map(folderKey)].filter(Boolean));
@@ -100,7 +100,7 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
     // Every yes this call stands on, to be used up by it.
     standsOn: (call, facts) => {
       const lines = linesOf(call, run, facts);
-      return [...lines.filter((l) => isBig(l) || l === UNKNOWN).map((l) => askAbout(l, call, { run, facts })), ...lines.slice(0, 1).map((l) => thisOne(l, call, facts))];
+      return [...lines.filter((l) => isBig(l) || l === UNKNOWN).map((l) => askAbout(l, call, { run, facts })), ...lines.slice(0, 1).flatMap((l) => [thisOne(l, call), thisOne(l, call, facts)])];
     },
   };
 }

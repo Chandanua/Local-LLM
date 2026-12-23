@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { realPlace } from '../files/place.js';
+import { insidePlace, realPlace } from '../files/place.js';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { PLACES } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
@@ -45,6 +45,8 @@ export function createTidy({ lock = () => null, knownFolders, undo, chosen = () 
         const folder = into ? [into] : by === 'month' ? [month] : by === 'kind_month' ? [kind, month] : [kind];
         const { name, ext } = path.parse(e.name); let to = path.join(at.path, ...folder, e.name);
         for (let n = 2; fs.existsSync(to) || taken.has(to.toLowerCase()); n += 1) to = path.join(at.path, ...folder, `${name} (${n})${ext}`);
+        // a link with the name of a target folder leads out of his folder, and Undo would not follow it
+        try { insidePlace(at.path, path.relative(at.path, to)); } catch { left += 1; continue; }
         if (lock(to, { write: true }) || lock(from, { write: true })) { left += 1; continue; }
         taken.add(to.toLowerCase());
         plan.push({ from: e.name, rel: path.relative(at.path, to).split(path.sep).join('/'), size: s.size, mtimeMs: s.mtimeMs });

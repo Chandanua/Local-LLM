@@ -68,11 +68,14 @@ export function backLine(back, workspace) {
   for (const b of back) {
     if (b.refused) { out.push(`${b.said === 'no' ? 'You said no, so your files are as they were' : `Your files are as they were: ${b.said === 'switched-off' ? 'changing them is switched off in Control' : b.refused}`}. My version is in my work folder: ${workspace}`); continue; }
     if (b.branch) { out.push(`This is my own program, so I changed nothing in it: my version of ${count(b.files)} is on the branch ${b.branch} for you to look at.`); continue; }
+    if (b.many) { out.push(`I changed many files${b.folder ? ` in ${b.folder}` : ''}.`); continue; }
     const said = [];
     const of = (kind) => b.done.filter((d) => d.kind === kind);
     for (const [kind, word] of [['changed', 'changed'], ['added', 'added'], ['renamed', 'renamed']]) { const l = of(kind); if (l.length) said.push(`${word} ${kind === 'renamed' && l.length === 1 ? `${l[0].from} to ${l[0].rel}` : count(l.map((d) => d.rel))}`); }
     if (said.length) out.push(`I ${and(said)} in ${b.folder}.`);
-    if (b.both.length) out.push(`You changed ${count(b.both.map((x) => x.rel))} meanwhile, so I left yours and put my version beside it: ${count(b.both.map((x) => x.mine))}.`);
+    const met = b.both.filter((x) => x.there); const his = b.both.filter((x) => !x.there);
+    if (his.length) out.push(`You changed ${count(his.map((x) => x.rel))} meanwhile, so I left yours and put my version beside it: ${count(his.map((x) => x.mine))}.`);
+    if (met.length) out.push(`${count(met.map((x) => x.rel))} ${met.length > 1 ? 'were' : 'was'} there already, so I left yours and put mine beside it: ${count(met.map((x) => x.mine))}.`);
     for (const f of b.failed.slice(0, 3)) out.push(`${f.rel} is as it was: ${f.why}.`);
     if (b.failed.length > 3) out.push(`So are ${b.failed.length - 3} more.`);
     if (b.removed?.length) out.push(`I deleted nothing: ${count(b.removed)} ${b.removed.length > 1 ? 'are' : 'is'} still there.`);

@@ -2079,7 +2079,7 @@ export function createApp(config, deps = {}) {
         const word = asked.toLowerCase();
         if (/\bundo\b/.test(word)) {
           if (liveJobs.of(chatId).length) return { reply: 'A job is still running. Say “stop” first, or wait until it is done.' };
-          const mine = undo.all().find((u) => u.chatId === chatId && u.state === 'done');
+          const mine = undo.all().find((u) => u.chatId === chatId && u.state === 'done' && !u.undoneAt /* one file had to stay: that job is not picked again and again */);
           return { reply: mine ? undoReply(await undoJob(mine.id)) : 'There is nothing in this chat that I can undo.', meta: { private: true, ...(mine ? { undone: mine.id } : {}) } };
         }
         if (/\b(?:continue|resume|go on)\b/.test(word)) return { reply: 'Nothing is waiting to go on. Tell me what to do.' };

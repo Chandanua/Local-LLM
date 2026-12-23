@@ -66,6 +66,7 @@ function lettersOf(text, wish) {
 }
 const A_LOT = 40; // letters: a page of the Python manual tells about 5, a long Wikipedia title 30, one line of a file 50
 const TOGETHER = 80; // the same for all addresses of a job, since his last yes for one
+const A_WORD = 15; const SOME_WORDS = 30; // the same two for a job with files he attached: those stay on this laptop, that is what he was told
 const MANY_FILES = 500;
 // What stands on a card about something from outside: short, in marks of quotation, without signs that turn the writing round.
 const fileLabel = (file) => { const n = path.win32.basename(file).replace(/[\p{Cc}\p{Cf}]+/gu, '').replace(/["“”]/g, ''); return `the file “${n.length > 30 ? `${n.slice(0, 18)}…${n.slice(-10)}` : n}”`; };
@@ -86,6 +87,7 @@ const KNOWN = new Set(knownTools());
 export function createMarks({ wish = '', folder = null, root = folder, zone = fromInternet } = {}) {
   const at = () => (typeof root === 'function' ? root() : root);
   let told = 0; // letters that went out in addresses since his last yes for one
+  let attached = false; // he gave it files: words that are not his own go out only with his yes
   let ownFiles = false; // it has read files of the project he chose: they are no mark, but they do not leave in an address unasked either
   let said = String(wish ?? '');
   const outside = []; const personal = [];
@@ -98,6 +100,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
 
   return {
     heard(text) { said += `\n${text ?? ''}`; collect(text); },
+    given(names) { for (const n of names) add(outside, fileLabel(n)); attached = attached || names.length > 0; }, // what he attached in the chat
     view: () => ({ outside: [...outside], private: [...personal] }),
     // for the small letters on a card: where the last thing from outside came from
     after: () => outside.at(-1) ?? null,
@@ -106,7 +109,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
     noted({ name, args = {}, result, located = [] }) {
       if (!result || result.error) return;
       const url = webAddress(args);
-      if (url && !seen.has(plainUrl(url))) { const t = tells(url, said); told = told + t >= TOGETHER || t >= A_LOT ? 0 : told + t; }
+      if (url && !seen.has(plainUrl(url))) { const t = tells(url, said); const [once, together] = attached ? [A_WORD, SOME_WORDS] : [A_LOT, TOGETHER]; told = told + t >= together || t >= once ? 0 : told + t; }
       if (!KNOWN.has(name) && name !== 'read_mail') for (const list of [outside, personal]) add(list, `the tool ${name.slice(0, 40)}`); // nobody knows what it has read
       if (name === 'download') add(outside, hostOf(args.url) ?? 'a download');
       if (name === 'use_app') for (const list of [outside, personal]) add(list, `the app ${String(args.app ?? '').replace(/[\p{Cc}\p{Cf}"“”]+/gu, '').slice(0, 30)}`);
@@ -135,7 +138,8 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
       if (name === 'run_in_project' && outside.length) return { decision: 'ask', ruleId: 'outside', reason: `it has read ${outside.at(-1)}` };
       if (!lines.some((l) => WEB_LINES.has(l))) return null;
       const url = webAddress(args);
-      const typed = name === 'web_search' ? args.query : name === 'browser_type' ? args.text : null;
+      const types = name === 'browser_type' || (name === 'use_app' && args.action === 'type'); // (use_app is here only when the app is a browser: line "click")
+      const typed = name === 'web_search' ? args.query : types ? args.text : null; const [once, together] = attached ? [A_WORD, SOME_WORDS] : [A_LOT, TOGETHER];
       // an address nobody can read tells nobody what it carries
       if (args.url !== undefined && !plainUrl(args.url) && (personal.length || outside.length || ownFiles)) return { decision: 'deny', ruleId: 'private', reason: 'this address cannot be read' };
       // "search the web for what I copied": then the clipboard is his request, and nothing else is
@@ -147,9 +151,9 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
       }
       if (outside.length || ownFiles) {
         const reason = outside.length ? `it has read ${outside.at(-1)}` : 'it has read files of this project';
-        if (typed && !wordsFromHim(typed, said) && (name === 'browser_type' || lettersOf(typed, said) >= TOGETHER)) return { decision: 'ask', ruleId: 'outside', reason, letters: typed.length };
+        if (typed && !wordsFromHim(typed, said) && (types || attached || lettersOf(typed, said) >= TOGETHER)) return { decision: 'ask', ruleId: 'outside', reason, letters: typed.length };
         const t = url && !seen.has(plainUrl(url)) ? tells(url, said) : 0;
-        if (t >= A_LOT || (t > 0 && told + t >= TOGETHER)) return { decision: 'ask', ruleId: 'outside', reason, letters: t };
+        if (t >= once || (t > 0 && told + t >= together)) return { decision: 'ask', ruleId: 'outside', reason, letters: t };
       }
       return null;
     },
