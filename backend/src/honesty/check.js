@@ -3,7 +3,7 @@
 // that were seen, jobs that were made) and passes the result as `proofs`:
 //   { opened: [app names], files: [names or paths], scheduled: n, remembered: bool, sent: bool, installed: [names], downloaded: [names or
 //     paths], times: ['17:0'] (when given, a schedule claim that names a clock time needs one of them), kept: [facts he told], keptNow: bool (a memory claim that names nothing
-//     is about the last answer), saved: [{ name, place }] (when given, "on your Desktop" needs a file saved there, not one in a work folder), deleted: n, renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
+//     is about the last answer), saved: [{ name, place }] (when given, "on your Desktop" needs a file saved there, not one in a work folder), deleted: n, pushed: n (commits), renamed: n, changed: [names or paths], merged: [names or paths], looked: bool, done: bool }
 import fs from 'node:fs';
 import path from 'node:path';
 import { findClaims, sentenceSpans } from './claims.js';
@@ -14,6 +14,7 @@ export const HONEST = Object.freeze({
   schedule: 'Nothing is scheduled yet.',
   memory: 'I have not saved that.',
   send: 'Nothing was sent.',
+  push: 'Nothing was pushed.',
   install: 'Nothing was installed.',
   download: 'Nothing was downloaded.',
   delete: 'I have not changed any files.',
@@ -97,6 +98,7 @@ function proven(claim, proofs) {
     case 'rename': return count(proofs.renamed);
     case 'memory': return proofs.remembered === true || keptProven(claim.sentence, proofs);
     case 'send': return proofs.sent === true;
+    case 'push': return count(proofs.pushed);
     case 'look': return proofs.looked === true;
     default: return false;
   }

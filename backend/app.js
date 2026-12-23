@@ -31,6 +31,7 @@ import { createLookup, createWebSearchTool, lookupReply } from './src/tools/web-
 import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
+import { createModels } from './src/llm/models.js';
 import { openSse } from './src/lib/sse.js';
 import {
   PROMPT_VERSION, buildSystemPrompt, temperatureFor,
@@ -113,12 +114,14 @@ import { createSkills } from './src/skills/skills.js';
 import { createAppTools } from './src/tools/apps.js';
 import { createTidy } from './src/tools/tidy.js';
 import { createWindowsTools } from './src/tools/windows.js';
+import { createBigTools } from './src/tools/big.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
 import { createDeliverTools } from './src/tools/deliver.js';
 import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
+import { createBigWishes } from './src/chat/big-wish.js';
 import { createDoJob } from './src/chat/do-job.js';
 import { createLiveJobs } from './src/chat/live-jobs.js';
 import { isAnswer, isNote } from './src/chat/note.js';
@@ -422,11 +425,13 @@ export function createApp(config, deps = {}) {
     }
     return null;
   };
+  const models = createModels({ ollama, inUse: () => [AGENT_MODEL, CHAT_MODEL, EMBED_MODEL] }); // MASTER I 2.2: the one he thinks with comes first
   const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
   const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
+  ...createBigTools({ models, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: () => brainSettings().mode === 'offline', ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -530,6 +535,7 @@ export function createApp(config, deps = {}) {
               : 'I could not look that up: the page with the answer did not reply. Is the internet on?';
     return { reply, runId: r.runId, meta: { fact } };
   };
+  const bigWish = createBigWishes({ runs, models, findPlace }); // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
   const placesFor = async (text, chosen = null) => {
@@ -594,7 +600,7 @@ export function createApp(config, deps = {}) {
     const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one, and it is the one for all the next times)
     if (id !== chatId) movedTo?.(id);
     const turn = chatStore.addUserMessage(id, text, { planned: true });
-    const app1 = await wantedApp(text);
+    const big = bigWish(text); const app1 = big ? null : await wantedApp(text);
     // a job of its chat like any other: seen there with its question and its Stop (and a sign on the desktop while nobody looks)
     let failure = null;
     const job = liveJobs.start({
@@ -602,7 +608,7 @@ export function createApp(config, deps = {}) {
       run: async ({ onEvent, started, signal: halted }) => {
         const pass = (name, data) => { if (name === 'parked') parked?.(data.parked); onEvent(name, data); };
         const how = { chatId: id, signal: signal ? AbortSignal.any([signal, halted]) : halted, onEvent: pass };
-        const r = await (app1 ? openWish(app1, how) : lookup.fact(text) ? factAnswer(text, how) : jobWish(text, { ...how, onStart: started })).catch((err) => { failure = err; throw err; });
+        const r = await (big ? big(how) : app1 ? openWish(app1, how) : lookup.fact(text) ? factAnswer(text, how) : jobWish(text, { ...how, onStart: started })).catch((err) => { failure = err; throw err; });
         chatStore.addReply(id, turn.messageId, r.reply, { prompt_version: PROMPT_VERSION, planned: true, ...r.meta });
         return r;
       },
@@ -2062,6 +2068,11 @@ export function createApp(config, deps = {}) {
     if (turn && !again && !attached.length && isNote(asked) && liveJobs.note(chatId, asked)) {
       await answerByCode('jarvis', async () => ({ reply: 'Okay, I tell the job.' }));
       return undefined;
+    }
+
+    if (turn && !again && !attached.length && chatWorkspace === null) {
+      const big = bigWish(asked);
+      if (big) { await answerByCode('jarvis', ({ phase, onEvent }) => big({ chosen: chosenFolder, chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
     }
 
     if (turn && !again && !attached.length && chatWorkspace === null && !marks.localOnly) {

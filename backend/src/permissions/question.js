@@ -34,7 +34,7 @@ function detailsOf(text) {
 }
 const people = (args) => ['to', 'cc', 'bcc'].flatMap((k) => [args[k] ?? []].flat()).map(clean).filter(Boolean);
 const enclosed = (args) => ['files', 'attachments', 'file'].flatMap((k) => [args[k] ?? []].flat()).map((f) => clean(typeof f === 'string' ? f : f?.path ?? f?.name)).filter(Boolean);
-const sizeOf = (bytes) => (!Number.isFinite(bytes) || bytes <= 0 ? '' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+export const sizeOf = (bytes) => (!Number.isFinite(bytes) || bytes <= 0 ? '' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 const and = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const upper = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
@@ -45,6 +45,17 @@ const JOB = 'Counts for this job.';
 const ONE = 'Counts for this one only.';
 
 const tidying = ({ args }, facts) => { const n = facts?.plan?.length ?? 0; const f = facts?.root ?? String(args.path ?? ''); return { say: (t) => `sort ${n ? many(n, 'file') : 'the files'} in ${t(base(f), 5) || 'this folder'} into folders`, brief: 'sort files', verb: 'sort files', scope: same([args, n]), covers: ONE, details: facts?.names?.join('\n') ?? f }; };
+
+// What a push takes along, where to, and what happens before it.
+function pushed(f) {
+  const files = f.files ?? []; const list = f.list ?? [];
+  return [
+    f.offline ? 'You are offline by choice. This goes to the internet all the same.' : '', `Project: ${clean(f.project)} (${clean(f.folders?.[0])})`, `To: ${clean(f.address)}, ${f.fresh ? 'the new branch' : 'branch'} ${clean(f.target)}`,
+    f.tests?.run ? `First: ${clean(f.tests.run)}, outside my safe box. If it fails, nothing goes out.` : f.tests?.not ? `Not tested first: ${clean(f.tests.not)}.` : '',
+    f.hooks?.length ? `Your ${and(f.hooks.map(clean))} ${f.hooks.length > 1 ? 'hooks do' : 'hook does'} not run.` : '', f.left?.length ? `Stays here: ${f.left.slice(0, 5).map(clean).join(', ')}${f.left.length > 5 ? ` and ${f.left.length - 5} more` : ''}` : '', f.changed ? `Not committed: ${many(f.changed, 'changed file')}` : '',
+    files.length ? `\nNew commit “${clean(f.message)}”:\n${files.map((x) => `- ${clean(x)}`).join('\n')}` : '', list.length ? `\nCommits:\n${list.map((x) => `- ${clean(x)}`).join('\n')}${f.commits > list.length ? `\nand ${f.commits - list.length} more` : ''}` : '',
+  ].filter(Boolean).join('\n');
+}
 
 // line -> { say(t): the sentence without "?", t(text, words) shortens a name; brief: the few words for a list of several; verb; scope; covers; details; open }
 const ABOUT = {
@@ -68,8 +79,14 @@ const ABOUT = {
     const paths = [args.paths ?? args.path ?? []].flat(); const n = facts?.count ?? paths.length;
     return { say: (t) => `move ${n === 1 ? t(base(paths[0]), 6) || '1 file' : n ? many(n, 'file') : 'files'} to the Recycle Bin`, brief: n ? `delete ${many(n, 'file')}` : 'delete files', verb: 'delete', scope: same(args), details: (facts?.names ?? paths).join('\n') || args.command };
   },
-  mdl: ({ name, args }, { facts }) => { const size = sizeOf(facts?.size); return { say: (t) => (name === 'replace_model' ? `replace the model ${t(args.from, 3)} with ${t(args.to, 3)}` : `delete the model ${t(args.name, 5) || 'named below'}${size ? `, ${size}` : ''}`), brief: 'delete a model', verb: 'delete a model', scope: same(args), details: args.command }; },
-  git: ({ args }, { run, facts }) => ({ say: (t) => `push ${Number.isInteger(facts?.commits) ? many(facts.commits, 'commit') : t(base(args.project ?? run.project ?? run.workspace), 6) || 'this project'} to GitHub`, brief: Number.isInteger(facts?.commits) ? `push ${many(facts.commits, 'commit')}` : 'push', verb: 'push', scope: same([args, facts?.commits ?? null]), details: facts?.list?.join?.('\n') ?? args.command }),
+  mdl: ({ name, args }, { facts }) => { const size = sizeOf(facts?.size); return { say: (t) => (name === 'replace_model' ? `replace the model ${t(args.from, 3)} with ${t(args.to, 3)}` : `delete the model ${t(facts?.name ?? args.model ?? args.name, 5) || 'named below'}${size ? `, ${size}` : ''}`), brief: 'delete a model', verb: 'delete a model', scope: same(args), details: facts?.shared ? 'Another model has the same files, so deleting this one frees no space.' : args.command }; },
+  git: ({ args }, { run, facts }) => {
+    const n = facts?.commits; const files = facts?.files?.length ?? 0; const known = Number.isInteger(n); const to = (t) => t(facts?.to, 4) || 'GitHub';
+    return {
+      say: (t) => (files ? `commit ${many(files, 'file')} and push ${n ? many(n + 1, 'commit') : files === 1 ? 'it' : 'them'} to ${to(t)}` : `push ${known ? many(n, 'commit') : t(base(args.project ?? run.project ?? run.workspace), 6) || 'this project'} to ${to(t)}`),
+      brief: files ? `commit and push ${many(files, 'file')}` : known ? `push ${many(n, 'commit')}` : 'push', verb: 'push', scope: same([args, n ?? null, facts?.head ?? null, facts?.files ?? null, facts?.address ?? null]), details: facts?.project ? pushed(facts) : facts?.list?.join?.('\n') ?? args.command,
+    };
+  },
   msg: ({ name, args }) => {
     const all = people(args); const files = enclosed(args);
     const who = (t) => `${t(all[0], 2) || 'them'}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`;

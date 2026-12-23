@@ -56,6 +56,7 @@ export function createOllama(host) {
     embed: (body, { signal } = {}) => request('POST', '/api/embed', body, signal),
     show: (model, { signal } = {}) => request('POST', '/api/show', { model }, signal),
     tags: ({ signal } = {}) => request('GET', '/api/tags', undefined, signal),
+    remove: (model, { signal } = {}) => request('DELETE', '/api/delete', { model }, signal),
     ps: ({ signal } = {}) => request('GET', '/api/ps', undefined, signal),
     version: ({ signal } = {}) => request('GET', '/api/version', undefined, signal),
   };

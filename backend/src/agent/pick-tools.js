@@ -29,6 +29,8 @@ const NEEDS = [
   ['to_pdf', w('pdfs?'), 4],
   ['to_pdf', both(w('pdfs?'), w('turn|convert|save|export|make|as a|into a?|to')), 7],
   ['run_in_project', both(w('npm|tests?|build|start|run|dev server|lint|compile'), w('my|project|repo|app|site|program')), 6],
+  ['push_project', both(w('push|publish|upload|commit'), w('git ?hub|gitlab|git|repo(?:sitory)?|commits?|code|project|branch|changes')), 9],
+  ['delete_model', both(w('delete|remove|uninstall|get rid of|clear'), w('models?')), 9],
   ['open_app', w('open|launch|start|play|switch to|close|quit'), 7],
   ['open_path', w('open|show(?: me)?|play'), 6],
   ['list_windows', w('(?:which|what) (?:windows|apps|programs)|open windows|windows? (?:are|is) open|(?:all|every) (?:the )?(?:windows|apps|programs)|switch to|minimi[sz]e'), 7],
@@ -79,9 +81,9 @@ const IN_THE_BOX = ['run_shell', 'write_file', 'read_file'];
 // (brain/outgoing.js) would take that for a password and keep the whole job at home.
 const FEW_WORDS = {
   add_package: 'add a Python or Node package', apply_patch: 'change part of a file', change_windows: 'change a setting of Windows', clipboard_read: 'what was copied', clipboard_write: 'put text on the clipboard',
-  delete_files: 'files to the Recycle Bin', download: 'fetch a file from the web', grep: 'search in your files', install_program: 'install or update a program', list_dir: 'files in your work folder',
+  delete_files: 'files to the Recycle Bin', delete_model: 'remove an AI model from this laptop', download: 'fetch a file from the web', grep: 'search in your files', install_program: 'install or update a program', list_dir: 'files in your work folder',
   list_windows: 'which windows are there', look_at_windows: 'battery, disk, network, processes', look_in_folder: 'find files on this PC', media_key: 'play, pause, next song', memory_remember: 'keep a fact for later',
-  memory_search: 'facts from earlier talks', notify: 'show a message', open_app: 'start a program or switch to it', open_path: 'show a file, a folder or a web page', power: 'shut down, restart, sleep, lock the PC',
+  memory_search: 'facts from earlier talks', notify: 'show a message', open_app: 'start a program or switch to it', open_path: 'show a file, a folder or a web page', push_project: 'commits of a project to GitHub', power: 'shut down, restart, sleep, lock the PC',
   read_file: 'read a file of your work folder', remove_program: 'uninstall a program', run_in_project: 'npm or py in a project on this PC', run_shell: 'a command in your box', save_to: 'hand over a finished file',
   screenshot: 'see the screen', search_workspace: 'search in a project', set_level: 'volume and brightness', tidy_folder: 'sort the files of a folder', to_pdf: 'Office file to PDF', use_app: 'click and type in a program',
   web_search: 'look something up on the web', work_on: 'get a copy of a file or folder of this PC', write_file: 'write a file', browser_navigate: 'read a web page', browser_snapshot: 'what the page shows',

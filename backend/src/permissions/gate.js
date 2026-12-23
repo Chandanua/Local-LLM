@@ -65,7 +65,8 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
       if (off) return deny('switched-off', `“${LINES[off[0]].name}” is switched off in Control`, located);
 
       let asks;
-      if (offline() && registry.online(call.name, call.args) && !yes.has(OFFLINE)) {
+      // (a push says on its own card that it goes out although he is offline; one into a folder on this PC does not go out at all)
+      if (offline() && registry.online(call.name, call.args) && !yes.has(OFFLINE) && !facts?.offline && !facts?.local) {
         asks = [{ line: OFFLINE, scope: 'job', question: offlineQuestion(call.name), covers: 'Counts for this job.' }];
       } else {
         asks = levels.filter(([, level]) => level === ASK).map(([l]) => askAbout(l, call, { run, facts }));

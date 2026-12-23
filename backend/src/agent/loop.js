@@ -92,6 +92,8 @@ export function toolPhase(name, args) {
     case 'run_in_project': return `Running ${short(String(a.run ?? '')) || 'your project'}`;
     case 'tidy_folder': return a.try ? `Looking in ${short(baseName(a.path)) || 'a folder'}` : `Sorting ${short(baseName(a.path)) || 'a folder'}`;
     case 'delete_files': return 'Moving files to the Recycle Bin';
+    case 'delete_model': return `Deleting the model ${short(String(a.model ?? ''))}`.trim();
+    case 'push_project': return `${a.commit ? 'Committing and pushing' : 'Pushing'} ${short(baseName(a.project)) || 'your project'}`;
     case 'look_at_windows': return 'Looking at this PC';
     case 'change_windows': return 'Changing a setting of Windows';
     case 'install_program': return `Installing ${short(String(a.name ?? '')) || 'a program'}`;

@@ -15,7 +15,7 @@ const VERB_KIND = {
   set: 'schedule', scheduled: 'schedule',
   remembered: 'memory', noted: 'memory', memorized: 'memory', memorised: 'memory',
   sent: 'send', emailed: 'send', mailed: 'send', messaged: 'send', texted: 'send', posted: 'send', uploaded: 'send',
-  shared: 'send', paid: 'send', transferred: 'send', forwarded: 'send', replied: 'send', submitted: 'send',
+  shared: 'send', pushed: 'push', paid: 'send', transferred: 'send', forwarded: 'send', replied: 'send', submitted: 'send',
   installed: 'install', uninstalled: 'install', downloaded: 'download',
   renamed: 'rename', merged: 'merge', combined: 'merge',
   deleted: 'delete', removed: 'delete', erased: 'delete', trashed: 'delete',
@@ -214,6 +214,7 @@ function specific(l, c, at, aux, marked, names) {
 // The kind a verb claims here, or null when it is talk ("I made a mistake", "I changed my mind", "here's a poem I wrote for you:").
 function refine(verb, l, c, vi, ve, names, hasCode, subjectIsThing = false) {
   if (SKIP_AT.test(l.slice(vi))) return null;
+  if (verb === 'pushed') return /\b(?:commits?|git ?hub|gitlab|bitbucket|branch|repo(?:sitory)?|remote|origin|code|changes)\b/.test(l) ? 'push' : null; // (not "pushed the meeting")
   const rest = l.slice(ve);
   const pc = names.length > 0 || PC_LOC.test(l);
   if (!pc && IN_REPLY.test(l)) return null; // the thing is in the reply itself, not on the PC
@@ -361,7 +362,7 @@ function claimsIn(c, names, hasCode) {
 }
 
 // -> [{ kind, verb, sentence, start, end, names }]: one entry per kind and sentence. kind is one of open, file, schedule, memory,
-// send, install, download, delete, rename, change, merge, done, look, act. `names` are the file names the sentence mentions.
+// send, push, install, download, delete, rename, change, merge, done, look, act. `names` are the file names the sentence mentions.
 export function findClaims(text) {
   const src = String(text ?? '');
   const hasCode = /(?:^|\n)\s*(?:```|~~~)/.test(src);
