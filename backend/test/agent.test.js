@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ruleDeps } from './ruleDeps.js';
 import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { openDb } from '../src/db/index.js';
@@ -309,7 +310,7 @@ describe('agent clone runs (P3.8)', () => {
     const llm = fakeLlm(script);
     const sandbox = { root: '/home/agent/ws/repo', exec: async () => ({ exitCode: 0, status: 'ok', stdout: '', stderr: '', durationMs: 1 }) };
     const runs = createRunService({
-      store, registry: reg, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => allowTouch },
+      store, registry: reg, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy: { get: () => allowTouch },
       sandboxFor: () => sandbox, cloneFor: () => clone,
     });
     return { store, runs, llm };
@@ -324,6 +325,7 @@ describe('agent clone runs (P3.8)', () => {
     const clone = fakeClone();
     const { store, runs } = service('clone1', [calls(toolCall('touch', { path: 'a.js' })), calls(toolCall('finish', finishArgs()))], clone);
     const { runId } = runs.start({ goal: 'touch a.js', workspace, mode: 'act' });
+    runs.subscribe(runId, (n, d) => { if (n === 'approval_request') setTimeout(() => runs.answer(runId, d.approvalId, 'allow'), 0); }); // Control does not know "touch"
     await runs.idle();
     const events = replay(runs, runId);
     expect(clone.log).toEqual([['prepare', runId], ['handOff', runId, 'touch a.js']]);
@@ -364,7 +366,7 @@ describe('clipboard text in an agent run (owner rule)', () => {
     ]);
     const onFinished = vi.fn();
     const runs = createRunService({
-      store, registry: createRegistry([...READ_ONLY_TOOLS, note, read], { exposeFor: () => ['*'] }), llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => open }, onFinished,
+      store, registry: createRegistry([...READ_ONLY_TOOLS, note, read], { exposeFor: () => ['*'] }), llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy: { get: () => open }, onFinished,
     });
     const { runId } = runs.start({ goal: 'note my clipboard', workspace, mode: 'act' });
     const live = [];
@@ -383,7 +385,7 @@ describe('clipboard text in an agent run (owner rule)', () => {
 describe('run service (book 8.12.1)', () => {
   const service = (dir, llm) => {
     const store = openDb(dir);
-    return { store, runs: createRunService({ store, registry, llmFor: () => llm, model: 'fake', promptVersion: 'test', budget: {}, policy: policyOf() }) };
+    return { store, runs: createRunService({ store, registry, llmFor: () => llm, model: 'fake', promptVersion: 'test', budget: {}, ...ruleDeps(), policy: policyOf() }) };
   };
 
   it('stores the trace and the audit, and a live subscriber sees every event then the end', async () => {
@@ -458,7 +460,7 @@ describe('run service (book 8.12.1)', () => {
     const store = openDb(dir);
     store.run(`INSERT INTO runs (id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
       VALUES ('old', 'g', 'plan', 'local', 'm', 'v', 0, 'running', 'now')`);
-    createRunService({ store, registry, llmFor: () => null, model: 'm', promptVersion: 'v', budget: {}, policy: policyOf() });
+    createRunService({ store, registry, llmFor: () => null, model: 'm', promptVersion: 'v', budget: {}, ...ruleDeps(), policy: policyOf() });
     expect(store.get("SELECT status FROM runs WHERE id = 'old'").status).toBe('cancelled');
     expect(store.get("SELECT kind, error FROM steps WHERE run_id = 'old'")).toMatchObject({ kind: 'error' });
     store.close();
@@ -466,7 +468,7 @@ describe('run service (book 8.12.1)', () => {
 });
 
 describe('permissions in runs (P3.6, book 8.4)', () => {
-  // A write-like tool no policy rule names, so it falls to defaults.unmatched: ask.
+  // A write-like tool that Control does not know, so it is asked.
   let pokes = 0;
   const poke = defineTool({
     name: 'poke',
@@ -477,8 +479,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     execute: ({ path: p }) => { pokes += 1; return { poked: p }; },
     preview: ({ path: p }) => `poke ${p}`,
   });
-  const prod = defineTool({ ...poke, name: 'prod', description: 'Touch a file another way (test tool).' });
-  const gated = createRegistry([...READ_ONLY_TOOLS, poke, prod], { exposeFor: (mode) => POLICY.modes[mode].exposeTools });
+  const gated = createRegistry([...READ_ONLY_TOOLS, poke], { exposeFor: (mode) => POLICY.modes[mode].exposeTools });
   const until = async (check, ms = 3000) => {
     const end = Date.now() + ms;
     while (!check()) {
@@ -488,7 +489,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
   };
   const setup = (name, script, policy = policyOf()) => {
     const store = openDb(path.join(base, name));
-    const runs = createRunService({ store, registry: gated, llmFor: () => fakeLlm(script), model: 'fake', promptVersion: 't', budget: {}, policy });
+    const runs = createRunService({ store, registry: gated, llmFor: () => fakeLlm(script), model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy });
     return { store, runs };
   };
   const follow = (runs, runId) => {
@@ -504,7 +505,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     const { runId } = runs.start({ goal: 'poke a.txt', workspace, mode: 'act' });
     const events = follow(runs, runId);
     await until(() => pending(events));
-    expect(pending(events)).toMatchObject({ tool: 'poke', toolCallId: 't1.1', preview: 'poke a.txt', ruleId: null });
+    expect(pending(events)).toMatchObject({ tool: 'poke', toolCallId: 't1.1', preview: 'poke a.txt', ruleId: 'unknown', question: 'Use the tool poke?', yesNo: true });
     expect(runs.get(runId).status).toBe('waiting');
     expect(pokes).toBe(0);
     expect(runs.answer(runId, pending(events).approvalId, 'allow', 'go ahead')).toEqual({ ok: true });
@@ -524,7 +525,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     pokes = 0;
     const llm = fakeLlm([calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('finish', finishArgs([], 'blocked')))]);
     const store = openDb(path.join(base, 'perm2'));
-    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: policyOf() });
+    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy: policyOf() });
     const { runId } = runs.start({ goal: 'poke a.txt', workspace, mode: 'act' });
     const events = follow(runs, runId);
     await until(() => pending(events));
@@ -538,14 +539,14 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     store.close();
   });
 
-  it('after a Deny, the same file is refused without a second card, even with another tool; another file still asks', async () => {
+  it('after a No, the same call is refused without a second card; another one still asks', async () => {
     pokes = 0;
     const llm = fakeLlm([
-      calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('prod', { path: 'A.txt' })), calls(toolCall('poke', { path: 'b.txt' })),
+      calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('poke', { path: 'b.txt' })),
       calls(toolCall('finish', finishArgs([], 'blocked'))),
     ]);
     const store = openDb(path.join(base, 'perm2b'));
-    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: policyOf() });
+    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy: policyOf() });
     const { runId } = runs.start({ goal: 'poke a.txt', workspace, mode: 'act' });
     const events = follow(runs, runId);
     await until(() => pending(events));
@@ -557,17 +558,17 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     await runs.idle();
     expect(pokes).toBe(1);
     const results = events.filter(([n]) => n === 'tool_result').map(([, d]) => d.result);
-    expect(results[1]).toMatchObject({ error: 'denied by the user', note: 'Already refused at t1.1; not asked again.' });
+    expect(results[1]).toMatchObject({ error: 'denied by the user', note: 'Already refused in this job; not asked again.' });
     expect(results[0].hint).toContain('Do not make this change again');
     expect(runs.audit(runId).map((r) => [r.tool, r.resolution, r.resolved_by, r.note])).toEqual([
       ['poke', 'deny', 'user', 'leave it'],
-      ['prod', 'deny', 'user', 'not asked again: you denied t1.1 in this run'],
+      ['poke', 'deny', 'user', 'not asked again: he said no in this job'],
       ['poke', 'allow', 'user', null],
     ]);
     store.close();
   });
 
-  it('"Allow for this run" lets the same tool and path through without asking again', async () => {
+  it('a yes counts for the same thing in the whole job', async () => {
     pokes = 0;
     const { store, runs } = setup('perm3', [
       calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('finish', finishArgs())),
@@ -579,7 +580,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     await runs.idle();
     expect(pokes).toBe(2);
     expect(events.filter(([n]) => n === 'approval_request')).toHaveLength(1);
-    expect(runs.audit(runId).map((r) => [r.decision, r.resolution, r.resolved_by])).toEqual([['ask', 'allow_run', 'user'], ['ask', 'allow', 'user']]);
+    expect(runs.audit(runId).map((r) => [r.decision, r.resolution, r.resolved_by])).toEqual([['ask', 'allow', 'user'], ['ask', 'allow', 'user']]);
     store.close();
   });
 
@@ -624,7 +625,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
   it('a .env read is denied by policy before it runs, audited with its rule, and reported to the model', async () => {
     const llm = fakeLlm([calls(toolCall('read_file', { path: '.env' })), calls(toolCall('finish', finishArgs([], 'blocked')))]);
     const store = openDb(path.join(base, 'perm6'));
-    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: policyOf() });
+    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy: policyOf() });
     const { runId } = runs.start({ goal: 'read the secrets', workspace, mode: 'plan' });
     await runs.idle();
     expect(runs.audit(runId)[0]).toMatchObject({ tool: 'read_file', decision: 'deny', rule_id: 'deny-secrets', resolved_by: 'policy', duration_ms: null });
@@ -635,7 +636,7 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
   it('plan mode never offers a write-like tool, and a run records the policy version', async () => {
     const llm = fakeLlm([calls(toolCall('finish', finishArgs()))]);
     const store = openDb(path.join(base, 'perm7'));
-    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: policyOf() });
+    const runs = createRunService({ store, registry: gated, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, ...ruleDeps(), policy: policyOf() });
     const { runId } = runs.start({ goal: 'look', workspace, mode: 'plan' });
     await runs.idle();
     expect(llm.seen.at(-1).tools.map((t) => t.function.name)).not.toContain('poke');
@@ -793,7 +794,7 @@ describe('runs API (book 4.3.5)', () => {
     const { body } = await as(request(app).get(`/api/runs/${started.body.runId}/audit`));
     expect(body.audit.map((r) => [r.tool, r.args.path, r.decision, r.rule_id, r.resolved_by])).toEqual([
       ['read_file', '.env', 'deny', 'deny-secrets', 'policy'],
-      ['read_file', 'a.txt', 'allow', 'allow-read', 'policy'],
+      ['read_file', 'a.txt', 'allow', 'free', 'policy'],
     ]);
     expect(body.audit[1].duration_ms).not.toBeNull();
     const events = sseEvents((await as(request(app).get(`/api/runs/${started.body.runId}/events`))).text);
@@ -819,7 +820,7 @@ describe('runs API (book 4.3.5)', () => {
       );
       const started = await as(request(app).post('/api/runs')).send({ goal: 'Add a second line to note.txt', mode: 'act' });
       const approval = await waitForApproval(started.body.runId);
-      expect(approval).toMatchObject({ tool: 'write_file', toolCallId: 't1.1', ruleId: 'ask-writes' });
+      expect(approval).toMatchObject({ tool: 'write_file', toolCallId: 't1.1', ruleId: 'edit' });
       expect(approval.preview).toContain('+second line');
       expect(fs.readFileSync(note, 'utf8')).toBe('first line\n'); // nothing written while it waits
       const answered = await as(request(app).post(`/api/runs/${started.body.runId}/approve`)).send({ approvalId: approval.approvalId, decision });
@@ -839,7 +840,7 @@ describe('runs API (book 4.3.5)', () => {
     expect(fs.readFileSync(note, 'utf8')).toBe('first line\nsecond line\n');
     expect(JSON.parse(allowed.steps.find((s) => s.kind === 'final').result_json).changedFiles).toEqual(['note.txt']);
     const { body } = await as(request(app).get(`/api/runs/${allowed.id}/audit`));
-    expect(body.audit[0]).toMatchObject({ tool: 'write_file', decision: 'ask', resolution: 'allow', rule_id: 'ask-writes', resolved_by: 'user' });
+    expect(body.audit[0]).toMatchObject({ tool: 'write_file', decision: 'ask', resolution: 'allow', rule_id: 'edit', resolved_by: 'user' });
     expect(body.audit[0].duration_ms).not.toBeNull();
   });
 

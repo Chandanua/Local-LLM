@@ -11,10 +11,10 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runAgent, takeImages, toolPhase } from './loop.js';
-import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/policy.js';
+import { cardOf, createGate } from '../permissions/gate.js';
+import { createMarks } from '../permissions/marks.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
-import { offlineQuestion } from '../permissions/question.js';
 import { PLACES } from '../sandbox/known-folders.js';
 import { verifyChanges } from './reflect.js';
 import { buildTrace } from './trace.js';
@@ -113,13 +113,10 @@ export function runNotes(store, runId) {
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], jobsRoot, onPhase, offline = () => false, recipeFor }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
-  const runRules = new Map(); // runId -> "Allow for this run" scopes
-  const runDenials = new Map(); // runId -> what you said no to in this run (never asked again)
-  const runWeb = new Map(); // runId -> his answer to "You are offline by choice. Look this one up?" (true or false), good for the whole job
   const audit = createAudit(store);
   let queue = Promise.resolve();
   const toolRuns = new Set(); // single tool calls (runTool) that are still running
@@ -201,83 +198,81 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     },
   });
 
-  // The decision for one tool call (book 8.4.2-8.4.4). The audit row is always written before the tool runs.
+  // The decision for one tool call (I2: permissions/gate.js). The audit row is always written before the tool runs.
   function gateFor(run, signal) {
+    const marks = createMarks({ wish: run.wish ?? run.goal, folder: run.jobFolder ? null : run.workspace || null });
+    const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline, blockedDomains });
     return async ({ step, toolCallId, call }) => {
-      const pol = policy.get();
-      const rules = runRules.get(run.id) ?? [];
-      let d;
-      try {
-        d = decide(pol, call, run, { pathArgsOf: registry.pathArgsOf, alwaysAsk: registry.alwaysAsk, runRules: rules, blockedDomains });
-      } catch (err) {
-        d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
-      }
-      if (run.practice && (d.decision === 'ask' || !run.tools.has(call.name))) d = { ...d, decision: 'deny', ruleId: 'practice', reason: 'this is practice: nobody is asked, and only the work folder is open', resolvedBy: 'policy' };
-      if (d.decision === 'ask' && run.asked === true) d = { ...d, decision: 'allow', resolvedBy: 'user', reason: 'he asked for this in his message' };
-      // 1B.2: offline by choice, and this call reaches the internet: one question for the whole job, whatever the rules say about the call itself
-      const online = d.decision !== 'deny' && run.asked !== true && offline() === true && registry.online(call.name, call.args);
-      const lookUp = online && runWeb.get(run.id) !== true;
-      if (lookUp) d = { ...d, decision: 'ask', ruleId: 'offline', reason: 'he is offline by choice', resolvedBy: null };
+      const ctx = { workspace: run.workspace };
       if (call.name === 'clipboard_write') keepPrivate(run.id, privateTextOf(call.name, call.args));
       const redact = createRedactor(privateTexts.get(run.id) ?? []);
-      const auditArgs = redact({ ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) });
-      const base = { runId: run.id, stepN: step, toolCallId, tool: call.name, args: auditArgs, mode: run.mode, ruleId: d.ruleId };
-      const allowed = (auditId, decision) => ({
-        allowed: true,
-        decision,
-        executed: (outcome, durationMs) => audit.executed(auditId, {
-          durationMs, bytesOut: JSON.stringify(outcome.result ?? {}).length, exitCode: outcome.result?.exitCode ?? null,
-        }),
-      });
-
-      if (d.decision === 'allow') {
-        const converted = d.resolvedBy !== 'policy';
-        const id = audit.record({ ...base, decision: converted ? 'ask' : 'allow', resolution: converted ? 'allow' : null, resolvedBy: d.resolvedBy, note: converted ? d.reason : null });
-        return allowed(id, d.resolvedBy === 'auto_mode' ? 'allowed (auto mode)' : d.resolvedBy === 'user' ? 'allowed (this run)' : 'allow');
-      }
-      if (d.decision === 'deny') {
-        audit.record({ ...base, decision: 'deny', resolvedBy: 'policy', note: d.reason });
-        return { allowed: false, decision: 'deny', result: { error: 'denied by policy', rule: d.ruleId, reason: d.reason ?? undefined, hint: HINT } };
-      }
-
-      const notLookedUp = (decision) => ({ allowed: false, decision, result: { error: 'denied by the user', note: OFFLINE_NOTE, hint: OFFLINE_HINT } });
-      if (lookUp && runWeb.get(run.id) === false) {
-        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'user', note: 'not asked again: offline by choice, and he said no in this run' });
-        return notLookedUp('rejected');
-      }
-
-      // You said no to this file (or command) earlier in this run: no second card for the same change.
-      const earlier = deniedBefore(runDenials.get(run.id) ?? [], call, d.located, [registry.denyScope(call.name, call.args), registry.denyScope(call.name, call.args, { note: true })]);
-      if (earlier) {
-        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'user', note: `not asked again: you denied ${earlier.callId} in this run` });
-        return { allowed: false, decision: 'rejected', result: { error: 'denied by the user', note: `Already refused at ${earlier.callId}; not asked again.`, hint: USER_HINT } };
-      }
-
-      // P3.7: a call that cannot work (a patch that does not apply) fails here, before you are asked.
-      const blocked = await registry.precheck(call.name, call.args, { workspace: run.workspace });
-      if (blocked) {
-        audit.record({ ...base, decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: redact(`not asked: ${blocked.error?.message ?? 'the call cannot work'}`) });
-        return { allowed: false, decision: 'not asked', result: blocked };
-      }
-      const preview = await registry.preview(call.name, call.args, { workspace: run.workspace }).catch((err) => `preview failed: ${err.message}`);
-      const answer = await approvals.request({
-        runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId,
-        timeoutSec: pol.defaults.approvalTimeoutSec, once: lookUp || registry.alwaysAsk(call.name), ...(lookUp ? { question: offlineQuestion(call.name) } : {}),
-      }, { signal });
-      const id = audit.record({ ...base, decision: 'ask', resolution: answer.decision, resolvedBy: answer.resolvedBy, note: answer.note });
-      if (lookUp) runWeb.set(run.id, answer.decision === 'allow' || answer.decision === 'allow_run');
-      if (answer.decision === 'allow' || answer.decision === 'allow_run') {
-        if (answer.decision === 'allow_run' && !lookUp && !registry.alwaysAsk(call.name)) runRules.set(run.id, [...rules, scopeRule(call, d.located)]);
-        return allowed(id, answer.decision === 'allow_run' ? 'approved for this run' : 'approved');
-      }
-      const timedOut = answer.decision === 'timeout';
-      if (lookUp) return notLookedUp(timedOut ? 'timeout' : 'rejected');
-      if (!timedOut) runDenials.set(run.id, [...(runDenials.get(run.id) ?? []), { ...denialScope(call, d.located, registry.denyScope(call.name, call.args, { note: Boolean(answer.note) })), callId: toolCallId }]);
-      return {
-        allowed: false,
-        decision: timedOut ? 'timeout' : 'rejected',
-        result: { error: timedOut ? 'approval timed out' : 'denied by the user', note: answer.note ?? undefined, hint: timedOut ? HINT : USER_HINT },
+      const look = async () => {
+        try {
+          const facts = await registry.facts(call.name, call.args, ctx);
+          return { facts, d: gate.decide(call, facts) };
+        } catch (err) {
+          return { d: { decision: 'deny', ruleId: 'policy-error', reason: err.message, located: [], lines: [], asks: [] } };
+        }
       };
+      const write = (d, more) => audit.record({
+        runId: run.id, stepN: step, toolCallId, tool: call.name, mode: run.mode, ruleId: d.ruleId,
+        args: redact({ ...call.args, ...Object.fromEntries(d.located.map((l) => [`${l.arg}Abs`, l.abs])) }), ...more,
+      });
+      const refused = (decision, result) => ({ allowed: false, decision, result });
+
+      let answer = null;
+      // Decided again after every yes, with new facts: what runs is what the card said. If it changed, that yes does not fit and he is asked again.
+      for (let round = 0; round < 4; round += 1) {
+        const { facts, d } = await look();
+        if (d.decision === 'allow') {
+          const id = write(d, answer ? { decision: 'ask', resolution: 'allow', resolvedBy: 'user', note: answer.note }
+            : d.byHim ? { decision: 'ask', resolution: 'allow', resolvedBy: 'user', note: 'he said yes to this earlier in this job' } : { decision: 'allow', resolvedBy: 'policy', note: d.reason });
+          return {
+            allowed: true,
+            decision: answer ? 'approved' : d.byHim ? 'allowed (this run)' : 'allow',
+            executed: (outcome, durationMs) => {
+              audit.executed(id, { durationMs, bytesOut: JSON.stringify(outcome.result ?? {}).length, exitCode: outcome.result?.exitCode ?? null });
+              marks.noted({ name: call.name, args: call.args, result: outcome.result, located: d.located });
+              if (outcome.ok && !outcome.result?.error) gate.used(gate.standsOn(call, facts));
+            },
+          };
+        }
+        if (d.decision === 'deny') {
+          if (!d.no) {
+            write(d, { decision: 'deny', resolvedBy: 'policy', note: d.reason });
+            return refused('deny', { error: 'denied by policy', rule: d.ruleId, reason: d.reason ?? undefined, hint: HINT });
+          }
+          write(d, { decision: 'ask', resolution: 'deny', resolvedBy: 'user', note: answer?.note ?? 'not asked again: he said no in this job' });
+          if (d.ruleId === 'offline') return refused('rejected', { error: 'denied by the user', note: OFFLINE_NOTE, hint: OFFLINE_HINT });
+          return refused('rejected', { error: 'denied by the user', note: answer ? answer.note ?? undefined : 'Already refused in this job; not asked again.', hint: USER_HINT });
+        }
+        // P3.7: a call that cannot work (a patch that does not apply) fails here, before he is asked.
+        const blocked = await registry.precheck(call.name, call.args, ctx);
+        if (blocked) {
+          write(d, { decision: 'ask', resolution: 'deny', resolvedBy: 'policy', note: redact(`not asked: ${blocked.error?.message ?? 'the call cannot work'}`) });
+          return refused('not asked', blocked);
+        }
+        const { question, ...card } = cardOf(d.asks);
+        const preview = await registry.preview(call.name, call.args, ctx).catch((err) => `preview failed: ${err.message}`);
+        answer = await approvals.request({
+          runId: run.id, stepN: step, toolCallId, tool: call.name, args: call.args, preview, ruleId: d.ruleId, timeoutSec: policy.get().defaults.approvalTimeoutSec, once: true, question, card,
+        }, { signal });
+        if (answer.decision === 'timeout') {
+          write(d, { decision: 'ask', resolution: 'timeout', resolvedBy: 'timeout', note: answer.note });
+          if (d.asks[0].line === 'offline') { // 1B.2: no answer is a No for this job
+            gate.answered(d.asks, false);
+            return refused('timeout', { error: 'denied by the user', note: OFFLINE_NOTE, hint: OFFLINE_HINT });
+          }
+          return refused('timeout', { error: 'approval timed out', note: answer.note ?? undefined, hint: HINT });
+        }
+        if (signal?.aborted) {
+          write(d, { decision: 'ask', resolution: 'deny', resolvedBy: answer.resolvedBy, note: answer.note });
+          return refused('rejected', { error: 'denied by the user', note: answer.note ?? undefined, hint: USER_HINT });
+        }
+        gate.answered(d.asks, answer.decision !== 'deny');
+      }
+      write({ ruleId: 'keeps-changing', located: [] }, { decision: 'deny', resolvedBy: 'policy', note: 'it changed after every yes' });
+      return refused('deny', { error: 'denied by policy', rule: 'keeps-changing', reason: 'what this would do kept changing after his yes', hint: HINT });
     };
   }
 
@@ -367,9 +362,6 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             .then(() => onFinished({ run, status, final, notes: runNotes(store, run.id) }))
             .catch((err) => console.warn(`[memory] run ${run.id}: no episode: ${err?.message ?? err}`));
         }
-        runRules.delete(run.id);
-        runDenials.delete(run.id);
-        runWeb.delete(run.id);
       },
     };
   }
@@ -485,8 +477,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // P5.6: ONE tool call through the same gate as an agent's call (policy, approval card, audit row, run row), with no model deciding it.
     // Used for the chat question "what is on my screen?": the tool is the screenshot, the person is asked once, and the picture comes back
     // here (never stored). onEvent(name, data) gets the run's events (approval_request ...), so the chat can show the card.
-    // asked: true (I1): his own message asked for exactly this call, so there is no card; only code that read the message passes it, never a
-    // model or a request. A deny rule still wins, and the audit row says why it was allowed.
+    // asked: true (I1): his own message asked for exactly this call, so the screen and the clipboard may be used for it;
+    // only code that read the message passes it, never a model or a request. Control still decides, as for every call.
     // -> { runId, ok, decision, result, images }
     async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent, asked = false }) {
       const id = randomUUID();
@@ -500,7 +492,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       let released;
       const inFlight = new Promise((resolve) => { released = resolve; });
       toolRuns.add(inFlight);
-      const run = { id, goal, workspace: '', mode, seed: 0, startedAt: Date.now(), skipMemory: true, asked: asked === true };
+      const run = { id, goal, wish: asked === true ? goal : '', workspace: '', mode, seed: 0, startedAt: Date.now(), skipMemory: true };
       const trace = traceFor(run);
       const call = { name, args };
       try {

@@ -93,25 +93,3 @@ export function askForAll(asks) {
 
 // 1B.2: the one question of a job that needs the web while he is offline by choice.
 export const offlineQuestion = (tool) => `You are offline by choice. ${tool === 'open_path' ? 'Open this web page?' : 'Look this one up?'}`;
-
-// The sentences of before I2, until every question goes through askAbout.
-const oldClean = (value, max) => {
-  const text = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[`*_#<>[\]{}|\\]/g, '').replace(/\s+/g, ' ').trim();
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}...` : text;
-};
-export function approvalQuestion(tool, args = {}) {
-  switch (tool) {
-    case 'write_file': return `Should I write the file ${oldClean(args.path, 90) || 'you named'}?`;
-    case 'apply_patch': return `Should I change the file ${oldClean(args.path, 90) || 'you named'}?`;
-    case 'run_shell': return `Should I run the command ${oldClean(args.command, 80) || 'shown on screen'}${args.cwd ? ` in ${oldClean(args.cwd, 40)}` : ''}?`;
-    case 'memory_remember': return 'Should I remember that?';
-    case 'screenshot': return 'Should I look at your screen?';
-    case 'open_app': return `Should I open ${oldClean(args.name, 40) || 'that app'}?`;
-    case 'open_path': return `Should I open ${oldClean(args.target, 90) || 'that'}?`;
-    case 'clipboard_read': return 'Should I read your clipboard?';
-    case 'clipboard_write': return 'Should I put that text on your clipboard?';
-    default:
-      if (/^browser_/.test(String(tool))) return `Should I use the browser to ${oldClean(String(tool).slice(8).replace(/_/g, ' '), 40)}?`;
-      return `Should I use the tool ${oldClean(String(tool).replace(/_/g, ' '), 50)}?`;
-  }
-}

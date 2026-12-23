@@ -40,7 +40,8 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 // yesNo (MASTER I 1B.2, 2.4): only one sentence and Yes or No, like "You are offline by choice. Look this one up?"
 export default function ApprovalCard({ runId, approval, now }) {
-  if (approval.yesNo) return <YesNo text={approval.question} details={approval.preview} onAnswer={(yes) => send(runId, approval.approvalId, yes ? 'allow' : 'deny')} />;
+  const card = approval.card ?? {};
+  if (approval.yesNo) return <YesNo text={approval.question} details={[card.details, approval.preview].filter(Boolean).join('\n\n')} open={card.open === true} covers={card.covers} after={card.after} onAnswer={(yes) => send(runId, approval.approvalId, yes ? 'allow' : 'deny')} />;
   return <FullCard runId={runId} approval={approval} now={now} />;
 }
 

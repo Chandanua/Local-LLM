@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { buildSystemPrompt, PROMPT_VERSION } from '../src/llm/prompts/index.js';
-import { approvalQuestion } from '../src/permissions/question.js';
 import { createSpeaker } from '../src/voice/speaker.js';
 import { confidenceOf } from '../src/voice/stt.js';
 import { startStubOllama, toolCall } from './stubOllama.js';
@@ -142,7 +141,7 @@ describe('POST /api/chat with voiceMode', () => {
         list = (await as2(request(app2).get('/api/approvals/pending'))).body.approvals;
       }
       expect(list).toHaveLength(1);
-      expect(list[0]).toMatchObject({ runId: started.body.runId, tool: 'write_file', question: 'Should I write the file notes.txt?' });
+      expect(list[0]).toMatchObject({ runId: started.body.runId, tool: 'write_file', question: expect.stringMatching(/^Change files in .+ for this job\?$/) });
       const listed = await as2(request(app2).get('/api/approvals/pending'));
       expect(listed.headers['cache-control']).toBe('no-store');
       const ok = await as2(request(app2).post(`/api/runs/${list[0].runId}/approve`)).send({ approvalId: list[0].approvalId, decision: 'allow' });
@@ -158,22 +157,5 @@ describe('POST /api/chat with voiceMode', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ approvals: [] });
     expect((await request(app).get('/api/approvals/pending').set('Host', HOST)).status).toBe(401);
-  });
-});
-
-describe('the question that is said before an approval', () => {
-  it('names the file or command in plain words, from the checked arguments', () => {
-    expect(approvalQuestion('write_file', { path: 'backend/test/x.test.js', content: 'x' })).toBe('Should I write the file backend/test/x.test.js?');
-    expect(approvalQuestion('apply_patch', { path: 'src/a.js', patch: '@@' })).toBe('Should I change the file src/a.js?');
-    expect(approvalQuestion('run_shell', { command: 'npm test --silent', cwd: 'backend' })).toBe('Should I run the command npm test --silent in backend?');
-    expect(approvalQuestion('memory_remember', {})).toBe('Should I remember that?');
-    expect(approvalQuestion('browser_click', {})).toBe('Should I use the browser to click?');
-    expect(approvalQuestion('some_new_tool', {})).toBe('Should I use the tool some new tool?');
-  });
-  it('is one short line without Markdown or control characters, and cuts long text', () => {
-    const q = approvalQuestion('run_shell', { command: `echo \`whoami\`\n**bold** ${'x'.repeat(300)}` });
-    expect(q).not.toMatch(/[`*\n\r]/);
-    expect(q.length).toBeLessThan(140);
-    expect(q.endsWith('...?')).toBe(true);
   });
 });

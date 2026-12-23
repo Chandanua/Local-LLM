@@ -273,13 +273,13 @@ describe('a run with the browser (API)', () => {
   const open = { tool_calls: [toolCall('browser_navigate', { url: 'https://docs.example.com/a' })] };
   const click = { tool_calls: [toolCall('browser_click', { target: 'e2' })] };
 
-  it('asks for each action even after "allow for this run", in act and in auto mode, and closes the browser', async () => {
-    for (const mode of ['act', 'auto']) {
+  it('Free: no card. Ask: one for reading (a link is reading), and the browser is closed after the run', async () => {
+    for (const [mode, level] of [['act', 2], ['auto', 1]]) {
+      app.locals.control.apply({ id: 'web', level });
       fake.calls.length = 0;
-      const { run, asked } = await drive(mode, [open, click, click], 'allow_run');
-      expect(asked.map((a) => [a.tool, a.once])).toEqual([['browser_navigate', true], ['browser_click', true], ['browser_click', true]]);
-      expect(asked[0].preview).toContain('https://docs.example.com/a');
-      expect(asked[1].preview).toContain('Element: link "Next"\nGoes to: an address relative to the page: /b');
+      const { run, asked } = await drive(mode, [open, click, click], 'allow');
+      expect(asked.map((a) => a.question)).toEqual(level === 2 ? [] : ['Look things up on the web for this job?']);
+      if (level === 1) expect(asked[0].preview).toContain('https://docs.example.com/a');
       const tools = run.steps.filter((s) => s.kind === 'tool').map((s) => JSON.parse(s.result_json));
       expect(tools[0].result.text).toContain('the answer is 4k');
       expect(tools[0].summary).toBe('Docs (https://docs.example.com/a)');
@@ -289,12 +289,13 @@ describe('a run with the browser (API)', () => {
     expect((await as(request(app).get('/api/health'))).body.mcp).toEqual([{ name: 'playwright', state: 'ready', tools: 5, restarts: 0 }]);
   });
 
-  it('Deny: the browser is never touched, and the same site is not asked again in this run; another one is', async () => {
-    fake.calls.length = 0;
+  it('No: the browser is never touched, and he is not asked again in this job', async () => {
+    fake.calls.length = 0; app.locals.control.apply({ id: 'web', level: 1 });
     const nav = (url) => ({ tool_calls: [toolCall('browser_navigate', { url })] });
     const { asked } = await drive('act', [nav('https://evil.example.com/?a=1'), nav('https://evil.example.com/?a=2'), nav('https://other.example.com/')], 'deny');
-    expect(asked.map((a) => a.args.url)).toEqual(['https://evil.example.com/?a=1', 'https://other.example.com/']);
+    expect(asked.map((a) => a.args.url)).toEqual(['https://evil.example.com/?a=1']);
     expect(fake.calls).toEqual([]);
+    app.locals.control.apply({ id: 'web', level: 2 });
   });
 
   it('one Deny on a click does not cover another element', async () => {

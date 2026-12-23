@@ -6,6 +6,7 @@ import path from 'path';
 import request from 'supertest';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ruleDeps } from './ruleDeps.js';
 import { createApp } from '../app.js';
 import { loadConfig } from '../src/config/index.js';
 import { openDb } from '../src/db/index.js';
@@ -97,7 +98,7 @@ function service(name, script, extra = {}) {
   const sandboxFor = vi.fn((ws) => createSandbox(winPath(ws), { distro: 'LocalLLM-Agent', user: 'agent', mounts: [{ windows: winPath(agentWs), linux: '/home/agent/ws' }], run: box }));
   const cloneFor = vi.fn(() => clone);
   const runs = createRunService({
-    store, registry, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => POLICY },
+    store, registry, llmFor: () => llm, model: 'fake', promptVersion: 't', budget: {}, policy: { get: () => POLICY }, ...ruleDeps(),
     sandboxFor, cloneFor, jobsRoot, onPhase: (runId, phase) => phases.push([runId, phase]), ...extra,
   });
   const textsOf = (runId) => phases.filter(([id]) => id === runId).map(([, p]) => p.text);
@@ -232,7 +233,7 @@ describe('a job without a project (I1, B5)', () => {
   });
 
   it('a card that waits for him shows as "Waiting for your OK", then the tool\'s own phase once he allows it', async () => {
-    const { store, runs, textsOf } = service('job4', [calls(toolCall('open_app', { name: 'WhatsApp' })), calls(toolCall('finish', finishArgs()))]);
+    const { store, runs, textsOf } = service('job4', [calls(toolCall('open_app', { name: 'WhatsApp' })), calls(toolCall('finish', finishArgs()))], ruleDeps({ levels: { apps: 1 } }));
     const { runId } = runs.start({ goal: 'Open WhatsApp', mode: 'auto', planFirst: false });
     let waiting;
     runs.subscribe(runId, (name, data) => {
@@ -323,9 +324,9 @@ describe('a job without a project (I1, B5)', () => {
       execute: () => ({ monitor: 0, width: 8, height: 8, images: ['aGk='] }),
     });
     const withScreen = createRegistry([...READ_ONLY_TOOLS, screenshot], { exposeFor: (mode) => POLICY.modes[mode].exposeTools });
-    const { store, runs, textsOf } = service('job10', [], { registry: withScreen });
+    const { store, runs, textsOf } = service('job10', [], { registry: withScreen, ...ruleDeps({ levels: { scr: 1 } }) });
     const out = await runs.runTool({
-      goal: 'What is on my screen?', name: 'screenshot', args: {},
+      goal: 'What is on my screen?', name: 'screenshot', args: {}, asked: true,
       onEvent: (name, data) => { if (name === 'approval_request') setTimeout(() => runs.answer(data.runId, data.approvalId, 'allow'), 0); },
     });
     expect(out).toMatchObject({ ok: true, images: ['aGk='] });

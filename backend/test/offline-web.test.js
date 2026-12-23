@@ -6,6 +6,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { z } from 'zod';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ruleDeps } from './ruleDeps.js';
 import { createApp } from '../app.js';
 import { sseEvents } from '../eval/sse.mjs';
 import { createRunService } from '../src/agent/runs.js';
@@ -22,15 +23,15 @@ import { startStubOllama, toolCall } from './stubOllama.js';
 
 const RAW = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'policy.json'), 'utf8'));
 // web_read stands for the web tools of I2, which need no question of their own at "Free"
-const POLICY = parsePolicy({ ...RAW, rules: [{ id: 'allow-web', tools: ['web_read'], decision: 'allow' }, { id: 'deny-bad', tools: ['web_bad'], decision: 'deny', reason: 'never' }, ...RAW.rules] });
+const POLICY = parsePolicy({ ...RAW, rules: [{ id: 'allow-web', tools: ['web_search'], decision: 'allow' }, { id: 'deny-bad', tools: ['web_bad'], decision: 'deny', reason: 'never' }, ...RAW.rules] });
 const QUESTION = 'You are offline by choice. Look this one up?';
 const reply = (message) => ({ message: { role: 'assistant', content: '', ...message }, prompt_eval_count: 10, eval_count: 5 });
-const web = (url) => reply({ tool_calls: [toolCall('web_read', { url })] });
+const web = (url) => reply({ tool_calls: [toolCall('web_search', { url })] });
 const finish = reply({ tool_calls: [toolCall('finish', { status: 'done', summary: 'done', changed_files: [], evidence: [], verification: 'none' })] });
 
 let base; let db; let read; let offline;
-const tool = (name, more = {}) => defineTool({ name, description: name, inputSchema: z.object({ url: z.string() }), readOnly: true, online: true, execute: ({ url }) => { read.push(url); return { url, text: 'a page' }; }, ...more });
-const registry = createRegistry([...READ_ONLY_TOOLS, tool('web_read'), tool('web_bad'), tool('web_asks', { alwaysAsk: true }), tool('at_home', { online: false })], { exposeFor: () => ['*'] });
+const tool = (name, more = {}) => defineTool({ name, description: name, inputSchema: z.object({ url: z.string(), query: z.string().optional() }), readOnly: true, online: true, execute: ({ url }) => { read.push(url); return { url, text: 'a page' }; }, ...more });
+const registry = createRegistry([...READ_ONLY_TOOLS, tool('web_search'), tool('web_bad'), tool('browser_navigate'), tool('at_home', { online: false })], { exposeFor: () => ['*'] });
 beforeAll(() => { base = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-offline-')); db = openDb(path.join(base, 'data')); vi.spyOn(console, 'log').mockImplementation(() => {}); });
 afterAll(() => { db.close(); vi.restoreAllMocks(); fs.rmSync(base, { recursive: true, force: true }); });
 beforeEach(() => { read = []; offline = true; });
@@ -40,7 +41,7 @@ const job = async (script, answer, over = {}) => {
   const cards = []; const seen = [];
   const llm = { chat: async (req) => { seen.push(req.messages.map((m) => ({ ...m }))); const next = script.shift() ?? finish; return typeof next === 'function' ? next() : next; } };
   const runs = createRunService({
-    store: db, registry, policy: { get: () => ({ ...POLICY, defaults: { ...POLICY.defaults, approvalTimeoutSec: over.timeoutSec ?? 60 } }) }, llmFor: () => llm, model: 'm', promptVersion: 'p', jobsRoot: path.join(base, 'jobs'), offline: () => offline,
+    store: db, registry, policy: { get: () => ({ ...POLICY, defaults: { ...POLICY.defaults, approvalTimeoutSec: over.timeoutSec ?? 60 } }) }, llmFor: () => llm, model: 'm', promptVersion: 'p', ...ruleDeps({ levels: over.levels }), jobsRoot: path.join(base, 'jobs'), offline: () => offline,
   });
   const { runId } = runs.start({ goal: 'Which version is the newest?', mode: 'act', planFirst: false });
   runs.subscribe(runId, (name, data) => {
@@ -61,7 +62,7 @@ describe('offline by choice: one question for the whole job', () => {
     expect(r.cards.map((c) => [c.question, c.yesNo])).toEqual([[QUESTION, true]]);
     expect(r.cards[0].preview).toContain('https://a.example/'); // what exactly, for those who want to see it
     expect(read).toEqual(['https://a.example/', 'https://b.example/']);
-    expect(r.audit.map((a) => [a.tool, a.decision, a.resolution, a.rule_id ?? a.ruleId])).toEqual([['web_read', 'ask', 'allow', 'offline'], ['web_read', 'allow', null, 'allow-web']]);
+    expect(r.audit.map((a) => [a.tool, a.decision, a.resolution, a.rule_id ?? a.ruleId])).toEqual([['web_search', 'ask', 'allow', 'web'], ['web_search', 'allow', null, 'web']]);
   });
   it('No: nothing goes out in this job, no second question, and the brain is told to say so', async () => {
     const r = await job([web('https://a.example/'), web('https://b.example/')], () => 'deny');
@@ -81,10 +82,10 @@ describe('offline by choice: one question for the whole job', () => {
     expect((await job([web('https://a.example/')], () => 'deny')).cards).toHaveLength(1);
     expect(read).toHaveLength(1);
   });
-  it('one card, not two, for a tool that asks anyway; after his Yes it asks as usual', async () => {
-    const asks = (url) => reply({ tool_calls: [toolCall('web_asks', { url })] });
-    const r = await job([asks('https://a.example/'), asks('https://b.example/')], () => 'allow');
-    expect(r.cards.map((c) => c.question)).toEqual([QUESTION, undefined]);
+  it('with the web on Ask: the offline question first, then the switch asks once for the job', async () => {
+    const asks = (url) => reply({ tool_calls: [toolCall('browser_navigate', { url })] });
+    const r = await job([asks('https://a.example/'), asks('https://b.example/')], () => 'allow', { levels: { web: 1 } });
+    expect(r.cards.map((c) => c.question)).toEqual([QUESTION, 'Look things up on the web for this job?']);
     expect(read).toHaveLength(2);
   });
   it('not offline: nothing changes. He goes offline in the middle of a job: from then on it asks', async () => {
@@ -96,7 +97,7 @@ describe('offline by choice: one question for the whole job', () => {
   });
   it('what is never allowed is not asked, and what stays on the laptop is not either', async () => {
     const r = await job([reply({ tool_calls: [toolCall('web_bad', { url: 'https://a.example/' })] }), reply({ tool_calls: [toolCall('at_home', { url: 'x' })] })], () => 'allow');
-    expect(r.cards.map((c) => c.question)).toEqual([undefined]); // at_home: no rule for it, so the usual card
+    expect(r.cards.map((c) => c.question)).toEqual(['Use the tool at home?']); // Control does not know it
     expect(r.results[0].decision).toBe('deny');
   });
 });

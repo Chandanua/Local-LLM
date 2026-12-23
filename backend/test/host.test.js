@@ -14,7 +14,6 @@ import { BUILT_IN_BLOCKED, blockedReason, parseBlockedDomains } from '../src/bro
 import { decide, parsePolicy } from '../src/permissions/policy.js';
 import { createRegistry } from '../src/tools/registry.js';
 import { attachImages, runAgent, takeImages } from '../src/agent/loop.js';
-import { approvalQuestion } from '../src/permissions/question.js';
 import { isScreenQuestion } from '../src/screen/intent.js';
 import { READ_ONLY_TOOLS } from '../src/tools/readonly.js';
 import { STUB_PLAN, startStubOllama, toolCall } from './stubOllama.js';
@@ -286,13 +285,6 @@ describe('the policy for the Windows actions (backend/policy.json)', () => {
     expect(d('browser_navigate', { url: 'https://login.mybank.example/' }, 'act').decision).toBe('ask'); // not on the built-in list: still asked
     expect(d('browser_navigate', { url: 'https://example.com/' }).decision).toBe('ask');
   });
-  it('questions read out loud', () => {
-    expect(approvalQuestion('screenshot')).toBe('Should I look at your screen?');
-    expect(approvalQuestion('open_app', { name: 'VS Code' })).toBe('Should I open VS Code?');
-    expect(approvalQuestion('clipboard_read')).toBe('Should I read your clipboard?');
-    expect(approvalQuestion('clipboard_write')).toBe('Should I put that text on your clipboard?');
-    expect(approvalQuestion('open_path', { target: 'C:\\Users\\a\\notes.txt' })).toBe('Should I open C:Usersanotes.txt?'); // (the same cleaning as every question: no backslashes read out)
-  });
 });
 
 describe('the tools', () => {
@@ -431,19 +423,21 @@ describe('"what is on my screen?"', () => {
       expect(JSON.stringify(run)).not.toContain(jpg);
       const audit = (await as(request(app).get(`/api/runs/${runId}/audit`))).body;
       expect(JSON.stringify(audit)).toMatch(/screenshot/);
-      expect(JSON.stringify(audit)).toMatch(/he asked for this in his message/);
       const stored = JSON.stringify((await as(request(app).get(`/api/chats/${chatId}`))).body);
       expect(stored).toContain('stub reply');
       expect(stored).not.toContain(jpg);
     });
-    it('a look that his message did not ask for (a tool call of its own) still asks first; Deny: no picture', async () => {
+    it('a look that his message did not ask for never happens (eyes only on request); with the switch on Ask his own question asks first', async () => {
       const before = shots.length;
-      const call = app.locals.runs.runTool({ goal: 'look', name: 'screenshot', args: {} });
+      expect(await app.locals.runs.runTool({ goal: 'look at the screen', name: 'screenshot', args: {} })).toMatchObject({ ok: false, decision: 'deny', result: { rule: 'eyes' } });
+      app.locals.control.apply({ id: 'scr', level: 1 });
+      const call = app.locals.runs.runTool({ goal: 'Look at the screen: what is this', name: 'screenshot', args: {}, asked: true });
       const card = await pendingCard();
-      expect(card).toMatchObject({ tool: 'screenshot', question: 'Should I look at your screen?' });
+      expect(card).toMatchObject({ tool: 'screenshot', question: 'Look at your screen?', yesNo: true });
       expect(shots).toHaveLength(before); // nothing was captured while the card was open
       await as(request(app).post(`/api/runs/${card.runId}/approve`)).send({ approvalId: card.approvalId, decision: 'deny' });
       expect(await call).toMatchObject({ ok: false, decision: 'rejected' });
+      app.locals.control.apply({ id: 'scr', level: 2 });
       expect(shots).toHaveLength(before);
     });
     it('a long message about something else is an ordinary chat message (no card, no picture)', async () => {

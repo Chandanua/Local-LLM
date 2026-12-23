@@ -4,8 +4,8 @@
 //   - the page that is open is checked again after every action; a page at any other address is closed unread;
 //   - only five actions exist. Nothing can type, upload, download, run scripts or take screenshots, so no password or
 //     login form can be filled in. The browser keeps nothing on disk and is closed after every run;
-//   - every action needs your OK, whatever the mode or policy.json says (alwaysAsk). Nothing leaves this PC before it,
-//     not even a DNS lookup (a host name can carry data), and a click only happens on what the card showed.
+//   - Control decides about every action (permissions/gate.js). Nothing leaves this PC before that, not even a DNS lookup (a host
+//     name can carry data), and a click only happens on what was decided about.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -130,7 +130,7 @@ export function createAgentBrowser({ blocked = () => null, proxy = createWebProx
   const tools = (call) => {
     // The card shows what a call does; "Deny" covers the same card again (denyScope), not another page or element.
     const make = (name, description, inputSchema, more) => defineTool({
-      name, description, inputSchema, readOnly: false, risk: 'high', alwaysAsk: true, online: true, denyScope: (args) => more.preview(args), ...more,
+      name, description, inputSchema, readOnly: false, risk: 'high', online: true, denyScope: (args) => more.preview(args), ...more,
     });
     return [
       make('browser_navigate', 'Open a public web page and read its text. Needs the full address. Pages on this PC or the local network cannot be opened.', z.object({
@@ -217,6 +217,7 @@ export function createAgentBrowser({ blocked = () => null, proxy = createWebProx
             + (element.frame ? `\nInside an embedded page: ${element.frame}` : '')
             + (goes ? `\nGoes to: ${goes.text ?? goes.refused}` : '');
         },
+        facts: ({ target }) => { const e = page?.refs.get(target); return { url: page?.url, ...(e ? { element: { role: e.role, name: e.name, href: e.href } } : {}) }; },
         async execute({ target }, { signal }) {
           // The card may have waited for minutes: look again, and click only what it showed.
           const approved = JSON.stringify([page?.url, page?.refs.get(target)]);

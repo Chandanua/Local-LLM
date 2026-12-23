@@ -14,11 +14,13 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // denyScope(args, { note }) (P4.5, optional): what one "Deny" of this call covers for the rest of the run, as a text.
 // alwaysAsk (P4.5): every single call needs your OK; no policy rule, auto mode or "Allow for this run" skips it.
 // online (MASTER I 1B.2): this call reaches the internet: true, or online(args) -> boolean. In Offline mode he is asked once before the first one.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, online = false, denyScope, execute, preview, precheck }) {
+// facts(args, ctx) (MASTER I, I2, optional): what this call would really touch, found out by the tool itself: { count, names, size, commits, element, url ... }.
+// The gate decides on it, and the numbers on the card come from it.
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', alwaysAsk = false, online = false, denyScope, facts, execute, preview, precheck }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, online, denyScope, execute, preview, precheck });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, alwaysAsk, online, denyScope, facts, execute, preview, precheck });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.
@@ -108,6 +110,13 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
       const prepared = prepare(name, rawArgs, ctx);
       if (prepared.error || !prepared.tool.preview) return fallback;
       return prepared.tool.preview(prepared.args, ctx);
+    },
+
+    // I2: the tool's own facts about a call, or undefined. Throws when they cannot be found out: the gate then refuses.
+    async facts(name, rawArgs, ctx) {
+      if (!byName.get(name)?.facts) return undefined;
+      const prepared = prepare(name, rawArgs, ctx);
+      return prepared.error ? undefined : prepared.tool.facts(prepared.args, ctx);
     },
 
     // P3.7: a call that cannot work (a patch that does not apply, a file too large) fails here, before anyone is

@@ -265,10 +265,10 @@ describe('the browser tools', () => {
   };
   const at = (url, body = '- paragraph [ref=e1]: secret text') => text(`### Page\n- Page URL: ${url}\n- Page Title: T\n### Snapshot r1\n\`\`\`yaml\n${body}\n\`\`\``);
 
-  it('offers five actions, all of them asked every time; nothing that types, uploads or runs code', () => {
+  it('offers five actions, none of them read-only; nothing that types, uploads or runs code', () => {
     const { tools } = setup();
     expect(tools.map((t) => t.name)).toEqual(['browser_navigate', 'browser_navigate_back', 'browser_snapshot', 'browser_find', 'browser_click']);
-    expect(tools.every((t) => t.alwaysAsk && t.risk === 'high' && !t.readOnly)).toBe(true);
+    expect(tools.every((t) => t.online === true && t.risk === 'high' && !t.readOnly)).toBe(true);
   });
 
   it('sends nothing out before you were asked, not even a lookup of the name (it can carry data)', async () => {

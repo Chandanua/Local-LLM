@@ -82,8 +82,9 @@ import { isThin, takesItBack } from './src/brain/thin.js';
 import { AGENT_PROMPT_VERSION, agentPrompt } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
+import { createControl } from './src/permissions/control.js';
+import { createLocks } from './src/permissions/locks.js';
 import { USER_DECISIONS } from './src/permissions/approvals.js';
-import { approvalQuestion } from './src/permissions/question.js';
 import { fileURLToPath } from 'node:url';
 import { createForeground } from './src/lib/foreground.js';
 import { createScheduler } from './src/jobs/scheduler.js';
@@ -334,6 +335,11 @@ export function createApp(config, deps = {}) {
   // he was never asked, and this job would go to a brain outside: time for the one card
   const wouldAsk = (job) => brainSettings().cloud === null && brain.pick(job, { as: { cloud: true } })[0] !== LOCAL;
   const policy = createPolicyStore(config.policyFile, { watch: process.env.NODE_ENV !== 'test' });
+  // I2: Control. A saved setting that cannot be read must never look like "never set" (that would be Free): it is handed on as broken, and then everything is asked.
+  const control = deps.control ?? createControl({
+    get: () => { const r = db.get("SELECT value FROM app_settings WHERE key = 'control'"); if (!r) return undefined; try { return JSON.parse(r.value) ?? 'broken'; } catch { return 'broken'; } },
+    set: (value) => setSetting('control', value),
+  });
   // Owner rule (P4.2): chat answers and agent runs hold the foreground; memory jobs wait for it and step aside.
   const foreground = createForeground();
   // The sites the agent never visits (banking, payment): BLOCKED_DOMAINS in .env plus the ones you add in Settings. One live list: the policy, the
@@ -342,6 +348,7 @@ export function createApp(config, deps = {}) {
   const ownBlocked = () => { try { const r = db.get("SELECT value FROM app_settings WHERE key = 'blocked_domains'"); const v = r ? JSON.parse(r.value) : []; return Array.isArray(v) ? v.filter((d) => typeof d === 'string') : []; } catch { return []; } };
   const applyBlocked = () => blockedList.splice(0, blockedList.length, ...new Set([...config.blockedDomains, ...ownBlocked()]));
   applyBlocked();
+  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], blockedDomains: () => blockedList });
   // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
   const captureBridge = deps.captureBridge ?? createCaptureBridge();
   // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
@@ -409,6 +416,8 @@ export function createApp(config, deps = {}) {
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX },
     profile: () => profileStore.get(),
     blockedDomains: blockedList,
+    control,
+    locks,
     offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
   });
   const doJob = createDoJob({ runs, knownFolders });
@@ -1634,7 +1643,7 @@ export function createApp(config, deps = {}) {
           phase: (text, since = new Date().toISOString()) => sse.send('phase', { text, since }),
           onEvent: (event, data) => {
             if (event === 'phase') sse.send('phase', { text: data.text, since: data.since, runId: data.runId });
-            else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question ?? approvalQuestion(data.tool, data.args), ...(data.yesNo ? { yesNo: true } : {}), preview: data.preview, expiresAt: data.expiresAt });
+            else if (event === 'approval_request') sse.send('approval', { runId: data.runId, approvalId: data.approvalId, toolCallId: data.toolCallId, once: data.once === true, tool: data.tool, question: data.question, ...(data.yesNo ? { yesNo: true } : {}), ...(data.card ? { card: data.card } : {}), preview: data.preview, expiresAt: data.expiresAt });
             else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
             else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId });
             else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
@@ -2178,7 +2187,7 @@ export function createApp(config, deps = {}) {
   });
 
   // P5.3: every approval that waits right now, with the question to say out loud. The overlay shows the card and asks; the click always works.
-  app.get('/api/approvals/pending', (req, res) => res.set('Cache-Control', 'no-store').json({ approvals: runs.pendingApprovals().map((a) => ({ ...a, question: a.question ?? approvalQuestion(a.tool, a.args) })) }));
+  app.get('/api/approvals/pending', (req, res) => res.set('Cache-Control', 'no-store').json({ approvals: runs.pendingApprovals() }));
 
   // P3.6 (book 8.4.3): your answer to an approval card: allow, allow_run (this tool and path or command for the rest
   // of the run) or deny, with an optional note the model sees.
@@ -2279,6 +2288,7 @@ export function createApp(config, deps = {}) {
   app.locals.notify = notify; // P5.5 (tests): what the jobs call, with quiet hours applied
   app.locals.held = held;
   app.locals.runs = runs;
+  app.locals.control = control;
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;
   app.locals.homework = homework;
