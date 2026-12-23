@@ -531,23 +531,27 @@ export function createApp(config, deps = {}) {
     runs,
     onAway: (job, name, data) => {
       if (['approval_request', 'ask_brain', 'ask_money'].includes(name)) notify({ title: 'Jarvis has a question', body: 'Open the chat to answer Yes or No.', chatId: job.chatId, runId: data.runId, urgent: true });
-      else if (name === 'finished' && !job.stopped) notify({ title: 'Job finished', body: 'The answer is in the chat.', chatId: job.chatId });
+      else if (name === 'finished' && !job.stopped && !job.planned) notify({ title: 'Job finished', body: 'The answer is in the chat.', chatId: job.chatId });
     },
   });
   // A planned wish that is due: done like a message of his, and answered in the chat it was planned in.
   const doWish = async ({ text, chatId }, { title, signal, parked }) => {
     const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one)
-    let asked = false;
-    const onEvent = (name, data) => {
-      if (name === 'parked') parked?.(data.parked);
-      if (name !== 'approval_request' || asked) return;
-      asked = true;
-      notify({ title: 'Jarvis has a question', body: `${data.question ?? 'It needs your OK.'} Open Runs to answer.`, runId: data.runId, urgent: true });
-    };
     const turn = chatStore.addUserMessage(id, text, { planned: true });
     const app1 = await wantedApp(text);
-    const out = app1 ? await openWish(app1, { chatId: id, signal, onEvent }) : await jobWish(text, { chatId: id, signal, onEvent });
-    chatStore.addReply(id, turn.messageId, out.reply, { prompt_version: PROMPT_VERSION, planned: true, ...out.meta });
+    // a job of its chat like any other: seen there with its question and its Stop (and a sign on the desktop while nobody looks)
+    let failure = null;
+    const job = liveJobs.start({
+      chatId: id, messageId: turn.messageId, text, planned: true,
+      run: async ({ onEvent, started }) => {
+        const pass = (name, data) => { if (name === 'parked') parked?.(data.parked); onEvent(name, data); };
+        const r = await (app1 ? openWish(app1, { chatId: id, signal, onEvent: pass }) : jobWish(text, { chatId: id, signal, onEvent: pass, onStart: started })).catch((err) => { failure = err; throw err; });
+        chatStore.addReply(id, turn.messageId, r.reply, { prompt_version: PROMPT_VERSION, planned: true, ...r.meta });
+        return r;
+      },
+    });
+    const out = await job.done;
+    if (!out) throw failure ?? new Error('the planned job broke off');
     // he asked for this time, so quiet hours do not hold it; the answer itself stays out of the notification
     await notify({ title: 'Planned job', body: `${title.slice(0, 120)}: the answer is in the chat.`, chatId: id, urgent: true });
     return { runId: out.runId, chatId: id };

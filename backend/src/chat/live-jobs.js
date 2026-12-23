@@ -4,8 +4,8 @@ export function createLiveJobs({ runs, onAway }) {
   const live = new Set();
   const of = (chatId) => [...live].filter((j) => j.chatId === chatId);
   return {
-    start({ chatId, messageId, text, run }) {
-      const job = { chatId, messageId, text, runId: null, startedAt: new Date().toISOString(), ears: new Set(), stopped: false };
+    start({ chatId, messageId, text, run, planned = false }) {
+      const job = { chatId, messageId, text, planned, runId: null, startedAt: new Date().toISOString(), ears: new Set(), stopped: false };
       live.add(job);
       const tell = (name, data) => { for (const ear of job.ears) ear(name, data); if (!job.ears.size) onAway(job, name, data); };
       job.done = Promise.resolve().then(() => run({ // (a moment later, so that the one who asked can listen from the first word)

@@ -6,8 +6,8 @@ const ID = '123e4567-e89b-42d3-a456-426614174000';
 describe('parseHash', () => {
   it('reads a chat, a view, a run and voice mode', () => {
     expect(parseHash(`#chat=${ID.toUpperCase()}`)).toEqual({ chat: ID });
-    expect(parseHash('#view=runs')).toEqual({ view: 'runs' });
-    expect(parseHash(`#view=runs&run=${ID}`)).toEqual({ view: 'runs', run: ID });
+    expect(parseHash('#view=runs')).toEqual({ view: 'jobs' }); // the old Runs page: its place is Jobs now
+    expect(parseHash(`#view=jobs&run=${ID}`)).toEqual({ view: 'jobs', run: ID });
     expect(parseHash('#voice=1')).toEqual({ voice: true });
     expect(parseHash('#view=settings')).toEqual({ view: 'settings' });
   });

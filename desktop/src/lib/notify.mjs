@@ -31,6 +31,6 @@ export function createRateLimiter({ max = 5, windowMs = 10000, now = Date.now } 
 // The page that opens when a notification is clicked: a hash the app understands (frontend/src/lib/desktop.js).
 export function hashFor({ chatId, runId } = {}) {
   if (isUuid(chatId)) return `#chat=${chatId.toLowerCase()}`;
-  if (isUuid(runId)) return `#view=runs&run=${runId.toLowerCase()}`;
+  if (isUuid(runId)) return `#view=jobs&run=${runId.toLowerCase()}`;
   return '#view=chat';
 }

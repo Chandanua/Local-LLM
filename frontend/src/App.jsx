@@ -5,7 +5,7 @@ import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
 import BrainCard, { BRAIN_QUESTION } from './components/BrainCard.jsx';
 import MoneyCard from './components/MoneyCard.jsx';
-import RunsView from './components/RunsView.jsx';
+import RunTimeline from './components/RunTimeline.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
 import JobsPanel from './components/JobsPanel.jsx';
 import SettingsPanel from './components/SettingsPanel.jsx';
@@ -130,8 +130,9 @@ function App() {
     };
   }, [activeChatId, view]);
 
-  // P5.4: the desktop shell asks for a page by setting a short hash (#chat=<id>, #view=runs, #voice=1); it is read, applied, then cleared
+  // P5.4: the desktop shell asks for a page by setting a short hash (#chat=<id>, #view=jobs, #voice=1); it is read, applied, then cleared
   // so the same click twice still counts. Always the latest closure, because it uses the current state setters and handlers.
+  const [shownRun, setShownRun] = useState(''); // a planned job that asks something: its steps, opened from the sign on the desktop
   const commandRef = useRef(null);
   const navigatedRef = useRef(false);
   commandRef.current = () => {
@@ -140,7 +141,7 @@ function App() {
     if (!Object.keys(cmd).length) return;
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     navigatedRef.current = true;
-    if (cmd.chat) { handleSelectChat(cmd.chat); refreshPending(cmd.chat); } else if (cmd.view) setView(cmd.view);
+    if (cmd.chat) { handleSelectChat(cmd.chat); refreshPending(cmd.chat); } else if (cmd.view) { setView(cmd.view); setShownRun(cmd.run ?? ''); }
     if (cmd.voice) { setView('chat'); window.dispatchEvent(new Event('jarvis:voice-mode')); }
   };
   useEffect(() => {
@@ -586,7 +587,7 @@ function App() {
         {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
+          {[['chat', 'Chat'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -601,14 +602,16 @@ function App() {
         )}
         {/* Both views stay mounted, so a typed message or a live run survives switching back and forth. */}
         {!quick && (<>
-        <div className={view === 'runs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <RunsView />
-        </div>
         <div className={view === 'memory' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <MemoryPanel visible={view === 'memory'} onOpenChat={(id) => { handleSelectChat(id); refreshPending(id); }} />
         </div>
         <div className={view === 'jobs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <JobsPanel visible={view === 'jobs'} />
+          {shownRun ? (
+            <>
+              <button type="button" onClick={() => setShownRun('')} className="self-start px-4 py-2 text-xs text-[#22d3ee] hover:underline">Back to all jobs</button>
+              <RunTimeline key={shownRun} runId={shownRun} onChanged={() => {}} />
+            </>
+          ) : <JobsPanel visible={view === 'jobs'} />}
         </div>
         <div className={view === 'control' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <ControlPanel visible={view === 'control'} />

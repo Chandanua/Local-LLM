@@ -94,7 +94,7 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
             if (name === 'parked') parked?.(data.parked);
             if (name === 'approval_request' && !asked) {
               asked = true; // book: act jobs pause at the first approval and notify
-              notify({ title: 'Approval needed', body: `${data?.question ?? 'It needs your OK.'} (Job "${job.title}". Open Runs to answer.)`, runId });
+              notify({ title: 'Approval needed', body: `${data?.question ?? 'It needs your OK.'} (Job "${job.title}". Open Jobs to answer.)`, runId });
             }
           };
           unsubscribe = runs.subscribe(runId, onEvent, () => { unsubscribe?.(); resolve(); });

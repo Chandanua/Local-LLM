@@ -163,7 +163,6 @@ function Projects({ workspaces, jobsOn, onChanged }) {
 }
 
 function NewJob({ onCreated }) {
-  const [kind, setKind] = useState('reminder');
   const [text, setText] = useState('');
   const [at, setAt] = useState(() => localInput(Date.now() + 10 * 60 * 1000));
   const [repeat, setRepeat] = useState('once');
@@ -176,10 +175,9 @@ function NewJob({ onCreated }) {
     if (Number.isNaN(time.getTime())) return setError('Pick a date and time');
     const cron = repeat === 'daily' ? `${time.getMinutes()} ${time.getHours()} * * *`
       : repeat === 'weekdays' ? `${time.getMinutes()} ${time.getHours()} * * 1-5` : undefined;
-    const payload = kind === 'reminder' ? { text } : { goal: text, mode: 'plan' };
     setBusy(true);
     try {
-      await createJob({ type: kind, payload, ...(cron ? { cron } : { runAt: time.toISOString() }) });
+      await createJob({ type: 'reminder', payload: { text }, ...(cron ? { cron } : { runAt: time.toISOString() }) });
       setText('');
       onCreated();
     } catch (err) {
@@ -191,10 +189,7 @@ function NewJob({ onCreated }) {
   return (
     <form onSubmit={submit} className={`${CARD} flex flex-col gap-2`}>
       <div className="flex flex-wrap items-center gap-2">
-        <select value={kind} onChange={(e) => setKind(e.target.value)} className={INPUT} aria-label="Job type">
-          <option value="reminder">Reminder</option>
-          <option value="agent_run">Agent run (plan only)</option>
-        </select>
+        <span className="text-xs text-[#9ca3af]">New reminder</span>
         <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className={INPUT} aria-label="When" />
         <select value={repeat} onChange={(e) => setRepeat(e.target.value)} className={INPUT} aria-label="Repeat">
           <option value="once">Once</option>
@@ -206,8 +201,8 @@ function NewJob({ onCreated }) {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          maxLength={kind === 'reminder' ? 200 : 4000}
-          placeholder={kind === 'reminder' ? 'Remind me to ...' : 'What should the agent look into?'}
+          maxLength={200}
+          placeholder="Remind me to ..."
           className={`${INPUT} flex-1`}
           aria-label="Text"
         />

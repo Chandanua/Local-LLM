@@ -114,7 +114,7 @@ describe('notifications', () => {
   });
   it('builds the page address a click opens, from ids only', () => {
     expect(hashFor({ chatId: ID })).toBe(`#chat=${ID}`);
-    expect(hashFor({ runId: ID })).toBe(`#view=runs&run=${ID}`);
+    expect(hashFor({ runId: ID })).toBe(`#view=jobs&run=${ID}`);
     expect(hashFor({ chatId: '"><script>' })).toBe('#view=chat');
     expect(hashFor()).toBe('#view=chat');
   });
