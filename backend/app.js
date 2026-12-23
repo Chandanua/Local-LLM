@@ -395,7 +395,7 @@ export function createApp(config, deps = {}) {
   const undo = createUndo({ dir: path.join(DATA_DIR, 'undo'), lock: lockPath });
   const hisFolders = createFolderList({ get: () => brainSetting('his_folders', []), set: (v) => setSetting('his_folders', v) });
   const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
-  const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
+  const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
   const registry = createRegistry([...folders.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
@@ -1859,7 +1859,7 @@ export function createApp(config, deps = {}) {
     const writeDown = (out) => {
       const { text, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
       const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(joke ? { joke } : {}) });
-      return { text, plain: out.reply, joke, saved, done: { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) } };
+      return { text, plain: out.reply, joke, saved, done: { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.job?.undo ? { undo: true } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) } };
     };
     const failedText = (err) => `That did not work: ${String(err?.message ?? err).slice(0, 160)}`;
 

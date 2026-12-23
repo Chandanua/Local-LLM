@@ -349,6 +349,7 @@ function App() {
     const attachments = Array.isArray(extras.attachments) ? extras.attachments.filter((a) => a?.fileId) : [];
     const askFiles = extras.askFiles === true;
     const workspace = typeof extras.workspace === 'string' ? extras.workspace : '';
+    const folder = typeof extras.folder === 'string' ? extras.folder : '';
     const voice = extras.voice && Number.isFinite(extras.voice.audioMs) && Number.isFinite(extras.voice.sttMs) ? { audioMs: extras.voice.audioMs, sttMs: extras.voice.sttMs } : null;
 
     updateMessages(key, (messages) => [
@@ -404,6 +405,7 @@ function App() {
           ...(attachments.length ? { attachments: attachments.map((a) => a.fileId) } : {}),
           ...(askFiles ? { askFiles: true } : {}),
           ...(workspace ? { workspace } : {}),
+          ...(folder ? { folder } : {}),
           ...(voice ? { voice } : {}),
           ...(talking ? { speak: true, voiceMode: true, ...(speech.voice ? { ttsVoice: speech.voice } : {}) } : {}),
         },
@@ -478,7 +480,7 @@ function App() {
       } else if (done) {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
-        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, joke: done.joke, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId } } : {}) } });
+        addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, joke: done.joke, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId, ...(done.undo ? { undo: true } : {}) } } : {}) } });
         // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
         // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
         if (document.hidden && desktopBridge()) lineFor('answer_ready', chatId).then((line) => desktopBridge().notify({ title: 'Answer ready', body: `Open Jarvis to read it.${line ? ` ${line}` : ''}`, chatId }));

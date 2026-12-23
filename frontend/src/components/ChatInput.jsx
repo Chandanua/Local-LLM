@@ -5,6 +5,7 @@ import { useVoice } from '../lib/useVoice.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
 import { conversationState, decide, splitCode } from '../lib/conversation.js';
 import { useVoiceApprovals } from '../lib/useVoiceApprovals.js';
+import FolderPicker from './FolderPicker.jsx';
 import MindDot from './MindDot.jsx';
 import VoiceOverlay from './VoiceOverlay.jsx';
 import { stopEverything } from './ControlPanel.jsx';
@@ -52,6 +53,7 @@ export default function ChatInput({
     setWorkspace(next);
     try { window.localStorage.setItem('llm.workspace', next); } catch { /* private mode: not remembered */ }
   };
+  const [folder, setFolder] = useState(''); // MASTER I 3.5: the folder this message is about
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const voiceMetaRef = useRef(null); // what the microphone path measured for the text now in the composer
@@ -163,7 +165,7 @@ export default function ChatInput({
     // P2.7: files travel as data next to the message, never pasted into its text.
     const voice = voiceMeta ?? voiceMetaRef.current;
     voiceMetaRef.current = null;
-    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace, ...(voice ? { voice } : {}), ...(handsFreeRef.current ? { conversation: true } : {}) });
+    onSend(trimmed, chatId, { attachments: sentFiles, askFiles, workspace: chosenWorkspace, folder, ...(voice ? { voice } : {}), ...(handsFreeRef.current ? { conversation: true } : {}) });
     setValue('');
     setAttachments([]);
     if (textareaRef.current) {
@@ -172,6 +174,18 @@ export default function ChatInput({
     setTimeout(() => {
       setIsLocked(false);
     }, 400);
+  };
+
+  // A folder dropped here becomes the folder of this message (the desktop app asks once what he may do in it); files are attached as always.
+  const handleDrop = async (e) => {
+    const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === 'file');
+    if (!items.length) return;
+    e.preventDefault();
+    const dir = items.find((i) => i.webkitGetAsEntry?.()?.isDirectory)?.getAsFile();
+    if (!dir) { handleFilesSelected({ target: { files: e.dataTransfer.files, value: '' } }); return; }
+    if (!window.desktop?.dropFolder) { setUploadError('A folder can be dropped only in the Jarvis app.'); return; }
+    const out = await window.desktop.dropFolder(dir);
+    if (out?.ok) { setFolder(out.folder); setUploadError(''); } else if (out?.error) setUploadError(out.error);
   };
 
   // P5.1: words from the microphone. Push-to-talk puts them in the composer (Enter sends); hands-free (voice mode, P5.3) acts on them.
@@ -486,13 +500,21 @@ export default function ChatInput({
             </button>
           </div>
         )}
+        {folder && (
+          <div className="flex text-[11px]">
+            <button type="button" onClick={() => setFolder('')} title={`${folder}. Click to take it away`} className="flex items-center gap-1.5 rounded-3xl border border-[#22d3ee] bg-[#0a0e14] px-3 py-1 text-[#22d3ee]" data-testid="folder-chip">
+              <span>Working in {folderName(folder)}</span>
+              <span aria-hidden="true" className="text-[12px] font-bold text-[#9ca3af]">×</span>
+            </button>
+          </div>
+        )}
         {uploadError && (
           <div role="alert" className="rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-[11px] text-[#fecaca]">
             {uploadError}
           </div>
         )}
 
-        <div className="flex w-full items-center gap-3 rounded-3xl border border-[#374151] bg-gradient-to-r from-[#0a0e14] via-[#0f1419] to-[#0a0e14] px-3 py-2 shadow-lg focus-within:border-[#22d3ee] focus-within:shadow-cyan transition-all duration-300">
+        <div onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }} onDrop={handleDrop} className="flex w-full items-center gap-3 rounded-3xl border border-[#374151] bg-gradient-to-r from-[#0a0e14] via-[#0f1419] to-[#0a0e14] px-3 py-2 shadow-lg focus-within:border-[#22d3ee] focus-within:shadow-cyan transition-all duration-300">
           <MindDot busy={isGenerating} layer={layer} />
           <div className="relative">
             <button
@@ -557,6 +579,7 @@ export default function ChatInput({
                     <span className="font-medium">Search project: {folderName(w.workspace)}</span>
                   </button>
                 ))}
+                <FolderPicker chosen={folder} onChoose={(p) => { setFolder(p); setIsMenuOpen(false); }} onError={(e) => { setUploadError(e); setIsMenuOpen(false); }} />
               </div>
             )}
             <input

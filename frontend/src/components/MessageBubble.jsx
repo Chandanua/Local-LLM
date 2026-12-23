@@ -1,5 +1,6 @@
 import SentDetails from './SentDetails.jsx';
 import RunDetails from './RunDetails.jsx';
+import UndoButton from './UndoButton.jsx';
 import { answeredBy } from '../lib/brainView.js';
 import { useState } from 'react';
 import MessageMarkdown from './MessageMarkdown.jsx';
@@ -101,6 +102,7 @@ export default function MessageBubble({
           {message.meta?.brain?.name && (
             <span className="px-1.5 py-0.5 text-[11px] text-[#6b7280]">{answeredBy(message.meta.brain)}</span>
           )}
+          {message.meta?.job?.undo && <UndoButton runId={message.meta.job.runId} />}
           {message.meta?.job?.runId && <RunDetails runId={message.meta.job.runId} />}
           {(message.meta?.sentRef || message.meta?.job?.runId) && <SentDetails refId={message.meta.sentRef ?? message.meta.job.runId} />}
         </div>

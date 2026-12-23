@@ -12,11 +12,13 @@ export function createClickProof({ now = () => Date.now() } = {}) {
   return {
     useSecret(s) { secret = typeof s === 'string' && s.length >= 32 ? s : null; n = 0; },
     input(event) { if (REAL(event)) clickedAt = now(); },
+    // Was there a real click just now? It is used up by asking.
+    take() { const fresh = now() - clickedAt <= CLICK_MS; clickedAt = -Infinity; return fresh; },
     // -> { n, change, code } or null: no real click just now, or no connection
-    sign(change) {
-      const fresh = now() - clickedAt <= CLICK_MS;
-      clickedAt = -Infinity; // used up, also by a try that fails
-      if (!secret || !fresh || change === null || typeof change !== 'object' || Array.isArray(change)) return null;
+    sign(change) { return this.take() ? this.afterWindow(change) : null; },
+    // For the main process only, right after he has answered a window of Windows itself (no page can press a button in there).
+    afterWindow(change) {
+      if (!secret || change === null || typeof change !== 'object' || Array.isArray(change)) return null;
       n += 1;
       const plain = JSON.parse(JSON.stringify(change));
       return { n, change: plain, code: createHmac('sha256', secret).update(`${n}.${JSON.stringify(plain)}`).digest('hex') };

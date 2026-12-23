@@ -466,6 +466,29 @@ function installSecurity() {
       return res.ok ? { ok: true, control: body } : { ok: false, error: String(body?.error?.message ?? 'That did not work.').slice(0, 200) };
     } catch { return { ok: false, error: 'The backend did not answer.' }; }
   });
+  // MASTER I 3.5: a folder comes in through Windows' own windows only. dir: null = he picks it there; else the one he dropped.
+  const addFolder = async (dir) => {
+    let folder = dir;
+    if (!folder) {
+      const picked = await dialog.showOpenDialog(win, { title: 'Choose a folder for Jarvis', properties: ['openDirectory', 'dontAddToRecent'] });
+      if (picked.canceled || !picked.filePaths[0]) return { ok: false };
+      [folder] = picked.filePaths;
+    }
+    const said = await dialog.showMessageBox(win, { type: 'question', title: 'Jarvis', message: `What may Jarvis do in ${path.basename(folder) || folder}?`, detail: `${folder}\n\nEvery change can be undone.`, buttons: ['Read and edit', 'Only read', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
+    if (said.response > 1) return { ok: false };
+    const signed = clicks.afterWindow({ folder, may: said.response === 0 ? 'edit' : 'read' });
+    if (!signed) return { ok: false, error: 'The backend is not connected. Try again in a moment.' };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/desktop/folder`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...DESKTOP_HEADER }, body: JSON.stringify(signed), signal: AbortSignal.timeout(8000) });
+      const body = await res.json().catch(() => ({}));
+      return res.ok ? { ok: true, folder: body.chosen } : { ok: false, error: String(body?.error?.message ?? 'That did not work.').slice(0, 200) };
+    } catch { return { ok: false, error: 'The backend did not answer.' }; }
+  };
+  const ourFrame = (event) => win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && fromOurPage(event);
+  let asking = false;
+  const oneFolder = async (dir) => { if (asking) return { ok: false }; asking = true; try { return await addFolder(dir); } finally { asking = false; } };
+  ipcMain.handle('desktop:choose-folder', (event) => (ourFrame(event) && clicks.take() ? oneFolder(null) : { ok: false, error: 'Only your own click opens this. Try again.' }));
+  ipcMain.handle('desktop:drop-folder', (event, dir) => (ourFrame(event) && typeof dir === 'string' && dir.length < 1000 ? oneFolder(dir) : { ok: false }));
   ipcMain.handle('desktop:remove-brain', (event, id) => (fromOurPage(event) && connector ? connector.remove(String(id)) : notNow));
   const fromKeyWindow = (event) => Boolean(keyWin) && event.sender === keyWin.webContents && String(event.senderFrame?.url).startsWith(KEY_PAGE);
   ipcMain.handle('keys:info', (event) => (fromKeyWindow(event) ? connector.info() : null));

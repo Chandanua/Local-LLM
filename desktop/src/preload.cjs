@@ -1,6 +1,6 @@
 // The only thing the page can reach in the desktop app. A few functions, each sends one checked message to the main process.
 // No file access, no process access, no way to read or set a token or a key, no way to change the start-at-login setting.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
   // { title?: string, body: string, chatId?: uuid } -> a native notification (the main process cleans, limits and checks it)
@@ -15,5 +15,9 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   // forgets the key of a service -> { ok } | { ok: false, error }
   // one change in Control, right after a real click or Enter -> { ok: true, control } | { ok: false, error }
   changeControl: (change) => ipcRenderer.invoke('desktop:change-control', change),
+  // Windows' own folder window, right after a real click; then "Only read" or "Read and edit" -> { ok: true, folder } | { ok: false, error? }
+  chooseFolder: () => ipcRenderer.invoke('desktop:choose-folder'),
+  // a folder he dropped on the window: only a File that Windows handed over has a path, one made by a script has none
+  dropFolder: (file) => { let p = ''; try { p = webUtils.getPathForFile(file); } catch { /* not from Windows */ } return p ? ipcRenderer.invoke('desktop:drop-folder', p) : Promise.resolve({ ok: false, error: 'That folder has no place on this PC.' }); },
   removeBrain: (id) => ipcRenderer.invoke('desktop:remove-brain', String(id ?? '')),
 }));

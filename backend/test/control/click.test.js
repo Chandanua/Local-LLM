@@ -71,6 +71,14 @@ describe('through the backend', () => {
     stub.state.agentScript.length = 0;
     expect(boxed.filter((c) => /policy\.json|desktop\/control/.test(c))).toEqual([]); // the box never even saw those
   });
+  it.runIf(process.platform === 'win32')('a folder: added by his click only; "Only read" shuts it for every change, "Read and edit" opens it again', async () => {
+    const his = path.join(fs.realpathSync.native(base), 'My Uni'); fs.mkdirSync(his); const add = (change, more = {}) => { n += 1; return desk(request(app).post('/api/desktop/folder')).send({ n, change, code: codeFor(secret, n, change), ...more }); };
+    expect((await add({ folder: his, may: 'edit' }, { code: 'b'.repeat(64) })).status).toBe(403); expect((await as(request(app).get('/api/folders'))).body.folders).toEqual([]);
+    const change = { folder: his, may: 'read' }; const r = await add(change); expect(r.body).toMatchObject({ chosen: his, folders: [{ name: 'My Uni', may: 'read', there: true }] }); expect((await desk(request(app).post('/api/desktop/folder')).send({ n, change, code: codeFor(secret, n, change) })).status).toBe(403);
+    if (process.platform === 'win32') { const { control } = app.locals; expect(control.level('any', { folder: his })).toBe(0); expect(control.level('edit', { folder: his })).toBe(0); await add({ folder: his, may: 'edit' }); expect(control.level('edit', { folder: his })).toBeGreaterThan(0);
+      for (const folder of ['C:\\Windows\\System32', path.join(base, 'data'), '\\\\server\\share', path.join(his, 'not there'), 7]) expect((await add({ folder, may: 'edit' })).status, String(folder)).toBe(400); }
+    expect((await as(request(app).post('/api/folders')).send({ path: his, pinned: true })).body.folders[0].pinned).toBe(true); expect((await as(request(app).post('/api/folders')).send({ path: his, forget: true })).body.folders).toEqual([]);
+  });
   it('Stop everything: a job that hangs ends in under a second, and Control is Tight; no proof needed', async () => {
     await click({ dial: 'free' }); stub.state.agentScript.push('HANG'); const { runId } = app.locals.runs.start({ goal: 'x', mode: 'auto', planFirst: false }); await new Promise((r) => setTimeout(r, 200));
     const t = Date.now(); expect((await as(request(app).post('/api/stop-everything'))).body).toMatchObject({ stopped: { jobs: 1 }, control: { dial: 'tight' } }); await app.locals.runs.idle(); expect(Date.now() - t).toBeLessThan(1000); expect(app.locals.runs.get(runId).status).toBe('cancelled');
