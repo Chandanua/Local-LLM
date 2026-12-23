@@ -27,6 +27,7 @@ import { allowPermission, isOwnUrl, safeExternalUrl, validHotkey } from './lib/s
 import { loadSettings, saveSettings } from './lib/settings.mjs';
 import { createSseParser } from './lib/sse.mjs';
 import { DESKTOP_HEADER, cleanRequest, fitPng, orderDisplays, physicalSize, sourceFor } from './lib/capture.mjs';
+import { createClickProof } from './lib/click.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEV = process.argv.includes('--dev');
@@ -60,6 +61,7 @@ let pausedJobs = null; // ids of the jobs the tray's "Pause jobs" paused, so "Re
 const pendingHashes = [];
 const shownNotes = new Set();
 const sseAbort = new AbortController();
+const clicks = createClickProof();
 const rate = createRateLimiter({ max: 5, windowMs: 10000 });
 
 // --- log (userData/desktop.log, backend output in backend.log). Nothing secret is ever written: the token is not passed to log().
@@ -135,6 +137,7 @@ function makeWindow(options) {
 function createMainWindow() {
   win = makeWindow({ width: 1280, height: 860, minWidth: 720, minHeight: 520, title: 'Jarvis' });
   win.once('ready-to-show', () => win.show());
+  win.webContents.on('input-event', (_event, input) => clicks.input(input));
   win.webContents.on('did-finish-load', () => {
     mainReady = true;
     while (pendingHashes.length) setHash(pendingHashes.shift());
@@ -323,6 +326,7 @@ async function listenForCaptures() {
       wait = 1000;
       const parser = createSseParser((name, data) => {
         if (name === 'ready') connector?.announce(); // a backend that has just started knows no connected service yet
+        if (name === 'control') { clicks.useSecret(data?.secret); return; }
         if (name === 'pc') { answerPc(data?.id); return; }
         if (name !== 'capture') return;
         const req = cleanRequest(data);
@@ -335,6 +339,13 @@ async function listenForCaptures() {
     await new Promise((r) => setTimeout(r, wait));
     wait = Math.min(wait * 2, 15000);
   }
+}
+
+// I2: "Stop everything", from the tray and the hotkey. The page also ends its speech.
+async function stopEverything() {
+  for (const w of [win, quickWin]) if (w && !w.isDestroyed()) w.webContents.executeJavaScript("window.dispatchEvent(new Event('jarvis:stop-everything'))").catch(() => {});
+  const done = await backendApi('POST', '/api/stop-everything').catch(() => null);
+  showNotification({ title: 'Jarvis', body: done ? 'Everything is stopped. Control is on Tight now.' : 'The backend did not answer. Choose Quit in the tray to end everything.' });
 }
 
 // --- tray
@@ -367,6 +378,7 @@ function buildTrayMenu() {
     { label: 'Open Jarvis', click: () => showMain() },
     { label: `Quick ask${activeHotkey ? `  (${activeHotkey})` : ''}`, click: toggleQuick },
     { label: 'Voice mode', click: () => showMain('#voice=1') },
+    { label: `Stop everything${stopHotkey ? `  (${stopHotkey})` : ''}`, click: stopEverything },
     { label: 'Pause jobs', type: 'checkbox', checked: pausedJobs !== null, click: (item) => { setJobsPaused(item.checked); } },
     { type: 'separator' },
     { label: canAutoStart ? 'Start at login' : 'Start at login (installed app only)', type: 'checkbox', enabled: canAutoStart, checked: canAutoStart && app.getLoginItemSettings().openAtLogin,
@@ -378,7 +390,10 @@ function buildTrayMenu() {
   tray.setToolTip(`Jarvis${activeHotkey ? ` - ${activeHotkey} = quick ask` : ''}`);
 }
 
+const STOP_HOTKEY = 'Control+Alt+X';
+let stopHotkey = null;
 function registerHotkey(settings) {
+  try { if (globalShortcut.register(STOP_HOTKEY, stopEverything)) stopHotkey = STOP_HOTKEY; } catch { /* another program has it: tray and page still work */ }
   const wanted = validHotkey(process.env.JARVIS_HOTKEY) ? process.env.JARVIS_HOTKEY : (settings.hotkey ?? DEFAULT_HOTKEY);
   for (const key of [...new Set([wanted, FALLBACK_HOTKEY])]) {
     let ok = false;
@@ -440,6 +455,17 @@ function installSecurity() {
   ipcMain.on('desktop:open-settings', (event) => { if (fromOurPage(event)) showMain('#view=settings'); });
   const notNow = { ok: false, error: 'Connecting does not work right now. Start Jarvis again.' };
   ipcMain.handle('desktop:connect-brain', (event, request) => (fromOurPage(event) && connector ? connector.connect(request) : notNow));
+  // I2: only the top frame of the main window, only our own page, only right after a real click
+  ipcMain.handle('desktop:change-control', async (event, change) => {
+    const right = win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && fromOurPage(event);
+    const signed = right ? clicks.sign(change) : null;
+    if (!signed) return { ok: false, error: 'Only your own click changes this. Try again.' };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/desktop/control`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...DESKTOP_HEADER }, body: JSON.stringify(signed), signal: AbortSignal.timeout(8000) });
+      const body = await res.json().catch(() => ({}));
+      return res.ok ? { ok: true, control: body } : { ok: false, error: String(body?.error?.message ?? 'That did not work.').slice(0, 200) };
+    } catch { return { ok: false, error: 'The backend did not answer.' }; }
+  });
   ipcMain.handle('desktop:remove-brain', (event, id) => (fromOurPage(event) && connector ? connector.remove(String(id)) : notNow));
   const fromKeyWindow = (event) => Boolean(keyWin) && event.sender === keyWin.webContents && String(event.senderFrame?.url).startsWith(KEY_PAGE);
   ipcMain.handle('keys:info', (event) => (fromKeyWindow(event) ? connector.info() : null));

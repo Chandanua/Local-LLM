@@ -84,6 +84,8 @@ import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
 import { createControl } from './src/permissions/control.js';
 import { createLocks } from './src/permissions/locks.js';
+import { createChangeCode } from './src/permissions/change-code.js';
+import { BIG, SWITCHES } from './src/permissions/switches.js';
 import { USER_DECISIONS } from './src/permissions/approvals.js';
 import { fileURLToPath } from 'node:url';
 import { createForeground } from './src/lib/foreground.js';
@@ -348,6 +350,7 @@ export function createApp(config, deps = {}) {
   const ownBlocked = () => { try { const r = db.get("SELECT value FROM app_settings WHERE key = 'blocked_domains'"); const v = r ? JSON.parse(r.value) : []; return Array.isArray(v) ? v.filter((d) => typeof d === 'string') : []; } catch { return []; } };
   const applyBlocked = () => blockedList.splice(0, blockedList.length, ...new Set([...config.blockedDomains, ...ownBlocked()]));
   applyBlocked();
+  const openAnswers = new Set(); // the chat answers that are being written now, for "Stop everything"
   const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], blockedDomains: () => blockedList });
   // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
   const captureBridge = deps.captureBridge ?? createCaptureBridge();
@@ -1195,15 +1198,34 @@ export function createApp(config, deps = {}) {
   // website that tries http://localhost:5173/api/... can hold the stream or answer a capture.
   app.use('/api/desktop', (req, res, next) => (req.headers['x-jarvis-desktop'] === '1' && !req.headers.origin && !req.headers['sec-fetch-site'] && !req.headers.referer
     ? next() : sendError(res, 403, 'FORBIDDEN', 'Only the desktop app may use this')));
+  const changeCode = createChangeCode();
+  const LINE_TEXTS = Object.fromEntries(Object.entries({ ...SWITCHES, ...BIG }).map(([id, l]) => [id, { group: l.group, name: l.name, note: l.note, big: id in BIG }]));
+  const controlView = () => ({ ...control.view(), lines: LINE_TEXTS });
   let desktopLine = 0; // the newest stream is the desktop app that is here now; when it ends, its key door is closed too
   app.get('/api/desktop/capture/stream', (req, res) => {
     const sse = openSse(res);
     const mine = desktopLine += 1;
     const detach = captureBridge.attach(sse);
-    res.on('close', () => { detach(); sse.close(); if (mine === desktopLine) services.detach(); });
+    sse.send('control', { secret: changeCode.renew() }); // I2: with it the app proves that a change of Control was a real click
+    res.on('close', () => { detach(); sse.close(); if (mine === desktopLine) { services.detach(); changeCode.end(); } });
   });
   // 1B.9: which services are connected and where the key door is. Never a key: the desktop app does not send one, and one that came would be ignored.
   app.post('/api/desktop/brains', (req, res) => (services.attach(req.body ?? {}) ? res.status(204).end() : sendError(res, 400, 'BAD_REQUEST', 'port, pass and services are needed')));
+  // I2: the only way to change Control: one signed change for one real click in the desktop app. In a browser the page can only be looked at.
+  app.post('/api/desktop/control', (req, res) => {
+    if (!changeCode.check(req.body ?? {})) return sendError(res, 403, 'NOT_A_CLICK', 'Only your own click in the Jarvis app changes this');
+    const out = control.apply(req.body.change);
+    return out.ok ? res.json(controlView()) : sendError(res, 400, 'BAD_REQUEST', out.reason);
+  });
+  app.get('/api/control', (req, res) => res.set('Cache-Control', 'no-store').json(controlView()));
+  // Stopping needs no proof: it only ever makes things stricter.
+  app.post('/api/stop-everything', (req, res) => {
+    const answers = openAnswers.size;
+    for (const c of openAnswers) c.abort();
+    const jobs = runs.stopAll();
+    control.stop();
+    res.json({ stopped: { answers, jobs }, control: controlView() });
+  });
   app.post('/api/desktop/capture/:id', express.json({ limit: `${Math.ceil(MAX_PICTURE_BYTES * 1.4)}b` }), (req, res) => {
     const known = captureBridge.answer(String(req.params.id), req.body);
     return known ? res.status(204).end() : sendError(res, 404, 'NOT_FOUND', 'Nobody waits for this capture');
@@ -1604,6 +1626,8 @@ export function createApp(config, deps = {}) {
     // Stop button or closed tab: stop the model. This listens on res, not req: req 'close' fires as soon as
     // the request body has been read, which says nothing about the client.
     const stopped = new AbortController();
+    openAnswers.add(stopped);
+    res.on('close', () => openAnswers.delete(stopped));
     res.on('close', () => {
       if (!res.writableEnded) stopped.abort();
     });

@@ -9,6 +9,7 @@ import RunsView from './components/RunsView.jsx';
 import MemoryPanel from './components/MemoryPanel.jsx';
 import JobsPanel from './components/JobsPanel.jsx';
 import SettingsPanel from './components/SettingsPanel.jsx';
+import ControlPanel from './components/ControlPanel.jsx';
 import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
@@ -464,6 +465,12 @@ function App() {
     if (yes && again && key === activeKey && !controllersRef.current.has(key)) handleSendMessage('Ask the big one for this.');
   };
 
+  // "Stop everything" from the page, the tray or the hotkey: the voice and every answer end here too
+  useEffect(() => {
+    const stopAll = () => { speech.stop(); for (const c of controllersRef.current.values()) c.abort(); };
+    window.addEventListener('jarvis:stop-everything', stopAll);
+    return () => window.removeEventListener('jarvis:stop-everything', stopAll);
+  }, [speech]);
   const handleStop = () => { speech.stop(); controllersRef.current.get(activeKey)?.abort(); };
 
   // P5.3: you talked over the assistant. Same stop as the button; the reply is marked interrupted (in the chat, and on the server when it was stored already).
@@ -507,7 +514,7 @@ function App() {
         {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
         <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['settings', 'Settings']].map(([value, label]) => (
+          {[['chat', 'Chat'], ['runs', 'Runs'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -530,6 +537,9 @@ function App() {
         </div>
         <div className={view === 'jobs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <JobsPanel visible={view === 'jobs'} />
+        </div>
+        <div className={view === 'control' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <ControlPanel visible={view === 'control'} />
         </div>
         <div className={view === 'settings' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <SettingsPanel visible={view === 'settings'} />

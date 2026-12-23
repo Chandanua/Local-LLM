@@ -606,6 +606,13 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       return { status: ACTIVE.has(run.status) ? 'cancelling' : run.status };
     },
 
+    // I2, "Stop everything": every job, single call and practice, now. -> how many
+    stopAll() {
+      const n = controllers.size;
+      for (const controller of controllers.values()) controller.abort();
+      return n;
+    },
+
     // Waits for every queued and running run (tests).
     idle: () => queue,
 
