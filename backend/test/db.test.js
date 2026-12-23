@@ -18,9 +18,9 @@ describe('openDb', () => {
   it('applies the migrations to an empty database, in WAL mode with foreign keys on', () => {
     const store = openDb(tempDir());
     try {
-      expect(store.migrationsApplied).toEqual(['003_agent.sql', '003a_audit_exec.sql', '004_chats.sql', '005_documents.sql', '006_memory.sql', '007_jobs.sql', '008_briefing.sql', '009_brain.sql', '010_brain_scores.sql', '011_brain_paid.sql']);
+      expect(store.migrationsApplied).toEqual(['003_agent.sql', '003a_audit_exec.sql', '004_chats.sql', '005_documents.sql', '006_memory.sql', '007_jobs.sql', '008_briefing.sql', '009_brain.sql', '010_brain_scores.sql', '011_brain_paid.sql', '012_homework.sql']);
       expect(store.tables()).toEqual(expect.arrayContaining([
-        'approvals', 'audit', 'runs', 'schema_migrations', 'steps', 'chats', 'messages', 'chat_tombstones', 'imports', 'documents', 'chunks', 'chunks_fts', 'vec_items', 'chat_indexes', 'facts', 'episodes', 'memory_progress', 'memory_items', 'memory_vec', 'memory_log', 'jobs', 'job_runs',
+        'approvals', 'audit', 'runs', 'schema_migrations', 'steps', 'chats', 'messages', 'chat_tombstones', 'imports', 'documents', 'chunks', 'chunks_fts', 'vec_items', 'chat_indexes', 'facts', 'episodes', 'memory_progress', 'memory_items', 'memory_vec', 'memory_log', 'jobs', 'job_runs', 'recipes',
       ]));
       expect(store.db.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(store.db.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -35,7 +35,7 @@ describe('openDb', () => {
     const again = openDb(dir);
     try {
       expect(again.migrationsApplied).toEqual([]);
-      expect(again.all('SELECT name FROM schema_migrations ORDER BY name')).toEqual([{ name: '003_agent.sql' }, { name: '003a_audit_exec.sql' }, { name: '004_chats.sql' }, { name: '005_documents.sql' }, { name: '006_memory.sql' }, { name: '007_jobs.sql' }, { name: '008_briefing.sql' }, { name: '009_brain.sql' }, { name: '010_brain_scores.sql' }, { name: '011_brain_paid.sql' }]);
+      expect(again.all('SELECT name FROM schema_migrations ORDER BY name')).toEqual([{ name: '003_agent.sql' }, { name: '003a_audit_exec.sql' }, { name: '004_chats.sql' }, { name: '005_documents.sql' }, { name: '006_memory.sql' }, { name: '007_jobs.sql' }, { name: '008_briefing.sql' }, { name: '009_brain.sql' }, { name: '010_brain_scores.sql' }, { name: '011_brain_paid.sql' }, { name: '012_homework.sql' }]);
     } finally {
       again.close();
     }

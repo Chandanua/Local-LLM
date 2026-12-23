@@ -15,6 +15,21 @@ export function createCaptureBridge({ timeoutMs = 20000 } = {}) {
     for (const [id, p] of pending) { clearTimeout(p.timer); p.cleanup?.(); pending.delete(id); p.reject(error); }
   };
 
+  // the desktop app is asked and answers with POST /api/desktop/capture/:id
+  const ask = (event, data, { signal, wait, pc = false }) => {
+    if (!conn) return Promise.reject(Object.assign(new Error('no desktop app'), { code: 'NO_DESKTOP' }));
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('the desktop app did not answer in time'), { code: 'TIMEOUT' })); }, wait);
+      const onAbort = () => { clearTimeout(timer); pending.delete(id); reject(Object.assign(new Error('cancelled'), { code: 'CANCELLED' })); };
+      if (signal?.aborted) { clearTimeout(timer); return onAbort(); }
+      signal?.addEventListener('abort', onAbort, { once: true });
+      pending.set(id, { resolve, reject, timer, pc, cleanup: () => signal?.removeEventListener('abort', onAbort) });
+      conn.send(event, { id, ...data });
+      return undefined;
+    });
+  };
+
   return {
     available: () => conn !== null,
 
@@ -28,24 +43,23 @@ export function createCaptureBridge({ timeoutMs = 20000 } = {}) {
 
     // -> { jpeg: Buffer, png?: Buffer, width, height, monitors }
     request({ monitor = 0, ocr = false, maxWidth = 1280 } = {}, { signal } = {}) {
-      if (!conn) return Promise.reject(Object.assign(new Error('no desktop app'), { code: 'NO_DESKTOP' }));
-      const id = randomUUID();
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('the desktop app did not answer in time'), { code: 'TIMEOUT' })); }, timeoutMs);
-        const onAbort = () => { clearTimeout(timer); pending.delete(id); reject(Object.assign(new Error('cancelled'), { code: 'CANCELLED' })); };
-        if (signal?.aborted) { clearTimeout(timer); return onAbort(); }
-        signal?.addEventListener('abort', onAbort, { once: true });
-        pending.set(id, { resolve, reject, timer, cleanup: () => signal?.removeEventListener('abort', onAbort) });
-        conn.send('capture', { id, monitor, ocr: ocr === true, maxWidth });
-        return undefined;
-      });
+      return ask('capture', { monitor, ocr: ocr === true, maxWidth }, { signal, wait: timeoutMs });
     },
+
+    // MASTER I 1B.8: is the PC in use? -> { idleSeconds, battery }. No picture, nothing about what he does.
+    pc: () => ask('pc', {}, { wait: Math.min(timeoutMs, 5000), pc: true }),
 
     // What the desktop app sent back. -> false when nobody waits for this id (late, repeated or invented).
     answer(id, body) {
       const p = pending.get(id);
       if (!p) return false;
       clearTimeout(p.timer); p.cleanup?.(); pending.delete(id);
+      if (p.pc) {
+        const idle = body?.idleSeconds;
+        if (body?.ok === true && Number.isFinite(idle) && idle >= 0 && typeof body.battery === 'boolean') p.resolve({ idleSeconds: idle, battery: body.battery });
+        else p.reject(Object.assign(new Error('the desktop app did not say whether the PC is in use'), { code: 'NO_ANSWER' }));
+        return true;
+      }
       if (body?.ok !== true) { p.reject(Object.assign(new Error(String(body?.message ?? 'the capture failed').slice(0, 200)), { code: 'CAPTURE_FAILED' })); return true; }
       const jpeg = Buffer.from(String(body.jpeg ?? ''), 'base64');
       const png = body.png ? Buffer.from(String(body.png), 'base64') : undefined;

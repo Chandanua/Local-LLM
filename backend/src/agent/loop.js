@@ -197,6 +197,7 @@ export async function runAgent(run, deps) {
       { role: 'system', content: system },
       // P4.2: lessons you confirmed from earlier runs, as user-role data (never system authority).
       ...(deps.lessons ? [{ role: 'user', content: deps.lessons, home: true }] : []), // from his memory: only the laptop brain sees it
+      ...(deps.recipe ? [{ role: 'user', content: deps.recipe, home: true }] : []), // 1B.8: how a job like this one was done before; the same rule
       { role: 'user', content: run.goal },
       { role: 'user', content: plan ? `Plan accepted:\n${JSON.stringify(plan)}` : NO_PLAN },
     ];
@@ -238,7 +239,7 @@ export async function runAgent(run, deps) {
       if (Boolean(llm.strong) !== strong) takeOver(step - 1); // he switched the mode, or a brain came back
       if (step - from.step > budget.maxSteps && !(await goUp('it took too many steps', step - 1))) return end('step_cap');
       if (Date.now() - from.at > budget.maxMinutes * 60000 && !(await goUp('it took too long', step - 1))) return end('time_cap');
-      const tools = registry.schemas(run.mode).filter((t) => strong || t.function.name !== 'todo');
+      const tools = registry.schemas(run.mode).filter((t) => (strong || t.function.name !== 'todo') && (!run.tools || run.tools.has(t.function.name)));
       trace.phase?.('Thinking');
       messages = await compactIfNeeded(messages, { llm, budget, goal: run.goal, signal, trace, step });
 
@@ -366,7 +367,7 @@ export async function runAgent(run, deps) {
         if (gate.allowed) {
           trace.phase?.(toolPhase(call.name, call.args));
           const started = Date.now();
-          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, signal, sandbox: deps.sandbox, runId: run.id });
+          outcome = await registry.call(call.name, call.args, { workspace: run.workspace, places: run.places, signal, sandbox: deps.sandbox, runId: run.id });
           gate.executed?.(outcome, Date.now() - started);
           pictures.push(...takeImages(outcome.result));
           if (outcome.ok && !outcome.result?.error) {

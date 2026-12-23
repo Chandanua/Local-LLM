@@ -64,6 +64,8 @@ import { isLevel, LEVELS, SAMPLES } from './src/character/levels.js';
 import { CARE_LINE, CARE_NUMBER, inDanger, seriousChat, seriousReminder } from './src/character/mood.js';
 import { cleanRemark, remarkFits, remarkPrompt } from './src/character/remark.js';
 import { homeShare } from './src/brain/home.js';
+import { createHomework } from './src/homework/practice.js';
+import { createRecipes, recipeText } from './src/homework/recipes.js';
 import { kindOf as jobKind } from './src/brain/kinds.js';
 import { createLedger } from './src/brain/ledger.js';
 import { createMoney } from './src/brain/money.js';
@@ -362,6 +364,13 @@ export function createApp(config, deps = {}) {
     extraArgs: { filesystem: config.workspaces },
     adapters: { playwright: createAgentBrowser({ blocked: (address) => blockedReason(address, blockedList) }) },
   }) : null);
+  const JOBS_ROOT = path.join(config.agentWsWindows, 'jobs');
+  const boxFor = deps.boxFor ?? ((workspace, { alone = false } = {}) => createSandbox(workspace, {
+    alone, // a job in its own folder sees no other job and no copy of his projects
+    distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
+  }));
+  // 1B.8: how jobs were done that the laptop brain could not do. They stay here.
+  const recipes = createRecipes({ store: db, embed: (texts) => embedTexts(texts.map((t) => prefix.query(t, 'similar'))), log: (m) => console.warn(m) });
   const runs = createRunService({
     store: db,
     foreground,
@@ -373,20 +382,23 @@ export function createApp(config, deps = {}) {
     // P4.2 (owner's idea): confirmed lessons go into every run; each finished run leaves an episode and a lesson.
     lessonsFor: (goal) => memoryService.lessonsFor(goal),
     onFinished: (info) => memoryService.recordRun(info),
-    onResult: ({ run, ...info }) => { for (const r of resultsOf({ ...info, runId: run.id, kind: run.kind })) scores.add(r); },
+    onResult: ({ run, ...info }) => {
+      if (run.practice) return; // homework counts its own results
+      for (const r of resultsOf({ ...info, runId: run.id, kind: run.kind })) scores.add(r);
+      homework.learn({ run, ...info });
+    },
+    // 1B.8: a recipe for a job like this one, for the laptop brain only
+    recipeFor: async (run) => { const m = run.wish ? await recipes.match(run.wish) : null; return m && { id: m.recipe.id, text: recipeText(m.recipe), learned: m.recipe.status === 'learned' }; },
     policy,
-    sandboxFor: (workspace, { alone = false } = {}) => createSandbox(workspace, {
-      alone, // a job in its own folder sees no other job and no copy of his projects
-      distro: config.wslDistro, user: config.wslUser, mounts: [{ windows: config.agentWsWindows, linux: config.agentWsLinux }],
-    }),
+    sandboxFor: boxFor,
     cloneFor: (sandbox) => createClone({ sandbox, sourceRepo: config.agentSourceRepo, baseBranch: config.agentBaseBranch }),
     // I1 (B5): a job without a project works in a new empty folder here, which the box sees as <AGENT_WS_LINUX>/jobs/...
-    jobsRoot: path.join(config.agentWsWindows, 'jobs'),
+    jobsRoot: JOBS_ROOT,
     model: AGENT_MODEL,
     promptVersion: AGENT_PROMPT_VERSION,
     // a job in its own empty folder may use the big brains; a run on one of his projects stays on the laptop until he said yes for that project
     llmFor: (run, { tell, phase }) => (run?.jobFolder === true ? brain.forJob({
-      job: { kind: run.kind ?? 'code', ...run.marks }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
+      job: { kind: run.kind ?? 'code', known: run.known === true, ...run.marks }, isPrivate: sawPrivate, ref: run.id, chatId: run.chatId ?? null,
       onAsk: (b) => tell('brain', b),
       askHim: ({ signal }) => { tell('ask_brain'); phase('Waiting for your Yes or No'); return cloudAsk.wait({ signal }); },
       askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell }); },
@@ -397,6 +409,11 @@ export function createApp(config, deps = {}) {
     offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
   });
   const doJob = createDoJob({ runs, knownFolders });
+  // 1B.8: homework. What a bigger brain had to do is practised by the laptop brain in a quiet hour.
+  const homework = createHomework({
+    recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true,
+    soon: config.jobs, generate: (prompt, { signal } = {}) => laptopSays(prompt, { signal }), pc: deps.pc ?? (() => captureBridge.pc()), ...(deps.homework ?? {}), log: (m) => console.log(m),
+  });
   // 1B.12: the laptop brain adds one remark behind a finished answer (character/remark.js): a tiny second call that goes on from the same messages, so
   // little is read twice. Code decides whether the line may stand there. Too slow, no idea, not allowed: then there is none.
   const remarkAfter = async ({ messages, reply, final, outside, signal }) => {
@@ -553,6 +570,13 @@ export function createApp(config, deps = {}) {
     if (!res.ok) throw new Error(`memory model call: HTTP ${res.status}`);
     return (await res.json()).message?.content ?? '';
   };
+  // one short free text from the laptop brain (homework: another wish of the same kind)
+  const laptopSays = async (prompt, { signal } = {}) => {
+    const limit = AbortSignal.timeout(OLLAMA_TIMEOUT_MS);
+    const res = await ollama.chat({ model: AGENT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, messages: [{ role: 'user', content: prompt }], options: { num_ctx: NUM_CTX, num_predict: 200, temperature: 0.8 } }, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    if (!res.ok) throw new Error(`the laptop brain did not answer: HTTP ${res.status}`);
+    return (await res.json()).message?.content ?? '';
+  };
   const memoryService = createMemoryService({
     store: db,
     memory,
@@ -616,7 +640,7 @@ export function createApp(config, deps = {}) {
       notify, runs, resolveWorkspace, memoryService, indexStore, embedDocs, foreground, embedBatch: EMBED_BATCH,
       runEval: createEvalSuite({ backendDir: path.dirname(fileURLToPath(import.meta.url)), port: config.evalPort }),
       indexWorkspace: wsIndexer.run,
-      briefing, monitors, say: character.say,
+      briefing, monitors, homework, say: character.say,
       checkBrains: async ({ signal }) => {
         ledger.tidy();
         const { cloud, off, mode } = brainSettings();
@@ -638,6 +662,10 @@ export function createApp(config, deps = {}) {
   if (config.jobs && config.defaultJobs && !getSetting('brainCheckCreated')) {
     jobs.enqueue('brain_check', {}, { cron: '40 3 * * *', title: 'Test of the free brains' });
     setSetting('brainCheckCreated', new Date().toISOString());
+  }
+  if (config.jobs && config.defaultJobs && !getSetting('homeworkCreated')) {
+    jobs.enqueue('homework', {}, { cron: '20 * * * *', title: 'Homework of the laptop brain' }); // once an hour a short look: is there something, and is the PC quiet?
+    setSetting('homeworkCreated', new Date().toISOString());
   }
 
   // --- P4.4 workspace index: one waiting pass per folder, a nightly pass, and a watcher for changes while we run ---
@@ -1041,17 +1069,23 @@ export function createApp(config, deps = {}) {
   // --- MASTER I 1B.7: Settings, Brain. cloud: null = not asked yet, true/false = his answer.
   // mode: what is in force (after a No only Offline is), modes: the four with their words, home: "done at home this week".
   const modeInForce = () => { const { mode, cloud } = brainSettings(); return cloud === false ? 'offline' : isBrainMode(mode) ? mode : 'smart'; };
+  // 1B.8: what the laptop brain practises. The files of a recipe are not sent, only what it is about.
+  const homeworkView = () => ({
+    on: brainSetting('brain_homework', true) === true, atWork: homework.atWork(),
+    recipes: recipes.list().map(({ id, wish, kind, madeBy, status, tries, note, used, createdAt, learnedAt }) => ({ id, wish: wish.slice(0, 200), kind, madeBy, status, tries, note, used, createdAt, learnedAt })),
+  });
   const brainView = () => ({
     mode: modeInForce(), modes: BRAIN_MODES, cloud: brainSettings().cloud, ready: Boolean(omniKey()), laptop: AGENT_MODEL,
     brains: brain.status().map((b) => ({ ...b, health: brainSettings().health[b.id] ?? null })), today: ledger.today(), home: homeShare(db), scores: scores.table(),
-    first: brainSettings().first, layer3: services.view(),
+    first: brainSettings().first, layer3: services.view(), homework: homeworkView(),
   });
   // "What was sent": exactly the cleaned text, for one answer (its question's id) or one run
   app.get('/api/brain/sent/:ref', (req, res) => (isUuid(req.params.ref) ? res.set('Cache-Control', 'no-store').json({ sent: ledger.show(req.params.ref) }) : sendError(res, 404, 'NOT_FOUND', 'Nothing was sent')));
   app.get('/api/settings/brain', (req, res) => res.set('Cache-Control', 'no-store').json(brainView()));
   app.put('/api/settings/brain', (req, res) => {
-    const { cloud, off, mode, first, limit, rate } = req.body ?? {};
-    if ([cloud, off, mode, first, limit, rate].every((v) => v === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'mode, cloud (true or false), off (a list of brains), first, limit or rate is needed');
+    const { cloud, off, mode, first, limit, rate, homework: practise } = req.body ?? {};
+    if ([cloud, off, mode, first, limit, rate, practise].every((v) => v === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'mode, cloud (true or false), off (a list of brains), first, limit, rate or homework (true or false) is needed');
+    if (practise !== undefined && typeof practise !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'homework must be true or false');
     if (mode !== undefined && !isBrainMode(mode)) return sendError(res, 400, 'BAD_REQUEST', 'mode must be smart, offline, free or online');
     if (cloud !== undefined && typeof cloud !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'cloud must be true or false');
     if (off !== undefined && !(Array.isArray(off) && off.every((id) => BRAINS.some((b) => b.id === id)))) return sendError(res, 400, 'BAD_REQUEST', 'off must be a list of brain ids');
@@ -1066,8 +1100,17 @@ export function createApp(config, deps = {}) {
     if (first !== undefined) setSetting('brain_first', first);
     if (limit !== undefined) money.setLimit(limit);
     if (rate !== undefined) money.setRate(rate);
+    if (practise !== undefined) setSetting('brain_homework', practise);
     return res.json(brainView());
   });
+  // 1B.8: "Practise now" (it stops as soon as he asks something), and forgetting one recipe
+  app.post('/api/brain/homework', (req, res) => {
+    if (jobs.list().some((j) => j.type === 'homework' && !j.cron && ['queued', 'running'].includes(j.status))) return sendError(res, 409, 'BUSY', 'It is practising already');
+    if (!recipes.due(true).length) return sendError(res, 409, 'NOTHING', 'There is nothing to practise right now');
+    jobs.enqueue('homework', { now: true }, { title: 'Homework, now', maxAttempts: 1 });
+    return res.status(202).json(brainView());
+  });
+  app.delete('/api/brain/recipes/:id', (req, res) => (recipes.remove(req.params.id) ? res.json(brainView()) : sendError(res, 404, 'NOT_FOUND', 'This one is gone already')));
   // 1B.9: a service he connected: which model, what for, its price; what it offers; one tiny call; his Yes or No to an amount
   const serviceId = (req) => (req.params.id === claudeCode.id || services.list().some((s) => s.id === req.params.id) ? req.params.id : null);
   app.patch('/api/brain/services/:id', (req, res) => {
@@ -2216,6 +2259,9 @@ export function createApp(config, deps = {}) {
   app.locals.runs = runs;
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;
+  app.locals.homework = homework;
+  app.locals.recipes = recipes;
+  app.locals.scores = scores;
   app.locals.foreground = foreground;
   app.locals.jobs = jobs;
   app.locals.workspaceIndexer = wsIndexer;
@@ -2223,6 +2269,7 @@ export function createApp(config, deps = {}) {
   app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
     watcher.stopAll();
+    homework.stop();
     await jobs.stop(); // running jobs are put back as queued and run again at the next start
     for (const t of memoryTimers) clearTimeout(t);
     memoryService.stop();

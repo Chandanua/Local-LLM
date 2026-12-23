@@ -25,6 +25,7 @@ function agentChat(json, state, send) {
   }
   let next = state.agentScript.shift();
   if (typeof next === 'function') next = next(json);
+  if (next === 'HANG') return undefined; // a slow model: no answer until the caller gives up
   if (next?.httpStatus) return send({ error: 'scripted failure' }, next.httpStatus);
   return send({ message: { role: 'assistant', content: '', ...(next ?? { content: 'stub reply' }) }, ...FINAL });
 }

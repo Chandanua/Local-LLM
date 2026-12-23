@@ -15,6 +15,7 @@ import { decide, scopeRule, denialScope, deniedBefore } from '../permissions/pol
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
 import { offlineQuestion } from '../permissions/question.js';
+import { PLACES } from '../sandbox/known-folders.js';
 import { verifyChanges } from './reflect.js';
 import { buildTrace } from './trace.js';
 import { createRedactor, privateTextOf, scrubRun } from './private-text.js';
@@ -26,6 +27,8 @@ const parse = (text) => { try { return JSON.parse(text); } catch { return null; 
 const HINT = 'Choose another approach, or call finish with status "blocked" and say what is needed.';
 const USER_HINT = 'The user said no. Do not make this change again with any tool. If their note asks for something else, do that; '
   + 'otherwise call finish with status "blocked" and say what you would have changed.';
+// 1B.8: what a practice job may touch: its own folder and the box. Nothing of his, no window, no web, no memory.
+const PRACTICE_TOOLS = new Set(['read_file', 'list_dir', 'grep', 'write_file', 'apply_patch', 'run_shell', 'save_to', 'finish']);
 const OFFLINE_NOTE = 'He is offline by choice and did not want this looked up.';
 const OFFLINE_HINT = 'Use no web tool again in this job. Do what you can with what you know and what is on this PC, and say plainly what you did not look up.';
 
@@ -110,9 +113,10 @@ export function runNotes(store, runId) {
 // sandboxFor(workspace) -> sandbox | null and cloneFor(sandbox) -> clone | null (P3.8; both optional).
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], jobsRoot, onPhase, offline = () => false }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], jobsRoot, onPhase, offline = () => false, recipeFor }) {
   const emitters = new Map();
   const controllers = new Map();
+  const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
   const runRules = new Map(); // runId -> "Allow for this run" scopes
   const runDenials = new Map(); // runId -> what you said no to in this run (never asked again)
   const runWeb = new Map(); // runId -> his answer to "You are offline by choice. Look this one up?" (true or false), good for the whole job
@@ -208,6 +212,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       } catch (err) {
         d = { decision: 'deny', ruleId: 'policy-error', reason: err.message, resolvedBy: 'policy', located: [] };
       }
+      if (run.practice && (d.decision === 'ask' || !run.tools.has(call.name))) d = { ...d, decision: 'deny', ruleId: 'practice', reason: 'this is practice: nobody is asked, and only the work folder is open', resolvedBy: 'policy' };
       if (d.decision === 'ask' && run.asked === true) d = { ...d, decision: 'allow', resolvedBy: 'user', reason: 'he asked for this in his message' };
       // 1B.2: offline by choice, and this call reaches the internet: one question for the whole job, whatever the rules say about the call itself
       const online = d.decision !== 'deny' && run.asked !== true && offline() === true && registry.online(call.name, call.args);
@@ -373,16 +378,20 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // marks: what he said about who thinks ("ask the big one for this", brains.js).
     // I1 (B5): no workspace = a job in a new empty folder -> { runId, status: 'queued', jobFolder: true, workspace: <its folder> }
     // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
-    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {} }) {
+    // 1B.8: wish and place: his own words and where the result goes (a recipe is found and kept by them). practice: a job at night for the laptop brain,
+    // with recipe (text) to learn from; it saves into its own folder, asks nobody, and ends when a job of his starts.
+    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
-      store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
-        VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'queued', ?)`, id, chatId, goal, mode, model, promptVersion, policy.get().version, now());
+      store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at, practice)
+        VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'queued', ?, ?)`, id, chatId, goal, mode, model, promptVersion, policy.get().version, now(), practice ? 1 : 0);
+      if (practice) practising.add(id); else for (const p of practising) controllers.get(p)?.abort();
       const controller = new AbortController();
       controllers.set(id, controller);
       const jobFolder = !workspace;
       const run = {
-        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks,
+        id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place,
+        ...(practice ? { practice: true, recipe, skipMemory: true, tools: PRACTICE_TOOLS } : {}),
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');
@@ -393,13 +402,15 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             return await traceFor(run).final('cancelled', {});
           } finally {
             controllers.delete(id);
+            practising.delete(id);
             lined -= 1;
           }
         }
         setPhase(id, 'Starting');
         // P4.2 owner rule: a working run holds the foreground, so memory jobs wait (the lesson job included: it
         // is queued from final() and starts once this run lets go below).
-        const release = foreground?.enter() ?? (() => {});
+        // (practice does not hold it: it is background work itself)
+        const release = (practice ? null : foreground?.enter()) ?? (() => {});
         run.startedAt = Date.now(); // auto mode's time box starts when the run starts
         const trace = traceFor(run);
         let llm = null;
@@ -415,6 +426,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               if (!run.workspace) throw new Error('no folder for jobs is set up (AGENT_WS_WINDOWS)');
               fs.mkdirSync(path.dirname(run.workspace), { recursive: true });
               fs.mkdirSync(run.workspace); // always a new folder: an existing one is never reused
+              if (practice) {
+                run.places = Object.fromEntries(PLACES.map((p) => [p, path.join(run.workspace, '.saved', p)]));
+                for (const dir of Object.values(run.places)) fs.mkdirSync(dir, { recursive: true });
+              }
             } catch (err) {
               insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', error: err.message } });
               return await trace.final('sandbox_error', { error: `the work folder could not be made: ${err.message}` });
@@ -439,23 +454,27 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           const verify = sandbox ? async ({ changed, signal }) => verifyChanges({ changed, workspace: run.workspace, sandbox, signal })
             .catch((err) => ({ passed: null, checks: [], note: `Verification could not run: ${err.message}` })) : undefined;
-          if (mode !== 'plan' && mcp) { // P4.5: tools of MCP servers (browser, filesystem)
+          if (mode !== 'plan' && mcp && !practice) { // P4.5: tools of MCP servers (browser, filesystem)
             setPhase(id, 'Getting the tools ready');
             await mcp.ensureStarted({ signal: controller.signal });
           }
           const lessons = lessonsFor ? await lessonsFor(run.goal).catch(() => '') : '';
+          const known = practice ? { text: recipe } : run.jobFolder ? await Promise.resolve(recipeFor?.(run)).catch(() => null) : null; // 1B.8: how a job like this one was done before
+          run.recipeId = known?.id ?? null;
+          run.known = known?.learned === true; // the laptop brain did one alone
           llm = llmFor(run, { tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate: gateFor(run, controller.signal), lessons,
-            sandbox, verify,
+            sandbox, verify, recipe: known?.text ?? '',
           });
         } catch (err) {
           await trace.final('provider_error', { error: err?.message ?? String(err) });
         } finally {
           lined -= 1;
           llm?.end?.();
-          await mcp?.runEnded();
+          if (!practice) await mcp?.runEnded();
           controllers.delete(id);
+          practising.delete(id);
           release();
         }
       });
@@ -520,8 +539,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
 
     list({ limit = 20, status } = {}) {
       return status
-        ? store.all('SELECT * FROM runs WHERE status = ? ORDER BY started_at DESC LIMIT ?', status, limit)
-        : store.all('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?', limit);
+        ? store.all('SELECT * FROM runs WHERE practice = 0 AND status = ? ORDER BY started_at DESC LIMIT ?', status, limit)
+        : store.all('SELECT * FROM runs WHERE practice = 0 ORDER BY started_at DESC LIMIT ?', limit);
     },
 
     // The "What did it do" view: every decision, in order (book 8.4.4).

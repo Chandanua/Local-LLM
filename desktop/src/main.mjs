@@ -295,12 +295,18 @@ async function takePicture(req) {
   const { width, height } = small.getSize();
   return { ok: true, jpeg: small.toJPEG(80).toString('base64'), png: req.ocr ? fitPng(full)?.toString('base64') ?? null : null, width, height, monitors: displays.length };
 }
+const sendBack = (id, data) => fetch(`http://127.0.0.1:${port}/api/desktop/capture/${encodeURIComponent(id)}`, {
+  method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...DESKTOP_HEADER }, body: JSON.stringify(data), signal: AbortSignal.timeout(20000),
+});
+// Before the laptop brain practises at night (backend/src/homework): how long since the last key or mouse move, and is it on the battery. Nothing else.
+function answerPc(id) {
+  if (typeof id !== 'string') return;
+  sendBack(id, { ok: true, idleSeconds: powerMonitor.getSystemIdleTime(), battery: powerMonitor.isOnBatteryPower() }).catch((err) => log(`pc answer: ${err.message}`));
+}
 async function answerCapture(req) {
   let body;
   try { body = await takePicture(req); } catch (err) { body = { ok: false, message: String(err?.message ?? err).slice(0, 160) }; }
-  const send = (data) => fetch(`http://127.0.0.1:${port}/api/desktop/capture/${encodeURIComponent(req.id)}`, {
-    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...DESKTOP_HEADER }, body: JSON.stringify(data), signal: AbortSignal.timeout(20000),
-  });
+  const send = (data) => sendBack(req.id, data);
   try {
     const res = await send(body);
     if (res.status === 413) await send({ ok: false, message: 'the picture is too large' }); // so the question ends now, with the reason
@@ -317,6 +323,7 @@ async function listenForCaptures() {
       wait = 1000;
       const parser = createSseParser((name, data) => {
         if (name === 'ready') connector?.announce(); // a backend that has just started knows no connected service yet
+        if (name === 'pc') { answerPc(data?.id); return; }
         if (name !== 'capture') return;
         const req = cleanRequest(data);
         if (req) captureChain = captureChain.then(() => answerCapture(req));

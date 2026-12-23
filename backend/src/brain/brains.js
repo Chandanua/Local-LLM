@@ -40,7 +40,7 @@ const orderOf = (job, images) => ORDER[images ? 'see' : job.doing ? 'work' : job
 const UNKNOWN = 0.75; // a brain without results stands between the good and the bad ones
 
 // job:   { kind (kinds.js), doing: needs tools, private, localOnly, up: the highest layer that already failed at it, big: "ask the big one",
-//          named: [ids he named in this message] }
+//          named: [ids he named in this message], known: the laptop brain has learned a job like this one (1B.8) }
 // state: { mode, cloud (his one yes; without it nobody but Ollama thinks, connected or not), off, ready(id): not resting, spare(brain): free limit left
 //          today, tokens, images, health (last night), can(kind): may layer 1 try, rate(kind, id), paid: the services he connected that may be used now
 //          (inside his money limit), first: the brain he chose for Free or Online ("use Gemini") }
@@ -65,7 +65,7 @@ export function pickBrains(job, { mode = 'smart', cloud = false, off = new Set()
   if (mode === 'free') order = [...chosen(free), ...here, LOCAL];
   else if (mode === 'online') order = [...chosen([...bought, ...here, ...free]), LOCAL];
   else if (job.up >= 2) order = [...bought, ...free, ...here, LOCAL]; // the free ones could not do it either
-  else if (job.up || job.big || mode === 'offline' || can(job.kind) === false) order = [...here, ...free, ...bought, LOCAL];
+  else if (job.up || job.big || mode === 'offline' || (can(job.kind) === false && !job.known)) order = [...here, ...free, ...bought, LOCAL];
   else order = [LOCAL, ...here, ...free, ...bought];
   return [...new Set([...named, ...order])];
 }

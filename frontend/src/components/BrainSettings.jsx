@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { loadBrain, saveBrain, useBrain } from '../lib/brain.js';
 import ConnectedBrains from './ConnectedBrains.jsx';
+import HomeworkCard from './HomeworkCard.jsx';
 
 const minutes = (ms) => `${Math.ceil(ms / 60000)} min`;
 const Layer = ({ n, name, note, children }) => (
@@ -44,6 +45,7 @@ export default function BrainSettings({ visible }) {
         <p className="text-xs text-[#9ca3af]">
           {data.home.n > 0 ? `Done at home in the last 7 days: ${Math.round(data.home.share * 100)}% of ${data.home.n} answers and jobs` : 'Done at home in the last 7 days: nothing to count yet'}
         </p>
+        <HomeworkCard homework={data.homework} />
       </Layer>
 
       <Layer n={2} name="free brains on the internet" note="Bigger and smarter, but each has a daily limit.">

@@ -212,8 +212,9 @@ export async function saveNewFile(srcPath, destDir, wantedName) {
 }
 
 export function createDeliverTools({ knownFolders }) {
-  async function folderOf(place) {
-    const folders = await knownFolders.get();
+  // places: a job that is only practice (homework/practice.js) saves into folders of its own, never into his
+  async function folderOf(place, places) {
+    const folders = places ?? await knownFolders.get();
     const dir = folders?.[place] ?? null;
     if (dir) return dir;
     throw new ToolError('NO_FOLDER', folders
@@ -224,12 +225,12 @@ export function createDeliverTools({ knownFolders }) {
   // Everything a save needs, checked without writing: the file as given is not a link (the registry already followed
   // it to its real place inside the work folder), the real file is plain and 1 byte to 200 MB, the place is known, and
   // the name is allowed.
-  async function plan({ path: given, pathAbs, place, name }, { workspace }) {
+  async function plan({ path: given, pathAbs, place, name }, { workspace, places }) {
     const rel = relativeTo(workspace, pathAbs);
     const asGiven = await fsp.lstat(path.resolve(fs.realpathSync.native(workspace), given)).catch(() => null);
     if (asGiven?.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${given} is a link, not a file; only plain files are saved`);
     const st = await inspectSource(pathAbs, rel);
-    const dir = await folderOf(place);
+    const dir = await folderOf(place, places);
     return { rel, bytes: st.size, dir, name: pickName(name, pathAbs) };
   }
 

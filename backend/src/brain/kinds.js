@@ -16,6 +16,7 @@ const RULES = [
   ['code', any(w('python|javascript|typescript|java|html|css|sql|react|flask|django|node|npm|json|regex|rust|golang|php|git|github|api|script|function|loop|bug|debug|compile|compiler|unit tests?|failing tests?|stack trace|exception|div|component|algorithm|snippet|web ?pages?|web ?sites?|landing page|coding|source code'), 'c\\+\\+',
     MAKE + w('app|game|tool|bot|extension|program|site'), w('(?:this|my|the) (?:code|program|project)'))],
   ['files', any(w('rename|unzip|zip|recycle bin|duplicates?|download'), `${HANDLE}.{0,80}(?:${THINGS})`, w('space on [a-z]'), w('where (?:did i|have i|is my).{0,40}(?:save|saved|put|keep|kept)'))],
+  ['documents', any(MAKE + w('excel|spreadsheets?|xlsx|csv|word|docx|power ?points?|pptx|slides?|presentation|pdfs?|letter|resume|cv|invoice|certificate|poster|brochure'))], // "an Excel sheet of my costs" is no research
   ['windows', any('^\\s*(?:please |can you |could you |jarvis,? )?(?:open|launch|close|quit|kill|start)\\s+(?!a\\b|an\\b)',
     w('volume|brightness|brighter|dimmer|mute|unmute|battery|wi-?fi|bluetooth|shut ?down|restart|reboot|sleep mode|night (?:mode|light)|lock the pc|(?:un)?install|updates?|update (?:all|my)|startup|task manager|my (?:pc|laptop|computer)|start with windows|in windows|printer|wallpaper|next (?:song|track)|(?:play|pause) (?:the )?music|internet (?:working|down|slow)'),
     w('turn (?:on|off|up|down)'))],
