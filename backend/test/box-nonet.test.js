@@ -130,7 +130,7 @@ describe('the box has no network (I1, part B1)', () => {
     expect(argvs.every(jailed)).toBe(true); // getting ready needs no network at all
     expect((await clone.packagesFor('npm test')).installed).toEqual(['backend']);
     const open = argvs.filter((a) => !jailed(a));
-    expect(open.map((a) => a.at(-1))).toEqual(['npm ci --ignore-scripts --no-audit --no-fund --loglevel=error']);
+    expect(open.map((a) => a.at(-1))).toEqual(['npm ci --prefix "$PWD" --ignore-scripts --no-audit --no-fund --loglevel=error']); // (--prefix: in this folder and in no other)
     expect(open[0]).toContain('npm_config_userconfig=/dev/null'); // never the agent's own ~/.npmrc
     expect(open[0]).not.toContain('npm_config_offline=true');
     expect(open[0]).toContain(SYSTEM_PATH);
