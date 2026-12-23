@@ -68,6 +68,7 @@ export function toolPhase(name, args) {
     case 'offer_branch': return 'Putting the changes on a branch';
     case 'add_package': return `Adding ${short([a.names ?? []].flat().join(', ')) || 'a package'}`;
     case 'download': { let what = ''; try { what = decodeURIComponent(baseName(new URL(a.url).pathname)); } catch { /* no name in it */ } return `Downloading ${short(what) || 'a file'}`; }
+    case 'use_app': return `Using ${short(String(a.app ?? '')) || 'an app'}`;
     case 'open_app': return `Opening ${short(String(a.name ?? '').trim()) || 'an app'}`;
     case 'screenshot': return 'Looking at the screen';
     case 'read_file': return file ? `Reading ${file}` : 'Reading a file';

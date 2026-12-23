@@ -119,7 +119,7 @@ export function runNotes(store, runId) {
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // folders: tools/folders.js (MASTER I 3.5), the private copies of his folders a job works on.
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, patienceMs = 60000 }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, patienceMs = 60000 }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
@@ -200,6 +200,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       setPhase(a.runId, 'Waiting for your OK'); // first, so whoever reacts to the card already reads this phase
       insertStep(a.runId, a.stepN, { kind: 'approval', tool: a.tool, result: { phase: 'request', ...a } });
       setStatus(a.runId, 'waiting');
+      apps?.pause(); // his hand goes to the mouse now: that is his answer, not a stop
     },
     onResolve: (o) => {
       insertStep(o.runId, o.stepN, { kind: 'approval', decision: o.decision, result: { phase: 'resolved', ...o } });
@@ -652,6 +653,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           lined -= 1;
           llm?.end?.();
           if (!practice) await mcp?.runEnded();
+          await apps?.end(run.workspace);
           controllers.delete(id);
           practising.delete(id);
           release();

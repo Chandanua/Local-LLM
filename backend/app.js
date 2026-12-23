@@ -107,6 +107,7 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
+import { createAppTools } from './src/tools/apps.js';
 import { createWindowsTools } from './src/tools/windows.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
@@ -406,7 +407,8 @@ export function createApp(config, deps = {}) {
   const hisFolders = createFolderList({ get: () => brainSetting('his_folders', []), set: (v) => setSetting('his_folders', v) });
   const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
   const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
-  const registry = createRegistry([...folders.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  const apps = createAppTools({ lock: lockPath, port: PORT, ...(deps.hands ? { hands: deps.hands } : config.hostActions ? {} : { platform: 'none' }) }); // use an open app like a person
+  const registry = createRegistry([...folders.tools, ...apps.tools, ...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
@@ -426,6 +428,7 @@ export function createApp(config, deps = {}) {
   // 1B.8: how jobs were done that the laptop brain could not do. They stay here.
   const recipes = createRecipes({ store: db, name: async (wish) => readThing(await laptopSays(thingPrompt(wish), { format: THING_FORMAT, temperature: 0, penalty: 0 })), log: (m) => console.warn(m) });
   const runs = createRunService({
+    apps,
     store: db,
     foreground,
     mcp,
@@ -2653,6 +2656,7 @@ export function createApp(config, deps = {}) {
     await runs.shutdown();
     await liveJobs.idle(); // every run writes its final row before the db closes
     claudeCode.close();
+    apps.close();
     await mcp?.stop();
     policy.close();
     db.close();

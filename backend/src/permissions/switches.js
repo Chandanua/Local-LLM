@@ -1,5 +1,6 @@
 // MASTER I, I2 (2.1, 2.2): the fifteen switches (Off, Ask, Free) and the nine big things (Never, Ask) with their words, and the one table that says which
 // line a tool belongs to. Exactly one line each; a command can need several (commands.js). A tool nobody wrote down here is "unknown", and that is Ask.
+import { bigIn } from '../windows/app-rules.js';
 import { UNKNOWN, commandLines } from './commands.js';
 
 export { UNKNOWN };
@@ -70,7 +71,7 @@ const TOOLS = Object.freeze({
   look_in_folder: (_a, _run, facts) => (facts?.chosen ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen ? null : 'pc'),
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg',
   to_pdf: null, run_in_project: 'cmd',
-  open_app: 'apps', open_path: address, use_app: 'hand',
+  open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); return big ? [big, 'hand'] : 'hand'; },
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
   browser_click: (_args, _run, facts) => clickLine(facts?.element), browser_type: 'click', download: (args) => (args?.place ? ['dl', 'desk'] : 'dl'),
   look_at_windows: (args) => commandLines(args?.command, { where: 'windows' }), set_level: null,

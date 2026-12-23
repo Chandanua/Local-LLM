@@ -18,6 +18,7 @@ export function proofsOfRun(run) {
     if (step.tool === 'change_file' || step.tool === 'offer_branch') { proofs.back.push(row?.ok && row.result && !row.result.error ? row.result : { refused: row?.result?.error?.message ?? row?.result?.reason ?? String(row?.result?.error ?? 'it did not work'), said: row?.result?.error === 'denied by the user' ? 'no' : row?.result?.rule ?? null }); if (!row?.ok || row.result?.error) continue; }
     if (!row?.ok || !row.result || row.result.error) continue;
     const r = row.result;
+    if (step.tool === 'use_app' && r.did) { proofs.windows += 1; if (r.sent) proofs.sent = true; }
     if (step.tool === 'open_app' && r.opened === true) proofs.opened.push(r.name);
     else if (step.tool === 'open_path' && r.opened) proofs.opened.push(String(r.opened));
     else if (step.tool === 'save_to' && r.saved === true && realFile(r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place });

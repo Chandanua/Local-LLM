@@ -3,7 +3,7 @@
 // 12 words, the thing and the number in it. scope: what a yes covers; the same scope is not asked again in the same job.
 import path from 'node:path';
 import { UNKNOWN } from './commands.js';
-import { ACTS_WHEN_OPENED } from './switches.js';
+import { ACTS_WHEN_OPENED, isBig } from './switches.js';
 
 export const MAX_WORDS = 12;
 export const countWords = (text) => String(text).trim().split(/\s+/).filter(Boolean).length;
@@ -95,9 +95,18 @@ const ABOUT = {
 };
 
 // line: the line of Control this question is about (switches.js). -> { line, question, brief, verb, scope, covers, details, open }
+// A step inside one of his apps that does something big: the button, the app, and what he would send with it.
+function inApp(args, facts) {
+  const it = args.action === 'key' ? facts?.focus : facts?.element; const app = clean(facts?.name ?? args.app);
+  const button = clean(it?.name) || clean(it?.key) || 'a button without a name'; const wrote = args.action === 'type' ? args.text : facts?.typed;
+  return {
+    say: (t) => (args.action === 'type' ? `type this in ${t(app, 4) || 'this app'}` : args.action === 'key' ? `press ${upper(String(args.key))} in ${t(app, 4) || 'this app'}` : `press “${t(button, 6)}” in ${t(app, 4) || 'this app'}`),
+    brief: `press a button in ${cut(app, 2, 20) || 'an app'}`, verb: 'press it', scope: same(args), covers: ONE, details: [facts?.title && `Window: ${facts.title}`, wrote && `Text: ${wrote}`].filter(Boolean).join('\n'), open: Boolean(wrote),
+  };
+}
 export function askAbout(line, call, { run = {}, facts, letters } = {}) {
   const c = { name: String(call?.name ?? ''), args: call?.args ?? {} };
-  const a = (ABOUT[line] ?? ABOUT[UNKNOWN])(c, { run, facts, letters });
+  const a = c.name === 'use_app' && isBig(line) ? inApp(c.args, facts) : (ABOUT[line] ?? ABOUT[UNKNOWN])(c, { run, facts, letters });
   let question = '';
   for (let less = 0; less <= 11; less += 1) { // names get shorter until the whole fits
     question = `${upper(a.say((text, words) => cut(text, Math.max(1, words - less), less > 6 ? 24 : 60)).trim())}?`;
