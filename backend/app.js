@@ -18,6 +18,8 @@ import { createSpeaker } from './src/voice/speaker.js';
 import { cleanForSpeech } from './src/voice/sentences.js';
 import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
 import { createCardWatch } from './src/llm/card.js';
+import { createDownloadTool } from './src/tools/download.js';
+import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
 import { openSse } from './src/lib/sse.js';
@@ -47,7 +49,7 @@ import { createRegistry } from './src/tools/registry.js';
 import { createMcpManager, readMcpConfig } from './src/tools/mcpClient.js';
 import { createCaptureBridge, MAX_PICTURE_BYTES } from './src/screen/bridge.js';
 import { createAgentBrowser } from './src/browser/agent-browser.js';
-import { BUILT_IN_BLOCKED, blockedReason, parseBlockedDomains } from './src/browser/blocked-sites.js';
+import { BUILT_IN_BLOCKED, bankReason, blockedReason, parseBlockedDomains } from './src/browser/blocked-sites.js';
 import { READ_ONLY_TOOLS, todo } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
 import { runShell } from './src/tools/shell.js';
@@ -384,7 +386,7 @@ export function createApp(config, deps = {}) {
   const registry = createRegistry([...READ_ONLY_TOOLS, todo, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  }), ...createDeliverTools({ knownFolders }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }), ...(host ? createHostTools(host) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),

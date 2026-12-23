@@ -215,6 +215,7 @@ export function createSandbox(workspace, { distro, user, home, mounts = [], run 
   const jail = alone ? { alone: { folder: root, drive } } : {};
   return {
     distro, user, home: homeDir, root, transfer, toLinux, toWindows,
-    exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts, ...jail }),
+    addsPackages: alone, // add_package puts Python packages into <job>/.packages
+    exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts, ...(alone && opts.network !== true ? { extraEnv: { PYTHONPATH: `${root}/.packages`, ...opts.extraEnv } } : {}), ...jail }),
   };
 }

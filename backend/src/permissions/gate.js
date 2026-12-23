@@ -1,7 +1,7 @@
 // MASTER I, I2: the one place that decides about a tool call. Always in this order, in plain code, for every brain: never (mode, folder, never-rules, the five
 // locks), then the two marks, then the folder's own setting and the switch (the strictest counts). One gate per job: it remembers what he said yes or no to.
 import { neverRule } from './policy.js';
-import { ASK, LINES, OFF, UNKNOWN, isBig, linesOf } from './switches.js';
+import { ASK, LINES, FREE, OFF, UNKNOWN, isBig, linesOf } from './switches.js';
 import { askAbout, askForAll, folderKey, offlineQuestion } from './question.js';
 
 const CAREFUL = new Set(['edit', 'cmd', 'desk']); // in "act" these are asked at least once, whatever the switch says
@@ -59,7 +59,8 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
       const marked = marks.before({ name: call.name, args: call.args, lines });
       if (marked?.decision === 'deny') return deny(marked.ruleId, marked.reason, located);
 
-      const levels = lines.map((l) => [l, levelFor(l, call, located, facts)]);
+      // the tool itself found something he should look at (a package nobody uses, a very big file): even on Free he is asked
+      const levels = lines.map((l) => [l, levelFor(l, call, located, facts)]).map(([l, level]) => [l, level === FREE && facts?.mustAsk === true && ['pkg', 'dl'].includes(l) ? ASK : level]);
       const off = levels.find(([, level]) => level === OFF);
       if (off) return deny('switched-off', `“${LINES[off[0]].name}” is switched off in Control`, located);
 

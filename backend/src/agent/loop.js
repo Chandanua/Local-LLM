@@ -62,6 +62,8 @@ export function toolPhase(name, args) {
       const place = PLACES[String(a.place ?? '').trim().toLowerCase()];
       return place ? `Saving ${what} to your ${place}` : `Saving ${what}`;
     }
+    case 'add_package': return `Adding ${short([a.names ?? []].flat().join(', ')) || 'a package'}`;
+    case 'download': { let what = ''; try { what = decodeURIComponent(baseName(new URL(a.url).pathname)); } catch { /* no name in it */ } return `Downloading ${short(what) || 'a file'}`; }
     case 'open_app': return `Opening ${short(String(a.name ?? '').trim()) || 'an app'}`;
     case 'screenshot': return 'Looking at the screen';
     case 'read_file': return file ? `Reading ${file}` : 'Reading a file';

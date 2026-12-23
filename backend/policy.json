@@ -7,7 +7,7 @@
     { "id": "deny-policy-edit-shell", "tools": ["run_shell"], "commandRegex": "policy\\.json", "reason": "the permission rules are changed by you, not by the agent" },
     { "id": "deny-git-destructive", "tools": ["run_shell"], "commandRegex": "git\\s+(push\\b[^;&|\\n]*\\s(--force(-with-lease)?|-f)\\b|reset\\s+--hard|clean\\s+-[a-zA-Z]*f|branch\\s+-D)", "reason": "destructive git commands are for you, not the agent" },
     { "id": "deny-rm-wide", "tools": ["run_shell"], "commandRegex": "\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*\\s+(/|~|\\.\\.|/mnt/[a-z]/?)(\\s|$)", "reason": "removing a whole drive or home folder" },
-    { "id": "deny-network-install", "tools": ["run_shell"], "commandRegex": "\\b(curl|wget|pip\\s+install|npm\\s+install\\s+-g)\\b", "reason": "no downloads or global installs from the agent" },
+    { "id": "deny-network-install", "tools": ["run_shell"], "commandRegex": "\\b(curl|wget|pip\\s+install|npm\\s+install\\s+-g)\\b", "reason": "commands have no internet here: use the tool add_package for packages and download for files" },
     { "id": "deny-browser-private", "tools": ["browser_*"], "url": "not_public", "reason": "the browser is for public web pages: no files, nothing on this PC or the local network" },
     { "id": "deny-blocked-sites", "tools": ["browser_*", "open_path"], "url": "blocked", "reason": "banking and payment sites, and file downloads, are for you to do yourself" }
   ],

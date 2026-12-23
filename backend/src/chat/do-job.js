@@ -21,14 +21,14 @@ const openGoal = (message) => `${message.trim()}
 
 How to work here:
 - He wants something done or found out now, not a talk about it. Use your tools; do not answer from memory what a tool can look up.
-- You are in a new, empty folder of your own. Commands run in a box without internet; python is ready.
+- You are in a new, empty folder of your own. Commands run in a box without internet; python is ready. add_package adds a package, download fetches a file from the web.
 - Make a file only when he asked for one. Then save it with save_to, place "desktop".
 - If your tools cannot do it, do not pretend and do not write instructions as if it were done: call finish with status "blocked" and say in one sentence what is missing.
 - When it is done, call finish. The summary is your answer to him: one to three short sentences with the result itself.`;
 const fileGoal = (message, place) => `${message.trim()}
 
 How to work here:
-- You are in a new, empty folder. Write the files with write_file and test them with run_shell. There is no internet in the box; python is ready with qrcode, pillow, openpyxl, python-docx, python-pptx, pypdf, reportlab, matplotlib and pandas.
+- You are in a new, empty folder. Write the files with write_file and test them with run_shell. Commands have no internet: add_package adds a missing package, download fetches a file. Python is ready with qrcode, pillow, openpyxl, python-docx, python-pptx, pypdf, reportlab, matplotlib and pandas.
 - A program must run on its own: it takes its input as arguments, and asks with input() when started without them. It writes its output next to itself.
 - Test it once for real (run it, see that the output file is there). Fix what fails. Do not write separate test files.
 - When it works, save each finished file with save_to, place "${place}". Do not save test output.

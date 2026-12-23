@@ -19,9 +19,9 @@ export function honestReply(text, proofs = {}) {
 }
 
 export function mergeProofs(list) {
-  const out = { opened: [], files: [], changed: [], saved: [], looked: false, scheduled: 0, remembered: false };
+  const out = { opened: [], files: [], changed: [], saved: [], downloaded: [], installed: [], looked: false, scheduled: 0, remembered: false };
   for (const p of list) {
-    for (const k of ['opened', 'files', 'changed', 'saved']) out[k].push(...(p[k] ?? []));
+    for (const k of ['opened', 'files', 'changed', 'saved', 'downloaded', 'installed']) out[k].push(...(p[k] ?? []));
     out.scheduled += p.scheduled ?? 0;
     out.looked ||= p.looked === true;
     out.remembered ||= p.remembered === true;
