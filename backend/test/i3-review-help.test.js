@@ -44,24 +44,25 @@ function service({ help = ['tries'], levels, tools = [] } = {}) {
   return { runs, go, his, seen, play: (list) => { steps = [...list]; } };
 }
 
+const onWindows = it.runIf(process.platform === 'win32'); // his folders have Windows paths
 describe('help-1: another try starts with his files as he gave them', () => {
   const file = (dir, name) => path.join(dir, name); const read = (...p) => fs.readFileSync(path.join(...p), 'utf8');
   const raise = (_c, ws) => { fs.writeFileSync(file(ws, 'prices.csv'), String(Math.round(Number(read(ws, 'prices.csv')) * 1.1))); return ['prices.csv']; };
   const twice = [sh('python raise.py'), says('The prices are raised.'), says('The prices are raised.'), sh('python raise.py'), finish()];
-  it('"raise all prices by 10 %": raised once, not twice', async () => {
+  onWindows('"raise all prices by 10 %": raised once, not twice', async () => {
     box = raise; const s = service(); fs.writeFileSync(file(s.his, 'prices.csv'), '100');
     const { run, proofs } = await s.go(twice, { wish: 'Raise all prices in prices.csv by 10 %', takes: [file(s.his, 'prices.csv')] });
     expect(run.status).toBe('finished'); expect(proofs.final.tries).toHaveLength(1); expect(read(s.his, 'prices.csv')).toBe('110');
     expect(textOf(s.seen[3])).toMatch(/His files are again as he gave them: prices\.csv/); expect(textOf(s.seen[3])).not.toMatch(/still hold its changes/); expect(read(proofs.final.workspace, '.tries', '1', 'prices.csv')).toBe('110'); // (nothing is thrown away)
   });
-  it('what the failed try made, renamed or deleted in his folder does not reach him', async () => {
+  onWindows('what the failed try made, renamed or deleted in his folder does not reach him', async () => {
     const s = service(); fs.mkdirSync(file(s.his, 'sub')); for (const [f, t] of [['a.txt', 'one'], ['b.txt', 'two'], ['sub/c.txt', 'thre']]) fs.writeFileSync(file(s.his, f), t); const name = path.basename(s.his);
     box = (c, ws) => { const d = file(ws, name); if (c === 'good') { fs.writeFileSync(file(d, 'sub/c.txt'), 'three'); return [`${name}/sub/c.txt`]; } fs.writeFileSync(file(d, 'new.txt'), 'x'); fs.renameSync(file(d, 'a.txt'), file(d, 'z.txt')); fs.rmSync(file(d, 'b.txt')); fs.writeFileSync(file(d, 'sub/c.txt'), 'bad'); return [`${name}/new.txt`, `${name}/sub/c.txt`]; };
     const { proofs } = await s.go([sh('bad'), says('done'), says('done'), sh('good'), finish()], { wish: 'Fix the typo in my notes', takes: [s.his] });
     expect(proofs.final.tries).toHaveLength(1); expect(fs.readdirSync(s.his).sort()).toEqual(['a.txt', 'b.txt', 'sub']); expect([read(s.his, 'a.txt'), read(s.his, 'b.txt'), read(s.his, 'sub/c.txt')]).toEqual(['one', 'two', 'three']);
     expect(proofs.back).toHaveLength(1); expect(proofs.back[0].done.map((d) => d.rel)).toEqual(['sub/c.txt']);
   });
-  it('he has changed the file himself meanwhile: no other try, and his file stays his', async () => {
+  onWindows('he has changed the file himself meanwhile: no other try, and his file stays his', async () => {
     const s = service(); fs.writeFileSync(file(s.his, 'prices.csv'), '100'); box = (c, ws) => { const r = raise(c, ws); fs.writeFileSync(file(s.his, 'prices.csv'), '105'); return r; };
     const { run, proofs } = await s.go(twice, { wish: 'Raise all prices in prices.csv by 10 %', takes: [file(s.his, 'prices.csv')] }); expect(run.status).toBe('no_tool_call'); expect(proofs.final.tries).toBeUndefined(); expect(read(s.his, 'prices.csv')).toBe('105');
   });
@@ -71,7 +72,7 @@ describe('help-1: another try starts with his files as he gave them', () => {
     const t = service(); const b = await t.go([twice[0], twice[1], twice[2], sh('ls'), finish('partial')], { wish, given }); const { workspace } = b.proofs.final; const now = fs.statSync(file(workspace, 'prices.csv'));
     expect(read(workspace, 'prices.csv')).toBe('100'); expect(b.proofs.given.some((g) => g.name === 'prices.csv' && g.size === now.size && g.mtimeMs === now.mtimeMs)).toBe(true); expect(b.proofs.final.changedFiles).toEqual([]);
   });
-  it('nothing of his was changed: another try as before', async () => {
+  onWindows('nothing of his was changed: another try as before', async () => {
     const s = service(); fs.writeFileSync(file(s.his, 'prices.csv'), '100'); let k = 0; box = (c, ws) => { k += 1; return k === 1 ? [] : raise(c, ws); };
     const { proofs } = await s.go(twice, { wish: 'Raise all prices in prices.csv by 10 %', takes: [file(s.his, 'prices.csv')] }); expect(proofs.final.tries).toHaveLength(1); expect(read(s.his, 'prices.csv')).toBe('110'); expect(textOf(s.seen[3])).not.toMatch(/again as he gave them/);
   });

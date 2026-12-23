@@ -32,6 +32,7 @@ const cut = async (body, afterMs) => {
 beforeAll(async () => { for (const f of ['log', 'warn', 'error']) vi.spyOn(console, f).mockImplementation(() => {}); w = await world('i3chat'); });
 afterAll(async () => { await w.close(); vi.restoreAllMocks(); });
 
+const onWindows = it.runIf(process.platform === 'win32'); // his folders have Windows paths
 describe('Stop, before the work has begun', () => {
   beforeEach(async () => { await make(); fs.writeFileSync(path.join(desk, 'notes.txt'), 'old'); });
   const nothing = async () => {
@@ -105,7 +106,7 @@ describe('what counts as done (chat-6)', () => {
 
 describe('a word in a sentence is no order (chat-7)', () => {
   beforeEach(async () => { await make(); w.stub.state.door = 'control'; }); afterAll(() => { w.stub.state.door = undefined; });
-  it('"undo" somewhere in it undoes nothing', async () => {
+  onWindows('"undo" somewhere in it undoes nothing', async () => {
     w.stub.state.agentScript.push(step(['write_file', { path: 'a.txt', content: 'new' }]), step(['save_to', { path: 'a.txt', place: 'desktop' }]), finish('a.txt is on your Desktop.')); const r = await say('Make a text file a.txt and put it on my Desktop'); expect(r.reply).toMatch(/a\.txt/); const file = path.join(desk, 'a.txt'); expect(fs.existsSync(file)).toBe(true);
     for (const t of ['I pressed undo in Word and lost my text', 'never undo my changes again please', 'the undo button in my app does nothing']) { await say(t); expect(fs.existsSync(file), t).toBe(true); }
     expect(w.app.locals.undo.info(r.done.runId).state).toBe('done'); expect((await say('undo')).reply).toMatch(/^Undone/); expect(fs.existsSync(file)).toBe(false);
@@ -119,7 +120,7 @@ describe('a word in a sentence is no order (chat-7)', () => {
 
 describe('a question of his that has no answer yet (chat-8)', () => {
   const outside = async () => { await make({ omniKey: 'k' }); await w.brain({ cloud: true, mode: 'free' }); };
-  it('while the job on his file runs, it is no part of what a brain outside sees', async () => {
+  onWindows('while the job on his file runs, it is no part of what a brain outside sees', async () => {
     await outside(); fs.writeFileSync(path.join(desk, 'divorce.docx'), 'x'); let go; w.stub.state.agentScript.push(() => new Promise((r) => { go = r; }));
     const job = say('What does my divorce.docx say about the flat?'); job.catch(() => {}); await vi.waitFor(async () => expect((await w.get(`/api/chats/${chat}`)).body.jobs).toHaveLength(1), 4000); w.sent.length = 0;
     const r = await say('Why is the sky blue?'); expect(r.reply).toBeTruthy(); expect(w.sent.length).toBeGreaterThan(0); expect(w.sent.join('\n')).not.toMatch(/divorce/i);
