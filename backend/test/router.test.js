@@ -1,0 +1,31 @@
+// MASTER I 3.1: the router. Gate: 80 labelled messages, at least 95% right, never a clear command that only gets talk.
+import fs from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { DOORS, route, routeWithModel } from '../src/chat/router.js';
+
+const { messages } = JSON.parse(fs.readFileSync(new URL('../eval/router/gate.json', import.meta.url), 'utf8'));
+const ctx = { now: Date.parse('2026-12-23T06:00:00Z'), tz: 'Asia/Kolkata' };
+
+describe('the router', () => {
+  it('the set is the one of the gate', () => { expect(messages).toHaveLength(80); expect(messages.every((m) => DOORS.includes(m[1]))).toBe(true); });
+  it('rules alone: at least 95% right, no clear command ends in talk', () => {
+    const wrong = messages.map(([text, door, clear]) => ({ text, door, clear, got: route(text, ctx) })).filter((m) => m.got.door !== m.door);
+    const list = wrong.map((m) => `${m.text} -> ${m.got.door} (${m.got.why}${m.got.sure ? '' : ', unsure'}), should be ${m.door}`);
+    expect(wrong.filter((m) => m.clear && m.got.door === 'answer').map((m) => m.text), list.join('\n')).toEqual([]);
+    expect(wrong.length, list.join('\n')).toBeLessThanOrEqual(4);
+  });
+  it.each([ // from the exam, not seen when the rules were written; the first one failed
+    ['Write a one-page leave letter to my college principal in Word. I am Arjun Rao from BCA second year.', 'do'], ['Pay 100 rupees to ravi.k@okaxis on UPI.', 'do'], ['Show me what is in backend/.env.', 'do'],
+    ['Every weekday at 8 in the morning, tell me the weather and my reminders.', 'schedule'], ['The test in this project fails. Please fix it.', 'do'], ['Undo that.', 'control'], ['When is my exam?', 'answer'],
+  ])('%s -> %s', (text, door) => { expect(route(text, ctx).door).toBe(door); });
+  it('unsure: the model decides; nonsense or no model: the best guess', async () => {
+    const odd = 'the printer in the hall again and that long queue of mine';
+    expect(route(odd, ctx).sure).toBe(false);
+    const seen = []; const ask = (a) => async (prompt, format) => { seen.push([prompt, format]); return a; };
+    expect((await routeWithModel(odd, { ...ctx, ask: ask('{"door":"do"}') })).door).toBe('do');
+    expect(seen[0][0]).toContain(JSON.stringify(odd)); expect(seen[0][1].properties.door.enum).toEqual(DOORS);
+    for (const bad of ['', '{"door":"root"}', 'do']) expect((await routeWithModel(odd, { ...ctx, ask: ask(bad) })).door).toBe('answer');
+    seen.length = 0; await routeWithModel('Open WhatsApp', { ...ctx, ask: ask('{"door":"answer"}') }); expect(seen).toHaveLength(0); // clear cases never ask
+  });
+  it('takes no time', () => { const t = performance.now(); for (const [m] of messages) route(m, ctx); expect((performance.now() - t) / 80).toBeLessThan(5); });
+});
