@@ -5,7 +5,9 @@ import path from 'node:path';
 import { z } from 'zod';
 import { asBranch } from '../files/branch.js';
 import { copyOne, listFiles, makeCopy, sha, whatChanged } from '../files/copy.js';
+import { kindNamed, kindOf } from '../files/kinds.js';
 import { insidePlace, PlaceError, realPlace } from '../files/place.js';
+import { sameFiles } from '../files/same.js';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { PLACES } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
@@ -14,9 +16,9 @@ import { resolveInWorkspace } from './workspace.js';
 const ROWS = 60;
 const NEW_NAME = /\brenam\w*\b|\b(?:give|gave)\b[^.]{0,60}\bname\b|\bchange the (?:file ?)?name\b/i; // he wants another name for his file
 const inside = (root, p) => { const r = path.relative(root, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
-const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+const day = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' '); // his own clock
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
-const matcher = (find) => { const t = String(find ?? '').trim().toLowerCase(); if (!t) return () => true; if (!/[*?]/.test(t)) return (n) => n.toLowerCase().includes(t); const parts = t.split(/([*?])/).map((p) => (p === '*' ? '.*' : p === '?' ? '.' : p.replace(/[^\p{L}\p{N}]/gu, '\\$&'))); const r = new RegExp(`^${parts.join('')}$`, 'isu'); return (n) => r.test(n.toLowerCase()); };
+const matcher = (find) => { const t = String(find ?? '').trim().toLowerCase(); if (!t) return () => true; const kind = kindNamed(t); if (kind) return (n) => kindOf(n) === kind || n.toLowerCase().includes(t); if (!/[*?]/.test(t)) return (n) => n.toLowerCase().includes(t); const parts = t.split(/([*?])/).map((p) => (p === '*' ? '.*' : p === '?' ? '.' : p.replace(/[^\p{L}\p{N}]/gu, '\\$&'))); const r = new RegExp(`^${parts.join('')}$`, 'isu'); return (n) => r.test(n.toLowerCase()); };
 // Copies of a job, by its work folder. root: his folder; dir: the copy; only: the files when he named files and not a folder.
 export function createFolders({ lock = () => null, knownFolders, undo, ownCode = [], chosen = () => false, limits }) {
   const jobs = new Map();
@@ -44,22 +46,24 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
 
   const look = defineTool({
     name: 'look_in_folder',
-    description: 'List files of any folder on his PC (full path like E:\\Photos, or desktop, documents, downloads). Give find to get only names with that text or pattern (*.pdf), deep to look in subfolders too, order size or date for the biggest or newest first. It returns counts and sizes. To read or change a file, use work_on.',
-    inputSchema: z.object({ path: z.string().min(1).max(1000), find: z.string().max(100).nullish(), deep: z.boolean().nullish(), order: z.enum(['name', 'size', 'date']).nullish() }),
+    description: 'List files of any folder on his PC (full path like E:\\Photos, or desktop, documents, downloads). Give find to get only names with that text, a pattern (*.pdf) or a kind (photos, videos), deep to look in subfolders too, order size or date for the biggest or newest first, same to get the files with the same content (duplicates). It returns counts and sizes. To read or change a file, use work_on.',
+    inputSchema: z.object({ path: z.string().min(1).max(1000), find: z.string().max(100).nullish(), deep: z.boolean().nullish(), order: z.enum(['name', 'size', 'date']).nullish(), same: z.boolean().nullish() }),
     readOnly: true, risk: 'medium', facts: factsOf,
-    execute: async ({ find, deep, order }, ctx) => {
+    execute: async ({ find, deep, order, same }, ctx) => {
       const f = ctx.facts ?? {}; if (f.problem) return failed(f.problem);
       if (!f.isFolder) { const s = fs.statSync(f.real); return { file: f.real, size: size(s.size), changed: day(s.mtimeMs), hint: 'Use work_on with this path to read or change it.' }; }
       const fits = matcher(find); let files; let more = false; let folders = [];
-      if (deep) ({ files, more } = await listFiles(f.real, { untilMs: 8000 }));
+      if (deep || same) ({ files, more } = await listFiles(f.real, { untilMs: 8000 }));
       else {
         const entries = await fs.promises.readdir(f.real, { withFileTypes: true });
         folders = entries.filter((e) => e.isDirectory() && fits(e.name) && !lock(path.join(f.real, e.name))).map((e) => e.name);
         files = (await Promise.all(entries.filter((e) => e.isFile()).map(async (e) => { try { const s = await fs.promises.lstat(path.join(f.real, e.name)); return { rel: e.name, size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; } }))).filter(Boolean);
       }
       files = files.filter((x) => fits(path.posix.basename(x.rel)));
+      const alike = same ? await sameFiles(f.real, files.filter((x) => !isSecretPath(x.rel) && !lock(path.join(f.real, x.rel))), { signal: ctx.signal }) : null;
       files.sort(order === 'size' ? (a, b) => b.size - a.size : order === 'date' ? (a, b) => b.mtimeMs - a.mtimeMs : (a, b) => a.rel.localeCompare(b.rel));
-      return { folder: f.real, fileCount: files.length, totalSize: size(files.reduce((n, x) => n + x.size, 0)), ...(folders.length ? { folders: folders.slice(0, ROWS), folderCount: folders.length } : {}), files: files.slice(0, ROWS).map((x) => ({ name: x.rel, size: size(x.size), changed: day(x.mtimeMs) })), ...(files.length > ROWS ? { note: `only the first ${ROWS} are listed; the counts are for all` } : {}), ...(more ? { incomplete: 'the folder is very big, not everything was looked at' } : {}) };
+      return { folder: f.real, fileCount: files.length, ...(deep || same ? { directly: files.filter((x) => !x.rel.includes('/')).length } : {}), totalSize: size(files.reduce((n, x) => n + x.size, 0)), ...(folders.length ? { folders: folders.slice(0, ROWS), folderCount: folders.length } : {}), files: files.slice(0, ROWS).map((x) => ({ name: x.rel, size: size(x.size), changed: day(x.mtimeMs) })), ...(files.length > ROWS ? { note: `only the first ${ROWS} are listed; the counts are for all` } : {}),
+        ...(alike ? { same: alike.groups.slice(0, 40).map((g) => ({ size: size(g[0].size), files: g.map((x) => x.rel).sort((a, b) => a.localeCompare(b)).slice(0, 20) })), sameGroups: alike.groups.length, sameWaste: size(alike.groups.reduce((n, g) => n + g[0].size * (g.length - 1), 0)), ...(alike.left ? { notCompared: `${alike.left} files (only online, or open in another program)` } : {}), ...(alike.more ? { sameNote: 'there was no time to compare all of them' } : {}) } : {}), ...(more ? { incomplete: 'the folder is very big, not everything was looked at' } : {}) };
     },
   });
 

@@ -96,6 +96,7 @@ export function toolPhase(name, args) {
     case 'to_pdf': return 'Making a PDF';
     case 'run_in_project': return `Running ${short(String(a.run ?? '')) || 'your project'}`;
     case 'tidy_folder': return a.try ? `Looking in ${short(baseName(a.path)) || 'a folder'}` : `Sorting ${short(baseName(a.path)) || 'a folder'}`;
+    case 'rename_files': return a.try ? `Looking in ${short(baseName(a.path)) || 'a folder'}` : `Renaming files in ${short(baseName(a.path)) || 'a folder'}`;
     case 'delete_files': return 'Moving files to the Recycle Bin';
     case 'delete_model': return `Deleting the model ${short(String(a.model ?? ''))}`.trim();
     case 'push_project': return `${a.commit ? 'Committing and pushing' : 'Pushing'} ${short(baseName(a.project)) || 'your project'}`;
@@ -345,7 +346,7 @@ export async function runAgent(run, deps) {
         if (outcome.result?.tell_me) refusedByRule = true; // 3.9: two Noes from him, nobody bigger is to guess again
         pictures.push(...takeImages(outcome.result));
         if (outcome.ok && !outcome.result?.error) {
-          if (!outcome.result?.exitCode) did.push(outcome.result?.wouldMove === undefined ? call.name : 'look_in_folder' /* tidy_folder only showed its plan */);
+          if (!outcome.result?.exitCode) did.push(outcome.result?.wouldMove === undefined && outcome.result?.wouldRename === undefined && outcome.result?.renamed !== 0 ? call.name : 'look_in_folder' /* tidy_folder and rename_files only showed their plan */);
           files = Array.isArray(outcome.result?.changedFiles) ? outcome.result.changedFiles
             : registry.isWrite(call.name) && outcome.result?.path ? [outcome.result.path] : [];
           for (const f of files) { written.add(f); touched.add(f); reviewedOk = false; }

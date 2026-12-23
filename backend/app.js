@@ -113,6 +113,7 @@ import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.j
 import { createHostTools } from './src/tools/host.js';
 import { createSkills } from './src/skills/skills.js';
 import { createAppTools } from './src/tools/apps.js';
+import { createRename } from './src/tools/rename.js';
 import { createTidy } from './src/tools/tidy.js';
 import { createWindowsTools } from './src/tools/windows.js';
 import { createBigTools } from './src/tools/big.js';
@@ -123,6 +124,7 @@ import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createBigWishes } from './src/chat/big-wish.js';
+import { createFolderWishes } from './src/chat/folder-wish.js';
 import { createDoJob } from './src/chat/do-job.js';
 import { createLiveJobs } from './src/chat/live-jobs.js';
 import { isAnswer, isNote } from './src/chat/note.js';
@@ -429,7 +431,7 @@ export function createApp(config, deps = {}) {
   };
   const models = createModels({ ollama, inUse: () => [AGENT_MODEL, CHAT_MODEL, EMBED_MODEL] }); // MASTER I 2.2: the one he thinks with comes first
   const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
-  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
@@ -537,7 +539,9 @@ export function createApp(config, deps = {}) {
               : 'I could not look that up: the page with the answer did not reply. Is the internet on?';
     return { reply, runId: r.runId, meta: { fact } };
   };
-  const bigWish = createBigWishes({ runs, models, findPlace }); // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"
+  // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
+  const byCode = [createBigWishes({ runs, models, findPlace }), createFolderWishes({ runs, findPlace })];
+  const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
   const placesFor = async (text, chosen = null) => {

@@ -90,6 +90,7 @@ export function createRegistry(tools = [], { exposeFor = (mode) => MODE_TOOLS[mo
   return {
     get: (name) => byName.get(name),
     names: () => [...byName.keys()],
+    has: (name) => byName.has(name),
     isWrite: (name) => byName.has(name) && !byName.get(name).readOnly,
     pathArgsOf: (name) => byName.get(name)?.pathArgs ?? [],
     online,

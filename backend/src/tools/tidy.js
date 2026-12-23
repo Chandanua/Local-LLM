@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { fitsName, kindOf, LEAVE, PROJECT } from '../files/kinds.js';
 import { insidePlace, realPlace } from '../files/place.js';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { PLACES } from '../sandbox/known-folders.js';
@@ -10,16 +11,7 @@ import { defineTool, errorResult } from './registry.js';
 
 const MOST = 5000;
 const FRESH_MS = 60 * 60 * 1000; // he may be working on it
-const KINDS = Object.entries({
-  Pictures: 'jpg jpeg png gif webp bmp heic heif tif tiff svg ico raw cr2 nef avif', Videos: 'mp4 mkv mov avi wmv webm m4v 3gp flv', Music: 'mp3 wav flac m4a aac ogg wma opus',
-  Documents: 'pdf doc docx odt rtf txt md epub', Tables: 'xls xlsx xlsm csv ods tsv', Slides: 'ppt pptx odp key', Archives: 'zip rar 7z tar gz tgz bz2 xz iso',
-  Programs: 'exe msi msix msixbundle appx apk bat cmd ps1 jar', Code: 'py js ts jsx tsx html css json xml yaml yml java c cpp h cs go rs php rb sql ipynb sh', Fonts: 'ttf otf woff woff2',
-}).flatMap(([kind, ends]) => ends.split(' ').map((e) => [`.${e}`, kind]));
-const KIND_OF = new Map(KINDS);
-const LEAVE = /^(?:desktop\.ini|thumbs\.db|\..*|~\$.*)$|\.(?:crdownload|part|partial|download|tmp|lnk|url)$/i; // half a download, a shortcut, an open Office file
-const PROJECT = /^(?:\.git|package\.json|pyproject\.toml|requirements\.txt|cargo\.toml|pom\.xml|build\.gradle|cmakelists\.txt|.*\.sln)$/i;
 const monthOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
-const pattern = (only) => { const t = String(only ?? '').trim(); if (!t) return () => true; const re = new RegExp(`^${t.split(/([*?])/).map((p) => (p === '*' ? '.*' : p === '?' ? '.' : p.replace(/[.+^${}()|[\]\\]/g, '\\$&'))).join('')}$`, 'i'); return /[*?]/.test(t) ? (n) => re.test(n) : (n) => n.toLowerCase().includes(t.toLowerCase()); };
 const FOLDER = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\p{Cc}]{1,60}(?<![. ])$/iu;
 
 export function createTidy({ lock = () => null, knownFolders, undo, chosen = () => false, now = Date.now }) {
@@ -34,14 +26,14 @@ export function createTidy({ lock = () => null, knownFolders, undo, chosen = () 
       const entries = await fs.promises.readdir(at.path, { withFileTypes: true });
       const mark = entries.find((e) => PROJECT.test(e.name));
       if (mark) return { problem: { code: 'A_PROJECT', message: `This folder is a project (${mark.name}). Moving its files would break it.` } };
-      const fits = pattern(only); const taken = new Set(); const plan = []; let left = 0;
+      const fits = fitsName(only); const taken = new Set(); const plan = []; let left = 0;
       const files = entries.filter((e) => e.isFile() && fits(e.name)).sort((a, b) => a.name.localeCompare(b.name));
       if (files.length > MOST) return { problem: { code: 'TOO_MANY', message: `${files.length} files are too many for one go. Use only, for example *.pdf.` } };
       for (const e of files) {
         const from = path.join(at.path, e.name);
         let s; try { s = await fs.promises.lstat(from); } catch { left += 1; continue; }
         if (!s.isFile() || LEAVE.test(e.name) || isSecretPath(e.name) || now() - Math.max(s.mtimeMs, s.birthtimeMs) < FRESH_MS) { left += 1; continue; }
-        const kind = KIND_OF.get(path.extname(e.name).toLowerCase()) ?? 'Other'; const month = monthOf(s.mtimeMs);
+        const kind = kindOf(e.name); const month = monthOf(s.mtimeMs);
         const folder = into ? [into] : by === 'month' ? [month] : by === 'kind_month' ? [kind, month] : [kind];
         const { name, ext } = path.parse(e.name); let to = path.join(at.path, ...folder, e.name);
         for (let n = 2; fs.existsSync(to) || taken.has(to.toLowerCase()); n += 1) to = path.join(at.path, ...folder, `${name} (${n})${ext}`);

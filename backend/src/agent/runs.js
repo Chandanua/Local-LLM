@@ -12,8 +12,9 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { setAside } from './afresh.js';
 import { runAgent, takeImages, toolPhase } from './loop.js';
+import { PROJECT } from '../files/kinds.js';
 import { createSlot } from '../lib/slot.js';
-import { doneMeans, openPoints, wantsChange, wantsFile, wantsWords } from '../honesty/done-means.js';
+import { doneMeans, openPoints, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, createQuestions, readAnswer } from '../tools/ask.js';
@@ -656,13 +657,15 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             return outcome;
           };
           const notesOnFiles = []; let softIn = -1; let saidMore = false;
-          // A folder he wants tidied is not copied: tidy_folder moves the files where they are, however big they are.
+          // A folder whose files he wants sorted or renamed is not copied: tidy_folder and rename_files do it where they are, however big they are.
           const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-          const sorts = fits.some((s) => s.name === 'tidy-folder') ? takes.filter(isFolder) : [];
+          const isProject = (p) => { try { return fs.readdirSync(p).some((n) => PROJECT.test(n)); } catch { return false; } };
+          const where = !run.place && wantsNames(run.wish) ? 'rename_files' : fits.some((s) => s.name === 'tidy-folder') ? 'tidy_folder' : null;
+          const sorts = where && registry.has(where) ? takes.filter((p) => isFolder(p) && !(where === 'rename_files' && isProject(p))) : [];
           if (sorts.length) {
-            run.needs = ['tidy_folder'];
-            run.goal = `${run.goal}\n\nThe folder he means: ${sorts.join(' and ')}. It is not copied; use tidy_folder with this path.`;
-            points.push({ text: 'the files in his folder are really sorted', check: ({ did }) => (did.some((t) => ['tidy_folder', 'delete_files'].includes(t)) ? '' : 'nothing in the folder has moved yet') });
+            run.needs = [where];
+            run.goal = `${run.goal}\n\nThe folder he means: ${sorts.join(' and ')}. It is not copied; use ${where} with this path.`;
+            points.push({ text: `the files in his folder are really ${where === 'rename_files' ? 'renamed' : 'sorted'}`, check: ({ did }) => (did.some((t) => [where, 'delete_files'].includes(t)) ? '' : `nothing in the folder has ${where === 'rename_files' ? 'a new name' : 'moved'} yet`) });
           }
           for (const [n, p] of takes.filter((t) => !sorts.includes(t)).entries()) { // MASTER I 3.5: his folder or file, as a private copy
             const r = await byCode('work_on', { path: p }, 0, n + 1);
@@ -676,7 +679,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           }
           if (notesOnFiles.length) {
             run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.`;
-            if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: ({ did }) => (run.changedHis || did.some((t) => ['delete_files', 'tidy_folder'].includes(t)) ? '' : run.goneHis?.length ? `nothing is deleted by taking it out of the copy: use delete_files with the full path (${run.goneHis.slice(0, 5).join(', ')}${run.goneHis.length > 5 ? ', ...' : ''})` : 'nothing in the copy of his files has changed yet') });
+            if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: ({ did }) => (run.changedHis || did.some((t) => ['delete_files', 'tidy_folder', 'rename_files'].includes(t)) ? '' : run.goneHis?.length ? `nothing is deleted by taking it out of the copy: use delete_files with the full path (${run.goneHis.slice(0, 5).join(', ')}${run.goneHis.length > 5 ? ', ...' : ''})` : 'nothing in the copy of his files has changed yet') });
           }
           if (asGiven.length) {
             run.goal = `${run.goal}\n\nHe attached ${asGiven.length > 1 ? 'these files' : 'this file'} for it. ${asGiven.length > 1 ? 'They lie' : 'It lies'} in your work folder:\n${asGiven.map((f) => `- ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`).join('\n')}\n- "This", "it" and "the file" mean ${asGiven.length > 1 ? 'these files' : 'this file'}.`;

@@ -21,6 +21,7 @@ const NEEDS = [
   ['look_in_folder', both(w('open|show|play|find|where|biggest|largest|duplicates?|delete|remove|move|search|print'), FILE), 8],
   ['look_in_folder', /\b(?:open|play|print|show me) (?:my|the|that|this) (?!browser|calculator|calendar|settings|start menu|weather|internet)/i, 6], // "open my lesson plan": a file, most likely
   ['tidy_folder', both(w('tidy|sort|clean ?up|organi[sz]e|declutter|arrange|move'), FILE), 8],
+  ['rename_files', both(w('rename|renaming|(?:new|other|better) names?|change the (?:file ?)?names?|name (?:them|these|those|my|the|all)'), FILE), 9],
   ['delete_files', w('delete|erase|throw away|trash|recycle bin|bin|get rid of|duplicates?'), 8],
   ['delete_files', both(w('remove|clear'), FILE), 6],
   ['save_to', both(w('merge|combine|split|convert|zip|unzip|extract|compress|copy|save|put|export|draw|make|create|write|prepare'), any(FILE, w('chart|graph|poster|card|table'))), 7],
@@ -69,7 +70,7 @@ const NEEDS = [
 
 // when no word gives it away, the kind of job does (brain/kinds.js)
 const BY_KIND = {
-  files: ['look_in_folder', 'work_on', 'tidy_folder', 'delete_files'], code: ['apply_patch', 'add_package', 'grep', 'work_on'], documents: ['work_on', 'web_search', 'add_package', 'to_pdf'],
+  files: ['look_in_folder', 'work_on', 'tidy_folder', 'rename_files', 'delete_files'], code: ['apply_patch', 'add_package', 'grep', 'work_on'], documents: ['work_on', 'web_search', 'add_package', 'to_pdf'],
   research: ['web_search', 'browser_navigate', 'browser_snapshot', 'browser_find'], pictures: ['screenshot', 'look_in_folder', 'work_on'], windows: ['look_at_windows', 'change_windows', 'open_app', 'set_level', 'use_app'],
   study: ['web_search', 'work_on', 'add_package'],
 };
@@ -84,7 +85,7 @@ const FEW_WORDS = {
   delete_files: 'files to the Recycle Bin', delete_model: 'remove an AI model from this laptop', download: 'fetch a file from the web', grep: 'search in your files', install_program: 'install or update a program', list_dir: 'files in your work folder',
   list_windows: 'which windows are there', look_at_windows: 'battery, disk, network, processes', look_in_folder: 'find files on this PC', media_key: 'play, pause, next song', memory_remember: 'keep a fact for later',
   memory_search: 'facts from earlier talks', notify: 'show a message', open_app: 'start a program or switch to it', open_path: 'show a file, a folder or a web page', push_project: 'commits of a project to GitHub', power: 'shut down, restart, sleep, lock the PC',
-  read_file: 'read a file of your work folder', remove_program: 'uninstall a program', run_in_project: 'npm or py in a project on this PC', run_shell: 'a command in your box', save_to: 'hand over a finished file',
+  read_file: 'read a file of your work folder', remove_program: 'uninstall a program', rename_files: 'new names for the files of a folder', run_in_project: 'npm or py in a project on this PC', run_shell: 'a command in your box', save_to: 'hand over a finished file',
   screenshot: 'see the screen', search_workspace: 'search in a project', set_level: 'volume and brightness', tidy_folder: 'sort the files of a folder', to_pdf: 'Office file to PDF', use_app: 'click and type in a program',
   web_search: 'look something up on the web', work_on: 'get a copy of a file or folder of this PC', write_file: 'write a file', browser_navigate: 'read a web page', browser_snapshot: 'what the page shows',
   browser_find: 'find text on the page', browser_click: 'click on the page', browser_type: 'type on the page',

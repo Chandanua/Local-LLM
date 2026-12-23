@@ -8,7 +8,7 @@ const realFile = (p) => { try { const st = fs.statSync(p); return st.isFile() &&
 
 // run: { steps } from runs.get(id) -> proofs, plus saved: [{ name, path, place }] and workspace.
 export function proofsOfRun(run) {
-  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, windows: 0, movedTo: [] };
+  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, renamed: 0, windows: 0, movedTo: [] };
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json) ?? {};
   for (const step of steps) {
@@ -30,6 +30,7 @@ export function proofsOfRun(run) {
     else if (step.tool === 'add_package' && r.added) proofs.installed.push(...r.added);
     else if (step.tool === 'work_on' && r.copied) { proofs.took.push(r.from); proofs.sources.push(...(r.files ?? [r.from]).map((f) => String(f).split(/[\\/]/).pop())); }
     else if (step.tool === 'tidy_folder' && r.moved > 0) proofs.movedTo.push(...Object.keys(r.into ?? {}).map((d) => path.join(r.folder, d)));
+    else if (step.tool === 'rename_files' && r.renamed) proofs.renamed += r.renamed;
     else if (step.tool === 'delete_files' && r.deleted) proofs.deleted += r.deleted.length;
     else if (step.tool === 'delete_model' && r.deleted) proofs.deleted += 1;
     else if (step.tool === 'push_project' && r.pushed) { proofs.pushed += r.pushed; proofs.sent = true; }
@@ -41,6 +42,7 @@ export function proofsOfRun(run) {
   }
   const work = (final.changedFiles ?? []).map((f) => (path.isAbsolute(f) || !final.workspace ? f : path.join(final.workspace, f))).filter(realFile);
   proofs.changed = work;
+  proofs.renamed += proofs.back.flatMap((b) => b.done ?? []).filter((d) => d.kind === 'renamed').length;
   const brought = proofs.back.flatMap((b) => [...(b.done ?? []).map((d) => path.join(b.folder, d.rel)), ...(b.both ?? []).map((d) => path.join(b.folder, d.mine))]);
   proofs.files = [...proofs.saved.map((s) => s.path), ...work, ...brought];
   return { ...proofs, final };

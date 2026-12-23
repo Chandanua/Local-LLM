@@ -138,6 +138,11 @@ function pointsOf(wish, place) {
 const EDITS = /^(?:fix|correct|edit|update|change|improve|shorten|rewrite|rename|sort|clean|tidy|refactor|proofread|add|remove|replace|format|translate|move|organi[sz]e|reorder|merge|split|continue|finish|work (?:in|on))\b/i;
 export const wantsChange = (wish) => { const w = stripPolite(String(wish ?? '')); return EDITS.test(w) && !onlyWords(w); };
 
+// He wants other names for the files of a folder. (A single file that he names comes back from its copy with the new name.)
+const NEW_NAMES = /\brenam(?:e|ing)\b|\bchange (?:the|all|their|all the) (?:file ?)?names?\b|\bgive (?:them|these|those|the|all|my)\b.{0,40}\bnames?\b|^name (?:these|those|the|my|all)\b/i;
+const OF_FILES = /\b(?:files?|photos?|pictures?|pics?|images?|videos?|movies?|songs?|pdfs?|documents?|docs?|screenshots?|scans?|notes?|recordings?)\b/i;
+export const wantsNames = (wish) => { const w = stripPolite(String(wish ?? '')); return NEW_NAMES.test(w) && OF_FILES.test(w) && !/\b(?:script|program|function|variable|class|column|code)\b/i.test(w); };
+
 // Something is to come out of the files he attached (MASTER I 3.5): a changed one or a new one. A summary or a comparison is an answer in the chat.
 const MAKES_OUT = /^(?:convert|make|create|turn|extract|compress|shrink|resize|crop|rotate|combine|join|put|export|save|draw|build|generate|unzip|unpack|highlight|number|fill|delete|cut)\b/i;
 const AS_FILE = /\b(?:as|into|to) (?:an? |one )?(?:new )?(?:pdf|word|docx|excel|xlsx|csv|power ?point|pptx|slides?|presentation|png|jpe?g|html|text file|file)\b/i;

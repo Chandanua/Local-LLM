@@ -137,12 +137,12 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
           continue;
         }
         const place = realPlace(s.root, { lock, write: true }).path;
-        if (s.kind === 'moved') { // tidy_folder: known by size and time, for files can be huge. The step was written down before the move, so it may never have happened.
+        if (s.kind === 'moved') { // tidy_folder, rename_files: known by size and time, for files can be huge. The step was written down before the move, so it may never have happened.
           const it = target(place, s.rel); const back = target(place, s.from);
           if (!fs.existsSync(it)) { if (!fs.existsSync(back)) throw new Error('it is not there any more'); s.undone = true; continue; }
-          if (fs.existsSync(back)) throw new Error('there is a file with the old name again');
+          if (back.toLowerCase() !== it.toLowerCase() && fs.existsSync(back)) throw new Error('there is a file with the old name again');
           const st = await fsp.lstat(it); if (!st.isFile() || (st.size !== s.size && st.mtimeMs === s.mtimeMs)) throw new Error('it is another file now');
-          await fsp.rename(it, back); out.undone.push(s.from);
+          await fsp.rename(it, back); if (!s.quiet) out.undone.push(s.from); // quiet: a name in between, he never saw it
           for (const d of [...(s.made ?? [])].reverse()) { try { await fsp.rmdir(insidePlace(place, path.relative(place, d))); } catch { /* something is still in it */ } }
           s.undone = true; continue;
         }
