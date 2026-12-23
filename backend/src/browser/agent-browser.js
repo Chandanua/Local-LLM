@@ -217,7 +217,7 @@ export function createAgentBrowser({ blocked = () => null, proxy = createWebProx
             + (element.frame ? `\nInside an embedded page: ${element.frame}` : '')
             + (goes ? `\nGoes to: ${goes.text ?? goes.refused}` : '');
         },
-        facts: ({ target }) => { const e = page?.refs.get(target); return { url: page?.url, ...(e ? { element: { role: e.role, name: e.name, href: e.href } } : {}) }; },
+        facts: ({ target }) => { const e = page?.refs.get(target); return { url: page?.url, ...(e ? { element: { role: e.role, name: e.name, href: e.href }, ...(e.frame ? { frame: e.frame } : {}) } : {}) }; },
         async execute({ target }, { signal }) {
           // The card may have waited for minutes: look again, and click only what it showed.
           const approved = JSON.stringify([page?.url, page?.refs.get(target)]);

@@ -568,7 +568,8 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     store.close();
   });
 
-  it('a yes counts for the same thing in the whole job', async () => {
+  // security review of 23 December (B12): the card says "this one only", so it is
+  it('a yes for a tool nobody knows counts once: the same call again is asked again', async () => {
     pokes = 0;
     const { store, runs } = setup('perm3', [
       calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('poke', { path: 'a.txt' })), calls(toolCall('finish', finishArgs())),
@@ -577,9 +578,11 @@ describe('permissions in runs (P3.6, book 8.4)', () => {
     const events = follow(runs, runId);
     await until(() => pending(events));
     runs.answer(runId, pending(events).approvalId, 'allow_run');
+    await until(() => events.filter(([n]) => n === 'approval_request').length === 2);
+    expect(pokes).toBe(1);
+    runs.answer(runId, events.filter(([n]) => n === 'approval_request')[1][1].approvalId, 'allow');
     await runs.idle();
     expect(pokes).toBe(2);
-    expect(events.filter(([n]) => n === 'approval_request')).toHaveLength(1);
     expect(runs.audit(runId).map((r) => [r.decision, r.resolution, r.resolved_by])).toEqual([['ask', 'allow', 'user'], ['ask', 'allow', 'user']]);
     store.close();
   });

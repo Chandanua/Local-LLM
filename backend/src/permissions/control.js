@@ -22,8 +22,8 @@ export function createControl({ get, set, now = () => Date.now(), log = console 
   function read() {
     const raw = get();
     if (raw === undefined || raw === null) return START();
-    const folders = plain(raw.folders) ? raw.folders : {};
-    const good = plain(raw) && okLevels(raw.levels) && (raw.until == null || (Number.isFinite(raw.until) && okLevels(raw.back)))
+    const { folders } = raw;
+    const good = plain(raw) && plain(folders) && okLevels(raw.levels) && (raw.until == null || (Number.isFinite(raw.until) && okLevels(raw.back)))
       && Object.entries(folders).every(([f, l]) => cleanFolder(f) && plain(l) && Object.entries(l).every(([id, v]) => okLevel(id, v)));
     if (!good) { // nobody knows what he had set: ask before everything until he sets it again
       if (!warned) { warned = true; log.warn?.('[control] the saved setting cannot be read: everything is asked until it is set again'); }
@@ -43,18 +43,19 @@ export function createControl({ get, set, now = () => Date.now(), log = console 
   const no = (reason) => ({ ok: false, reason });
   const folderKey = (state, folder) => Object.keys(state.folders).find((f) => f.toLowerCase() === folder.toLowerCase()) ?? folder;
 
+  // The level that counts now. folder: where the job works; the strictest of the switch and every folder setting above it wins.
+  function level(id, { folder } = {}) {
+    if (!Object.hasOwn(LINES, String(id))) return ASK;
+    const state = read();
+    const at = cleanFolder(folder);
+    const own = at ? Object.entries(state.folders).filter(([f, l]) => Object.hasOwn(l, id) && holds(f, at)).map(([, l]) => l[id]) : [];
+    return Math.min(state.levels[id], ...own, topLevel(id));
+  }
+
   return {
     view,
+    level,
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-
-    // The level that counts now. folder: where the job works; the strictest of the switch and every folder setting above it wins.
-    level(id, { folder } = {}) {
-      if (!Object.hasOwn(LINES, String(id))) return ASK;
-      const state = read();
-      const at = cleanFolder(folder);
-      const own = at ? Object.entries(state.folders).filter(([f, l]) => Object.hasOwn(l, id) && holds(f, at)).map(([, l]) => l[id]) : [];
-      return Math.min(state.levels[id], ...own, topLevel(id));
-    },
 
     // One change he made in Control: { dial } | { id, level } | { hour: true|false } | { folder, id, level (null takes it away) } | { project, show: false }.
     apply(change) {
@@ -96,7 +97,8 @@ export function createControl({ get, set, now = () => Date.now(), log = console 
     stop: () => save({ ...read(), levels: levelsOf('tight'), until: null, back: null }),
 
     // "Show StayNet's files to the big brain?": his yes on the card counts for this project until he takes it back in Control.
-    shown(project) { const at = cleanFolder(project); return Boolean(at) && read().shown.some((p) => holds(p, at)); },
+    // A Never (for all projects, or for this folder) and a switched-off big brain count before any earlier yes.
+    shown(project) { const at = cleanFolder(project); return Boolean(at) && level('cfile', { folder: at }) > 0 && level('cloud', { folder: at }) > 0 && read().shown.some((p) => holds(p, at)); },
     show(project) { const at = cleanFolder(project); const s = read(); return at ? save({ ...s, shown: [...s.shown.filter((p) => p.toLowerCase() !== at.toLowerCase()), at] }) : no('not a folder on this PC'); },
   };
 }

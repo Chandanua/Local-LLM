@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import { defineTool, errorResult } from './registry.js';
-import { isSecretName, isSkippedDir, relativeTo } from './workspace.js';
+import { isSecretPath, isSkippedDir, relativeTo } from './workspace.js';
 
 const MAX_ENTRIES = 500;
 const MAX_LINES = 400;
@@ -128,6 +128,8 @@ export const grep = defineTool({
       if (results.length >= maxResults || scanned >= MAX_GREP_FILES) { truncated = true; return; }
       const stat = fs.lstatSync(abs);
       if (stat.isSymbolicLink()) return; // never follow links out of the tree
+      const rel = relativeTo(workspace, abs);
+      if (rel !== '.' && isSecretPath(rel)) return;
       if (stat.isDirectory()) {
         for (const name of fs.readdirSync(abs).sort()) {
           if (isSkippedDir(name)) continue;
@@ -136,8 +138,7 @@ export const grep = defineTool({
         }
         return;
       }
-      if (!stat.isFile() || stat.size > MAX_GREP_FILE_BYTES || isSecretName(path.basename(abs))) return;
-      const rel = relativeTo(workspace, abs);
+      if (!stat.isFile() || stat.size > MAX_GREP_FILE_BYTES) return;
       if (globRe && !globRe.test(glob.includes('/') ? rel : path.basename(abs))) return;
       scanned += 1;
       const text = readText(abs);

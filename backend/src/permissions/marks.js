@@ -5,6 +5,7 @@
 // And the screen and the clipboard are looked at only when his own last message asks for it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { knownTools } from './switches.js';
 
 const words = (text) => (String(text ?? '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 // words that tell nobody anything about him
@@ -13,20 +14,32 @@ const NEUTRAL = new Set(('a an the and or of to in on at for from with by is are
 const stem = (w) => (w.length > 4 ? w.replace(/(?:ing|ies|es|ed|s|y)$/, '') : w);
 const thisYear = () => new Date().getFullYear();
 
-// Is every telling word of a text one he used himself?
+// Is every telling word of a text one he used himself? A single letter or two may be anything, a row of them is a message; so is a long row of plain words.
 export function wordsFromHim(text, wish) {
   const his = new Set(words(wish).map(stem));
-  return words(text).every((w) => w.length < 2 || NEUTRAL.has(w) || his.has(stem(w)) || Math.abs(Number(w) - thisYear()) <= 1);
+  let single = 0; let plain = 0;
+  return words(text).every((w) => {
+    if (his.has(stem(w))) return true;
+    if (w.length < 2) return (single += 1) <= 2;
+    if (NEUTRAL.has(w) || Math.abs(Number(w) - thisYear()) <= 1) return (plain += 1) <= 10;
+    return false;
+  });
 }
 
 const NOT_THIS = /\b(?:don'?t|do not|never|without|stop|no need to)\b[^.!?\n]{0,30}\b(?:look\w*|see|screen\w*|clipboard|watch\w*|read\w*)\b/i;
-const SCREEN = /\b(?:screen\w*|display|monitor|windows? (?:open|here)|(?:this|that|the|my|open|which|what) windows?|looking at|(?:can|do) you see|what do you see|see (?:this|here|what|my)|look (?:at|here)|this (?:error|page|pop-?up|message|dialog\w*|picture|photo|image|video|code|chart|form|button|app|tab)|in front of me)\b/i;
-const CLIPBOARD = /\b(?:clip-?board|cop(?:y|ied|ying)|cut|paste[ds]?|pasting|ctrl ?[+-]? ?[cv])\b/i;
-const APPS = /\b(?:windows?|apps?|programs?|open(?:ed)?|running|tabs?)\b/i;
+// The thing itself must be meant: "look at my screen", not "make a login screen"; "what I copied", not "copy my photos".
+const SCREEN = new RegExp(['screen-?shots?\\b', '\\b(?:my|the|this|current|whole|on|of|at) screen\\b(?! (?:size|reader|time|recorder|resolution|saver|protector))', '\\bon-?screen\\b', '\\b(?:my|this) (?:display|monitor)\\b(?! for)',
+  '\\blooking at\\b', '\\b(?:can|do) you see\\b', '\\bwhat do you see\\b', '\\bsee (?:this|here|what)\\b', '\\blook (?:here|at (?:this|my))\\b', '\\bin front of me\\b', '\\b(?:this|that|my|open|which|what) windows?\\b(?! (?:updates?|versions?|\\d|pc|laptop|settings?|defender|keys?|editions?|is best))',
+  // "explain this error" means the one he sees; "explain this error: TypeError ..." brings it along
+  '\\b(?:read|see|look|explain|what|why|translate|describe|summari[sz]e|help me with)\\b[^.:\\n]{0,40}\\bthis (?:error|page|pop-?up|message|dialog\\w*|picture|photo|image|video|chart|form|button|tab)\\b(?!\\s*:|[^\\n]*\\n)'].join('|'), 'i');
+const CLIPBOARD = /\bclip-?board\b|\b(?:i|i've|i have)(?: \w+)? (?:copied|cut)\b|\bcopied (?:text|link|part|passage|code|sentence)\b|\bpaste (?:it|this|that|what|here|in)\b|\bctrl ?[+-]? ?v\b/i;
+const COPY_FOR_HIM = /\bcopy (?:it|this|that|them|the (?:answer|result|text|code|link|summary|reply))\b/i;
+const APPS = /\b(?:open|running|active|my|which|what) (?:windows|apps|programs|tabs)\b|\b(?:windows|apps|programs|tabs)\b[^.\n]{0,20}\b(?:open|running)\b|\bwhat(?:'s| is) (?:open|running)\b/i;
 export function asksToLook(wish) {
   const text = String(wish ?? '');
   const no = NOT_THIS.test(text);
-  return { screen: !no && SCREEN.test(text), clipboard: !no && CLIPBOARD.test(text), windows: !no && (SCREEN.test(text) || APPS.test(text)) };
+  const [screen, clipboard, copy, apps] = [SCREEN, CLIPBOARD, COPY_FOR_HIM, APPS].map((r) => !no && r.test(text));
+  return { screen, clipboard, copy: clipboard || copy, windows: screen || apps };
 }
 
 // Windows notes on a file that it came from the internet (or a mail): the hidden part "Zone.Identifier", 3 = internet, 4 = blocked sites.
@@ -38,21 +51,42 @@ function fromInternet(file) {
 const WEB_LINES = new Set(['web', 'click', 'form', 'dl']);
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return null; } };
 const plainUrl = (url) => { try { const u = new URL(url); u.hash = ''; return u.href.replace(/\/$/, ''); } catch { return null; } };
-const EYES = { screenshot: ['screen', 'your screen'], clipboard_read: ['clipboard', 'your clipboard'], clipboard_write: ['clipboard', 'your clipboard'], list_windows: ['windows', 'your open windows'] };
+const EYES = { screenshot: ['screen', 'your screen'], clipboard_read: ['clipboard', 'your clipboard'], clipboard_write: ['copy', 'your clipboard'], list_windows: ['windows', 'your open windows'] };
 const LOOK_UP = /\b(?:search|look up|google|find|web|online|internet)\b/i;
 
 // What an address tells the site beyond "show me this page": the words and signs that are not his and not plain ones.
 function tells(url, wish) {
   let u; try { u = new URL(url); } catch { return 0; }
   let text; try { text = decodeURIComponent(`${u.pathname} ${u.search} ${u.hash}`.replace(/\+/g, ' ')); } catch { text = `${u.pathname} ${u.search}`; }
+  return lettersOf(text, wish) + Math.max(0, u.hostname.length - 50);
+}
+function lettersOf(text, wish) {
   const his = new Set(words(wish).map(stem));
-  const left = words(text).filter((w) => !NEUTRAL.has(w) && !his.has(stem(w)));
-  return left.reduce((n, w) => n + w.length + (w.length > 20 ? 40 : 0), 0) + Math.max(0, u.hostname.length - 50);
+  return words(text).filter((w) => !NEUTRAL.has(w) && !his.has(stem(w))).reduce((n, w) => n + w.length + (w.length > 20 ? 40 : 0), 0);
 }
 const A_LOT = 40; // letters: a page of the Python manual tells about 5, a long Wikipedia title 30, one line of a file 50
+const TOGETHER = 80; // the same for all addresses of a job, since his last yes for one
+const MANY_FILES = 500;
+// What stands on a card about something from outside: short, in marks of quotation, without signs that turn the writing round.
+const fileLabel = (file) => { const n = path.win32.basename(file).replace(/[\p{Cc}\p{Cf}]+/gu, '').replace(/["“”]/g, ''); return `the file “${n.length > 30 ? `${n.slice(0, 18)}…${n.slice(-10)}` : n}”`; };
+// The files a command names, and in a job's own folder every file there is (it cannot be said which of them a command has read).
+const namedIn = (command, root) => (String(command ?? '').match(/[^\s'"|;&<>()=,]+/g) ?? []).slice(0, 100).filter((w) => !/^-|:/.test(w)).map((w) => path.win32.resolve(root, w));
+function filesOf(root) {
+  const found = []; const todo = [root];
+  while (todo.length && found.length < MANY_FILES) {
+    let entries; const dir = todo.shift(); try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) { if (e.isDirectory()) { if (!/^(?:node_modules|\.git)$/i.test(e.name)) todo.push(path.join(dir, e.name)); } else if (e.isFile()) found.push(path.join(dir, e.name)); }
+  }
+  return found.slice(0, MANY_FILES);
+}
+const OPENS_FILES = new Set(['read_file', 'grep', 'search_workspace', 'run_shell', 'fs_read_text_file']);
+const KNOWN = new Set(knownTools());
 
-// wish: his own words for this job. folder: the folder he chose for it. zone(file): did Windows mark it as coming from the internet.
-export function createMarks({ wish = '', folder = null, zone = fromInternet } = {}) {
+// wish: his own words for this job. folder: the folder he chose for it. root (a path or a function): where the job works. zone(file): did Windows mark it as coming from the internet.
+export function createMarks({ wish = '', folder = null, root = folder, zone = fromInternet } = {}) {
+  const at = () => (typeof root === 'function' ? root() : root);
+  let told = 0; // letters that went out in addresses since his last yes for one
+  let ownFiles = false; // it has read files of the project he chose: they are no mark, but they do not leave in an address unasked either
   let said = String(wish ?? '');
   const outside = []; const personal = [];
   const seen = new Set(); // addresses a page or a result has shown, and his own
@@ -71,16 +105,27 @@ export function createMarks({ wish = '', folder = null, zone = fromInternet } = 
     // After a tool has really done something. located: the files it touched.
     noted({ name, args = {}, result, located = [] }) {
       if (!result || result.error) return;
+      const url = webAddress(args);
+      if (url && !seen.has(plainUrl(url))) { const t = tells(url, said); told = told + t >= TOGETHER || t >= A_LOT ? 0 : told + t; }
+      if (!KNOWN.has(name) && name !== 'read_mail') for (const list of [outside, personal]) add(list, `the tool ${name.slice(0, 40)}`); // nobody knows what it has read
+      if (name === 'download') add(outside, hostOf(args.url) ?? 'a download');
+      if (name === 'use_app') for (const list of [outside, personal]) add(list, `the app ${String(args.app ?? '').replace(/[\p{Cc}\p{Cf}"“”]+/gu, '').slice(0, 30)}`);
       if (name.startsWith('browser_') || name === 'web_search') {
         collect(JSON.stringify(result).replace(/\\n/g, '\n'));
         if (result.url) { const p = plainUrl(result.url); if (p) seen.add(p); }
         add(outside, name === 'web_search' ? 'a web search' : hostOf(result.url ?? args.url) ?? 'a web page');
       }
-      if (name === 'read_mail') add(outside, 'a mail');
-      for (const { abs } of located) if (zone(abs)) add(outside, path.win32.basename(abs));
+      if (name === 'read_mail') { add(outside, 'a mail'); if (!/\b(?:e-?)?mails?\b|\binbox\b/i.test(said)) add(personal, 'your mail'); }
+      const files = located.map((l) => l.abs);
+      if (at()) {
+        for (const r of Array.isArray(result.results) ? result.results.slice(0, MANY_FILES) : []) if (typeof r?.file === 'string') files.push(path.win32.resolve(at(), r.file));
+        if (name === 'run_shell') files.push(...namedIn(args.command, at()), ...(folder ? [] : filesOf(at())));
+      }
+      for (const file of new Set(files)) if (zone(file)) add(outside, fileLabel(file));
+      if (folder && OPENS_FILES.has(name)) ownFiles = true;
       if (name === 'memory_search' && result.results?.length) add(personal, 'your memory');
       if (EYES[name] && name !== 'clipboard_write') add(personal, EYES[name][1]);
-      if (name === 'look_in_folder') for (const { abs } of located) if (!named(abs) && !inChosen(abs)) add(personal, path.win32.basename(abs) || abs);
+      if (name === 'look_in_folder' || name === 'change_file') for (const abs of files.length ? files : [String(args.path ?? '')]) if (!named(abs) && !inChosen(abs)) add(personal, path.win32.basename(abs) || abs);
     },
 
     // Before a tool runs. -> null (the switches decide) or { decision: 'deny' | 'ask', ruleId, reason }.
@@ -88,19 +133,26 @@ export function createMarks({ wish = '', folder = null, zone = fromInternet } = 
       const eye = EYES[name];
       if (eye && !asksToLook(said)[eye[0]]) return { decision: 'deny', ruleId: 'eyes', reason: `${eye[1]} is only used when he asks for it in his message` };
       if (!lines.some((l) => WEB_LINES.has(l))) return null;
-      const url = [args.url, args.target].find((v) => /^\s*https?:/i.test(String(v ?? '')))?.trim();
+      const url = webAddress(args);
       const typed = name === 'web_search' ? args.query : name === 'browser_type' ? args.text : null;
-      if (personal.length && !(LOOK_UP.test(said) && CLIPBOARD.test(said))) {
+      // an address nobody can read tells nobody what it carries
+      if (args.url !== undefined && !plainUrl(args.url) && (personal.length || outside.length || ownFiles)) return { decision: 'deny', ruleId: 'private', reason: 'this address cannot be read' };
+      // "search the web for what I copied": then the clipboard is his request, and nothing else is
+      const copied = LOOK_UP.test(said) && CLIPBOARD.test(said) && personal.every((p) => p === EYES.clipboard_read[1]);
+      if (personal.length && !copied) {
         const why = `this job has read ${personal.at(-1)}, so only words of his own request go to the web`;
         if (typed && !wordsFromHim(typed, said)) return { decision: 'deny', ruleId: 'private', reason: why };
         if (url && !seen.has(plainUrl(url)) && !wordsFromHim(decodeText(url), said)) return { decision: 'deny', ruleId: 'private', reason: why };
       }
-      if (outside.length) {
-        if (typed && name === 'browser_type' && !wordsFromHim(typed, said)) return { decision: 'ask', ruleId: 'outside', reason: `it has read ${outside.at(-1)}` };
-        if (url && !seen.has(plainUrl(url)) && tells(url, said) >= A_LOT) return { decision: 'ask', ruleId: 'outside', reason: `it has read ${outside.at(-1)}` };
+      if (outside.length || ownFiles) {
+        const reason = outside.length ? `it has read ${outside.at(-1)}` : 'it has read files of this project';
+        if (typed && !wordsFromHim(typed, said) && (name === 'browser_type' || lettersOf(typed, said) >= TOGETHER)) return { decision: 'ask', ruleId: 'outside', reason, letters: typed.length };
+        const t = url && !seen.has(plainUrl(url)) ? tells(url, said) : 0;
+        if (t >= A_LOT || (t > 0 && told + t >= TOGETHER)) return { decision: 'ask', ruleId: 'outside', reason, letters: t };
       }
       return null;
     },
   };
 }
+function webAddress(args) { return [args.url, args.target].find((v) => /^\s*https?:/i.test(String(v ?? '')))?.trim(); }
 function decodeText(url) { try { return decodeURIComponent(url.replace(/\+/g, ' ')); } catch { return url; } }

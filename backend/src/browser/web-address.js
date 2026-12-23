@@ -74,6 +74,7 @@ export function hostProblem(hostname) {
 // -> { ok: true, url: URL } or { ok: false, reason }. No DNS here: the name's addresses are checked by resolvePublic.
 export function checkWebUrl(raw) {
   const text = String(raw ?? '').trim();
+  if (/\p{Cc}/u.test(String(raw ?? ''))) return { ok: false, reason: 'the address has hidden signs in it' };
   if (text.length > 2000) return { ok: false, reason: 'the address is longer than 2,000 characters' };
   let url;
   try { url = new URL(text); } catch { return { ok: false, reason: 'not a full web address (it must start with https:// or http://)' }; }

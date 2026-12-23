@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ignore from 'ignore';
-import { isSecretName, isSkippedDir } from '../tools/workspace.js';
+import { isSecretName, isSecretPath, isSkippedDir } from '../tools/workspace.js';
 import { extensionOf } from '../rag/extract.js';
 
 export const MAX_FILE_BYTES = 1024 * 1024;
@@ -57,6 +57,7 @@ export function relevantPath(rel) {
   const parts = String(rel).split(/[\\/]/).filter(Boolean);
   if (!parts.length) return true;
   if (parts.slice(0, -1).some((p) => dirVerdict(p))) return false;
+  if (isSecretPath(parts.join('/'))) return false;
   const last = parts.at(-1);
   if (dirVerdict(last)) return false;
   // a name without a dot may be a folder (a change inside it arrives as the folder), so only judge names with a type
@@ -104,6 +105,7 @@ export function scanWorkspace(root, { maxFiles = 5000, signal } = {}) {
       const abs = path.join(dir, e.name);
       const rel = relDir ? `${relDir}/${e.name}` : e.name;
       if (e.isSymbolicLink()) { skip('link'); continue; }
+      if (isSecretPath(rel)) { skip('secret'); continue; }
       if (e.isDirectory()) {
         if (dirVerdict(e.name)) { skip('folder'); continue; }
         if (ignored(rel, true)) { skip('gitignore'); continue; }

@@ -43,18 +43,25 @@ export const topLevel = (id) => (isBig(id) ? ASK : FREE);
 export const levelsOf = (dial) => { const at = DIALS.indexOf(dial); return Object.fromEntries(Object.entries(LINES).map(([id, l]) => [id, l.sets[at]])); };
 
 // What a click on a page does, from the words on the button and where the link goes. In doubt it is only a click.
-const SENDS = /\b(?:(?:sign|log)[- ]?(?:in|up|out|on|off)|submit|send|register|create (?:an? |my |your )?account|join|post|publish|upload|subscribe|unsubscribe|apply(?: now)?|delete|remove|deactivate|continue with|accept invit\w*|book(?: now)?|reserve|order|checkout|check out|buy|pay|donate|confirm|authori[sz]e|allow access|grant|share|reply|tweet|comment|vote|rsvp|request)\b/i;
-const HARMLESS = /\b(?:cookies?|show|view|see|read|sort|filter|open|close|copy|next|previous|back|more|expand|collapse|search)\b/i;
+const SENDS = /\b(?:(?:sign|log)[- ]?(?:in|up|out|on|off)|submit|send|register|create (?:an? |my |your )?account|join|post|publish|upload|subscribe|unsubscribe|apply(?: now)?|delete|remove|deactivate|continue with|accept invit\w*|book(?: now)?|reserve|order|checkout|check out|buy|pay|donate|confirm|authori[sz]e|allow access|grant|share|reply|tweet|comment|vote|rsvp|request|purchase|transfer|invite|accept|agree|sign|pledge|enrol?l|withdraw|absenden|senden|abschicken|anmelden|kaufen|bestellen|enviar|envoyer)\b/i;
+const COOKIES = /^\W*(?:(?:accept|allow|reject|decline|deny|refuse|agree to|manage|customi[sz]e|save)\b.*\bcookies?(?: settings| preferences| policy)?|(?:accept|allow|reject|decline)(?: all| necessary| essential| selected| optional| only)+)\W*$/i;
+const HARMLESS = /^\W*(?:show|view|see|read|sort|filter|open|close|copy|next|previous|back|more|expand|collapse|search)\b/i;
 const ACTS_BY_ADDRESS = /(?:^|[/?&=_-])(?:log[-_]?out|sign[-_]?out|log[-_]?off|delete|remove|unsubscribe|deactivate|confirm|approve|authori[sz]e|vote|purchase|checkout|add[-_]to[-_]cart)(?:$|[/?&=_-])/i;
+// an address that does something when it is opened: a whole part of it is the deed ("/item/4/delete", "?action=logout"), not a word in a title
+export const ACTS_WHEN_OPENED = /[/?&=]((?:log|sign)[-_]?(?:out|off)|delete|remove|unsubscribe|deactivate|confirm|approve|authori[sz]e|vote|purchase|checkout|add[-_]to[-_]cart|cancel|accept|transfer)(?:[-_](?:account|user|profile|item|order|all|me|now|subscription|request|email)s?)?(?:\.(?:php|aspx?|jsp|do|html?))?(?:$|[/?&=#])/i;
+// "Submit and close" sends, "Show comments" does not: every part of the name is looked at, and only its first word can make it harmless
+const sendsSomething = (name) => !COOKIES.test(name) && name.split(/\s+(?:and|then|or|und|et|y)\s+|[&,+;/|·•–—]/i).some((part) => SENDS.test(part) && !HARMLESS.test(part));
 function clickLine(element) {
   const name = String(element?.name ?? '');
-  const sends = SENDS.test(name) && !HARMLESS.test(name);
-  if (element?.href && String(element.role) === 'link') return ACTS_BY_ADDRESS.test(String(element.href)) || (sends && /^(?:log|sign)[- ]?(?:out|off)|^delete|^unsubscribe/i.test(name)) ? 'form' : 'web';
+  const sends = sendsSomething(name);
+  // a link that goes nowhere is a button
+  if (element?.href && String(element.role) === 'link' && !/^\s*(?:javascript:|#)|#$/i.test(String(element.href))) return ACTS_BY_ADDRESS.test(String(element.href)) || (sends && /^(?:log|sign)[- ]?(?:out|off)|^delete|^unsubscribe/i.test(name)) ? 'form' : 'web';
   return sends ? 'form' : 'click';
 }
 
 const box = (id) => (_args, run) => (run?.jobFolder ? 'cmd' : id); // a job in a folder of its own touches nothing of his: that is work in the box
-const address = (args) => (/^\s*https?:/i.test(String(args?.target ?? '')) ? 'web' : 'apps');
+const page = (url) => (ACTS_WHEN_OPENED.test(String(url ?? '')) ? 'form' : 'web');
+const address = (args) => (/^\s*https?:/i.test(String(args?.target ?? '')) ? page(args.target) : 'apps');
 // null: needs no switch (reading in the folder he chose, his own work folder, small signs of life). Results that are private are marked (marks.js).
 const TOOLS = Object.freeze({
   read_file: null, list_dir: null, grep: null, search_workspace: null, fs_read_text_file: null, fs_list_directory: null, fs_get_file_info: null, memory_search: null,
@@ -62,7 +69,7 @@ const TOOLS = Object.freeze({
   write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: 'any', look_in_folder: 'pc',
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg',
   open_app: 'apps', open_path: address, use_app: 'hand',
-  browser_navigate: 'web', browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
+  browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
   browser_click: (_args, _run, facts) => clickLine(facts?.element), browser_type: 'click', download: 'dl',
   list_windows: 'scr', screenshot: 'scr', clipboard_read: 'clip', clipboard_write: 'clip', memory_remember: 'mem',
   delete_files: 'del', delete_model: 'mdl', replace_model: 'mdl', push_project: 'git', send_message: 'msg', send_mail: 'msg', install_program: 'inst', remove_program: 'inst',

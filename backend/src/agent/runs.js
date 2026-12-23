@@ -207,7 +207,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   // this call again when `later` resolves. single: there is no rest, so it waits right here.
   function gateFor(run, signal, { single = false } = {}) {
     const open = []; // { call, keys, later }: questions he has not answered yet
-    const marks = createMarks({ wish: run.wish ?? run.goal, folder: run.jobFolder ? null : run.workspace || null });
+    const marks = createMarks({ wish: run.wish ?? run.goal, folder: run.jobFolder ? null : run.workspace || null, root: () => run.workspace });
     const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline, blockedDomains });
     // "Show StayNet's files to the big brain?" -> true | false. No answer for a while: the laptop goes on alone; a later yes counts from then on.
     const askShow = async () => {

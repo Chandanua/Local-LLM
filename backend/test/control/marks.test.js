@@ -26,7 +26,7 @@ describe('OUTSIDE', () => {
   it('a file with the mark of the internet counts, one without does not', () => {
     const { marks } = job('Read the report');
     marks.noted({ name: 'look_in_folder', args: { path: 'E:\\Work\\report.txt' }, result: { text: 'x' }, located: [{ abs: 'E:\\Work\\report.txt' }] }); expect(marks.view().outside).toEqual([]);
-    marks.noted({ name: 'look_in_folder', args: { path: 'E:\\Downloads\\report.txt' }, result: { text: 'x' }, located: [{ abs: 'E:\\Downloads\\report.txt' }] }); expect(marks.view().outside).toEqual(['report.txt']);
+    marks.noted({ name: 'look_in_folder', args: { path: 'E:\\Downloads\\report.txt' }, result: { text: 'x' }, located: [{ abs: 'E:\\Downloads\\report.txt' }] }); expect(marks.view().outside).toEqual(['the file “report.txt”']);
   });
   it('a refused or failed call marks nothing', () => { const { marks, run } = job('x'); run('browser_navigate', { url: 'https://a.example' }, { error: 'denied by policy' }); run('clipboard_read', {}, { error: { code: 'X' } }); expect(marks.view()).toEqual({ outside: [], private: [] }); });
   it('from then on typing something he did not say needs a yes, his own words do not', () => {

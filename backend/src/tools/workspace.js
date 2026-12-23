@@ -3,6 +3,9 @@
 // outside the workspace, inside node_modules or .git, or on a secret file.
 import fs from 'fs';
 import path from 'path';
+import { isSecretName, isSecretPath } from '../permissions/secret-names.js';
+
+export { isSecretName, isSecretPath };
 
 export class ToolError extends Error {
   constructor(code, message) {
@@ -11,11 +14,8 @@ export class ToolError extends Error {
   }
 }
 
-// .env, .env.local, .env.example, *.pem, *.key, id_rsa, id_rsa.pub ... (book 8.4.1 deny-secrets)
-const SECRET_FILE = /^(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*)$/i;
 const NEVER_INSIDE = new Set(['node_modules', '.git']);
 
-export const isSecretName = (name) => SECRET_FILE.test(name);
 export const isSkippedDir = (name) => NEVER_INSIDE.has(String(name).toLowerCase());
 
 const realOf = (p) => fs.realpathSync.native(p);
@@ -43,7 +43,10 @@ const inside = (root, p) => {
 export function locateInWorkspace(workspace, p) {
   if (typeof p !== 'string' || !p.trim()) p = '.';
   const root = realOf(workspace);
-  const target = realThroughAncestor(path.resolve(root, p));
+  // \\server\share, //server/share, \\?\...: even looking whether it exists would knock at another computer with his sign-in, so it is refused unasked
+  const full = path.resolve(root, p);
+  if (/^[\\/]{2}/.test(full) && !inside(root, full)) throw new ToolError('OUTSIDE_WORKSPACE', `"${p}" is outside the workspace`);
+  const target = realThroughAncestor(full);
   if (!inside(root, target)) {
     throw new ToolError('OUTSIDE_WORKSPACE', `"${p}" is outside the workspace`);
   }
@@ -56,7 +59,7 @@ export function resolveInWorkspace(workspace, p) {
   const root = realOf(workspace);
   const parts = path.relative(root, target).split(path.sep).filter(Boolean);
   if (parts.some(isSkippedDir)) throw new ToolError('DENIED_PATH', 'node_modules and .git are not readable');
-  if (parts.length && isSecretName(parts.at(-1))) {
+  if (parts.length && isSecretPath(parts.join('/'))) {
     throw new ToolError('SECRET_FILE', `"${parts.at(-1)}" may hold secrets and is never read`);
   }
   return target;

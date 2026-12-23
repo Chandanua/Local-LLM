@@ -3,11 +3,12 @@
 // 12 words, the thing and the number in it. scope: what a yes covers; the same scope is not asked again in the same job.
 import path from 'node:path';
 import { UNKNOWN } from './commands.js';
+import { ACTS_WHEN_OPENED } from './switches.js';
 
 export const MAX_WORDS = 12;
 export const countWords = (text) => String(text).trim().split(/\s+/).filter(Boolean).length;
 // one line, no markup, no signs that turn the writing round
-const clean = (value) => String(value ?? '').replace(/[\p{Cc}\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]+/gu, ' ').replace(/[`*<>[\]{}|]/g, '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
+const clean = (value) => String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').replace(/[`*<>[\]{}|]/g, '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
 const cut = (value, words, chars) => {
   const all = clean(value).split(' ');
   let text = all.slice(0, words).join(' ');
@@ -17,6 +18,22 @@ const cut = (value, words, chars) => {
 };
 const base = (p) => { const t = String(p ?? '').replace(/[\\/]+$/, ''); return path.win32.basename(t) || t; };
 const hostOf = (url) => { try { return new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, ''); } catch { return ''; } };
+// the end of a host says whose it is ("accounts.google.com.….evil.example"), so a long one loses its beginning
+const site = (url) => { const h = clean(hostOf(url ?? '')); return h.length > 50 ? `…${h.slice(-49)}` : h; };
+// One spelling for one folder: "E:/Uni/../Diary" is e:\diary.
+const resolved = (p) => (/^[a-z]:[\\/]/i.test(String(p)) ? path.win32.resolve(String(p)) : String(p ?? ''));
+export const folderKey = (p) => resolved(p).toLowerCase();
+const tidy = (text) => String(text ?? '').replace(/[\p{Cf}\p{Zl}\p{Zp}\0]+/gu, ' ').replace(/\r\n?/g, '\n');
+const SHOWN = 20000;
+// Everything the yes is about, or a first line that says how much of it is missing here.
+function detailsOf(text) {
+  const all = tidy(text);
+  if (all.length <= SHOWN) return all;
+  const part = all.slice(0, SHOWN); const [lines, there] = [all, part].map((t) => t.split('\n').length);
+  return `Not everything fits here: ${lines > 1 ? `${there} of ${lines} lines` : `${SHOWN} of ${all.length} letters`} are shown.\n${part}`;
+}
+const people = (args) => ['to', 'cc', 'bcc'].flatMap((k) => [args[k] ?? []].flat()).map(clean).filter(Boolean);
+const enclosed = (args) => ['files', 'attachments', 'file'].flatMap((k) => [args[k] ?? []].flat()).map((f) => clean(typeof f === 'string' ? f : f?.path ?? f?.name)).filter(Boolean);
 const sizeOf = (bytes) => (!Number.isFinite(bytes) || bytes <= 0 ? '' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 const and = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -30,16 +47,16 @@ const ONE = 'Counts for this one only.';
 // line -> { say(t): the sentence without "?", t(text, words) shortens a name; brief: the few words for a list of several; verb; scope; covers; details; open }
 const ABOUT = {
   edit: (_c, { run }) => { const f = base(run.workspace); return { say: (t) => `change files in ${t(f, 5) || 'this folder'} for this job`, verb: 'change files', scope: 'job', covers: JOB }; },
-  any: ({ args }) => { const dir = path.win32.dirname(String(args.path ?? '')); return { say: (t) => `change files in your folder ${t(base(dir), 7) || 'there'}`, verb: 'change files', scope: dir.toLowerCase(), covers: 'Counts for this folder in this job.' }; },
+  any: ({ args }) => { const dir = path.win32.dirname(resolved(args.path)); return { say: (t) => `change files in your folder ${t(base(dir), 7) || 'there'}`, verb: 'change files', scope: folderKey(dir), covers: 'Counts for this folder in this job.', details: args.path }; },
   desk: ({ args }) => { const place = PLACE[String(args.place ?? '').toLowerCase()] ?? 'Desktop'; return { say: (t) => `save ${t(clean(args.name) || base(args.path), 7) || 'the file'} to your ${place}`, verb: 'save files', scope: place, covers: 'Counts for new files there in this job.' }; },
-  pc: ({ args }) => { const p = String(args.path ?? ''); return { say: (t) => `read your folder ${t(base(p), 8) || 'there'}`, verb: 'read a folder', scope: p.toLowerCase().replace(/[\\/]+$/, ''), covers: 'Counts for this folder in this job.' }; },
+  pc: ({ args }) => { const p = String(args.path ?? ''); return { say: (t) => `read your folder ${t(base(p), 8) || 'there'}`, verb: 'read a folder', scope: folderKey(p), covers: 'Counts for this folder in this job.', details: p }; },
   cmd: ({ args }) => ({ say: () => 'run code in my safe box for this job', verb: 'run code', scope: 'job', covers: JOB, details: args.command }),
   pkg: ({ args }) => { const names = [args.names ?? args.name ?? []].flat().map(clean).filter(Boolean); return { say: (t) => (names.length === 1 ? `add the package ${t(names[0], 6)}` : names.length < 2 ? 'add packages in my safe box' : `add ${names.length} packages${names.length <= 4 ? `: ${and(names.map((n) => t(n, 1)))}` : ''}`), verb: 'add packages', scope: same(names.length ? [...names].sort() : args), covers: 'Counts for these packages in this job.', details: names.join('\n') || args.command }; },
   apps: ({ name, args }) => { const what = name === 'open_path' ? base(args.target) : clean(args.name); return { say: (t) => `open ${t(what, 10) || 'an app'}`, verb: 'open an app', scope: String(name === 'open_path' ? args.target : what).trim().toLowerCase(), covers: 'Counts for this one in this job.', details: name === 'open_path' ? args.target : undefined }; },
   hand: ({ args }) => ({ say: (t) => `use ${t(args.app, 6) || 'this app'} with mouse and keyboard`, verb: 'use an app', scope: clean(args.app).toLowerCase(), covers: 'Counts for this app in this job.' }),
-  web: ({ name, args }) => (name === 'open_path' ? { say: () => `open ${cut(hostOf(args.target), 1, 50) || 'this page'} in your browser`, verb: 'open a page', scope: String(args.target), covers: ONE, details: args.target } : { say: () => 'look things up on the web for this job', verb: 'look things up', scope: 'job', covers: JOB, details: args.url ?? args.query }),
-  click: (_c, { facts }) => { const host = hostOf(facts?.url ?? ''); return { say: () => `click and type on ${cut(host, 1, 50) || 'this page'} for this job`, verb: 'click', scope: host, covers: 'Counts for this site in this job.' }; },
-  dl: ({ args }, { facts }) => { let file; try { file = decodeURIComponent(base(new URL(args.url).pathname)); } catch { file = ''; } const size = sizeOf(facts?.size); const host = hostOf(args.url ?? ''); return { say: (t) => `download ${t(file, size ? 5 : 7) || 'a file'}${size ? `, ${size},` : ''}${host ? ` from ${cut(host, 1, 50)}` : ''}`, verb: 'download', scope: same(args), covers: ONE, details: args.url ?? args.command }; },
+  web: ({ name, args }, { letters }) => (letters ? { say: () => `open ${site(args.url ?? args.target) || 'this page'} with ${letters} letters of text in the address`, verb: 'open a page', scope: String(args.url ?? args.target), covers: ONE, details: args.url ?? args.target ?? args.query } : name === 'open_path' ? { say: () => `open ${site(args.target) || 'this page'} in your browser`, verb: 'open a page', scope: String(args.target), covers: ONE, details: args.target } : { say: () => 'look things up on the web for this job', verb: 'look things up', scope: 'job', covers: JOB, details: args.url ?? args.query }),
+  click: (_c, { facts, letters }) => { const host = hostOf(facts?.frame ?? facts?.url ?? ''); return { say: () => (letters ? `type ${letters} letters of text on ${site(host) || 'this page'}` : `click and type on ${site(host) || 'this page'} for this job`), verb: 'click', scope: host, covers: 'Counts for this site in this job.' }; },
+  dl: ({ args }, { facts }) => { let file; try { file = decodeURIComponent(base(new URL(args.url).pathname)); } catch { file = ''; } const size = sizeOf(facts?.size); const host = hostOf(args.url ?? ''); return { say: (t) => `download ${t(file, size ? 5 : 7) || 'a file'}${size ? `, ${size},` : ''}${host ? ` from ${site(args.url)}` : ''}`, verb: 'download', scope: same(args), covers: ONE, details: args.url ?? args.command }; },
   cloud: () => ({ say: () => 'think with a big brain on the internet for this', verb: 'ask a big brain', scope: 'job', covers: JOB }),
   scr: ({ name }) => ({ say: () => (name === 'list_windows' ? 'look at your open windows' : 'look at your screen'), verb: 'look at your screen', scope: 'job', covers: JOB }),
   clip: ({ name, args }) => (name === 'clipboard_write' ? { say: () => 'put this text on your clipboard', verb: 'use your clipboard', scope: String(args.text), covers: ONE, details: args.text, open: true } : { say: () => 'read your clipboard', verb: 'read your clipboard', scope: 'job', covers: JOB }),
@@ -51,18 +68,25 @@ const ABOUT = {
   },
   mdl: ({ name, args }, { facts }) => { const size = sizeOf(facts?.size); return { say: (t) => (name === 'replace_model' ? `replace the model ${t(args.from, 3)} with ${t(args.to, 3)}` : `delete the model ${t(args.name, 5) || 'named below'}${size ? `, ${size}` : ''}`), brief: 'delete a model', verb: 'delete a model', scope: same(args), details: args.command }; },
   git: ({ args }, { run, facts }) => ({ say: (t) => `push ${Number.isInteger(facts?.commits) ? many(facts.commits, 'commit') : t(base(args.project ?? run.project ?? run.workspace), 6) || 'this project'} to GitHub`, brief: Number.isInteger(facts?.commits) ? `push ${many(facts.commits, 'commit')}` : 'push', verb: 'push', scope: same([args, facts?.commits ?? null]), details: facts?.list?.join?.('\n') ?? args.command }),
-  msg: ({ name, args }) => ({
-    say: (t) => (name === 'send_mail' ? `send the mail “${t(args.subject, 4) || 'without a subject'}” to ${t([args.to].flat()[0], 2) || 'them'}` : name === 'send_message' ? `send “${t(args.text, 7) || '…'}” to ${t(args.to, 2) || 'them'}` : 'send this message'),
-    brief: 'send a message', verb: 'send', scope: same(args), details: name === 'run_shell' ? args.command : `To: ${clean([args.to].flat().join(', '))}\n${args.subject ? `Subject: ${clean(args.subject)}\n` : ''}\n${args.text ?? ''}`, open: true,
-  }),
-  inst: ({ name, args }, { facts }) => { const from = clean(facts?.publisher ?? args.publisher); return { say: (t) => (name === 'remove_program' ? `remove the program ${t(args.name, 7)}` : `install ${t(args.name, 5) || 'this program'}${from ? ` from ${t(from, 3)}` : ''}`), brief: name === 'remove_program' ? 'remove a program' : `install ${cut(args.name, 1, 20) || 'a program'}`, verb: name === 'remove_program' ? 'remove' : 'install', scope: same(args), details: args.command ?? facts?.id }; },
+  msg: ({ name, args }) => {
+    const all = people(args); const files = enclosed(args);
+    const who = (t) => `${t(all[0], 2) || 'them'}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`;
+    const list = (label, v) => { const l = [v ?? []].flat().map(clean).filter(Boolean); return l.length ? `${label}: ${l.join(', ')}\n` : ''; };
+    return {
+      say: (t) => (name === 'send_mail' ? `send the mail “${t(args.subject, 4) || 'without a subject'}” to ${who(t)}` : name === 'send_message' ? `send “${t(args.text, 7) || '…'}” to ${who(t)}` : 'send this message'),
+      brief: 'send a message', verb: 'send', scope: same(args), open: true,
+      details: name === 'run_shell' ? args.command : `${list('To', args.to) || 'To:\n'}${list('Cc', args.cc)}${list('Bcc', args.bcc)}${list('Files', files)}${args.subject ? `Subject: ${clean(args.subject)}\n` : ''}\n${args.text ?? ''}`,
+    };
+  },
+  inst: ({ name, args }, { facts }) => { const from = clean(facts?.publisher); return { say: (t) => (name === 'remove_program' ? `remove the program ${t(args.name, 7)}` : `install ${t(args.name, 5) || 'this program'}${from ? ` from ${t(from, 3)}` : ''}`), brief: name === 'remove_program' ? 'remove a program' : `install ${cut(args.name, 1, 20) || 'a program'}`, verb: name === 'remove_program' ? 'remove' : 'install', scope: same(args), details: args.command ?? facts?.id }; },
   win: ({ args }, { facts }) => ({ say: (t) => (facts?.say ? t(facts.say, 12) || 'change this setting of Windows' : 'change this setting of Windows'), brief: 'change Windows', verb: 'change Windows', scope: same(args), details: args.command, open: true }),
   form: ({ name, args }, { facts }) => {
-    const host = cut(hostOf(args.site ?? facts?.url ?? ''), 1, 50) || 'this page';
+    const host = site(args.site ?? facts?.frame ?? facts?.url) || 'this page';
+    if (name === 'browser_navigate' || name === 'open_path') { const url = String(args.url ?? args.target ?? ''); return { say: () => `open “${clean(ACTS_WHEN_OPENED.exec(url)?.[1] ?? 'this')}” on ${site(url) || 'this page'}`, brief: 'open a page that acts', verb: 'open a page', scope: url, details: url, open: true }; }
     const fields = Object.entries(args.fields ?? {});
     const which = fields.map(([k]) => clean(k).toLowerCase()).filter(Boolean);
     if (name === 'sign_in') return { say: () => `open the sign-in of ${host} for you`, brief: 'sign in', verb: 'sign in', scope: host, covers: 'Counts for this site in this job.' };
-    if (name === 'browser_click') return { say: (t) => `press “${t(facts?.element?.name, 6) || 'this button'}” on ${host}`, brief: 'press a button', verb: 'press a button', scope: same([args, facts?.element?.name, facts?.url]) };
+    if (name === 'browser_click') return { say: (t) => `press “${t(facts?.element?.name, 6) || 'this button'}” on ${host}`, brief: 'press a button', verb: 'press a button', scope: same([args, facts?.element?.name, facts?.url, facts?.frame]), details: facts?.frame ?? facts?.url };
     return { say: (t) => `send the form on ${host}${which.length && which.length <= 2 ? ` with your ${and(which.map((w) => t(w, 1)))}` : ''}`, brief: 'send a form', verb: 'send a form', scope: same(args), details: fields.length ? fields.map(([k, v]) => `${clean(k)}: ${clean(typeof v === 'object' ? same(v) : v)}`).join('\n') : args.command, open: true };
   },
   cfile: ({ args }, { run }) => { const project = args.project ?? run.project ?? run.workspace; return { say: (t) => `show ${t(base(project), 5) || 'this project'}’s files to the big brain`, brief: 'show files', verb: 'show files', scope: String(project), covers: 'Counts for this project until you take it back in Control.' }; },
@@ -71,16 +95,16 @@ const ABOUT = {
 };
 
 // line: the line of Control this question is about (switches.js). -> { line, question, brief, verb, scope, covers, details, open }
-export function askAbout(line, call, { run = {}, facts } = {}) {
+export function askAbout(line, call, { run = {}, facts, letters } = {}) {
   const c = { name: String(call?.name ?? ''), args: call?.args ?? {} };
-  const a = (ABOUT[line] ?? ABOUT[UNKNOWN])(c, { run, facts });
+  const a = (ABOUT[line] ?? ABOUT[UNKNOWN])(c, { run, facts, letters });
   let question = '';
   for (let less = 0; less <= 11; less += 1) { // names get shorter until the whole fits
     question = `${upper(a.say((text, words) => cut(text, Math.max(1, words - less), less > 6 ? 24 : 60)).trim())}?`;
     if (countWords(question) <= MAX_WORDS) break;
   }
-  const details = String(a.details ?? '').replace(/\0/g, '').slice(0, 20000);
-  return { line, question, brief: a.brief ?? a.verb, verb: a.verb, scope: String(a.scope ?? ''), covers: a.covers ?? ONE, ...(details.trim() ? { details, open: a.open === true } : {}) };
+  const details = detailsOf(a.details);
+  return { line, tool: c.name, question, brief: a.brief ?? a.verb, verb: a.verb, scope: String(a.scope ?? ''), covers: a.covers ?? ONE, ...(details.trim() ? { details, open: a.open === true } : {}) };
 }
 
 // A job that needs several yeses in one go: one question. asks: from askAbout. The whole list always stands under it.
@@ -88,7 +112,10 @@ export function askForAll(asks) {
   const n = asks.length;
   const list = (words) => `This needs ${n} things: ${and(words)}. OK?`;
   const question = [list(asks.map((a) => a.brief)), list(asks.map((a) => a.verb))].find((q) => n <= 3 && countWords(q) <= MAX_WORDS) ?? `This needs the ${n} things below. OK?`;
-  return { question, details: asks.map((a) => [a.question.replace(/\?$/, ''), a.details].filter(Boolean).join('\n')).join('\n'), open: true, covers: 'Counts for exactly these.' };
+  const names = asks.map((a) => a.question.replace(/\?$/, ''));
+  // all of them first; a long message must not push the deletion out of sight
+  const more = asks.map((a, k) => a.details && `\n${names[k]}:\n${a.details}`).filter(Boolean);
+  return { question, details: [...names, ...more].join('\n'), open: true, covers: 'Counts for exactly these.' };
 }
 
 // 1B.2: the one question of a job that needs the web while he is offline by choice.

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { luhn } from '../brain/outgoing.js';
 import { bankReason } from '../browser/blocked-sites.js';
 import { programOf, simpleCommands } from './commands.js';
+import { SECRET_FOLDER, SECRET_NAME } from './secret-names.js';
 
 const WHY = Object.freeze({
   secrets: 'Passwords and key files stay closed, also for Jarvis.',
@@ -16,12 +17,6 @@ const WHY = Object.freeze({
 });
 const lockFor = (lock, more) => ({ lock, reason: more ? `${WHY[lock]} ${more}` : WHY[lock] });
 
-// ---- names and folders that hold secrets (all in lower case, with backslashes)
-const SECRET_NAME = /^(?:\.env(?:\..*)?|.*\.(?:pem|key|ppk|pfx|p12|kdbx?|jks|keystore|ovpn|gpg|agilekeychain|opvault|wallet)|id_(?:rsa|dsa|ecdsa|ed25519).*|[._]netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|\.htpasswd|credentials(?:\.json)?|client_secret.*\.json|service[-_]?account.*\.json|token\.json|secrets?\.(?:json|ya?ml|toml|env|txt)|wallet\.dat|logins\.json|key[34]\.db|\.claude\.json|\.credentials\.json|(?:my |all )?pass ?words?(?:[ _-]?list)?\.(?:txt|csv|xlsx?|docx?|json|md|pdf)|recovery[-_ ]?(?:codes?|keys?|phrase).*|seed[-_ ]?phrase.*)$/;
-const SECRET_FOLDER = new RegExp(['(?:^|\\\\)(?:\\.ssh|\\.gnupg|\\.aws|\\.azure|\\.kube|\\.password-store|\\.claude|\\.codex|\\.gemini|\\.docker\\\\config\\.json|\\.config\\\\(?:gh|gcloud|rclone|hub|op))(?:\\\\|$)',
-  '\\\\appdata\\\\(?:local|locallow|roaming)\\\\(?:google\\\\chrome[^\\\\]*|chromium|microsoft\\\\edge[^\\\\]*|bravesoftware|vivaldi|opera software|yandex|mozilla|thunderbird|the browser company[^\\\\]*|zen|librewolf|waterfox)(?:\\\\|$)',
-  '\\\\appdata\\\\(?:local|locallow|roaming)\\\\microsoft\\\\(?:credentials|protect|vault|crypto|systemcertificates|identitycache|tokenbroker|outlook|windows\\\\webcache)(?:\\\\|$)',
-  '\\\\appdata\\\\.*\\\\?(?:1password|bitwarden|keepass|lastpass|dashlane|nordpass|enpass|roboform|proton ?pass|exodus|electrum|atomic|ledger live|trezor|bitcoin|ethereum|monero|coinomi|guarda|phantom|metamask|telegram desktop|signal|github cli)[^\\\\]*(?:\\\\|$)'].join('|'));
 const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\..*)?$/;
 const AT_DRIVE_ROOT = /^[a-z]:\\(?:\$recycle\.bin|system volume information|recovery|boot|efi|bootmgr|bootnxt|pagefile\.sys|hiberfil\.sys|swapfile\.sys)(?:\\|$)/;
 const RULE_FILE = /(?:^|\\)(?:policy\.json|src\\permissions(?:\\.*)?)$/;
@@ -49,14 +44,15 @@ const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g;
 const isIban = (t) => { const s = t.replace(/ /g, ''); let r = 0; for (const c of s.slice(4) + s.slice(0, 4)) for (const d of String(parseInt(c, 36))) r = (r * 10 + Number(d)) % 97; return r === 1; };
 const MONEY_FIELD = /\b(?:account|a\/c|acct)[ -]?(?:no|num|number|#)\b|\biban\b|\bsort code\b|\brouting\b|\b(?:card|debit|credit)[ -]?(?:no|number|holder|details)\b|\b(?:credit|debit) card\b|\bexpiry\b|\bcv[vc]2?\b|\bupi\b|\bvpa\b|\bm?pin\b|\bifsc\b/i;
 const SECRET_FIELD = /\bpass ?(?:word|code|phrase|key)?\b|\botp\b|\bone[- ]time\b|\b(?:verification|security|2fa|two[- ]factor|auth\w*|backup|recovery) (?:code|key|phrase)\b|\bsecret\b|\bseed phrase\b/i;
-const PAYS = /\b(?:pay(?:ment)?(?: now| with| using| via| securely)?|buy(?: it)?(?: now)?|place (?:your |the |my )?order|proceed to (?:pay|checkout|buy)\w*|complete (?:the |my |your )?(?:purchase|order|payment)|check ?out(?! (?:our|the|this|these|my|more|how|what|some))|donate|add (?:a )?(?:new )?(?:card|bank|upi|payment)\w*|(?:send|transfer|withdraw|deposit) money|make (?:a )?payment|recharge now|start (?:my )?(?:membership|paid plan))\b/i;
+const PAYS = /\b(?:purchase(?: now| it)?|pay(?:ment)?(?: now| with| using| via| securely)?|buy(?: it)?(?: now)?|place (?:your |the |my )?order|proceed to (?:pay|checkout|buy)\w*|complete (?:the |my |your )?(?:purchase|order|payment)|check ?out(?! (?:our|the|this|these|my|more|how|what|some))|donate|add (?:a )?(?:new )?(?:card|bank|upi|payment)\w*|(?:send|transfer|withdraw|deposit) money|make (?:a )?payment|recharge now|start (?:my )?(?:membership|paid plan))\b/i;
 const NOT_PAYING = /\b(?:history|options?|methods?|terms|policy|guide|help|faq|how|learn|about|status|details|without|free)\b/i;
 
 const READERS = new Set(['read_file', 'list_dir', 'grep', 'search_workspace', 'fs_read_text_file', 'fs_list_directory', 'fs_get_file_info', 'look_in_folder', 'open_path']);
 const READ_PROGRAMS = new Set(['cat', 'less', 'more', 'head', 'tail', 'grep', 'rg', 'ls', 'wc', 'diff', 'file', 'stat', 'find', 'jq', 'git', 'echo', 'printf']);
 const TYPES = new Set(['browser_type', 'browser_fill_form', 'use_app', 'send_form', 'send_message', 'send_mail', 'sign_in']);
+const MANY = 5000; // files on one card; nobody can check more, so a longer list is refused
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const strings = (v, name = '', depth = 0) => (typeof v === 'string' ? [[name, v]] : depth > 4 || !v || typeof v !== 'object' ? [] : Object.entries(v).slice(0, 200).flatMap(([k, x]) => strings(x, Array.isArray(v) ? name : k, depth + 1)));
+const strings = (v, name = '', depth = 0) => (typeof v === 'string' ? [[name, v]] : depth > 4 || !v || typeof v !== 'object' ? [] : Object.entries(v).slice(0, MANY).flatMap(([k, x]) => strings(x, Array.isArray(v) ? name : k, depth + 1)));
 
 // The real place of a path: its nearest existing folder, with links and short names resolved, plus the rest.
 function realPlace(p) {
@@ -180,9 +176,11 @@ export function createLocks({ dataDirs = [], ruleFiles = [], blockedDomains = ()
     const args = isPlain(call?.args) ? call.args : {};
     const write = !READERS.has(name);
     const element = isPlain(facts?.element) ? facts.element : {};
+    if (Object.values(args).some((v) => Array.isArray(v) && v.length > MANY)) return lockFor('windows', `More than ${MANY} things at once are never done.`);
     if (name === 'run_shell' || name === 'change_windows') { const l = commandLock(args.command, { where: name === 'run_shell' ? 'box' : 'windows' }); if (l) return l; }
     for (const { abs } of located) { const l = pathLock(abs, { write }); if (l) return l; }
     for (const [key, value] of strings(args)) {
+      if (/^(?:path|paths|file|files|folder|cwd|source|destination|url|target|address|site|href)$/.test(key) && /\p{Cc}/u.test(value)) return lockFor('windows', 'An address or a path with hidden signs in it is never opened.');
       if (/^(?:path|paths|file|files|folder|cwd|source|destination)$/.test(key) || (/^(?:target|from|to|where|name)$/.test(key) && !/^\s*https?:/i.test(value) && /[\\/]|^[a-z]:|^[~%$]/i.test(value))) { const l = pathLock(value, { write }); if (l) return l; }
       if (/^\s*https?:/i.test(value) && /^(?:url|target|address|site|href|from)$/.test(key)) { const l = address(value.trim()); if (l) return l; }
     }

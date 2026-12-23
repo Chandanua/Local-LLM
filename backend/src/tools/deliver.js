@@ -245,6 +245,8 @@ export function createDeliverTools({ knownFolders }) {
     pathArgs: ['path'],
     readOnly: false,
     risk: 'low',
+    // the folder it goes to: a stricter setting of his for that folder counts
+    facts: async ({ place }, ctx) => ({ folders: await folderOf(place, ctx?.places).then((d) => [d], () => []) }),
     precheck: async (args, ctx) => {
       const p = await plan(args, ctx);
       await freeName(p.dir, p.name);

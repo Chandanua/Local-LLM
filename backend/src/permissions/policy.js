@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { locateInWorkspace } from '../tools/workspace.js';
 import { checkWebUrl } from '../browser/web-address.js';
 import { blockedReason } from '../browser/blocked-sites.js';
+import { throwsAway } from './commands.js';
 
 const regexString = z.string().refine((s) => { try { new RegExp(s); return true; } catch { return false; } }, 'not a valid regular expression');
 
@@ -88,6 +89,9 @@ export function neverRule(policy, call, run, { pathArgsOf = () => ['path'], bloc
       throw err;
     }
   }
+  // the same two rules on the words a shell would see: "git push origin +main", "git -C . reset --hard", "rm -r -f .."
+  const away = typeof call.args?.command === 'string' ? throwsAway(call.args.command) : null;
+  if (away) return { ruleId: away === 'git' ? 'deny-git-destructive' : 'deny-rm-wide', reason: away === 'git' ? 'destructive git commands are for you, not the agent' : 'removing a whole drive or home folder', located };
   const rule = policy.never.find((r) => ruleMatches(r, call, located, { blockedDomains }));
   return { ruleId: rule?.id ?? null, reason: rule?.reason ?? null, located };
 }
