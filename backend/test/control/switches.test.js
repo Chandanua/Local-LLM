@@ -64,7 +64,7 @@ const TOOLS = [
   ['browser_click', { target: 'e1' }, JOB, ['click']],
   // the big things, by the names their tools get
   ['delete_files', { paths: ['a'] }, JOB, ['del']], ['delete_model', { name: 'm' }, JOB, ['mdl']], ['replace_model', { from: 'a', to: 'b' }, JOB, ['mdl']],
-  ['push_project', {}, PROJECT, ['git']], ['send_message', { to: 'Amma', text: 'x' }, JOB, ['msg']], ['send_mail', { to: 'a@b.example' }, JOB, ['msg']],
+  ['push_project', {}, PROJECT, ['git']], ['send_message', { to: 'Amma', text: 'x' }, JOB, ['msg', 'hand']] /* (it is typed with mouse and keyboard) */, ['send_mail', { to: 'a@b.example' }, JOB, ['msg']],
   ['install_program', { name: 'VLC' }, JOB, ['inst']], ['remove_program', { name: 'VLC' }, JOB, ['inst']], ['change_windows', { command: 'x' }, JOB, ['win']],
   ['sign_in', { site: 'x' }, JOB, ['form']], ['send_form', { site: 'x' }, JOB, ['form']], ['show_project', { project: 'x' }, PROJECT, ['cfile']], ['power', { action: 'restart' }, JOB, ['pow']],
   // the other switches whose tools come in phase I3

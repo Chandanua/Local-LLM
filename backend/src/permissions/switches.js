@@ -80,7 +80,7 @@ const TOOLS = Object.freeze({
   plan_lookup: null, // only the question of "offline by choice"
   look_at_windows: (args) => { const r = readLook(args?.command); return r.reaches ? 'web' : r.ok ? null : UNKNOWN /* the tool refuses it before he is asked */; }, set_level: null,
   list_windows: 'scr', screenshot: 'scr', clipboard_read: 'clip', clipboard_write: 'clip', memory_remember: 'mem',
-  delete_files: 'del', delete_model: 'mdl', replace_model: 'mdl', push_project: 'git', send_message: 'msg', send_mail: 'msg', install_program: 'inst', remove_program: 'inst',
+  delete_files: 'del', delete_model: 'mdl', replace_model: 'mdl', push_project: 'git', send_message: ['msg', 'hand'], send_mail: 'msg', install_program: 'inst', remove_program: 'inst',
   change_windows: 'win', sign_in: 'form', send_form: 'form', show_project: 'cfile', power: (args) => (['lock', 'cancel'].includes(args?.action) ? null : 'pow'),
 });
 export const knownTools = () => Object.keys(TOOLS);

@@ -17,7 +17,7 @@ const rowOf = (all, e) => {
 };
 
 export function createAppTools({ hands = createHands(), lock = () => null, port, platform = process.platform } = {}) {
-  if (platform !== 'win32') return { tools: [], end: async () => {}, pause: () => {}, close: () => {} };
+  if (platform !== 'win32') return { tools: [], hands: null, end: async () => {}, pause: () => {}, close: () => {} };
   const jobs = new Map(); let busy = null; // workspace -> { seen: Map(id -> element), stopped, typed }
   const of = (ws) => { if (!jobs.has(ws)) { jobs.set(ws, { seen: new Map(), typed: '', stopped: false, hwnd: null }); if (jobs.size > 20) jobs.delete(jobs.keys().next().value); } return jobs.get(ws); };
   hands.onStop?.((by) => { if (busy !== null) Object.assign(of(busy), { stopped: true, by }); });
@@ -95,5 +95,5 @@ export function createAppTools({ hands = createHands(), lock = () => null, port,
   const end = async (ws) => { jobs.delete(ws); if (busy === ws) { busy = null; if (hands.running()) await hands.ask('end').catch(() => {}); } };
   // A question is on the screen: no frame and no watch until the next step.
   const pause = () => { if (busy !== null && hands.running() && !of(busy).stopped) { busy = null; hands.ask('end').catch(() => {}); } };
-  return { tools: [useApp], end, pause, close: () => hands.close() };
+  return { tools: [useApp], hands, stopped: (ws) => jobs.get(ws)?.stopped === true, tookOver: (ws) => { if (ws) of(ws).stopped = true; } /* (a call by code has no work folder: it ends there, the next wish is a new one) */, end, pause, close: () => hands.close() };
 }

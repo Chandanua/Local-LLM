@@ -2,6 +2,8 @@
 // kept: a changed list would make the model server read the whole start again. This is about what it SEES, never about what it may do: a tool that is not in
 // the list can still be called by its name (the prompt names them, with a few words each), goes through the same gate, and is shown from then on.
 // Measured by eval/tools/picks.mjs.
+import { toSomebody } from '../chat/router.js';
+
 export const MAX_TOOLS = 10;
 
 const w = (list) => new RegExp(`\\b(?:${list})\\b`, 'i');
@@ -39,6 +41,7 @@ const NEEDS = [
   ['use_app', any(w('in (?:notepad|calculator|excel|word|vlc|explorer|chrome|edge|paint|whatsapp|spotify|the app|settings)|click|press|type|button|menu|text field|window'),
     /\b(?:open|launch|start)\b.{2,40}\band (?:then )?(?:write|type|calculate|compute|fill|click|play|press|select|search|add|set|create|send|paste)\b/i,
     both(w('close|quit|minimi[sz]e'), w('windows?|app|program|browser|chrome|edge|it|everything'))), 7],
+  ['send_message', any(both(w('send|write|tell|text|ask|inform|reply|wish|remind|drop|let'), w('whats ?app|telegram|signal|messages?|msg|chat|group|dm')), toSomebody), 9],
   ['screenshot', w('screen ?shots?|(?:on|at|of) (?:my|the|this) (?:screen|monitor|display)|see on|looks? like|snip|take a (?:picture|photo|snap) of|capture'), 8],
   ['clipboard_read', w('clipboard|copied|paste'), 7],
   ['clipboard_write', w('clipboard|copy (?:it|this|that|the)'), 7],
@@ -86,7 +89,7 @@ const FEW_WORDS = {
   list_windows: 'which windows are there', look_at_windows: 'battery, disk, network, processes', look_in_folder: 'find files on this PC', media_key: 'play, pause, next song', memory_remember: 'keep a fact for later',
   memory_search: 'facts from earlier talks', notify: 'show a message', open_app: 'start a program or switch to it', open_path: 'show a file, a folder or a web page', push_project: 'commits of a project to GitHub', power: 'shut down, restart, sleep, lock the PC',
   read_file: 'read a file of your work folder', remove_program: 'uninstall a program', rename_files: 'new names for the files of a folder', run_in_project: 'npm or py in a project on this PC', run_shell: 'a command in your box', save_to: 'hand over a finished file',
-  screenshot: 'see the screen', search_workspace: 'search in a project', set_level: 'volume and brightness', tidy_folder: 'sort the files of a folder', to_pdf: 'Office file to PDF', use_app: 'click and type in a program',
+  screenshot: 'see the screen', send_message: 'write to somebody in a chat app', search_workspace: 'search in a project', set_level: 'volume and brightness', tidy_folder: 'sort the files of a folder', to_pdf: 'Office file to PDF', use_app: 'click and type in a program',
   web_search: 'look something up on the web', work_on: 'get a copy of a file or folder of this PC', write_file: 'write a file', browser_navigate: 'read a web page', browser_snapshot: 'what the page shows',
   browser_find: 'find text on the page', browser_click: 'click on the page', browser_type: 'type on the page',
 };

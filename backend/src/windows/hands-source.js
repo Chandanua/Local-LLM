@@ -124,7 +124,7 @@ namespace Jarvis {
         if (e.Cached.BoundingRectangle.IsEmpty) continue;
         if (acts && name.Length == 0) nameless++;
         if (list.Count >= max) { more = true; break; }
-        Dictionary<string, object> d = new Dictionary<string, object>(); int id = Next++; Known[id] = e; d["id"] = id; d["role"] = role; d["name"] = name; d["key"] = Cut(e.Cached.AutomationId, 60);
+        Dictionary<string, object> d = new Dictionary<string, object>(); int id = Next++; Known[id] = e; d["id"] = id; d["role"] = role; d["name"] = name; d["key"] = Cut(e.Cached.AutomationId, 60); System.Windows.Rect b = e.Cached.BoundingRectangle; d["box"] = new int[] { (int)b.X, (int)b.Y, (int)b.Width, (int)b.Height };
         if (!e.Cached.IsEnabled) d["off"] = true; if (e.Cached.HasKeyboardFocus) d["focus"] = true;
         object v; if (e.Cached.IsPassword) d["password"] = true;
         else if (e.TryGetCachedPattern(ValuePattern.Pattern, out v)) { string s = Cut(((ValuePattern)v).Cached.Value, 200); if (s.Length > 0 && s != name) d["value"] = s; }
@@ -132,7 +132,7 @@ namespace Jarvis {
         else if (e.TryGetCachedPattern(SelectionItemPattern.Pattern, out v) && ((SelectionItemPattern)v).Cached.IsSelected) d["on"] = true;
         list.Add(d);
       }
-      Dictionary<string, object> o = new Dictionary<string, object>(); o["title"] = TitleOf(h); o["elements"] = list; o["more"] = more; o["nameless"] = nameless; return o;
+      Dictionary<string, object> o = new Dictionary<string, object>(); RECT f; if (Bounds(h, out f)) o["box"] = new int[] { f.L, f.T, f.R - f.L, f.B - f.T }; o["title"] = TitleOf(h); o["elements"] = list; o["more"] = more; o["nameless"] = nameless; return o;
     }
 
     // ---- doing
@@ -173,16 +173,18 @@ namespace Jarvis {
       Click(h, e, open ? 2 : 1); return "clicked";
     }
     static string ValueOf(AutomationElement e) { object p; try { if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p)) return ((ValuePattern)p).Current.Value ?? ""; if (e.TryGetCurrentPattern(TextPattern.Pattern, out p)) return ((TextPattern)p).DocumentRange.GetText(20000); } catch { } return null; }
-    static void Keys(IntPtr h, string text) {
-      foreach (char ch in text.Replace("\r\n", "\n")) { Go(); if (GetForegroundWindow() != h) throw new Refused("NOT_IN_FRONT", "another window came to the front, so he stopped typing"); if (ch == '\n') Send(K(13, 0, 0), K(13, 0, 2)); else if (ch == '\t') Send(K(9, 0, 0), K(9, 0, 2)); else Send(K(0, ch, 4), K(0, ch, 6)); Thread.Sleep(4); }
+    // soft: a new line without sending (Shift and Enter), for the field of a chat app
+    static void Keys(IntPtr h, string text, bool soft) {
+      foreach (char ch in text.Replace("\r\n", "\n")) { Go(); if (GetForegroundWindow() != h) throw new Refused("NOT_IN_FRONT", "another window came to the front, so he stopped typing"); if (ch == '\n' && soft) Send(K(16, 0, 0), K(13, 0, 0), K(13, 0, 2), K(16, 0, 2)); else if (ch == '\n') Send(K(13, 0, 0), K(13, 0, 2)); else if (ch == '\t') Send(K(9, 0, 0), K(9, 0, 2)); else Send(K(0, ch, 4), K(0, ch, 6)); Thread.Sleep(4); }
     }
-    static string Type(IntPtr h, AutomationElement e, string text, bool add) {
+    // keys: always key by key. A chat app notices only real typing
+    static string Type(IntPtr h, AutomationElement e, string text, bool add, bool keys, bool soft) {
       object p; string role = RoleOf(e.Current.ControlType); Go();
-      if (role != "DataItem" && !text.Contains("\n") && e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) { try { string want = add ? ((ValuePattern)p).Current.Value + text : text; ((ValuePattern)p).SetValue(want); Thread.Sleep(60); if (ValueOf(e) == want) return want; } catch (InvalidOperationException) { } }
+      if (!keys && role != "DataItem" && !text.Contains("\n") && e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) { try { string want = add ? ((ValuePattern)p).Current.Value + text : text; ((ValuePattern)p).SetValue(want); Thread.Sleep(60); if (ValueOf(e) == want) return want; } catch (InvalidOperationException) { } }
       Front(h); Go(); if (role == "DataItem") { if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) ((SelectionItemPattern)p).Select(); else Click(h, e, 1); } else { try { e.SetFocus(); } catch { Click(h, e, 1); } }
       Thread.Sleep(80); Go(); if (GetForegroundWindow() != h) throw new Refused("NOT_IN_FRONT", "Windows did not bring the window to the front");
       if (role != "DataItem") { if (add) Send(K(17, 0, 0), K(35, 0, 1), K(35, 0, 3), K(17, 0, 2)); else Send(K(17, 0, 0), K(65, 0, 0), K(65, 0, 2), K(17, 0, 2)); }
-      Keys(h, text); if (role == "DataItem") Send(K(13, 0, 0), K(13, 0, 2)); Thread.Sleep(100); return ValueOf(e);
+      Keys(h, text, soft); if (role == "DataItem") Send(K(13, 0, 0), K(13, 0, 2)); Thread.Sleep(100); return ValueOf(e);
     }
     static readonly Dictionary<string, ushort> Vk = new Dictionary<string, ushort> { { "enter", 13 }, { "tab", 9 }, { "space", 32 }, { "backspace", 8 }, { "delete", 46 }, { "up", 38 }, { "down", 40 }, { "left", 37 }, { "right", 39 }, { "home", 36 }, { "end", 35 }, { "pageup", 33 }, { "pagedown", 34 }, { "f5", 116 }, { "s", 83 }, { "a", 65 }, { "z", 90 }, { "y", 89 }, { "f", 70 }, { "n", 78 }, { "c", 67 }, { "b", 66 }, { "i", 73 } };
     static void PressKey(IntPtr h, string combo) {
@@ -190,6 +192,7 @@ namespace Jarvis {
       Front(h); Go(); uint x = (k >= 33 && k <= 40) || k == 46 ? 1u : 0u; if (ctrl) l.Add(K(17, 0, 0)); l.Add(K(k, 0, x)); l.Add(K(k, 0, x | 2)); if (ctrl) l.Add(K(17, 0, 2)); Send(l.ToArray());
     }
 
+    static bool On(Dictionary<string, object> q, string k) { return q.ContainsKey(k) && q[k] is bool && (bool)q[k]; }
     static object Do(Dictionary<string, object> q) {
       string op = (string)q["op"]; IntPtr h = q.ContainsKey("hwnd") ? new IntPtr(Convert.ToInt64(q["hwnd"])) : IntPtr.Zero;
       if (op == "windows") return Windows();
@@ -201,7 +204,7 @@ namespace Jarvis {
       AutomationElement e = Get(h, Convert.ToInt32(q["id"]), (string)q["name"], (string)q["role"]); Begin(h); Go();
       if (op == "click") return Act(h, e, false);
       if (op == "open") return Act(h, e, true);
-      if (op == "type") return Type(h, e, (string)q["text"], q.ContainsKey("add") && (bool)q["add"]);
+      if (op == "type") return Type(h, e, (string)q["text"], On(q, "add"), On(q, "keys"), On(q, "soft"));
       throw new Refused("UNKNOWN", "unknown order");
     }
     public static void Run() {

@@ -121,6 +121,7 @@ import { clockSaid, partsOf, remindersSaid } from './src/lookup/together.js';
 import { townIn } from './src/lookup/town.js';
 import { createWindowsTools } from './src/tools/windows.js';
 import { createBigTools } from './src/tools/big.js';
+import { createMessageTool } from './src/tools/message.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
 import { createDeliverTools } from './src/tools/deliver.js';
@@ -128,6 +129,7 @@ import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createBigWishes } from './src/chat/big-wish.js';
+import { createMessageWishes } from './src/chat/message-wish.js';
 import { closedFile } from './src/chat/by-code.js';
 import { createFolderWishes } from './src/chat/folder-wish.js';
 import { createDoJob } from './src/chat/do-job.js';
@@ -442,6 +444,7 @@ export function createApp(config, deps = {}) {
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
+  ...(apps.hands ? [createMessageTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, open: host ? (name, signal) => (control.level('apps') > 0 ? host.openApp({ name }, { signal }) : Promise.reject(new Error('“Open my apps” is switched off in Control'))) : null, ...deps.message })] : []),
   ...createBigTools({ models, replace, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
@@ -571,7 +574,7 @@ export function createApp(config, deps = {}) {
   // A plan with the weather in it, and nobody knows his town yet
   const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
   // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
-  const byCode = [closedFile, createBigWishes({ runs, models, findPlace }), createFolderWishes({ runs, findPlace })];
+  const byCode = [closedFile, createBigWishes({ runs, models, findPlace }), ...(registry.has('send_message') ? [createMessageWishes({ runs })] : []), createFolderWishes({ runs, findPlace })];
   const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }

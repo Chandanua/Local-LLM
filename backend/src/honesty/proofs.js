@@ -23,6 +23,7 @@ export function proofsOfRun(run) {
     if (!row?.ok || !row.result || row.result.error) continue;
     const r = row.result;
     if (step.tool === 'use_app' && r.did) { proofs.windows += 1; if (r.sent) proofs.sent = true; }
+    if (step.tool === 'send_message' && r.sent && r.seen) proofs.sent = true;
     if (step.tool === 'open_app' && r.opened === true) proofs.opened.push(r.name);
     else if (step.tool === 'open_path' && r.opened) proofs.opened.push(String(r.opened));
     else if (step.tool === 'save_to' && r.saved === true && realFile(r.path)) { if (!proofs.saved.some((s) => s.path === r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place }); }

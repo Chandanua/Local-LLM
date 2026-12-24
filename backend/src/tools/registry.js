@@ -17,13 +17,15 @@ const MODE_TOOLS = { plan: ['read_file', 'list_dir', 'grep', 'finish'], act: ['*
 // The gate decides on it, and the numbers on the card come from it. execute gets the very same facts as ctx.facts and touches nothing else.
 // factsOnline (optional): do facts() and precheck() themselves go to the internet (how big a download is, what a registry says)? Not said: as online says. The gate
 // asks them only after its rules have let the call through (runs.js); false = they look only at what is on this PC.
+// factsNeed (optional): the line of Control that facts() itself uses (looking somebody up in his chat app is already mouse and keyboard). Off, or not asked yet: the rules
+// decide first, and nothing of his is touched before that.
 // byCode: only code calls it (after a job); no brain ever sees it.
 // shown(result) (optional): what a brain gets to see of the result; the whole one stays in the job's own record.
-export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, factsOnline, denyScope, facts, execute, preview, precheck, shown, byCode = false }) {
+export function defineTool({ name, description, inputSchema, pathArgs = [], readOnly, risk = 'low', online = false, factsOnline, factsNeed, denyScope, facts, execute, preview, precheck, shown, byCode = false }) {
   if (!/^[a-z_]+$/.test(name)) throw new Error(`bad tool name ${name}`);
   if (typeof readOnly !== 'boolean') throw new Error(`${name}: readOnly must be set`);
   if (!['low', 'medium', 'high'].includes(risk)) throw new Error(`${name}: bad risk ${risk}`);
-  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, factsOnline, denyScope, facts, execute, preview, precheck, shown, byCode });
+  return Object.freeze({ name, description, inputSchema, pathArgs, readOnly, risk, online, factsOnline, factsNeed, denyScope, facts, execute, preview, precheck, shown, byCode });
 }
 
 // zod -> the JSON Schema Ollama gets as "parameters", without noise a small model does not need.

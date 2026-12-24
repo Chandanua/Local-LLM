@@ -44,6 +44,8 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
       const lock = locks.call(call, undefined, never.located);
       return lock ? deny(`lock-${lock.lock}`, lock.reason, never.located) : null;
     },
+    // Finding out the facts already uses something of his, the line `needs` (tools/registry.js factsNeed). -> null: go on, or what he has to hear first
+    first(call, needs) { const d = this.decide(call); return d.decision === 'deny' || (d.decision === 'ask' && levelFor(needs, call, d.located) === ASK) ? d : null; },
     keyOf: (a) => `${a.line} ${keyOf(a)}`, // two questions with the same key are the same question
     // facts: what the tool itself found out about this call (registry.facts). -> { decision, ruleId, reason, located, lines, asks }
     decide(call, facts) {
@@ -70,10 +72,12 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
         asks = [{ line: OFFLINE, scope: 'job', question: offlineQuestion(call.name), covers: call.name === 'plan_lookup' ? 'Counts for this plan.' : 'Counts for this job.' }];
       } else {
         asks = levels.filter(([, level]) => level === ASK).map(([l]) => askAbout(l, call, { run, facts }));
+        if (call.name === 'send_message' && asks.some((a) => a.line === 'msg')) asks = asks.filter((a) => a.line !== 'hand'); // (typing it into his chat app belongs to sending it: one question)
         if (marked?.decision === 'ask' && lines.length) {
           asks = [...asks.filter((x) => x.line !== lines[0]), thisOne(lines[0], call, facts, marked)];
         }
-        asks = asks.filter((a) => (FOLDERS.has(a.line) && has(no, a)) || !has(yes, a)).filter((a) => !(a.line === 'cfile' && control.shown(call.args?.project ?? run.project ?? run.workspace)));
+        // (facts.asSaid: the tool found just what the card said before it could look)
+        asks = asks.filter((a) => (FOLDERS.has(a.line) && has(no, a)) || !(has(yes, a) || (facts?.asSaid === true && has(yes, askAbout(a.line, call, { run }))))).filter((a) => !(a.line === 'cfile' && control.shown(call.args?.project ?? run.project ?? run.workspace)));
       }
       const refused = asks.find((a) => (isBig(a.line) || a.line === OFFLINE ? no.has(a.line) : has(no, a) || (a.line === UNKNOWN && (noTools.get(call.name) ?? 0) >= 3)));
       if (refused) return { ...deny(refused.line === OFFLINE ? OFFLINE : 'said-no', 'he said no to this in this job', located), lines, no: refused };
@@ -101,7 +105,7 @@ export function createGate({ run, policy, control, locks, registry, marks, offli
     // Every yes this call stands on, to be used up by it.
     standsOn: (call, facts) => {
       const lines = linesOf(call, run, facts);
-      return [...lines.filter((l) => isBig(l) || l === UNKNOWN).map((l) => askAbout(l, call, { run, facts })), ...lines.slice(0, 1).flatMap((l) => [thisOne(l, call), thisOne(l, call, facts)])];
+      return [...lines.filter((l) => isBig(l) || l === UNKNOWN).flatMap((l) => [askAbout(l, call, { run, facts }), ...(facts?.asSaid ? [askAbout(l, call, { run })] : [])]), ...lines.slice(0, 1).flatMap((l) => [thisOne(l, call), thisOne(l, call, facts)])];
     },
   };
 }

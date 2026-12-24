@@ -89,14 +89,14 @@ const ABOUT = {
       brief: files ? `commit and push ${many(files, 'file')}` : known ? `push ${many(n, 'commit')}` : 'push', verb: 'push', scope: same([args, n ?? null, facts?.head ?? null, facts?.files ?? null, facts?.address ?? null]), details: facts?.project ? pushed(facts) : facts?.list?.join?.('\n') ?? args.command,
     };
   },
-  msg: ({ name, args }) => {
+  msg: ({ name, args }, { facts }) => {
     const all = people(args); const files = enclosed(args);
     const who = (t) => `${t(all[0], 2) || 'them'}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`;
     const list = (label, v) => { const l = [v ?? []].flat().map(clean).filter(Boolean); return l.length ? `${label}: ${l.join(', ')}\n` : ''; };
     return {
-      say: (t) => (name === 'send_mail' ? `send the mail “${t(args.subject, 4) || 'without a subject'}” to ${who(t)}` : name === 'send_message' ? `send “${t(args.text, 7) || '…'}” to ${who(t)}` : 'send this message'),
-      brief: 'send a message', verb: 'send', scope: same(args), open: true,
-      details: name === 'run_shell' ? args.command : `${list('To', args.to) || 'To:\n'}${list('Cc', args.cc)}${list('Bcc', args.bcc)}${list('Files', files)}${args.subject ? `Subject: ${clean(args.subject)}\n` : ''}\n${args.text ?? ''}`,
+      say: (t) => (name === 'send_mail' ? `send the mail “${t(args.subject, 4) || 'without a subject'}” to ${who(t)}` : name === 'send_message' ? `send “${t(args.text, 7) || '…'}” to ${t(facts?.person, 3) || who(t)}` : 'send this message'),
+      brief: 'send a message', verb: 'send', scope: same(facts?.person ? [args, facts.person] : args), open: true,
+      details: name === 'run_shell' ? args.command : `${facts?.person ? `To: ${clean(facts.person)} (${clean(facts.app)})\n` : list('To', args.to) || 'To:\n'}${list('Cc', args.cc)}${list('Bcc', args.bcc)}${list('Files', files)}${args.subject ? `Subject: ${clean(args.subject)}\n` : ''}\n${args.text ?? ''}`,
     };
   },
   inst: ({ name, args }, { facts }) => { const from = clean(facts?.publisher); return { say: (t) => (name === 'remove_program' ? `remove the program ${t(facts?.name ?? args.name, 7)}` : `install ${t(facts?.name ?? args.name, 5) || 'this program'}${from ? ` from ${t(from, 3)}` : ''}`), brief: name === 'remove_program' ? 'remove a program' : `install ${cut(args.name, 1, 20) || 'a program'}`, verb: name === 'remove_program' ? 'remove' : 'install', scope: same(args), details: args.command ?? facts?.details ?? facts?.id }; },

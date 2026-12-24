@@ -84,6 +84,7 @@ export function toolPhase(name, args) {
     case 'ask_him': return 'Asking you';
     case 'add_package': return `Adding ${short([a.names ?? []].flat().join(', ')) || 'a package'}`;
     case 'download': { let what = ''; try { what = decodeURIComponent(baseName(new URL(a.url).pathname)); } catch { /* no name in it */ } return `Downloading ${short(what) || 'a file'}`; }
+    case 'send_message': return `Writing to ${short(String(a.to ?? '')) || 'somebody'}`;
     case 'use_app': return `Using ${short(String(a.app ?? '')) || 'an app'}`;
     case 'open_app': return `Opening ${short(String(a.name ?? '').trim()) || 'an app'}`;
     case 'screenshot': return 'Looking at the screen';
