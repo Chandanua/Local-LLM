@@ -32,7 +32,7 @@ def placeholders(*texts):
 
 
 def refuse(*texts, where='it'):
-    found = placeholders(*texts)
+    found = placeholders(*(prose(t) for t in texts))
     if found:
         stop(f'Not made: {where} still holds words to replace: {", ".join(found[:6])}. Put the real words there and run the same command again.')
 
@@ -157,3 +157,36 @@ def run(main, use):
     except Exception as e:  # noqa: a small brain cannot use a traceback
         why = ' '.join(str(e).split())[:200]
         stop(f'{me()} could not do this ({type(e).__name__}: {why}). Use: {use}')
+
+
+def code_at(lines, i):
+    """A block of code that starts at line i: between two lines of ```, or four spaces in from the left (not behind a list, there it is a list in a list). -> (its lines, the next line) or None"""
+    import textwrap
+    if lines[i].strip().startswith('```'):
+        end = next((k for k in range(i + 1, len(lines)) if lines[k].strip().startswith('```')), len(lines))
+        return textwrap.dedent('\n'.join(lines[i + 1:end]).expandtabs(4)).strip('\n').split('\n'), end + 1
+    if not lines[i].expandtabs(4).startswith('    ') or not lines[i].strip():
+        return None
+    before = next((x for x in reversed(lines[:i]) if x.strip()), '')
+    if re.match(r'\s*([-*]|\d+[.)])\s', before):
+        return None
+    end = i
+    while end < len(lines) and (not lines[end].strip() or lines[end].expandtabs(4).startswith('    ')):
+        end += 1
+    return textwrap.dedent('\n'.join(lines[i:end]).expandtabs(4)).strip('\n').split('\n'), end
+
+
+def prose(text):
+    """The text without its listings: in code <class 'int'> and <title> are no places to fill in; only "<the whole code ...>" still is one."""
+    if not isinstance(text, str):
+        return text
+    lines, out, i = text.replace('\r\n', '\n').split('\n'), [], 0
+    while i < len(lines):
+        block = code_at(lines, i)
+        if block:
+            out += [x for x in block[0] if re.match(r'\s*<(the|your|real|head|first|what) [^<>]*>\s*$', x)]
+            i = block[1]
+            continue
+        out.append(lines[i])
+        i += 1
+    return '\n'.join(out)

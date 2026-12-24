@@ -35,3 +35,6 @@ describe('wishes to send something, and sentences that only sound like one', () 
   it('none of the 40 others is ever sent by code', () => { expect(not.filter(byCode)).toEqual([]); });
   it('and none is taken for a message to somebody', () => { expect(not.filter((t) => route(t).why === 'a message to somebody')).toEqual([]); });
 });
+
+// 25 December: "Write a shop message: ..." looked for a person called "a shop" in WhatsApp
+it.each(['Write a shop message: 20 percent off on notebooks, now 40 rupees, till 5 January.', 'Write an invitation message: party on Friday', 'Send some friends a message: hi'])('a kind of text is no person: %s', (t) => expect(parseSend(t)).toBe(null));

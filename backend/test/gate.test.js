@@ -120,3 +120,10 @@ describe('labels of sources that do not exist (seen in the packed app on 25 Dece
     ['```js\nopen("[a.pdf p.1]")\n```', '', '```js\nopen("[a.pdf p.1]")\n```'],
   ])('%s', (reply, given, clean) => expect(onlyRealLabels(reply, given)).toBe(clean));
 });
+
+describe('labels the brain made up', () => {
+  it('a site nobody looked up, a topic behind an answer; a place to fill in stays', () => {
+    expect(onlyRealLabels('About 384,400 km [moon-distance.org].')).toBe('About 384,400 km.'); expect(onlyRealLabels('See [who.int] and [nasa.gov].', 'read: nasa.gov')).toBe('See [who.int] and [nasa.gov].');
+    expect(onlyRealLabels('It is blue [physics]. So it is.', '', { fact: true })).toBe('It is blue. So it is.'); expect(onlyRealLabels('405,000 km at apogee [NASA Fact Sheet].', '', { fact: true })).toBe('405,000 km at apogee.'); expect(onlyRealLabels('I live at [your address].')).toBe('I live at [your address].'); expect(onlyRealLabels('`a[index]`. x [link](http://a.b)', '', { fact: true })).toBe('`a[index]`. x [link](http://a.b)');
+  });
+});

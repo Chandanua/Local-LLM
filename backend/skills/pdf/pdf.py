@@ -88,7 +88,7 @@ def make(src, out, look=None):
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle
     folder = '/usr/share/fonts/truetype/dejavu/DejaVuSans'
     pdfmetrics.registerFont(TTFont('D', folder + '.ttf'))
     pdfmetrics.registerFont(TTFont('DB', folder + '-Bold.ttf'))
@@ -119,6 +119,9 @@ def make(src, out, look=None):
 
     from reportlab.lib.styles import ParagraphStyle as Style
     st.add(Style('Right', parent=st['Normal'], alignment=2))
+    pdfmetrics.registerFont(TTFont('DM', folder + 'Mono.ttf'))
+    mono = set(pdfmetrics.getFont('DM').face.charToGlyph)
+    st.add(Style('Listing', fontName='DM', fontSize=8.5, leading=11.5, leftIndent=4 * mm, textColor=st['Normal'].textColor))
     owner = want.get('name') if want.get('name') and want['name'].lower() not in text.lower() else None
 
     def rich(t, bold=False):
@@ -132,6 +135,14 @@ def make(src, out, look=None):
 
     flow, lines, i = [], text.replace('\r\n', '\n').split('\n'), 0
     while i < len(lines):
+        block = say.code_at(lines, i)
+        if block:
+            code, i = block
+            for x in code:
+                need(x, mono)
+            room = (size[0] - (edge['left'] + edge['right'] + 4) * mm) if look else 15.5 * cm
+            flow += [Preformatted('\n'.join(code), st['Listing'], maxLineLength=int(room / (st['Listing'].fontSize * 0.602)), newLineChars=''), Spacer(1, 6)]
+            continue
         s = lines[i].strip()
         i += 1
         head, item, pic = re.match(r'(#{1,4})\s+(.*)', s), re.match(r'([-*]|\d+[.)])\s+(.*)', s), re.match(r'!\[[^\]]*\]\(([^)]+)\)', s)

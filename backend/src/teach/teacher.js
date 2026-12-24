@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { mayHoldSecret } from '../brain/outgoing.js';
 import { hear, scopeOf } from './hear.js';
 import { appliesTo, asLine, brokenRules, effectsOf, forMakers, inAnswer, rulesText, withRule } from './rules.js';
-import { fitsWish, isText, lacks, nameFor, partsOf, readSkill, scriptsFor, writeSkill } from './skill.js';
+import { fitsWish, inChat, isText, lacks, nameFor, partsOf, readSkill, scriptsFor, writeSkill } from './skill.js';
 
 export const LOOKS = ['college', 'business', 'bold', 'dark', 'soft', 'plain'];
 // "in the business look", "make it in a dark style" (for papers; "a dark mode button" is work on a page)
@@ -14,10 +14,11 @@ export const lookIn = (wish) => new RegExp(`\\b(${LOOKS.join('|')})[- ](?:lookin
 const OFFICE = new Set(['.docx', '.xlsx', '.pptx']); const PAPER = new Set(['.pdf', ...OFFICE]); const TEXT = new Set(['.txt', '.md', '.html', '.py', '.csv', '.js']);
 const SOURCE = /^(?:text|slides?|data|changes|notes?|check_?)\.(?:md|json|txt)$/i; // what a maker is fed with is no result
 const quote = (t) => `\u201c${t}\u201d`; const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
+const ASKS = /\?\s*$|^(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|can|could|will|would|should|has|have)\b/i;
 const UNDO = 'Say \u201cundo\u201d to take it back.';
 
 // store: createStore(). state: { get(), set(v) } the switches and counters. script(name): the text of a script that came with Jarvis. name(): his name or null.
-export function createTeacher({ store, state, script = () => null, reserved = [], name = () => null, office = null, now = () => new Date(), log = () => {} }) {
+export function createTeacher({ store, state, script = () => null, reserved = [], name = () => null, office = null, boxFor = () => null, jobsRoot = null, now = () => new Date(), log = () => {} }) {
   const st = (n) => state.get()?.[n] ?? {}; const change = (n, v) => { const all = state.get() ?? {}; state.set({ ...all, [n]: { ...all[n], ...v } }); };
   const skills = () => store.names().map((n) => { try { return readSkill(store, n); } catch (err) { log(`[teach] ${n}: ${err.message}`); return null; } }).filter(Boolean);
   const active = () => skills().filter((s) => st(s.name).off !== true);
@@ -65,12 +66,35 @@ export function createTeacher({ store, state, script = () => null, reserved = []
     if (h.kind === 'forget') return { ...h, skill: find(h.what) }; if (h.kind === 'practise') { const s = find(h.what); return s ? { ...h, skill: s } : null; }
     return h;
   }
+  // 3.1b: "make them like this", with a file. Code measures it in the box; its words, names and numbers stay out of the skill, only the letterhead and the names of its parts are kept.
+  async function show(h, file, { signal, phase = () => {} } = {}) {
+    const kind = path.extname(file.name).toLowerCase(); if (!PAPER.has(kind)) return { reply: 'I can learn the look of a Word, PowerPoint, Excel or PDF file. This one is none of them.' };
+    const named = path.basename(file.name, path.extname(file.name)).replace(/[_\W\d]+/g, ' ').trim().toLowerCase().split(' ').filter((w) => w.length > 2 && !/^(?:final|copy|new|old|sample|example|draft|version|doc|file|the|and|for)$/.test(w)).slice(-3).join(' ');
+    const thing = h.thing ?? (/^(?:[a-z]+)(?: [a-z]+){0,2}$/.test(named) ? named : null); if (!thing) return { reply: 'What do you call this kind of file? Say it in one sentence, for example \u201cmake my bills like this one\u201d.' };
+    let id = h.thing ? h.name : nameFor(thing); if (reserved.includes(id)) id = `my-${id}`;
+    const at = path.join(jobsRoot, `teach-${crypto.randomUUID().slice(0, 8)}`); fs.mkdirSync(at, { recursive: true }); phase('Measuring your file');
+    try {
+      fs.copyFileSync(file.path, path.join(at, `sample${kind}`)); fs.writeFileSync(path.join(at, 'look.py'), script('look.py'));
+      const box = boxFor(at, { alone: true }); const r = box ? await box.exec(`python look.py learn sample${kind} out`, { timeoutSec: 60, signal }).catch((err) => ({ exitCode: 1, stderr: err.message })) : { exitCode: 1, stderr: 'no work box' };
+      if (r.exitCode !== 0) { log(`[teach] ${kind}: ${String(r.stderr).slice(-300)}`); return { reply: 'I could not read that file. Does it open in its own program, and is it without a password?' }; }
+      const look = JSON.parse(fs.readFileSync(path.join(at, 'out', 'look.json'), 'utf8')); const generic = (p) => /^[^\d@]{2,32}$/.test(p) && p.split(' ').length <= 4;
+      if (look.kind === 'pptx') delete look.parts; else if (look.parts) look.parts = look.parts.filter(generic); if (look.outline) look.outline = look.outline.map((o) => (o.part && !generic(o.part) ? { part: '<a heading that fits>' } : o));
+      const was = store.has(id) ? readSkill(store, id) : null; const parts = was?.parts.length ? was.parts.map((name) => ({ name })) : [];
+      const files = writeSkill({ name: id, thing, makes: look.kind, parts, outline: parts.length ? null : look.outline, columns: look.columns, formulas: look.formulas, must: was?.must ?? [], count: was?.count ?? null, from: 'shown' }, { today: now() });
+      files['look.json'] = JSON.stringify({ ...look, outline: undefined }, null, 1); for (const f of ['template.docx', 'template.pptx', 'logo.png']) files[f] = fs.existsSync(path.join(at, 'out', f)) ? fs.readFileSync(path.join(at, 'out', f)) : null; // (null: what an older sample left goes)
+      const undo = store.save(id, files, was ? 'a new sample' : 'learned from a file');
+      const seen = [look.body?.font && `the letters ${look.body.font} ${look.body.size}`, look.margins && 'the margins', look.logo && 'the logo', look.columns && `the columns ${list(look.columns.slice(0, 8))}`, Object.keys(look.formulas ?? {}).length && 'the formulas', !look.columns && look.kind !== 'pptx' && look.parts?.length > 1 && `the parts ${list(look.parts.slice(0, 8))}`].filter(Boolean);
+      return { reply: `${was ? 'Changed' : 'Learned'}: ${thing}, like your file. I took ${list(seen.length ? seen : ['its look'])}. Names and numbers in it are not kept. ${UNDO}`, undo, skill: id };
+    } finally { fs.rmSync(at, { recursive: true, force: true, maxRetries: 3 }); }
+  }
+
   const forget = (n) => { const s = readSkill(store, n); const undo = store.forget(n); return undo && { reply: `Forgotten: ${s?.title.toLowerCase() ?? n}. It lies in the archive for 30 days. ${UNDO}`, undo }; };
 
   // ---- a chat answer
+  // How long an answer may be: the shape he taught for this very thing comes first, and "my questions" are questions.
   function forChat(asked) {
-    const s = best(asked); const rules = rulesFor(asked, { skill: s?.name }).filter((r) => ['all', 'answers', s?.name].includes(r.for) || appliesTo({ ...r, for: r.for }, asked)); const text = [s?.makes === 'text' || s?.makes === null ? `How he wants ${s.title.toLowerCase()}:\n${s.text}` : '', rulesText(rules, { name: name() })].filter(Boolean).join('\n\n');
-    return { text, skill: s, fix: (reply) => inAnswer(reply, rules, { name: name() }), rules };
+    const s = best(asked); const rules = rulesFor(asked, { skill: s?.name }).filter((r) => !(effectsOf(r.text).sentences && r.for !== s?.name && (s || (/\bquestions?\b/i.test(r.text) && !ASKS.test(asked))))); const text = [s?.makes === 'text' || s?.makes === null ? `How he wants ${s.title.toLowerCase()}:\n${inChat(s.text)}` : '', rulesText(rules, { name: name() })].filter(Boolean).join('\n\n');
+    return { text, skill: s, rules, capped: rules.some((r) => effectsOf(r.text).sentences), fix: (reply) => inAnswer(reply, rules, { name: name() }) }; // capped: no remark behind an answer that he wants short
   }
   // which door: a thing he taught that is a file is a job; one that is a text is an answer
   const door = (asked, { file = false } = {}) => { const s = best(asked); return !s ? null : s.makes && s.makes !== 'text' ? 'do' : s.makes === 'text' && !file ? 'answer' : null; };
@@ -120,7 +144,7 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   // ---- the Skills page
   const view = (s) => ({ name: s.name, title: s.title, about: s.about, on: st(s.name).off !== true, used: st(s.name).used ?? 0, lastUsed: st(s.name).lastUsed ?? null, taught: true, from: s.from, at: s.at, links: s.links, makes: s.makes, parts: s.parts, look: s.look ? { kind: s.look.kind, title: s.look.title, body: s.look.body } : null, text: s.text, right: st(s.name).right ?? null, tried: st(s.name).tried ?? null, versions: store.versions(s.name), rules: store.rules().filter((r) => r.for === s.name).map((r) => ({ id: r.id, text: asLine(r) })) });
   return {
-    listen, keepRule, keepThing, forget, find, best, door, forChat, forJob, checker, overview, skills, view: () => skills().map(view), one: (n) => { const s = store.has(n) ? readSkill(store, n) : null; return s && view(s); }, note: change,
+    listen, keepRule, keepThing, show, forget, find, best, door, forChat, forJob, checker, overview, skills, view: () => skills().map(view), one: (n) => { const s = store.has(n) ? readSkill(store, n) : null; return s && view(s); }, note: change,
     rules: () => store.rules().map((r) => ({ id: r.id, for: r.for, only: r.only, text: asLine(r), at: r.at, from: r.from, byCode: Object.keys(effectsOf(r.text, { name: 'x' })).length > 0 })),
     dropRule: (id) => { const all = store.rules(); const r = all.find((x) => x.id === id); return r ? store.setRules(all.filter((x) => x !== r), `without: ${asLine(r).slice(0, 80)}`) : null; },
     changeRule: (id, text) => { const all = store.rules(); const r = all.find((x) => x.id === id); return r ? store.setRules(all.map((x) => (x === r ? { ...r, text: String(text).trim().slice(0, 300), at: now().toISOString() } : x)), `changed: ${asLine(r).slice(0, 80)}`) : null; },

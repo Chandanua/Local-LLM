@@ -18,7 +18,7 @@ const FORMS = [
   [HI, [2, 1, 3]], // send hi to Amma
   [re(`(?:message|msg|text)\\s+((?:my\\s+)?[\\p{L}][\\p{L}\\p{M}]*)${ON}?\\s+((?:i|i'm|im|i'll|we|we're|please|pls|can|could|are|is|the|good|happy|hi|hello|hey|ok|okay|sorry|thanks|call|come|don't|where|when|what|how|yes|no|on my)\\b.*)`), [1, 3, 2]], // text amma i'm late
 ];
-const NOBODY = /^(?:me|us|you|him|her|them|it|this|that|everyone|everybody|all|someone|somebody|people|the (?:world|user|model|computer|pc)|jarvis|a|an|the|my|your|all(?: of)?(?: (?:my|the|our))? .*|python|chatgpt|gemini|claude|google|what|who|how|why|when|about|a (?:joke|story)|(?:the )?(?:story|time|truth|difference)|group|contact|friend)$/i;
+const NOBODY = /^(?:me|us|you|him|her|them|it|this|that|an? .+|some .+|everyone|everybody|all|someone|somebody|people|the (?:world|user|model|computer|pc)|jarvis|a|an|the|my|your|all(?: of)?(?: (?:my|the|our))? .*|python|chatgpt|gemini|claude|google|what|who|how|why|when|about|a (?:joke|story)|(?:the )?(?:story|time|truth|difference)|group|contact|friend)$/i;
 const NOT_A_CHAT = /\b(?:e-?mails?|gmail|outlook|sms|letter|application|report|resume|cv|script|code|function|program|bot|queues?|box(?:es)?|boards?|bus|brokers?|format|templates?|to speech)\b/i;
 // "she should call me" said about the person who gets it: that has to be turned round, a brain does it
 const ABOUT_THEM = /^(?:if|whether|to)\b|\b(?:he|she|him|her|his|hers|himself|herself)\b/i;

@@ -225,6 +225,8 @@ export function loadConfig(env = process.env) {
     // APP_ALLOWLIST "Notepad=C:\\Windows\\System32\\notepad.exe;VS Code=C:\\...\\Code.exe" (unset: Notepad and VS Code if they are installed);
     // OPEN_FOLDERS: the folders open_path may open (unset: the WORKSPACES); BLOCKED_DOMAINS: more banking or payment sites the agent never visits.
     hostActions: bool(env, 'HOST_ACTIONS', process.platform === 'win32' && (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
+    // the pages of a finished Office file are looked at with his Office; a test may have that alone, with every other hand on his PC off
+    officeCheck: bool(env, 'OFFICE_CHECK', bool(env, 'HOST_ACTIONS', process.platform === 'win32' && (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test')),
     appAllowlist: raw(env, 'APP_ALLOWLIST'),
     openFolders: pathList(env, 'OPEN_FOLDERS'),
     blockedDomains: parseBlockedDomains(raw(env, 'BLOCKED_DOMAINS')),

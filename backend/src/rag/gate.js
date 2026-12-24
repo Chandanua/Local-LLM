@@ -98,4 +98,7 @@ export function contextMessage(decision, contextText, { fileNames = [] } = {}) {
 // A label in square brackets that names a file nobody gave him ("[geography-facts.pdf p.1]"), or says that there is none ("[no sources needed]"), is taken out.
 // Code and links stay as they are. given: the text of the documents he really had, with their labels.
 const LABEL = /[ \t]*\[((?:no|without) sources?[^\]\n]{0,40}|[^\][\n]{1,120}\.(?:pdf|docx?|pptx?|xlsx?|txt|md|csv|html?)[ ,]+(?:p(?:age|\.)?\s?\d+(?:-\d+)?|#\d+|L\d+(?:-L?\d+)?))\](?!\()/gi;
-export const onlyRealLabels = (reply, given = '') => String(reply ?? '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(LABEL, (all, label) => (given.includes(`[${label}]`) ? all : '')))).join('');
+// "[moon-distance.org]" that nobody looked up; fact: he asked a question, so "[physics]" at the end of a sentence is a made-up source too (in a letter "[your name]" is a place to fill in)
+const SITE = /[ \t]*\[((?:https?:\/\/)?[a-z0-9][\w-]*(?:\.[\w-]+)*\.(?:org|com|net|edu|gov|io|in|info)(?:\/[^\]\s]*)?)\](?!\()/gi;
+const TOPIC = /[ \t]*\[([a-z][a-z' -]{2,40})\](?=[.!?](?:\s|$))(?!\()/gi;
+export const onlyRealLabels = (reply, given = '', { fact = false } = {}) => String(reply ?? '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : [LABEL, SITE, ...(fact ? [TOPIC] : [])].reduce((t, re) => t.replace(re, (all, label) => (given.includes(re === SITE ? label : `[${label}]`) ? all : '')), part))).join('');

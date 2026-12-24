@@ -375,7 +375,7 @@ def texts_of(path):
 
 def body_of(d):
     for x in d.element.body:
-        if x.tag == W + 'p': yield ''.join(t.text or '' for t in x.iter(W + 't'))
+        if x.tag == W + 'p': yield ''.join('\n' if t.tag == W + 'br' else '\t' if t.tag == W + 'tab' else t.text or '' for t in x.iter(W + 't', W + 'br', W + 'tab') if t.getparent().tag == W + 'r')
         elif x.tag == W + 'tbl':
             for r in x.iter(W + 'tr'): yield ' | '.join(''.join(t.text or '' for t in c.iter(W + 't')) for c in r.iter(W + 'tc'))
 
@@ -489,6 +489,7 @@ MARKS = re.compile(r'(^|\s)#{1,4} \S|\*\*\S|^\|.*\|$|^```')
 BROKEN = re.compile(r'#(?:REF|DIV/0|VALUE|NAME|N/A|NUM|NULL)[!?]?|#{4,}')
 
 
+CODE = re.compile(r'mono|consol|courier', re.I)
 def check(path, shown=None):
     """shown: the same file as PDF (Word, PowerPoint and Excel files are looked at as they print). -> { ok, looked, problems: [{ page, what, say }] }"""
     import pypdfium2 as pdfium
@@ -507,11 +508,11 @@ def check(path, shown=None):
                 if l['x1'] > w - 4 or l['x0'] < 3 or l['base'] < 3 or l['top'] > h - 1: say(n, 'cut', f'"{short(l)}" runs over the edge of page {n}')
                 box = (max(0, int(l['x0']) - 2), max(0, int(h - l['top']) - 2), min(im.width, int(l['x1']) + 3), min(im.height, int(h - l['base']) + 3))
                 if box[2] - box[0] > 2 and box[3] - box[1] > 2:
-                    edge = im.crop(box); back = '%02X%02X%02X' % collections.Counter(edge.getdata()).most_common(1)[0][0]
+                    tones = im.crop(box).getcolors((box[2] - box[0]) * (box[3] - box[1])); back = '%02X%02X%02X' % max(tones)[1]
                     if contrast(l['colour'], back) < 3 and len(l['text']) > 1 and back != l['colour']: say(n, 'contrast', f'"{short(l)}" on page {n} is hard to read: {l["colour"]} on {back}')
-                    elif back == l['colour'] and l['size'] < 20 and len(set(edge.getdata())) == 1: say(n, 'contrast', f'"{short(l)}" on page {n} cannot be seen: {back} on {back}')
+                    elif back == l['colour'] and l['size'] < 20 and len(tones) == 1: say(n, 'contrast', f'"{short(l)}" on page {n} cannot be seen: {back} on {back}')
                 for name, rule, words in (('left over', LEFT, 'is still there to be replaced'), ('marks', MARKS, 'shows writing marks'), ('broken', BROKEN, 'shows an error or a number that does not fit')):
-                    if rule.search(l['text']): say(n, name, f'"{short(l)}" on page {n} {words}')
+                    if rule.search(l['text']) and not CODE.search(l['font']): say(n, name, f'"{short(l)}" on page {n} {words}')  # (in a listing "#" and "<x>" are code)
             rows = sorted(lines, key=lambda l: -l['base'])
             for i, a in enumerate(rows):
                 for b in rows[i + 1:]:
@@ -530,7 +531,7 @@ def check(path, shown=None):
     elif not shown and kind in ('docx', 'pptx'):
         from docx import Document
         from pptx import Presentation
-        texts = [p.text for p in Document(path).paragraphs] if kind == 'docx' else [sh.text_frame.text for s in Presentation(path).slides for sh in s.shapes if sh.has_text_frame]
+        texts = [p.text for p in Document(path).paragraphs if not (p.runs and all(CODE.search(r.font.name or '') for r in p.runs))] if kind == 'docx' else [sh.text_frame.text for s in Presentation(path).slides for sh in s.shapes if sh.has_text_frame]
         for t in texts:
             for name, rule, words in (('left over', LEFT, 'is still there to be replaced'), ('marks', MARKS, 'shows writing marks')):
                 if rule.search(t): say(0, name, f'"{t[:40]}" {words}')

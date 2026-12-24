@@ -442,7 +442,7 @@ export function createApp(config, deps = {}) {
   const teachStore = createTeachStore({ dir: path.join(DATA_DIR, 'skills'), log: (m) => console.log(m) }); teachStore.clean();
   const teacher = createTeacher({
     store: teachStore, state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, script: (f) => skills.script(f), reserved: skills.names(), name: () => { const n = profileStore.get().name; return n && n !== 'the user' ? n : null; },
-    office: deps.office === undefined ? (config.hostActions ? createOffice() : null) : deps.office, log: (m) => console.warn(m),
+    office: deps.office === undefined ? (config.officeCheck ? createOffice() : null) : deps.office, boxFor: (...a) => boxFor(...a), jobsRoot: path.join(config.agentWsWindows, 'jobs'), log: (m) => console.warn(m),
   });
   // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
   const homeTown = () => {
@@ -635,7 +635,7 @@ export function createApp(config, deps = {}) {
     if (signal?.aborted) return { reply: 'Stopped. Nothing was saved.', event: null, runId: null, unbegun: true, meta: { private: true } };
     if (at.reply) return { reply: at.reply, event: null, runId: null, meta: { private: true } };
     for (const p of at.takes) hisFolders.used(fs.statSync(p).isDirectory() ? p : path.dirname(p));
-    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? null, takes: at.takes, given: his, chatId, marks: his.length ? { ...marks, private: true } : marks /* what he attached stays on this laptop, like in the chat */, signal, onEvent, onStart });
+    const r = await doJob({ message: text, place: parseDoRequest(text)?.place ?? (teacher.door(text) === 'do' && !at.takes.length ? 'desktop' : null) /* a paper he taught is a file for him, also when he does not say where */, takes: at.takes, given: his, chatId, marks: his.length ? { ...marks, private: true } : marks /* what he attached stays on this laptop, like in the chat */, signal, onEvent, onStart });
     const top = [...r.brains].sort((a, b) => layerOf(b.id) - layerOf(a.id))[0]; // the highest layer that had a hand in it
     const cost = money.costOf(r.runId);
     return {
@@ -2136,6 +2136,11 @@ export function createApp(config, deps = {}) {
     if (turn && !order && !again && chatWorkspace === null) {
       const taught = teacher.listen(asked, { files: attached });
       if (taught?.reply) { await answerByCode('jarvis', async () => ({ reply: taught.reply, meta: { private: true, ...(taught.undo ? { taught: { undo: taught.undo } } : {}) } })); return undefined; }
+      const sample = taught?.kind === 'show' && taught.keep ? attached.map((f) => given.get(chatId, f.fileId)).find(Boolean) : null;
+      if (sample) {
+        await answerByCode('jarvis', async ({ phase }) => { const out = await teacher.show(taught, sample, { signal: stopped.signal, phase }); return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } }; });
+        return undefined;
+      }
       if (taught?.kind === 'forget') {
         await answerByCode('jarvis', async ({ onEvent }) => {
           if (!await questions.ask({ text: `Forget how you want ${taught.skill.title.toLowerCase()}?`, signal: stopped.signal, tell: onEvent })) return { reply: 'Okay, I keep it.' };
@@ -2510,7 +2515,7 @@ export function createApp(config, deps = {}) {
         if (!bigBrain && final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
       }
 
-      const labelled = onlyRealLabels(reply, `${contextText ?? ''}\n${question}`);
+      const labelled = onlyRealLabels(reply, `${contextText ?? ''}\n${question}`, { fact: /\?\s*$/.test(asked) });
       const his = taught?.rules.length ? taught.fix(labelled) : labelled; // what code can keep of his rules, it keeps
       if (his !== reply) { reply = his; sse.send('replace', { text: reply }); }
       const honest = honestReply(reply, proofs);
@@ -2533,7 +2538,7 @@ export function createApp(config, deps = {}) {
       if (danger && !reply.includes(CARE_NUMBER)) addToken(`\n\n${CARE_LINE}`); // the one sentence that must never be missing
       // 1B.12: one dry line behind a finished answer, never beside a question to him
       let joke = '';
-      if (turn && !askBrainNow && !wouldAsk(job) && remarkFits({ level: character.settings().level, userMessages: [...hisWords.slice(0, -1), asked], reply, flags })) joke = await remarkAfter({ messages: messagesForOllama, reply, final, outside: Boolean(bigBrain), signal: stopped.signal });
+      if (turn && !askBrainNow && !taught?.capped && !wouldAsk(job) && remarkFits({ level: character.settings().level, userMessages: [...hisWords.slice(0, -1), asked], reply, flags })) joke = await remarkAfter({ messages: messagesForOllama, reply, final, outside: Boolean(bigBrain), signal: stopped.signal });
       if (joke) {
         reply += `\n\n${joke}`;
         sse.send('token', { t: `\n\n${joke}` });

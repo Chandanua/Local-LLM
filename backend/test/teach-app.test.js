@@ -26,9 +26,13 @@ describe('what is taught is used', () => {
     const id = await w.newChat(); await w.chat(id, 'From now on answer my questions in at most two sentences.'); w.stub.state.chatScript.push('Light is scattered. Blue most of all. So it looks blue. And more.'); w.stub.requests.length = 0;
     const r = await w.chat(await w.newChat(), 'Why is the sky blue?'); expect(last(r)).toBe('Light is scattered. Blue most of all.'); expect(JSON.stringify(w.stub.requests)).toMatch(/His own rules/);
   });
+  it('ten questions he taught stay ten, also with a rule for short answers', async () => {
+    const id = await w.newChat(); await w.chat(id, 'From now on answer my questions in at most two sentences.'); await w.chat(id, 'Viva questions are always ten questions, each with a short answer right below it that starts with "Answer:".');
+    const ten = Array.from({ length: 10 }, (_, i) => `${i + 1}. What is ${i}?\nAnswer: It is ${i}.`).join('\n'); w.stub.state.chatScript.push(ten); const r = await w.chat(await w.newChat(), 'Give me viva questions on operating systems.'); expect(last(r) ?? replyOf(r)).toContain('10. What is 9?');
+  });
   it('a kind of text he taught is answered in the chat, with its shape', async () => {
     const id = await w.newChat(); await w.chat(id, 'A shop message is always four lines: the offer, the price in rupees with the sign ₹, "Till" with the last date, and "See you at the shop!".'); w.stub.requests.length = 0;
-    const r = await w.chat(await w.newChat(), 'Write a shop message: 20 percent off on notebooks, now 40 rupees, till 5 January.'); expect(r.done.runId).toBeUndefined(); expect(JSON.stringify(w.stub.requests)).toMatch(/See you at the shop!/);
+    const r = await w.chat(await w.newChat(), 'Write a shop message: 20 percent off on notebooks, now 40 rupees, till 5 January.'); expect(r.done.runId).toBeUndefined(); const said = JSON.stringify(w.stub.requests); expect(said).toMatch(/See you at the shop!/); expect(said).toMatch(/without asking back/); expect(said).not.toMatch(/word\.py/);
   });
   it('a paper he taught is a job: his shape for the brain, the scripts, the look and his rules in the folder', async () => {
     const id = await w.newChat(); await w.chat(id, 'My lab record is always: aim, tools, steps, code, output, result.'); await w.chat(id, 'End every letter of mine with "With warm regards".'); await w.chat(id, 'From now on put my name on every PDF.');

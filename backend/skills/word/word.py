@@ -150,6 +150,19 @@ def make(src, out, look=None):
     lines = text.split('\n')
     i, first, gap, titled = 0, True, False, False
     while i < len(lines):
+        block = say.code_at(lines, i)
+        if block:
+            code, i = block
+            par = doc.add_paragraph()
+            for n, x in enumerate(code):
+                run = par.add_run(x)
+                run.font.name, run.font.size = 'Consolas', Pt(9.5)
+                if n < len(code) - 1:
+                    run.add_break()
+            par.paragraph_format.left_indent, par.paragraph_format.space_before, par.paragraph_format.space_after = Mm(4), Pt(4), Pt(8)
+            par.paragraph_format.line_spacing = 1.0
+            first = gap = False
+            continue
         line = lines[i].rstrip()
         i += 1
         if not line.strip():
