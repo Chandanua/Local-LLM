@@ -4,9 +4,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { FINISH, toolCall, world } from './control/world.js';
 import { checkPackage, oneOff, readName } from '../src/net/package-check.js';
 import { openPublic, readPublic } from '../src/net/public-fetch.js';
-import { createDownloadTool, nameOf } from '../src/tools/download.js';
+import { createDownloadTool, fileLinks, nameOf } from '../src/tools/download.js';
 import { UV_SUM, createPackageTool, installCommand } from '../src/tools/packages.js';
 
 let base; let server; let site; let work; let desk; let answers; let n = 0;
@@ -50,9 +51,36 @@ describe('download', () => {
     for (const [u, code] of [['/setup.exe', 'PROGRAM'], ['/photo.png', 'PROGRAM'], ['/x.pdf', 'NOT_THE_FILE'], ['/half.zip', undefined], ['/gone.pdf', 'NOT_FOUND'], ['/s', 'PROGRAM']]) { const { r } = await get({ url: `${site}${u}` }); expect(r.error, u).toBeTruthy(); if (code) expect(r.error.code, u).toBe(code); }
     expect(fs.readdirSync(work)).toEqual([]);
   });
+  // Third Offline exam, j18: "Download the PDF from https://arxiv.org/abs/1706.03762": the page itself was saved under the name 1706.03762, and he was told that the PDF is there.
+  describe('the address of a page, and he wants the file on it', () => {
+    const PDF = { body: Buffer.from('%PDF-1.7 the paper'), headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="1706.03762v7.pdf"' } };
+    const page = (body) => ({ body: `<!DOCTYPE html><html><head><title>A paper</title>${body}</html>`, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    const wants = async (wish, url, place) => { const t = tool(); const ctx = { workspace: work, wish }; const args = { url: `${site}${url}`, ...(place ? { place } : {}) }; return t.execute(args, { ...ctx, facts: await t.facts(args, ctx) }); };
+    const ABS = `</head><body><a class="mobile" href="/pdf/1706.03762">View PDF</a><a href='/pdf/1706.03762' class="abs-button download-pdf">View&nbsp;PDF</a><a href="/format/1706.03762">Other formats</a><a href="/list">Listing</a></body>`;
+    it.each([['by its words', () => ABS], ['by what the page says for libraries', () => `<meta name="citation_pdf_url" content="${site}/pdf/1706.03762"></head><body><a href="/other.pdf">another PDF</a></body>`], ['by its name', () => '</head><body><a href="notes.html">notes</a> <a href="../pdf/1706.03762">pdf</a></body>']])('one that is clear is fetched, with its real name (%s)', async (_n, body) => {
+      answers['/abs/1706.03762'] = page(body()); answers['/pdf/1706.03762'] = PDF; answers['/other.pdf'] = { body: '%PDF-1.7 other' };
+      const r = await wants(`Download the PDF from ${site}/abs/1706.03762 into my Downloads.`, '/abs/1706.03762', 'desktop');
+      expect(r).toMatchObject({ downloaded: true, name: '1706.03762v7.pdf', summary: 'downloaded 1706.03762v7.pdf (the file that page links to), scanned: no threat found' }); expect(fs.readdirSync(desk)).toEqual(['1706.03762v7.pdf']); expect(fs.readdirSync(work)).toEqual([]);
+    });
+    it('several, one on another site, or none: nothing is guessed, the brain hears which there are', async () => {
+      answers['/many'] = page('</head><body><a href="/a.pdf">week 1</a><a href="/b.pdf">week 2</a></body>'); const many = await wants('download the pdf from this page', '/many'); expect(many.error).toMatchObject({ code: 'NOT_THE_FILE' }); expect(many.error.message).toContain(`${site}/a.pdf`); expect(many.error.message).toContain(`${site}/b.pdf`);
+      answers['/far'] = page('</head><body><a href="https://cdn.example.net/x.pdf">PDF</a></body>'); expect((await wants('get me the PDF', '/far')).error.message).toContain('https://cdn.example.net/x.pdf');
+      answers['/none'] = page('</head><body><a href="/x">x</a><!-- <a href="/old.pdf">PDF</a> --><script>"<a href=/s.pdf>PDF</a>"</script></body>'); const none = await wants('get me the PDF', '/none'); expect(none.error.code).toBe('NOT_THE_FILE'); expect(none.error.message).toMatch(/no link to such a file/); expect(fs.readdirSync(work)).toEqual([]);
+    });
+    it('a link that leads to a page again: no round and round', async () => { answers['/p'] = page('</head><body><a href="/q">PDF</a></body>'); answers['/q'] = page('</head><body><a href="/p">PDF</a></body>'); expect((await wants('download the PDF', '/p')).error.code).toBe('NOT_THE_FILE'); });
+    it('the page itself as a PDF is another wish, and a page he wants stays a page', async () => {
+      answers['/art'] = page('</head><body><a href="/form.pdf">form</a></body>'); answers['/form.pdf'] = { body: '%PDF-1.7 form' };
+      expect((await wants(`save ${site}/art as a PDF`, '/art')).error.code).toBe('NOT_THE_FILE'); expect(await wants(`download ${site}/art`, '/art')).toMatchObject({ downloaded: true, name: 'art.html' });
+    });
+    it('a big page does not take long to read', () => { const t = Date.now(); expect(fileLinks('<a href="x">'.repeat(150_000), 'https://example.org/', ['.pdf'])).toEqual([]); expect(fileLinks(`${'<a '.repeat(300_000)}`, 'https://example.org/', ['.pdf'])).toEqual([]); expect(Date.now() - t).toBeLessThan(1500); });
+  });
   it('a very big file: he is asked, and more than was said is refused', async () => {
     answers['/iso'] = { headers: { 'content-length': 900 * 1024 * 1024 } }; expect((await tool().facts({ url: `${site}/iso` }, {})).mustAsk).toBe(true);
     const r = await tool().execute({ url: `${site}/iso` }, { workspace: work, facts: {} }); expect(r.error.code).toBe('TOO_BIG');
+  });
+  it('an ending is letters, not the end of a number; the script of a server gives way to what it sent', () => {
+    expect(nameOf('https://x.org/pdf/1706.03762', { 'content-type': 'application/pdf' })).toBe('1706.03762.pdf'); expect(nameOf('https://x.org/abs/1706.03762', { 'content-type': 'text/html' })).toBe('1706.03762.html'); expect(nameOf('https://x.org/get.php?f=3', { 'content-type': 'application/pdf' })).toBe('get.pdf');
+    expect(nameOf('https://x.org/a.7z', { 'content-type': 'application/octet-stream' })).toBe('a.7z'); expect(nameOf('https://x.org/v1.2/tool.tar.gz', {})).toBe('tool.tar.gz');
   });
   it('names', () => { expect(nameOf('https://x.org/a/report', { 'content-type': 'application/pdf' })).toBe('report.pdf'); expect(nameOf('https://x.org/get?id=3', { 'content-disposition': "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf" })).toBe('résumé.pdf'); expect(nameOf('https://x.org/', { 'content-disposition': 'attachment; filename="..\\..\\evil.txt"' })).toBe('evil.txt'); });
 });
@@ -83,7 +111,7 @@ describe('packages', () => {
 
 describe('in a job', () => {
   it('a normal package: nobody is asked; an odd one: one card that says why, and his No adds nothing', async () => {
-    const { world, toolCall, FINISH } = await import('./control/world.js'); const w = await world('pkg'); const cards = []; const ran = [];
+    const w = await world('pkg'); const cards = []; const ran = [];
     try {
       const box = () => ({ addsPackages: true, root: '/r', home: '/h', toLinux: (p) => p, exec: async (c, o = {}) => { if (o.network) ran.push(c); return { status: 'ok', exitCode: 0, stdout: '', stderr: '' }; } });
       const app = w.make({ omniKey: '', boxFor: box, packages: { check: async (_k, name) => ({ name, version: null, exists: true, odd: name === 'strange' ? 'hardly anybody uses it' : '' }) } });

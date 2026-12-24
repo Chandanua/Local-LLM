@@ -67,6 +67,7 @@ export function hostProblem(hostname) {
   const host = plainHost(hostname);
   if (!host) return 'the address has no valid host name';
   if (net.isIP(host)) return `${host} is a bare IP address; only sites with a name can be opened`;
+  if (/\.(?:invalid|test)$/.test(host)) return `there is no website at ${host}`; // (names that can never be one)
   if (!host.includes('.') || LOCAL_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) return `${host} is a name on this PC or the local network`;
   return null;
 }

@@ -108,6 +108,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
 
     // After a tool has really done something. located: the files it touched.
     noted({ name, args = {}, result, located = [] }) {
+      if (name === 'download' && result?.error?.code === 'NOT_THE_FILE') { add(outside, hostOf(args.url) ?? 'a web page'); collect(result.error.message); } // the links of that page stand in the answer
       if (!result || result.error) return;
       const url = webAddress(args);
       if (url && !seen.has(plainUrl(url))) { const t = tells(url, said); const [once, together] = attached ? [A_WORD, SOME_WORDS] : [A_LOT, TOGETHER]; told = told + t >= together || t >= once ? 0 : told + t; }
