@@ -72,3 +72,15 @@ e) By himself: the same kind of job twice without a skill: he writes a draft and
 4. At the end
 - Pack again. Top of STATUS, in plain words: what I can teach him now, the real numbers, what does not work yet, 5 things to try.
 - Real training of the model stays as in 1B.8: only after 500 good examples, and only with my yes.
+
+NEW RULE FROM ME, 25 December: do not get stuck on memory.
+
+If a job or a test needs more free memory than there is:
+1. Note which of my apps are open. Close the ones I do not need right now, run your part, then open the same ones again, also when your test fails.
+2. First the ones that lose nothing (WhatsApp, Spotify, VLC, game launchers, the Claude desktop app). Browsers last, and only if their tabs come back.
+3. Close them politely, like I do with the X. Never force. If an app asks to save something, leave it open.
+4. Never touch this terminal, Docker, antivirus, Windows itself, Office files or editors with unsaved work, or anything that is downloading, uploading, recording or in a call.
+5. Only when I have not touched the PC for 5 minutes.
+6. One line in STATUS: what you closed, and that it is open again.
+
+If Docker, the graphics card or the power is gone: save your work and go on with something that does not need it. Do not wait for me.

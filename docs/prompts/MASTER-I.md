@@ -122,6 +122,20 @@ Also on the laptop: Claude Code 2.1.354 (signed in). Codex is installed but does
 - He may be using the laptop. Tests that take the screen, the mouse or the speakers run only after 5 minutes without input.
 - One heavy job at a time (model runs, app builds, test browsers). Have at least 3 GB RAM free before a heavy one.
 
+**Memory (his words, 25 December; the one exception to "Stop only processes you started")**
+
+NEW RULE FROM ME, 25 December: do not get stuck on memory.
+
+If a job or a test needs more free memory than there is:
+1. Note which of my apps are open. Close the ones I do not need right now, run your part, then open the same ones again, also when your test fails.
+2. First the ones that lose nothing (WhatsApp, Spotify, VLC, game launchers, the Claude desktop app). Browsers last, and only if their tabs come back.
+3. Close them politely, like I do with the X. Never force. If an app asks to save something, leave it open.
+4. Never touch this terminal, Docker, antivirus, Windows itself, Office files or editors with unsaved work, or anything that is downloading, uploading, recording or in a call.
+5. Only when I have not touched the PC for 5 minutes.
+6. One line in STATUS: what you closed, and that it is open again.
+
+If Docker, the graphics card or the power is gone: save your work and go on with something that does not need it. Do not wait for me.
+
 **Money, accounts, releases**
 - Nothing that costs money, needs an account or accepts a licence in his name.
 - Tags and `main` move only on his words ("checks passed", "p5 checks passed", "master i passed").
