@@ -16,6 +16,7 @@ import { PROJECT } from '../files/kinds.js';
 import { firstLook } from './first.js';
 import { createSlot } from '../lib/slot.js';
 import { likeThis } from '../teach/hear.js';
+import { needless } from '../teach/teacher.js';
 import { doneMeans, openPoints, resultsIn, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
 import { pagesWork } from '../honesty/page.js';
 import { checkReply } from '../honesty/check.js';
@@ -588,7 +589,13 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         }
         let llm = null;
         try {
-          let sandbox = null; let fits = []; let skillText = ''; let hisCheck = null; let checks = 0;
+          let sandbox = null; let fits = []; let skillText = ''; let hisCheck = null; let checks = 0; let heldHis = 0; let justHeld = false;
+          const hisWrong = async (looksToo, pages = true) => { // TEACH 3.5: every finished file is looked at (a file that has not changed is looked at once)
+            if (pages) setPhase(id, 'Looking at the pages');
+            const his = await hisCheck(resultsIn(run.workspace, asHeGave()), sandbox, { pages }).catch((err) => { console.warn('[teach]', err.message); return null; }); if (!his) return [];
+            const looks = his.files.flatMap((f) => f.problems.map((p) => `${f.name}: ${p}`)); run.pagesWrong = looks;
+            return looksToo ? his.wrong : his.wrong.filter((w) => !looks.includes(w));
+          };
           if (run.jobFolder) {
             // I1 (MASTER I 3.3): a job without a project starts at once in a new empty folder that the box also sees
             // (/home/agent/ws/jobs/...). No clone, so no git, no npm ci, no hand-off and nothing to deliver.
@@ -766,21 +773,25 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
                 if (left.some((p) => p.soft)) softIn = tries;
                 const open = left.map((p) => p.why); if (!hisCheck || open.length || said === undefined || run.onlyWords) return open;
                 // his rules and his parts, and how the pages look. The look is worth two more tries; then he gets the file and is told what is not nice.
-                setPhase(id, 'Looking at the pages'); checks += 1;
-                const his = await hisCheck(resultsIn(run.workspace, asHeGave()), sandbox).catch((err) => { console.warn('[teach]', err.message); return null; }); if (!his) return open;
-                const looks = his.files.flatMap((f) => f.problems.map((p) => `${f.name}: ${p}`)); run.pagesWrong = looks;
-                return checks > 2 ? his.wrong.filter((w) => !looks.includes(w)) : his.wrong;
+                checks += 1; return hisWrong(checks <= 2);
               },
               // he only wants to read the answer: a file on his Desktop that nobody asked for is no help (3.9). What he says while it runs may change that.
               notWanted: async (call, { tries = 0 } = {}) => {
+                if (['write_file', 'apply_patch', 'edit_file'].includes(call.name)) justHeld = false;
+                if (hisCheck) { const no = needless(call, { wish: run.wish, held: justHeld, has: call.name === 'save_to' ? resultsIn(run.workspace, asHeGave()).map((f) => path.basename(f.path)) : [] }); if (no) return no; }
                 if (call.name !== 'save_to') return null;
                 if (run.onlyWords && !saidMore) return { error: 'he asked for an answer, not for a file', hint: 'Write the whole answer into the summary of finish. He reads it in the chat.' };
                 if (heldIn === tries) return null;
                 // the file is looked at before it reaches him, not after: once in each try, then it is his to judge
                 const left = openPoints(points.filter((p) => p.file), { workspace: run.workspace, said: '', given: asHeGave() });
-                if (!left.length) return null;
+                if (!left.length) { // his rules, his parts, his numbers and the pages: also before it is on his Desktop, at most twice
+                  if (!hisCheck || heldHis >= 2) return null;
+                  const wrong = await hisWrong(true); if (!wrong.length) return null;
+                  heldHis += 1; justHeld = true; return { error: 'not saved yet, it is not as he wants it', still_open: wrong, hint: 'Put that right in your work folder, make the file again, then call save_to again.' };
+                }
                 heldIn = tries; if (left.some((p) => p.soft)) softIn = tries;
-                return { error: 'not saved yet, it is not what he asked for', still_open: left.map((p) => p.why), hint: 'Put that right in your work folder, then call save_to again. If it has to be like this, call save_to again as it is.' };
+                justHeld = true;
+                return { error: 'not saved yet, it is not what he asked for', still_open: [...new Set([...left.map((p) => p.why), ...(hisCheck ? await hisWrong(true, false) : [])])], hint: 'Put that right in your work folder, then call save_to again. If it has to be like this, call save_to again as it is.' };
               },
               ...(folders ? { handBack } : {}),
               unproven: (summary, written) => {

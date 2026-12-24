@@ -6,13 +6,23 @@ import crypto from 'node:crypto';
 import { mayHoldSecret } from '../brain/outgoing.js';
 import { hear, scopeOf } from './hear.js';
 import { appliesTo, asLine, brokenRules, effectsOf, forMakers, inAnswer, rulesText, withRule } from './rules.js';
-import { fitsWish, inChat, isText, lacks, nameFor, partsOf, readSkill, scriptsFor, writeSkill } from './skill.js';
+import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, partsOf, readSkill, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
+
+// What a job needs no step for: the ready scripts are not studied (on 25 December the laptop brain read them for 30 seconds in every second job), and its notes are no result for him.
+export function needless(call, { has = [], wish = '', held = false } = {}) {
+  const a = call.args ?? {}; const at = String(a.path ?? a.file ?? '').replace(/\\/g, '/');
+  if ((['read_file', 'work_on', 'look_in_folder', 'search_files'].includes(call.name) && /(?:^|\/)\.skills(?:\/|$)/.test(at)) || (call.name === 'run_shell' && /^\s*(?:cat|head|tail|sed -n|less|more|nl)\b[^|;&]*\.skills\//.test(String(a.command ?? '')))) return { error: 'the scripts in .skills are ready and tested, there is nothing to read in them', hint: 'Do step 1 of the way you were given now: write the text, then run the one command.' };
+  const name = at.split('/').at(-1); const paper = has.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f));
+  if (call.name === 'save_to' && SOURCE.test(name) && paper && !String(wish).toLowerCase().includes(name.toLowerCase())) return { error: `${name} is only your notes, he wants the finished file`, hint: `Save ${paper} in its place.` };
+  if (call.name === 'ask_him' && held) return { error: 'he was not asked: his wish says it already', hint: 'Put right what is still open, then save the file.' };
+  return null;
+}
 
 export const LOOKS = ['college', 'business', 'bold', 'dark', 'soft', 'plain'];
 // "in the business look", "make it in a dark style" (for papers; "a dark mode button" is work on a page)
 export const lookIn = (wish) => new RegExp(`\\b(${LOOKS.join('|')})[- ](?:looking )?(?:look|style|design|theme)\\b(?! button| switch| toggle)`, 'i').exec(String(wish ?? ''))?.[1].toLowerCase() ?? null;
 const OFFICE = new Set(['.docx', '.xlsx', '.pptx']); const PAPER = new Set(['.pdf', ...OFFICE]); const TEXT = new Set(['.txt', '.md', '.html', '.py', '.csv', '.js']);
-const SOURCE = /^(?:text|slides?|data|changes|notes?|check_?)\.(?:md|json|txt)$/i; // what a maker is fed with is no result
+export const SOURCE = /^(?:text|slides?|data|changes|notes?|check_?)\.(?:md|json|txt)$/i; // what a maker is fed with is no result
 const quote = (t) => `\u201c${t}\u201d`; const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const ASKS = /\?\s*$|^(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|can|could|will|would|should|has|have)\b/i;
 const UNDO = 'Say \u201cundo\u201d to take it back.';
@@ -60,6 +70,7 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   function listen(message, { files = [] } = {}) {
     const h = hear(message, { files }); if (!h) return null;
     if (h.kind === 'control') return { reply: 'What I may do without asking is not a thing to teach. You set that in Control.' };
+    if (h.kind === 'nofile') return { reply: 'I see no file in this chat. Add it with + and say it once more, then I take its look.' };
     if (h.kind === 'list') return { reply: overview() };
     if (h.kind === 'rule') return keepRule(h.text); if (h.kind === 'thing') return keepThing(h);
     if (h.kind === 'forget' && (h.rule || !find(h.what))) return h.rule || store.rules().length ? forgetRule(h.what) : null;
@@ -103,7 +114,8 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   function forJob(wish, { counts = true } = {}) {
     const s = best(wish); const made = s?.makes && s.makes !== 'text' ? [`.${s.makes}`] : [...new Set([/\bpdfs?\b/i.test(wish) && '.pdf', /\b(?:excel|xlsx|spreadsheet)\b/i.test(wish) && '.xlsx', /\b(?:word|docx|letter)\b/i.test(wish) && '.docx', /\b(?:slides?|presentation|power ?point|pptx?)\b/i.test(wish) && '.pptx', /\bpython\b/i.test(wish) && '.py'].filter(Boolean))];
     const rules = rulesFor(wish, { made: made.length ? made : ['.docx'], skill: s?.name }).filter((r) => r.for !== 'answers'); const named = lookIn(wish);
-    const text = [s ? `He taught you how he wants this: ${s.title}. The scripts named below are ready in .skills and tested; use them instead of writing your own. What he asks for now comes first.\n\n${s.text}` : '', rulesText(rules, { name: name() })].filter(Boolean).join('\n\n');
+    const how = s?.makes === 'pptx' && !s.parts.length ? s.text.replace(/(```\n)[\s\S]*?(\n```)/, (_, a, b) => `${a}${shapeOf({ thing: s.title, makes: 'pptx', slides: slidesIn(wish), by: name() })}${b}`) : s?.text; // as many slides as he wants stand there to be filled in
+    const text = [s ? `He taught you how he wants this: ${s.title}. The scripts named below are ready in .skills and tested: do not read them, do not write your own, begin with step 1. What he asks for now comes first.\n\n${how}` : '', rulesText(rules, { name: name() })].filter(Boolean).join('\n\n');
     function put(folder) {
       const to = path.join(folder, '.skills'); fs.mkdirSync(to, { recursive: true });
       for (const f of new Set([...(s ? scriptsFor(s.makes) : []), 'look.py'])) { const t = script(f); if (t) fs.writeFileSync(path.join(to, f), t); }
@@ -119,24 +131,24 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   // ---- the finished files, before he gets them. sandbox: the box of this job. -> [what is wrong, for the brain]
   function checker({ folder, wish, skill = null, rules = [], signal }) {
     const seen = new Map(); // one look per file and version of it
-    async function look(files, sandbox) {
-      const news = files.filter((f) => !seen.has(`${f.path}|${f.size}|${f.mtimeMs}`)); if (!news.length) return;
+    async function look(files, sandbox, pages) {
+      const news = files.filter((f) => { const s = seen.get(`${f.path}|${f.size}|${f.mtimeMs}`); return !s || (pages && !s.pages); }); if (!news.length) return;
       const rel = (p) => path.relative(folder, p).split(path.sep).join('/'); const q = (p) => `'${p.replace(/'/g, "'\\''")}'`;
       const texts = await sandbox.exec(`python .skills/look.py text ${news.map((f) => q(rel(f.path))).join(' ')}`, { timeoutSec: 40, signal }).then((r) => (r.exitCode === 0 ? JSON.parse(r.stdout) : [])).catch(() => []);
       await Promise.all(news.map(async (f) => {
         const kind = path.extname(f.path).toLowerCase(); let problems = []; let looked = 0; const t = texts.find((x) => x.name === path.basename(f.path));
-        if (PAPER.has(kind)) {
+        if (PAPER.has(kind) && pages) {
           let shown = ''; if (OFFICE.has(kind) && office) { const pdf = path.join(folder, '.skills', `${path.basename(f.path)}.pdf`); const r = await office(f.path, pdf, { signal }).catch(() => null); if (r?.ok) shown = ` ${q(`.skills/${path.basename(pdf)}`)}`; }
           const r = await sandbox.exec(`python .skills/look.py check ${q(rel(f.path))}${shown}`, { timeoutSec: 40, signal }).then((x) => (x.exitCode === 0 ? JSON.parse(x.stdout) : null)).catch(() => null); if (r) { problems = r.problems.map((p) => p.say); looked = r.looked; }
         }
-        seen.set(`${f.path}|${f.size}|${f.mtimeMs}`, { name: path.basename(f.path), kind, problems, looked, text: t?.text ?? null, last: t?.last, right: t?.right });
+        seen.set(`${f.path}|${f.size}|${f.mtimeMs}`, { name: path.basename(f.path), kind, problems, looked, pages, text: t?.text ?? null, last: t?.last, right: t?.right });
       }));
     }
-    return async (results, sandbox) => {
+    return async (results, sandbox, { pages = true } = {}) => { // pages: false = only what stands in it, which takes a moment
       const stat = results.map((f) => { try { const s = fs.statSync(f.path); return { path: f.path, size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; } }).filter(Boolean); const good = stat.filter((f) => PAPER.has(path.extname(f.path).toLowerCase())); const texts = stat.filter((f) => TEXT.has(path.extname(f.path).toLowerCase()) && !SOURCE.test(path.basename(f.path)));
       const files = [...good, ...(good.length ? texts.filter((f) => f.path.endsWith('.py') && !/^\.|check/.test(path.basename(f.path))).filter(() => /\bpython|script|program\b/i.test(wish)) : texts)].slice(0, 6); if (!files.length || !sandbox) return { wrong: [], files: [] };
-      await look(files, sandbox); const got = files.map((f) => seen.get(`${f.path}|${f.size}|${f.mtimeMs}`)).filter(Boolean);
-      const wrong = [...got.flatMap((g) => g.problems.slice(0, 4).map((p) => `${g.name}: ${p}`)), ...brokenRules(rules, got, { name: name(), wish, now: now() }), ...(skill ? got.filter((g) => g.text !== null && (PAPER.has(g.kind) || !good.length)).slice(0, 1).flatMap((g) => lacks(skill, g.text, g.name)) : [])];
+      await look(files, sandbox, pages); const got = files.map((f) => seen.get(`${f.path}|${f.size}|${f.mtimeMs}`)).filter(Boolean);
+      const wrong = [...got.flatMap((g) => g.problems.slice(0, 4).map((p) => `${g.name}: ${p}`)), ...brokenRules(rules, got, { name: name(), wish, now: now() }), ...(skill ? got.filter((g) => g.text !== null && (PAPER.has(g.kind) || !good.length)).slice(0, 1).flatMap((g) => lacks(skill, g.text, g.name)) : []), ...got.filter((g) => g.text !== null && (g.kind === '.xlsx' || (skill && ['.docx', '.pdf'].includes(g.kind)))).slice(0, 1).flatMap((g) => numbersLost(wish, g.text, g.name))];
       return { wrong: [...new Set(wrong)], files: got };
     };
   }

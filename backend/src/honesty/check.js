@@ -53,9 +53,20 @@ const PLACE = /\b(?:on|to|in|into|onto|inside)\s+(?:(?:your|the)\s+)?(desktop|do
 // "I sorted 40 files into Pictures": tidy_folder moved something, and each file or folder that is named is really there now.
 const MOVES = /^(?:moved|put|placed|sorted|organi[sz]ed|tidied|cleaned)$/;
 const movedProven = (claim, proofs) => MOVES.test(claim.verb) && list(proofs.movedTo).length > 0 && (claim.names ?? []).every((n) => proofs.movedTo.some((d) => plain(path.basename(d)) === plain(n) || fs.existsSync(path.join(d, path.basename(String(n))))));
-function madeProven(claim, proofs) {
-  const place = PLACE.exec(claim.sentence)?.[1]?.toLowerCase();
-  if (place && Array.isArray(proofs.saved)) return filesProven(claim, [proofs.saved.filter((s) => s.place === place).map((s) => s.name)], proofs.sources);
+// "ran word.py", "using .skills/slides.py": a tool that came with a skill, and no claim that it was made
+const HELPER = /(?:\b(?:ran|run|running|used|using|with|via|by|through|executed|executing)\s+(?:the\s+|python\s+)*[`"'(]*(?:\.skills[\\/])?)$/i; const HELPERS = /^(?:cards|chart|check|excel|jarvis_say|look|parts|pdf|pictures|slides|try|word)\.py$/i;
+const MORE = /\b(?:generat|creat|mak|made|produc|buil[dt])\w*\b.{0,40}\b(?:file|sheet|workbook|spreadsheet|document|presentation|slides|pdf|report|letter|chart|page)\b/i; // "wrote data.json, ran the script to generate the Excel file, and saved it": it = the Excel file
+const SAVES = /\b(?:saved?|saving|put|placed|copied|moved|stored|exported)\b/gi;
+function madeProven(made, proofs) {
+  const text = String(made.sentence ?? ''); const low = text.toLowerCase(); const names = (made.names ?? []).filter((n) => !(HELPERS.test(n) && HELPER.test(text.slice(0, low.indexOf(n))))); const claim = names.length || !made.names?.length ? { ...made, names } : made;
+  const at = PLACE.exec(text); const place = at?.[1]?.toLowerCase();
+  if (place && Array.isArray(proofs.saved)) {
+    const there = [proofs.saved.filter((s) => s.place === place).map((s) => s.name)]; const cut = [...text.slice(0, at.index).matchAll(SAVES)].at(-1)?.index ?? -1;
+    let before = cut < 0 ? [] : names.filter((n) => low.indexOf(n) < cut && low.indexOf(n, cut) < 0);
+    // "Wrote a.md, made a.docx and saved it to your Desktop": "it" is the last one, "both" and "them" are all of them
+    if (before.length && before.length === names.length) before = /\b(?:them|both|all|these|those|files)\b/i.test(text.slice(cut, at.index)) ? [] : MORE.test(text.slice(low.indexOf(before.at(-1)) + before.at(-1).length, cut)) ? before : before.slice(0, -1);
+    return filesProven({ ...claim, names: names.filter((n) => !before.includes(n)) }, there, proofs.sources) && (!before.length || filesProven(claim, [proofs.files, proofs.changed, proofs.downloaded], proofs.sources));
+  }
   return filesProven(claim, [proofs.files, proofs.changed, proofs.downloaded], proofs.sources);
 }
 

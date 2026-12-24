@@ -75,6 +75,7 @@ def make(src, out, look=None):
         say.stop(f'There is no file {src}, and {out} is a PDF already; to read it: python .skills/pdf.py read "{out}"')
     text = say.text(src, USE['make'], 'make turns a text into a PDF')
     say.out(out, ('.pdf',), USE['make'], src)
+    text = re.sub(r'(?i)<today>', say.today(), text)
     say.refuse(text, where=src)
     helper, want = his()
     if want:

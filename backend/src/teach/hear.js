@@ -76,6 +76,7 @@ export function hear(message, { files = [] } = {}) {
   }
 
   const trigger = TRIGGER.test(outside);
+  if (trigger && !files.length && LIKE.test(bare) && !/\blike (?:this|that|these)\s*:/i.test(bare) && (GENERIC.test(outside) || FILES_OF.test(outside) || /\b(?:this|the|my) (?:file|sample|template|one)\b/i.test(bare))) return { kind: 'nofile' }; // "make my notices like this one from now on", and there is no file
   const aboutHim = /^i (?:always|never|usually|often|sometimes)? ?(?!(?:always |never )?(?:want|need|like|prefer|expect|would))/i.test(outside);
   // "When I ask for a recipe card, I always want: ...", "My lab record is always: ...", "A shop message is always four lines"
   const when = new RegExp(`^(?:when(?:ever)?|if|(?:every|each) time) i (?:ask(?: you)?(?: for)?|want|need|say|order)\\s+(?:(?:an?|the|my|some|for)\\s+)*${THING}\\b`, 'iu').exec(text);

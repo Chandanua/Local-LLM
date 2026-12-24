@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { THINGS } from '../eval/teach/things.mjs';
 import { hear } from '../src/teach/hear.js';
-import { fitsWish, isText, lacks, partsOf, readHead, readSkill, scriptsFor, writeHead, writeSkill } from '../src/teach/skill.js';
+import { fitsWish, isText, lacks, numbersLost, partsOf, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill } from '../src/teach/skill.js';
 import { tokensOf } from '../src/skills/skills.js';
 const say = (id) => THINGS.find((t) => t.id === id).say; const heard = (id) => { const h = hear(say(id)); return { ...h, ...partsOf(h.text, h.thing) }; };
 const store = (files) => ({ read: (n, f) => files[f] ?? null }); const built = (id, more = {}) => { const h = heard(id); const files = writeSkill({ ...h, says: h.text, makes: isText(h.thing) ? 'text' : 'docx', ...more }); return { files, s: readSkill(store(files), h.name) }; };
@@ -20,7 +20,7 @@ describe('SKILL.md', () => {
   it('the brain gets the shape and the command, a sheet its columns', () => {
     expect(built('lab-record').files['short.md']).toMatch(/# Lab record: <what it is about>\n\n## Aim\n[\s\S]+## Result[\s\S]+word\.py make text\.md/); expect(built('shop-message').files['short.md']).toMatch(/Till <the last date>\nSee you at the shop!/); expect(scriptsFor('xlsx')).toEqual(['excel.py', 'jarvis_say.py', 'look.py']);
     const sheet = writeSkill({ name: 'marks-sheet', thing: 'marks sheets', makes: 'xlsx', columns: ['Name', 'Maths', 'Total'], formulas: { Total: '=SUM(B{r}:B{r})' }, from: 'shown' })['short.md']; expect(sheet).toMatch(/"rows": \[\["<name>", <number>, null\]\]/);
-    const notice = writeSkill({ name: 'notice', thing: 'notices', makes: 'docx', from: 'shown', outline: [{ part: 'NOTICE' }, { label: 'Date', right: true }, { part: 'Subject' }, { text: true }, { table: ['Item', 'Price'] }] })['short.md']; expect(notice).toContain('# NOTICE\n\nDate: <the date>\n\n## Subject\n<real words for this part>\n| Item | Price |');
+    const notice = writeSkill({ name: 'notice', thing: 'notices', makes: 'docx', from: 'shown', outline: [{ part: 'NOTICE' }, { label: 'Date', right: true }, { part: 'Subject' }, { text: true }, { table: ['Item', 'Price'] }] })['short.md']; expect(notice).toContain('# NOTICE\n\nDate: <today>\n\n## Subject\n<real words for this part>\n| Item | Price |');
   });
 });
 describe('which wish it fits', () => {
@@ -32,4 +32,11 @@ describe('is everything there', () => {
   const { s } = built('lab-record'); const good = 'Lab record: sort\nAim\nx\n2. Tools:\ny\nSteps\nCode\nOutput\nResult\n';
   it('parts in his order', () => { expect(lacks(s, good, 'a.docx')).toEqual([]); expect(lacks(s, good.replace('Output\n', ''), 'a.docx')).toEqual(['the part "Output" is missing in a.docx']); expect(lacks(s, good.replace('Aim\nx\n', '') + 'Aim\n', 'a.docx').join()).toMatch(/order/); });
   it('ten answers, and his own words', () => { const v = built('viva-questions').s; expect(lacks(v, 'Q\nAnswer: a\n'.repeat(10))).toEqual([]); expect(lacks(v, 'Q\nAnswer: a\n'.repeat(9))).toHaveLength(1); expect(lacks(built('shop-message').s, '20% off\n\u20b940\nTill 5 January\nSee you at the shop!')).toEqual([]); expect(lacks(built('shop-message').s, 'Bye')).toHaveLength(2); });
+});
+describe('what he gives has to be in it', () => {
+  it.each([
+    ['Marks sheet for Asha 78 82 91, Ravi 65 70 58', 'Asha | 78 | 82 | 91\nRavi | 65 | 70 | 58', 0], ['Marks sheet for Asha 78 82 91, Ravi 65 70 58', 'Asha | 78 | 82\nRavi | 65 | 70', 1], ['Quotation for 10 chairs at 850 rupees and 2 tables at 2400 rupees.', '10 850 8,500 2 2,400 4,800', 0],
+    ['GST bill, 18 percent, 1,50,000 rupees', '0.18 150000', 0], ['A sheet with 5 columns and the top 10 cities', 'x', 0], ['78,82,91', '78 82 91', 0], ['Notice for 20 January, 4 pm, class 7', '20 January 2027, 4:00 pm', 0], ['Use Python3 and data2.csv', 'x', 0], ['a room at 4000', '40000', 1],
+  ])('%s', (wish, text, n) => expect(numbersLost(wish, text)).toHaveLength(n));
+  it('as many slides as he says stand there to be filled in, and no speaker is made up', () => { expect([slidesIn('Seminar slides on x, five slides please.'), slidesIn('slides about x'), slidesIn('12 slides')]).toEqual([5, 6, 12]); const t = shapeOf({ thing: 'x', makes: 'pptx', slides: 5 }); expect(t.match(/^## /gm)).toHaveLength(4); expect(t).not.toMatch(/speaker/); expect(shapeOf({ thing: 'x', makes: 'pptx', by: 'Arjun Rao' })).toMatch(/talk>\nArjun Rao\n/); });
 });

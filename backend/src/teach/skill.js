@@ -54,15 +54,15 @@ const FACT = /^(?:serves|time|date|day|place|venue|price|cost|level|class|sectio
 const fill = (how, name) => ({ table: `| <head of column one> | <head of column two> |\n|---|---|\n| <what stands there> | <what stands there> |`, numbers: '1. <first step>\n2. <second step>\n3. <third step>', bullets: '- <first point>\n- <second point>', code: '```\n<the whole code that works>\n```' }[how] ?? (/^output$/i.test(name) ? '```\n<the lines the program prints, exactly as they come out>\n```' : FACT.test(name) ? `<${name.toLowerCase()}: one short line>` : null) ?? `<real words about the ${name.toLowerCase()}, two to five sentences>`);
 
 // The text with places to fill in. parts from his words, or the outline measured in his file.
-export function shapeOf({ thing, parts = [], outline = null, makes }) {
+export function shapeOf({ thing, parts = [], outline = null, makes, slides = 3, by = null }) {
   if (outline?.length) {
     const out = []; let title = false;
     for (const o of outline) {
-      if (o.part && !title) { title = true; out.push(`# ${new RegExp(`\\b${esc(thing.split(' ').at(-1).replace(/s$/, ''))}`, 'i').test(o.part) || !/ /.test(o.part) ? o.part : `<title of the ${thing}>`}`, ''); } else if (o.part) out.push('', `## ${o.part}`); else if (o.label) out.push(`${o.label}: <${/date/i.test(o.label) ? 'the date' : o.label.toLowerCase()}>`); else if (o.table) out.push(`| ${o.table.join(' | ')} |`, `|${o.table.map(() => '---').join('|')}|`, `| ${o.table.map((h) => `<${h.toLowerCase()}>`).join(' | ')} |`); else if (o.list) out.push('- <first point>', '- <second point>'); else if (o.text && title) out.push('<real words for this part>');
+      if (o.part && !title) { title = true; out.push(`# ${new RegExp(`\\b${esc(thing.split(' ').at(-1).replace(/s$/, ''))}`, 'i').test(o.part) || !/ /.test(o.part) ? o.part : `<title of the ${thing}>`}`, ''); } else if (o.part) out.push('', `## ${o.part}`); else if (o.label) out.push(`${o.label}: ${/^date$/i.test(o.label) ? '<today>' : /^(?:to|for|from|by)$/i.test(o.label) ? `<the person or firm it is ${o.label.toLowerCase()}>` : `<the ${o.label.toLowerCase()}, as he says it>`}`); else if (o.table) out.push(`| ${o.table.join(' | ')} |`, `|${o.table.map(() => '---').join('|')}|`, `| ${o.table.map((h) => `<${h.toLowerCase()}>`).join(' | ')} |`); else if (o.list) out.push('- <first point>', '- <second point>'); else if (o.text && title) out.push('<real words for this part>');
     }
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
-  if (makes === 'pptx') return `# <title of the talk>\n<name of the speaker>\n${(parts.length ? parts.map((p) => p.name) : ['<title of one slide>']).map((p) => `## ${p}\n- <one short point>\n- <another short point>\nnotes: <what to say>`).join('\n')}`;
+  if (makes === 'pptx') return `# <title of the talk>\n${by ?? '<one short line about the topic>'}\n${(parts.length ? parts.map((p) => p.name) : Array.from({ length: Math.min(14, Math.max(1, slides - 1)) }, (_, i) => `<title of slide ${i + 2}>`)).map((p) => `## ${p}\n- <one short point>\n- <another short point>\nnotes: <what to say>`).join('\n')}`;
   return `# ${cap(thing)}: <what it is about>\n\n${parts.map((p) => `## ${p.name}\n${fill(p.how, p.name)}`).join('\n\n')}`;
 }
 
@@ -75,7 +75,7 @@ export function writeSkill(a, { today = new Date() } = {}) {
   if (a.steps?.length) t.push(a.steps.map((s) => `- ${clean(s)}`).join('\n'));
   const make = { docx: ['word.py', 'docx'], pdf: ['pdf.py', 'pdf'] }[a.makes];
   if (a.makes === 'xlsx') t.push(`1. write_file \`data.json\`:\n\`{"sheets": [{"name": "${title.slice(0, 28)}", "columns": ${JSON.stringify(a.columns ?? ['Name', 'Value'])}, "rows": [[${(a.columns ?? ['Name', 'Value']).map((c, i) => (a.formulas?.[c] ? 'null' : i ? '<number>' : '"<name>"')).join(', ')}]]}]}\`\nUse the heads he names now in place of the ones in the middle${Object.keys(a.formulas ?? {}).length ? `; ${Object.keys(a.formulas).join(' and ')} stay${Object.keys(a.formulas).length > 1 ? '' : 's'} null, the script puts the formulas in` : ''}. Every row of his goes in, no row that he did not name.\n2. \`python .skills/excel.py make data.json "<name of the result>.xlsx"\``);
-  else if (a.makes === 'pptx') t.push(`1. write_file \`slides.md\`:\n\`\`\`\n${shape ?? shapeOf({ thing: a.thing, makes: 'pptx' })}\n\`\`\`\nAs many slides as he says, else six. Three to five points on a slide, at most ten words each.\n2. \`python .skills/slides.py make slides.md "<title of the talk>.pptx"\``);
+  else if (a.makes === 'pptx') t.push(`1. write_file \`slides.md\`:\n\`\`\`\n${shape ?? shapeOf({ thing: a.thing, makes: 'pptx' })}\n\`\`\`\nAs many slides as he says, else six. Write all of them into the file at once. The title is the first slide. Three to five points on a slide, at most ten words each.\n2. \`python .skills/slides.py make slides.md "<title of the talk>.pptx"\``);
   else if (make) t.push(`1. write_file \`text.md\` in exactly this shape${a.parts?.length || a.outline?.length ? ', all parts, in this order, none left out, none added' : ''}:\n\`\`\`\n${shape ?? `# ${title}: <what it is about>\n<the text>`}\n\`\`\`\n2. \`python .skills/${make[0]} make text.md "<name of the result>.${make[1]}"\`${make[1] === 'docx' ? '. Only when he says PDF, this in its place: `python .skills/pdf.py make text.md "<name of the result>.pdf"`. One file, not both.' : ''}`);
   else if (shape) t.push(`Exactly this shape:\n${shape}`);
   t.push(a.makes === 'text' ? 'Replace everything in <...>. Write it now with what he gave you, without asking back and without a word before or after it.\n\nOnly if he asks for a file: write it into `text.md`, then `python .skills/word.py make text.md "<name>.docx"`, or for a PDF `python .skills/pdf.py make text.md "<name>.pdf"`.' : 'Replace everything in <...> with real content for what he asks now. The look (fonts, colours, logo) comes by itself, write nothing about it. Do not invent names, prices or dates; leave out a line you know nothing for.');
@@ -111,6 +111,17 @@ export function fitsWish(skill, wish) { // -> how well, 0 = not at all
     else if (words.length > 1) { const at = words.map((x) => new RegExp(`(?<![\\p{L}\\p{N}])${word(x)}(?![\\p{L}\\p{N}])`, 'iu').exec(w)?.index ?? -1); if (at.every((i) => i >= 0) && Math.max(...at) - Math.min(...at) < 34) best = Math.max(best, words.length); }
   }
   return best;
+}
+
+// "Prepare seminar slides on X, 6 slides" -> 6 (the title is one of them)
+export const slidesIn = (wish) => { const m = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)[- ](?:short |good )?slides?\b/i.exec(String(wish)); return m ? NUMBER[m[1].toLowerCase()] ?? Number(m[1]) : 6; };
+// Every number he gives belongs into the paper: "Asha 78 82 91" and no 91 in the sheet is a wrong sheet. How many slides or pages he wants is no such number.
+const N = /(?<![\d.,])(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d+)?/g; const COUNTED = /^[ -]*(?:slides?|pages?|words?|columns?|rows?|lines?|parts?|times|subjects?|tests?|points?|sections?|questions?|copies|sheets?|st\b|nd\b|rd\b|th\b)/i;
+const numbers = (t) => [...String(t).matchAll(N)].map((m) => ({ show: m[0], n: Number(m[0].replace(/,/g, '')), at: m.index, end: m.index + m[0].length }));
+export function numbersLost(wish, text, where = 'it') {
+  const w = String(wish).replace(/https?:\S+|\b[\w-]+\.[a-z]{2,4}\b/gi, ' '); const has = new Set(numbers(text).map((x) => x.n));
+  const lost = [...new Set(numbers(w).filter((x) => !COUNTED.test(w.slice(x.end)) && !/\b(?:top|first|last|next|about|around|class|at (?:least|most)|word|office|python) $/i.test(w.slice(0, x.at)) && !/[\p{L}_]/u.test((w[x.at - 1] ?? ' ') + (w[x.end] ?? ' ').replace(/[a-z]/i, (c) => (/^(?:am|pm|kg|km|cm|mm|g|l|m|rs|%)\b/i.test(w.slice(x.end)) ? ' ' : c)))).filter((x) => !has.has(x.n) && !has.has(x.n / 100)).map((x) => x.show))];
+  return lost.length ? [`${where} does not hold ${lost.slice(0, 12).join(', ')}, and he gave you ${lost.length > 1 ? 'these numbers' : 'this number'}: put each where it belongs`] : [];
 }
 
 // ---- is everything there? files: [{ name, text }] -> what is missing, for the brain

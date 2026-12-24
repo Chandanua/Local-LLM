@@ -28,13 +28,16 @@ def placeholders(*texts):
                 continue
             if m.group(0) not in found:
                 found.append(m.group(0))
+        for x in re.findall(r'(?m)^[^\n:<>]{1,30}:[ \t]*(<[a-z]{2,20}>)[ \t]*$', str(text)):  # "To: <to>"
+            if x.lower() != '<today>' and x not in found:
+                found.append(x)
     return found
 
 
 def refuse(*texts, where='it'):
     found = placeholders(*(prose(t) for t in texts))
     if found:
-        stop(f'Not made: {where} still holds words to replace: {", ".join(found[:6])}. Put the real words there and run the same command again.')
+        stop(f'Not made: {where} still holds words to replace: {", ".join(found[:6])}. Put the real words there, or take the line out if he did not say it, and run the same command again.')
 
 
 def there(kinds):

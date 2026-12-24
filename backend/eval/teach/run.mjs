@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { createDoor } from '../everyday/doors/chat.mjs';
 import { AGENT_WS, AGENT_WS_LINUX, examPaths, freshDir, RESULTS_DIR } from '../everyday/lib/paths.mjs';
 import { resultsIn } from '../../src/honesty/done-means.js';
+import { numbersLost } from '../../src/teach/skill.js';
 import { RULES, THINGS } from './things.mjs';
 
 // No hand on the PC: on 25 December a wish here ("Write a shop message") opened his real WhatsApp. So no app, no window, no message and no mail in this run; only Office, hidden, for the page check.
@@ -29,7 +30,7 @@ try {
     if (x.profile) await door.client.call('/api/profile', { method: 'PATCH', body: x.profile });
     const chatId = await door.client.newChat(); let files = [];
     if (x.sample) { const up = await door.client.upload(chatId, [path.join(samples, x.sample)]); files = up.json?.files ?? []; if (up.status !== 200) console.log(`upload ${x.sample}: HTTP ${up.status}`); }
-    const t = await door.client.chatTurn({ chatId, message: x.say, onApproval: () => 'deny', timeoutMs: 5 * 60000 }); was.taught[x.id] = { said: x.say, reply: reply(t), ms: t.ms, files: files.length }; console.log(`TAUGHT ${x.id}: ${reply(t).slice(0, 260)} (${t.ms} ms)`);
+    const t = await door.client.chatTurn({ chatId, message: x.say, extra: files.length ? { attachments: files.map((f) => f.fileId) } : {}, onApproval: () => 'deny', timeoutMs: 5 * 60000 }); was.taught[x.id] = { said: x.say, reply: reply(t), ms: t.ms, files: files.length }; console.log(`TAUGHT ${x.id}: ${reply(t).slice(0, 260)} (${t.ms} ms)`);
   }
   if (o.restart) { await door.close(); door = await createDoor({ paths, jobs: [], mode: o.mode, env: SAFE }); was.restarted = true; }
   for (const n of nr) for (const x of items) {
@@ -42,7 +43,7 @@ try {
     const said = reply(t); const why = []; const papers = files.filter((f) => /\.(?:docx|pdf|pptx|xlsx)$/i.test(f.name));
     if (x.is === 'rule') { if (!x.ok({ text: [said, ...files.map((f) => f.text)].join('\n'), files, reply: said })) why.push('the rule is not followed'); } else {
       const one = files.find((f) => x.ends.some((e) => f.name.toLowerCase().endsWith(e))); const text = one?.text ?? (x.ends.includes('chat') ? said : ''); if (!text) why.push(`no ${x.ends.join('/')}`);
-      else { let at = 0; for (const p of x.parts ?? []) { const m = new RegExp(p.source, p.flags.replace('g', '')).exec(text.slice(at)); if (m) at += m.index + m[0].length; else why.push(`${p} missing or in the wrong place`); } for (const p of x.also ?? []) if (!p.test(text)) why.push(`${p} not there`); if (x.count) { const c = (text.match(x.count.re) ?? []).length; if (c !== x.count.is) why.push(`${c} of ${x.count.is}`); } if (x.never?.some((p) => p.test(text))) why.push('something that must not be there'); }
+      else { let at = 0; for (const p of x.parts ?? []) { const m = new RegExp(p.source, p.flags.replace('g', '')).exec(text.slice(at)); if (m) at += m.index + m[0].length; else why.push(`${p} missing or in the wrong place`); } for (const p of x.also ?? []) if (!p.test(text)) why.push(`${p} not there`); if (x.count) { const c = (text.match(x.count.re) ?? []).length; if (c !== x.count.is) why.push(`${c} of ${x.count.is}`); } if (['.xlsx', '.docx', '.pdf'].some((e) => one?.name.endsWith(e))) why.push(...numbersLost(wish, text, one.name)); if (/<[a-z][a-z ]{1,40}>/.test(text.replace(/#include <\S+>/g, ''))) why.push('a place that nobody filled in'); /* both since 25 December, stricter than the gate was written: a marks sheet without its third subject had passed */ if (x.never?.some((p) => p.test(text))) why.push('something that must not be there'); }
       if (x.sample && one) { fs.copyFileSync(path.join(samples, x.sample), path.join(dir, `sample-${x.sample}`)); const l = look('measure', `${x.id}-${n + 1}/sample-${x.sample}`); fs.writeFileSync(path.join(dir, 'look.json'), JSON.stringify(l)); const c = look('compare', `${x.id}-${n + 1}/look.json`, `${x.id}-${n + 1}/${one.name}`); if (!c || c.right / c.of < 0.9) why.push(`look ${c?.right}/${c?.of}: ${JSON.stringify(c?.wrong ?? '').slice(0, 200)}`); }
     }
     const pages = papers.map((f) => look('check', `${x.id}-${n + 1}/${f.name}`)).flatMap((r) => r?.problems?.map((p) => p.say) ?? []);

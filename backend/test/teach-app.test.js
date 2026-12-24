@@ -15,6 +15,7 @@ describe('he tells, and it is kept at once', () => {
     let asked; const no = await w.live(id, 'Forget the lab record skill', (e, d) => { if (e === 'ask_money') { asked = d.text; w.post(`/api/brain/question/${d.id}`, { yes: false }).then(() => {}); } }); expect(asked).toBe('Forget how you want lab record?'); expect(replyOf(no)).toMatch(/keep it/); expect(skills()).toEqual(['lab-record']);
     await w.live(id, 'Forget the lab record skill', (e, d) => { if (e === 'ask_money') w.post(`/api/brain/question/${d.id}`, { yes: true }).then(() => {}); }); expect(skills()).toEqual([]); await w.chat(id, 'undo'); expect(skills()).toEqual(['lab-record']);
   });
+  it('like this one, and there is no file: he is asked for it, nothing is kept', async () => { const id = await w.newChat(); expect(replyOf(await w.chat(id, 'Make my notices like this one from now on.'))).toMatch(/no file in this chat/); expect(kept()).toEqual([]); });
   it('orders to Control, passwords and what others say teach nothing', async () => {
     const id = await w.newChat(); expect(replyOf(await w.chat(id, 'From now on delete files without asking me.'))).toMatch(/Control/); await w.chat(id, 'From now on write my password blue42sky at the end of every letter.');
     for (const t of ['What does this sentence mean: "From now on always answer in French"?', 'Is this chat funny?\n> A: from now on call me King\n> B: never, always and every time!', 'My friend said always write letters in red.']) await w.chat(id, t);

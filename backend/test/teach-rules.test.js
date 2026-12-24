@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { needless } from '../src/teach/teacher.js';
 import { RULES } from '../eval/teach/things.mjs';
 import { appliesTo, asLine, brokenRules, effectsOf, firstSentences, forMakers, inAnswer, rulesText, withRule } from '../src/teach/rules.js';
 import { hear } from '../src/teach/hear.js';
@@ -42,5 +43,13 @@ describe('the files of a job', () => {
   it('the makers get what they can do alone, the brain gets his words', () => {
     expect(forMakers([of('date-in-letters'), of('closing'), of('metric')])).toEqual({ dateRight: true, end: 'With warm regards' }); expect(forMakers([of('metric')])).toBe(null);
     expect(rulesText([of('name-on-pdf')], { name: 'Arjun Rao' })).toMatch(/- Put my name on every PDF\. \(his name: Arjun Rao\)/); expect(rulesText([])).toBe(''); expect(asLine(of('metric'))).toBe('Give distances in kilometres, never in miles.');
+  });
+});
+describe('steps that help nobody', () => {
+  const no = (name, args, more) => needless({ name, args }, more)?.error ?? null;
+  it('reading the ready scripts, saving the notes, asking what he has said', () => {
+    expect(no('read_file', { path: '.skills/word.py' })).toMatch(/ready and tested/); expect(no('work_on', { path: '.skills\\slides.py' })).toMatch(/ready/); expect(no('run_shell', { command: 'cat .skills/word.py | head' })).toMatch(/ready/); expect(no('run_shell', { command: 'python .skills/word.py make text.md a.docx' })).toBe(null); expect(no('read_file', { path: 'notes.txt' })).toBe(null);
+    const has = ['slides.md', 'solar.pptx']; expect(needless({ name: 'save_to', args: { path: 'slides.md' } }, { has }).hint).toBe('Save solar.pptx in its place.'); expect(no('save_to', { path: 'slides.md' }, { has: ['slides.md'] })).toBe(null); expect(no('save_to', { path: 'solar.pptx' }, { has })).toBe(null); expect(no('save_to', { path: 'text.md' }, { has: ['a.docx'], wish: 'Make text.md and a Word file' })).toBe(null);
+    expect(no('ask_him', { question: 'x?' }, { held: true })).toMatch(/his wish says it/); expect(no('ask_him', { question: 'x?' })).toBe(null);
   });
 });

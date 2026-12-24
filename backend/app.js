@@ -2134,9 +2134,10 @@ export function createApp(config, deps = {}) {
 
     // TEACH 3.1: he teaches something. Only his own message in this chat can do it; what is kept can be taken back with one word.
     if (turn && !order && !again && chatWorkspace === null) {
-      const taught = teacher.listen(asked, { files: attached });
+      const shown = attached.length ? attached : (chatStore.load(chatId)?.messages ?? []).slice(-5).findLast((m) => m.role === 'user' && m.meta?.attachments?.length)?.meta.attachments ?? []; // (the file may have come with the message before)
+      const taught = teacher.listen(asked, { files: shown });
       if (taught?.reply) { await answerByCode('jarvis', async () => ({ reply: taught.reply, meta: { private: true, ...(taught.undo ? { taught: { undo: taught.undo } } : {}) } })); return undefined; }
-      const sample = taught?.kind === 'show' && taught.keep ? attached.map((f) => given.get(chatId, f.fileId)).find(Boolean) : null;
+      const sample = taught?.kind === 'show' && taught.keep ? shown.map((f) => given.get(chatId, f.fileId)).find(Boolean) : null;
       if (sample) {
         await answerByCode('jarvis', async ({ phase }) => { const out = await teacher.show(taught, sample, { signal: stopped.signal, phase }); return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } }; });
         return undefined;
