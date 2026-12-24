@@ -32,6 +32,10 @@ describe('web addresses', () => {
       '64:ff9b::7f00:1', '2002:7f00:1::', '2001:db8::1', '2606:4700:aaaa:bbbb::5', '2606:4700:aaaa:bbbb:1::9', '2606:4700:aaaa:bb01::1', 'not-an-ip', '']) expect(publicIp(ip), ip).toBe(false);
   });
 
+  it('NAT64: as public as the IPv4 address inside, in every spelling; the local-use prefix is not', () => {
+    for (const ip of ['64:ff9b::14cc:f4c0', '64:ff9b::808:808', '64:ff9b::8.8.8.8', '64:ff9b:0:0:0:0:8.8.8.8', '64:FF9B::1.1.1.1', '64:ff9b::0101:0']) expect(publicIp(ip), ip).toBe(true);
+    for (const ip of ['64:ff9b::127.0.0.1', '64:ff9b::10.1.2.3', '64:ff9b::c0a8:101', '64:ff9b::192.168.7.20', '64:ff9b::a9fe:a9fe', '64:ff9b::6440:1', '64:ff9b::', '64:ff9b::1', '64:ff9b::ffff:ffff', '64:ff9b::ac10:1', '64:ff9b:1::808:808', '64:ff9b::1:808:808', '64:ff9b:0:0:1::808:808']) expect(publicIp(ip), ip).toBe(false);
+  });
   it('a home network with public-looking addresses is still the home network', () => {
     expect(isPublicAddress('45.1.2.9', { interfaces: { lan: [{ address: '45.1.2.3', family: 'IPv4', cidr: '45.1.2.3/24' }] } })).toBe(false);
   });

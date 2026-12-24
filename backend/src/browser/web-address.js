@@ -12,12 +12,22 @@ for (const [address, prefix] of [
 ]) NOT_PUBLIC_V4.addSubnet(address, prefix, 'ipv4');
 
 // IPv6: only global unicast (2000::/3) counts as public, minus the ranges inside it that are documentation or carry an
-// IPv4 address (Teredo, 6to4). Loopback, ULA, link-local, multicast, IPv4-mapped and NAT64 are outside 2000::/3.
+// IPv4 address (Teredo, 6to4). Loopback, ULA, link-local, multicast and IPv4-mapped are outside 2000::/3.
 const GLOBAL_V6 = new net.BlockList();
 GLOBAL_V6.addSubnet('2000::', 3, 'ipv6');
 const NOT_PUBLIC_V6 = new net.BlockList();
 for (const [address, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]]) {
   NOT_PUBLIC_V6.addSubnet(address, prefix, 'ipv6');
+}
+
+// A network without IPv4 (many mobile ones) gives a site that has only an IPv4 address the name 64:ff9b::<that address> (NAT64, RFC 6052).
+// It is as public as the address inside it, and that one is checked like any other: 64:ff9b::127.0.0.1 stays closed. Only the well-known /96;
+// 64:ff9b:1::/48 is for local use. (25 December: on such a network every download from an IPv4-only site was refused.)
+const NAT64 = new net.BlockList(); NAT64.addSubnet('64:ff9b::', 96, 'ipv6');
+function insideNat64(address) {
+  const tail = new URL(`http://[${address}]/`).hostname.slice(1, -1).split('::')[1] ?? ''; // one spelling, in hex
+  const [low = 0, high = 0] = tail.split(':').filter(Boolean).map((g) => parseInt(g, 16)).reverse();
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.');
 }
 
 // This PC's own addresses and its home network: with IPv6 the devices at home have global addresses too. One list per
@@ -44,6 +54,7 @@ export function isPublicAddress(ip, { interfaces = os.networkInterfaces() } = {}
   const family = net.isIP(address);
   if (family === 4) return !NOT_PUBLIC_V4.check(address, 'ipv4') && !inOwnNetwork(address, 'ipv4', interfaces);
   if (family === 6) {
+    if (NAT64.check(address, 'ipv6')) return isPublicAddress(insideNat64(address), { interfaces });
     return GLOBAL_V6.check(address, 'ipv6') && !NOT_PUBLIC_V6.check(address, 'ipv6') && !inOwnNetwork(address, 'ipv6', interfaces);
   }
   return false;
