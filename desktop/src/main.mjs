@@ -16,6 +16,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createBackendManager, findNode } from './lib/backend.mjs';
+import { ownBackend } from './lib/own-backend.mjs';
 import { createConnector } from './lib/connect.mjs';
 import { readBackendSettings } from './lib/env.mjs';
 import { mimeOf, resolveStatic } from './lib/files.mjs';
@@ -524,9 +525,12 @@ if (!app.requestSingleInstanceLock()) {
     const settings = loadSettings(settingsFile);
     log(`start (electron ${process.versions.electron}, ${DEV ? 'dev' : 'built'} frontend)`);
 
-    const backendDir = await chooseBackendDir(settings, settingsFile);
+    const own = app.isPackaged && !process.env.JARVIS_BACKEND_DIR ? ownBackend(process.resourcesPath, { exists: fs.existsSync, read: (f) => fs.readFileSync(f, 'utf8') }) : null;
+    if (own?.source) process.env.JARVIS_SOURCE_DIR = own.source; // the backend works on his real project, never on its own copy
+    log(own ? 'own backend' : 'backend from the project folder');
+    const backendDir = own?.dir ?? await chooseBackendDir(settings, settingsFile);
     if (!backendDir) return fail('The backend folder was not found. Start again and pick the folder that contains server.js.');
-    const envFile = process.env.JARVIS_ENV_FILE || path.join(backendDir, '.env');
+    const envFile = process.env.JARVIS_ENV_FILE || own?.envFile || path.join(backendDir, '.env');
     let envText;
     try { envText = fs.readFileSync(envFile, 'utf8'); } catch { return fail(`The backend settings file was not found:\n${envFile}`); }
     const cfg = readBackendSettings(envText, process.env);

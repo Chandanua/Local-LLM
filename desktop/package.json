@@ -13,6 +13,7 @@
     "desktop:dev": "electron . --dev",
     "desktop:build": "node scripts/build.mjs",
     "desktop:pack": "node scripts/build.mjs --dir",
+    "desktop:next": "node scripts/pack-next.mjs",
     "icon": "node scripts/make-icon.mjs"
   },
   "devDependencies": {
