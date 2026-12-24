@@ -2168,15 +2168,15 @@ export function createApp(config, deps = {}) {
     const askRouter = (prompt, format) => memoryGenerate(prompt, format, { numPredict: 20, signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(4000)]) });
     const where = { now: Date.now(), tz: ownerZone() };
     const withThings = attached.length > 0 || chatWorkspace !== null; // about attached files or a project to search in: fixed rules only
-    let door = !turn || again ? 'answer' : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
+    const taughtDoor = turn && !again && !withThings ? teacher.door(asked, { file: wantsFile(asked) }) : null; // TEACH 3: something he taught. A paper is made, a text is answered.
+    let door = !turn || again ? 'answer' : taughtDoor && !route(asked, where).sure ? taughtDoor /* no guess of the small model beats what he taught */ : (withThings ? route(asked, where) : await routeWithModel(asked, { ...where, ask: askRouter, signal: stopped.signal }).catch(() => ({ door: 'answer' }))).door;
     if (stoppedNow()) return undefined;
     // MASTER I 3.5: with files attached. Something is to come out of them, or the chat cannot read them: a job. Else the answer stands in the chat.
     if (attached.length && turn && !again && ['do', 'answer', 'control'].includes(door)) {
       const unread = attached.every((f) => !indexedFiles.some((x) => x.fileId === f.fileId));
       door = attached.some((f) => given.get(chatId, f.fileId)) && (unread || (door === 'do' && wantsFile(asked))) ? 'do' : door === 'do' && parseOpenApp(asked) ? 'do' : 'answer';
     }
-    // TEACH 3: something he taught. A paper is made, a text is answered.
-    if (turn && !again && !withThings && ['do', 'answer'].includes(door)) door = teacher.door(asked, { file: wantsFile(asked) }) ?? door;
+    if (taughtDoor && ['do', 'answer'].includes(door)) door = taughtDoor;
     // MASTER I 3.5: a question about a file or folder of his that is really there is a job: somebody has to look ("what does my notes.txt say?")
     if (door === 'answer' && turn && !again && !withThings && asksAboutPlace(asked)) { const at = await placesFor(asked).catch(() => null); if (at?.takes?.length || (!at?.reply && namesIn(asked).known)) door = 'do'; }
     if (stoppedNow()) return undefined;

@@ -51,7 +51,7 @@ const SPOKEN_SCRIPT = /\bscript\b[\s\S]*\b(?:video|youtube|reel|play|drama|film|
 // something that is told ("the PDF from Ravi is broken"), a file that somebody else has written ("PDF of the book ...").
 const NAMED = /^(?:(?:an?|one|some|new|short|small|simple|quick|nice|good|(?:\w+|\d+)[- ](?:page|slide)) )*(?:(?:excel (?:sheets?|files?|tables?|lists?|workbooks?)|spreadsheets?|csv files?|power ?points?(?: presentations?)?|presentations?|slide ?decks?|slides|(?:bar|line|pie) charts?)(?=\s*:|,? (?:with|for|about|on|of|from|showing)\b)|(?:word (?:files?|documents?|docs?)|pdfs?|qr ?codes?)(?=\s*:|,? (?:with|for|about|on|showing)\b)|python (?:programs?|scripts?)(?=\s*:|,? (?:that|which|to|for)\b))/i;
 const TOLD = /^[^:]*?\b(?:on|for|from) (?:mon|tues|wednes|thurs|fri|satur|sun)day\b|^[^:]*?\b(?:today|tomorrow|tonight|next week)\b|^(?:(?!\b(?:that|which|who|where)\b)[^:.])*\b(?:is|are|was|were|will|went|fail(?:s|ed)?|crash(?:es|ed)?|has|had|(?:do|does|is|are|was|ca|wo)n['\u2019]?t|cannot|not)\b/i;
-const namedOnly = (text) => NAMED.test(text) && !/\?\s*$/.test(text) && !TOLD.test(text) && !SPOKEN_SCRIPT.test(text);
+export const namedOnly = (text) => NAMED.test(text) && !/\?\s*$/.test(text) && !TOLD.test(text) && !SPOKEN_SCRIPT.test(text);
 
 export function parseDoRequest(message) {
   const text = stripPolite(message);

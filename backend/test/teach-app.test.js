@@ -42,5 +42,12 @@ describe('what is taught is used', () => {
     const jobs = fs.readdirSync(path.join(w.base, 'ws', 'jobs')); const at = path.join(w.base, 'ws', 'jobs', jobs.at(-1), '.skills'); expect(fs.readdirSync(at).sort()).toEqual(expect.arrayContaining(['jarvis_say.py', 'look.json', 'look.py', 'pdf.py', 'word.py'])); expect(JSON.parse(fs.readFileSync(path.join(at, 'look.json'), 'utf8'))).toEqual({ name: 'dark' });
     expect(w.app.locals.teacher.view()[0].used).toBe(1);
   });
+  it('no guess of the small model beats what he taught: that letter is a job, and without his rule it is none', async () => {
+    const wish = 'Letter to my landlord: the tap in the kitchen drips.'; const blocked = () => w.stub.state.agentScript.push({ tool_calls: [toolCall('finish', { ...FINISH, status: 'blocked', summary: 'No.' })] });
+    w.stub.state.door = 'remember'; try {
+      expect((await w.chat(await w.newChat(), wish)).events.some((e) => e.event === 'phase')).toBe(false);
+      await w.chat(await w.newChat(), 'Always put the date at the top right of my letters.'); blocked(); expect((await w.chat(await w.newChat(), wish)).events.some((e) => e.event === 'phase')).toBe(true);
+    } finally { w.stub.state.door = undefined; w.stub.state.agentScript.length = 0; }
+  });
   it('switched off it is not used', async () => { const id = await w.newChat(); await w.chat(id, 'My lab record is always: aim, tools, result.'); w.app.locals.teacher.note('lab-record', { off: true }); expect(w.app.locals.teacher.best('Lab record for x')).toBe(null); });
 });

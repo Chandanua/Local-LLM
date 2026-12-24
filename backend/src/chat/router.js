@@ -12,7 +12,7 @@ import { inDanger } from '../character/mood.js';
 import { saysStopEverything } from '../permissions/stop-words.js';
 import { isScreenQuestion } from '../screen/intent.js';
 import { readAboutMe } from './about-me.js';
-import { stripPolite } from './intent.js';
+import { namedOnly, stripPolite } from './intent.js';
 
 export const DOORS = Object.freeze(['answer', 'do', 'schedule', 'remember', 'look', 'control']);
 const w = (list) => `(?:${list})`;
@@ -108,6 +108,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   if (COMMAND.test(text)) return said('do', 'a command');
   if (WANT.test(text)) return FEELING.test(text) ? said('answer', 'a feeling') : said('do', 'he needs a thing');
   if (TODAY.test(text) && !/^(?:i|we|my|he|she|they|it|this|that)\b/i.test(text)) return said('do', 'fresh facts');
+  if (namedOnly(text)) return said('do', 'a file named without a verb');
   if (text.split(/\s+/).length <= 4 && !FILE.test(text)) return said('answer', 'small talk');
   return { door: 'answer', sure: false, why: 'no rule knows it' };
 }
