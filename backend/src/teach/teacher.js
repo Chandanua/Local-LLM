@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { mayHoldSecret } from '../brain/outgoing.js';
 import { hear, scopeOf } from './hear.js';
 import { appliesTo, asLine, brokenRules, effectsOf, forMakers, inAnswer, rulesText, withRule } from './rules.js';
-import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, rowsIn, partsOf, readSkill, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
+import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, rowsIn, partsOf, readSkill, sumsIn, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
 
 // What a job needs no step for: the ready scripts are not studied (on 25 December the laptop brain read them for 30 seconds in every second job), and its notes are no result for him.
 const MAKES = { docx: ['Word file', 'text.md', 'word.py'], pdf: ['PDF', 'text.md', 'pdf.py'], pptx: ['PowerPoint file', 'slides.md', 'slides.py'], xlsx: ['Excel file', 'data.json', 'excel.py'] };
@@ -123,8 +123,8 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   const door = (asked, { file = false } = {}) => { const s = best(asked); return !s ? (needsPage(asked) ? 'do' : null) : s.makes && s.makes !== 'text' ? 'do' : s.makes === 'text' && !(file && AS_A_FILE.test(asked)) ? 'answer' : null; };
 
   // ---- a job. -> { text, skill, put(folder) }: put() lays the scripts, the look and his rules beside each other in <folder>/.skills
-  function forJob(wish, { counts = true } = {}) {
-    const s = best(wish); const made = s?.makes && s.makes !== 'text' ? [`.${s.makes}`] : [...new Set([/\bpdfs?\b/i.test(wish) && '.pdf', /\b(?:excel|xlsx|spreadsheet)\b/i.test(wish) && '.xlsx', /\b(?:word|docx|letter)\b/i.test(wish) && '.docx', /\b(?:slides?|presentation|power ?point|pptx?)\b/i.test(wish) && '.pptx', /\bpython\b/i.test(wish) && '.py'].filter(Boolean))];
+  function forJob(wish, { counts = true, skill = null } = {}) { // skill: this one, kept or not (practice)
+    const s = skill ?? best(wish); const made = s?.makes && s.makes !== 'text' ? [`.${s.makes}`] : [...new Set([/\bpdfs?\b/i.test(wish) && '.pdf', /\b(?:excel|xlsx|spreadsheet)\b/i.test(wish) && '.xlsx', /\b(?:word|docx|letter)\b/i.test(wish) && '.docx', /\b(?:slides?|presentation|power ?point|pptx?)\b/i.test(wish) && '.pptx', /\bpython\b/i.test(wish) && '.py'].filter(Boolean))];
     const rules = rulesFor(wish, { made: made.length ? made : ['.docx'], skill: s?.name }).filter((r) => r.for !== 'answers'); const named = lookIn(wish);
     const how = s?.makes === 'pptx' && !s.parts.length ? s.text.replace(/(```\n)[\s\S]*?(\n```)/, (_, a, b) => `${a}${shapeOf({ thing: s.title, makes: 'pptx', slides: slidesIn(wish), by: name() })}${b}`) : s?.text; // as many slides as he wants stand there to be filled in
     const rows = made.includes('.xlsx') ? rowsIn(wish)?.say : '';
@@ -136,6 +136,8 @@ export function createTeacher({ store, state, script = () => null, reserved = []
       fs.writeFileSync(path.join(to, 'tz.txt'), String(-now().getTimezoneOffset()));
       if (told) fs.writeFileSync(path.join(to, 'said.txt'), [wish, name(), s?.title, ...(s?.must ?? []), ...(s?.parts ?? []), ...rules.map((r) => r.text)].filter(Boolean).join('\n'));
       const me = name(); if (me && !Array.isArray(me)) fs.writeFileSync(path.join(to, 'me.txt'), String(me)); // under his letters
+      if (told && s?.record) fs.writeFileSync(path.join(to, 'record.txt'), `${[wish, name()].filter(Boolean).join('\n')}\n@${s.title}`); // a record holds only what he told
+      const sums = s && sumsIn(s.text); if (sums) fs.writeFileSync(path.join(to, 'sums.json'), JSON.stringify(sums));
       const own = forMakers(rules, { name: name() }); if (own) fs.writeFileSync(path.join(to, 'rules.json'), JSON.stringify(own));
       if (named) fs.writeFileSync(path.join(to, 'look.json'), JSON.stringify({ name: named }));
       else if (s?.look) { const from = store.folder(s.name); for (const f of ['look.json', 'template.docx', 'template.pptx', 'logo.png']) if (fs.existsSync(path.join(from, f))) fs.copyFileSync(path.join(from, f), path.join(to, f)); }
@@ -143,6 +145,9 @@ export function createTeacher({ store, state, script = () => null, reserved = []
     }
     return { skill: s, rules, look: named, text, put };
   }
+
+  // A skill that is being practised, kept or not yet: for teach/practise.js and the job it starts
+  const trial = (skill) => ({ forJob: (wish) => forJob(wish, { counts: false, skill }), checker, rules: (wish) => rulesFor(wish, { made: [`.${skill.makes ?? 'docx'}`], skill: skill.name }).filter((r) => r.for !== 'answers'), text: `How he wants ${skill.title.toLowerCase()}:\n${inChat(skill.text)}`, lacks: (text) => lacks(skill, text) });
 
   // ---- the finished files, before he gets them. sandbox: the box of this job. -> [what is wrong, for the brain]
   function checker({ folder, wish, skill = null, rules = [], signal }) {
@@ -173,7 +178,7 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   // ---- the Skills page
   const view = (s) => ({ name: s.name, title: s.title, about: s.about, on: st(s.name).off !== true, used: st(s.name).used ?? 0, lastUsed: st(s.name).lastUsed ?? null, taught: true, from: s.from, at: s.at, links: s.links, makes: s.makes, parts: s.parts, look: s.look ? { kind: s.look.kind, title: s.look.title, body: s.look.body } : null, text: s.text, right: st(s.name).right ?? null, tried: st(s.name).tried ?? null, versions: store.versions(s.name), rules: store.rules().filter((r) => r.for === s.name).map((r) => ({ id: r.id, text: asLine(r) })) });
   return {
-    listen, keepRule, keepThing, show, forget, find, best, door, forChat, forJob, checker, overview, skills, view: () => skills().map(view), one: (n) => { const s = store.has(n) ? readSkill(store, n) : null; return s && view(s); }, note: change,
+    trial, listen, keepRule, keepThing, show, forget, find, best, door, forChat, forJob, checker, overview, skills, view: () => skills().map(view), one: (n) => { const s = store.has(n) ? readSkill(store, n) : null; return s && view(s); }, note: change,
     rules: () => store.rules().map((r) => ({ id: r.id, for: r.for, only: r.only, text: asLine(r), at: r.at, from: r.from, byCode: Object.keys(effectsOf(r.text, { name: 'x' })).length > 0 })),
     dropRule: (id) => { const all = store.rules(); const r = all.find((x) => x.id === id); return r ? store.setRules(all.filter((x) => x !== r), `without: ${asLine(r).slice(0, 80)}`) : null; },
     changeRule: (id, text) => { const all = store.rules(); const r = all.find((x) => x.id === id); return r ? store.setRules(all.map((x) => (x === r ? { ...r, text: String(text).trim().slice(0, 300), at: now().toISOString() } : x)), `changed: ${asLine(r).slice(0, 80)}`) : null; },

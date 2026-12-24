@@ -40,7 +40,7 @@ HIS_NAME = re.compile(r"(?i)\[(?:(?:your|my)(?: full)? name|(?:the )?sender(?:['
 ROLE = re.compile(r"(?i)\b(teacher|principal|manager|warden|professor|landlord|uncle|aunt|friend|editor|doctor|librarian|grandfather|grandmother|neighbour|cousin)\b")
 HELLO = re.compile(r'(?i)^\W*(dear|respected)\b|^(sir|madam|sir\s*/\s*madam)\s*[,:!]?$')
 BYE = re.compile(r'(?i)^\W*(yours\b|sincerely\b|regards\b|(warm|kind|best) (regards|wishes)\b|with (regards|love|thanks|(?:warm|kind|best) (?:regards|wishes))\b|thanking you\b|thank you\s*,|love\s*,|lovingly\b)')
-FIELD = re.compile(r'(?i)^(\W*(?:to|from|customer|client|buyer|seller|billed? to|name|phone|mobile|e-?mail|address|gst ?in(?: (?:no|number))?|(?:invoice|bill|quotation|account|roll|register)(?: (?:no|number))?|signature|signed(?: by)?|prepared by)\W*:\W*)(\S.*)$')
+FIELD = re.compile(r'(?i)^(\W*(?:to|from|customer|client|buyer|seller|billed? to|name|phone|mobile|e-?mail|address|gst ?in(?: (?:no|number))?|(?:invoice|bill|quotation|account|roll|register)(?: (?:no|number))?|signature|signed(?: by)?|prepared by|place of supply)\W*:[^\w\[<+]*)(\S.*)$')
 STREET = re.compile(r'(?i)\b\d+[a-z]?,? (?:\w+ ){0,3}(street|st|road|rd|avenue|ave|lane|cross|main|block|sector|layout|drive)\b|\b(street|avenue)\b|\b\d{5,6}\b|\S@\S')
 # words with a capital that name nobody
 PLAIN = set("""a an the to of and for at in on by from with re dear respected sir madam mr mrs ms miss dr prof i i'm i've i'd subject sub date team all everyone students parents members manager branch bank banking department dept office officer
@@ -167,6 +167,247 @@ def paper(lines, said):
     return [('____________________' if business and NOTHING.match(x) and k and any(re.match(r'##+ ', y) for y in full[max(0, k - 2):k]) else x) for k, x in enumerate(full)], gone
 
 
+def worth(cell, head=''):
+    """"Rs. 4,500.50" -> 4500.5, "18%" -> 0.18, 18 under "GST rate" -> 0.18; None when there is no number in it"""
+    m = re.search(r'-?\d[\d,]*(?:\.\d+)?|-?\.\d+', str(cell))
+    if not m:
+        return None
+    v = float(m.group(0).replace(',', ''))
+    return v / 100 if '%' in str(cell) or re.search(r'(?i)%|percent|\b(?:tax|gst|cgst|sgst|igst|vat|discount) rate\b|\brate of (?:tax|gst)\b', head) else v
+
+
+def money(v, indian=False):
+    """1234567.5 -> 1,234,567.50, or 12,34,567.50 where rupees stand"""
+    v = round(v + (1e-9 if v >= 0 else -1e-9), 2)
+    whole, _, rest = f'{abs(v):.2f}'.partition('.')
+    if indian and len(whole) > 3:
+        whole = re.sub(r'(?<=\d)(?=(?:\d\d)+$)', ',', whole[:-3]) + ',' + whole[-3:]
+    else:
+        whole = f'{int(whole):,}'
+    return ('-' if v < 0 else '') + whole + ('' if rest == '00' else '.' + rest)
+
+
+def reckon(rule, cell, column):
+    """Numbers, + - * / and brackets, nothing else. [Head] is the cell of this row, sum(Head) a whole column."""
+    import ast
+    import operator as op
+    rule = re.sub(r'(?i)\bsum\(\s*\[?([^\[\]()]+?)\]?\s*\)', lambda m: repr(column(m.group(1))), rule)
+    rule = re.sub(r'\[([^\[\]]+)\]', lambda m: repr(cell(m.group(1))), rule)
+    rule = re.sub(r'(\d+(?:\.\d+)?)\s*%', r'(\1/100)', rule).replace('\u00d7', '*').replace('\u00f7', '/')
+    if not re.fullmatch(r'[\d\s.+\-*/()e]{1,300}', rule):
+        raise ValueError('only numbers, + - * / and names of columns')
+    do = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.Div: op.truediv}
+
+    def of(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in do:
+            return do[type(n.op)](of(n.left), of(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            return -of(n.operand)
+        raise ValueError('only numbers, + - * / and names of columns')
+    return of(ast.parse(rule.strip(), mode='eval').body)
+
+
+SUM_LINE = re.compile(r'^(\W*[^|:=\n]{1,40}:[^\w=]*)=\s*(.+?)([*_ ]*)$')
+
+
+def as_taught(text):
+    """sums.json: the sums of the skill, { columns: { head: sum }, lines: { name: sum } }. They count, whatever stands there: a small brain wrote =3000*18/2 where 18 per cent was meant."""
+    try:
+        import json
+        his = json.loads(beside('sums.json') or '{}')
+    except ValueError:
+        his = {}
+    if not his.get('columns'):
+        return text
+    same = lambda a: re.sub(r'[^a-z0-9%]+', ' ', re.sub(r'\([^)]*\)', '', str(a).lower())).strip()
+    cut = lambda x: [c.strip() for c in x.strip().strip('|').split('|')]
+    cols, under = {same(k): v for k, v in his['columns'].items()}, {same(k): v for k, v in (his.get('lines') or {}).items()}
+    out, names, far = [], None, False
+    for k, line in enumerate(text.split('\n')):
+        bar = line.lstrip().startswith('|')
+        if not bar:
+            m, names = re.match(r'^(\W*([^|:\n]{1,40}?)\W*:)', line), None
+            n = same(m.group(2)) if m else None
+            if n in under and far and 'cgst' in n:  # to another state: IGST in place of the two halves
+                line = m.group(1).replace('CGST', 'IGST') + ' =sum(IGST)'
+            elif n in under and far and 'sgst' in n:
+                continue
+            elif n in under:
+                line = f'{m.group(1)} {under[n]}'
+            out.append(line)
+            continue
+        row = cut(line)
+        if names is None:
+            names = [same(h) for h in row] if any(same(h) in cols for h in row) else []
+            far = far or ('igst' in names and 'cgst' not in names)
+        elif names and not re.fullmatch(r'[\s:|-]+', line) and not re.match(r'(?i)\W*(?:grand |sub[- ]?)?total\b', row[0]):
+            row += [''] * (len(names) - len(row))
+            for j, n in enumerate(names):
+                rule = cols.get('cgst', '').replace('/2', '') if n == 'igst' and far else cols.get(n)
+                if rule and far:
+                    rule = rule.replace('+[CGST]+[SGST]', '+[IGST]')
+                if rule and all(same(x) in names for x in re.findall(r'\[([^\]]+)\]', rule)):
+                    row[j] = rule
+            line = '| ' + ' | '.join(row) + ' |'
+        out.append(line)
+    return '\n'.join(out)
+
+
+def sums(text, where='it'):
+    """A cell that starts with = is worked out here, not by a brain: =[Quantity]*[Price], and under the table "Total: =sum(Amount)". A sum it cannot do is said in one sentence."""
+    text = as_taught(text)
+    lines, indian = text.split('\n'), bool(re.search(r'(?i)\u20b9|\brs\b|\brupees?\b|\binr\b|\bgst', text))
+    if not any('=' in x for x in lines):
+        return text
+    same = lambda a: re.sub(r'[^a-z0-9%]+', ' ', re.sub(r'\([^)]*\)', '', str(a).lower())).strip()
+    cut = lambda x: [c.strip() for c in x.strip().strip('|').split('|')]
+    wrong, table, i = [], None, 0
+    while i < len(lines):
+        block = code_at(lines, i)
+        if block:
+            i = block[1]
+            continue
+        if lines[i].lstrip().startswith('|') and i + 1 < len(lines) and re.fullmatch(r'\s*\|?[\s:|-]*-{2,}[\s:|-]*', lines[i + 1]):
+            head, rows, k = cut(lines[i]), [], i + 2
+            while k < len(lines) and lines[k].lstrip().startswith('|'):
+                rows.append((k, cut(lines[k])))
+                k += 1
+            names = [same(h) for h in head]
+
+            def at(name):
+                n = same(name)
+                if n in names:
+                    return names.index(n)
+                near = [j for j, h in enumerate(names) if n and h and (n in h or h in n)]
+                if len(near) != 1:
+                    raise ValueError(f'there is no column "{name}", the columns are {", ".join(head)}')
+                return near[0]
+            table = (head, rows, at)
+            todo = [(row, j) for _, row in rows for j, c in enumerate(row) if c.startswith('=') and j < len(head)]
+            for turn in range(len(head) + 1):  # one column may need another one
+                left = []
+                for row, j in todo:
+                    def cell(name, row=row, j=j):
+                        a = at(name)
+                        v = row[a] if a < len(row) else ''
+                        if v.startswith('='):
+                            raise KeyError(name)
+                        n = worth(v, head[a])
+                        if n is None:
+                            raise ValueError(f'the row "{short(row[0])}" has no number under "{head[a]}"')
+                        return n
+
+                    def column(name, row=row):
+                        a, me_ = at(name), next(x for x, r in enumerate(rows) if r[1] is row)
+                        return total(rows[:me_], a, head[a])
+                    try:
+                        row[j] = money(reckon(row[j][1:], cell, column), indian)
+                    except KeyError:
+                        left.append((row, j))
+                    except (ValueError, SyntaxError, ZeroDivisionError) as e:
+                        wrong.append(f'"{row[j]}": {e}')
+                        row[j] = ''
+                if not left or len(left) == len(todo):
+                    wrong += [f'"{row[j]}" needs itself' for row, j in left]
+                    break
+                todo = left
+            for n, row in rows:
+                lines[n] = '| ' + ' | '.join(row) + ' |'
+            i = k
+            continue
+        m = SUM_LINE.match(lines[i])
+        if m and table and re.search(r'(?i)\bsum\(|\[|\d', m.group(2)):
+            head, rows, at = table
+            before = {same(x.group(1)): worth(x.group(2)) for x in (re.match(r'\W*([^|:=\n]{1,40}?)\W*:\W*?([\u20b9$\u20ac\u00a3]?\s*(?:Rs\.?\s*)?-?\d[\d,.]*)\W*$', y) for y in lines[:i]) if x}
+
+            def line_or_column(name):
+                n = same(name)
+                return before[n] if before.get(n) is not None else total(rows, at(name), head[at(name)])
+            try:
+                lines[i] = m.group(1) + ('' if m.group(1).endswith((' ', '*')) else ' ') + money(reckon(m.group(2), line_or_column, line_or_column), indian) + m.group(3)
+            except (ValueError, SyntaxError, ZeroDivisionError) as e:
+                wrong.append(f'"{lines[i].strip()}": {e}')
+        i += 1
+    if wrong:
+        stop(f'Not made, a sum in {where} cannot be worked out: {"; ".join(dict.fromkeys(wrong[:4]))}. Write the number there, or a sum like =[Quantity]*[Price], then run the same command again.')
+    return '\n'.join(lines)
+
+
+def total(rows, a, head):
+    """What stands in one column, without a row that is itself a total."""
+    return sum(worth(r[a], head) or 0 for _, r in rows if a < len(r) and not r[a].startswith('=') and not re.match(r'(?i)\W*(?:grand |sub[- ]?)?total\b', r[0]))
+
+
+RITUAL = re.compile(r'(?i)\b(?:call(?:ed)? to order|unanimous(?:ly)?|(?:no|general) (?:objections?|consent|absentees?)|adjourned|quorum|(?:read|taken) and approved|minutes (?:were|was)? ?(?:read|approved)|(?:moved|proposed|seconded|approved|chaired|recorded|submitted|certified|witnessed|verified) by|respectfully)\b')
+COMMON = set("""the and was were for with from that this will have has had been are not but all any our their his her its they them who what when where which into onto over under about after before then than each every date time place name names people person persons
+ members member attendees attendee present absent absentees team group item items task tasks action actions decision decisions decided discussion discussed agenda topic topics next meeting held details list summary note notes following motion passed proposed status part responsible person owner deadline due""".split())
+
+
+def told(lines, wish, title=''):
+    """The minutes of a meeting, a receipt, a certificate: they say what happened, so only what he told stands in them. record.txt: his wish. A sentence without one word of his goes,
+    a line at the top that he said nothing for becomes a line to write on, a part with nothing left goes with its heading. -> (lines, what went)"""
+    low, gone = wish.lower(), []
+    own = {w[:5] for w in re.findall(r'[^\W\d_]{3,}', f'{title} {next((x for x in lines if x.startswith("# ")), "")}'.lower())}
+    his = {w[:4] for w in re.findall(r'[^\W\d_]{3,}', low) if w not in COMMON and w[:5] not in own}
+    nums = {str(int(n)) for n in re.findall(r'\d+', low)}
+    ritual = lambda t: [m.group(0) for m in RITUAL.finditer(t) if m.group(0).lower().split()[0][:5] not in low]
+
+    def from_him(t):
+        return not ritual(t) and (any(w[:4] in his for w in re.findall(r'[^\W\d_]{3,}', t.lower()) if w not in COMMON) or any(str(int(n)) in nums for n in re.findall(r'\d+', t)))
+    out, i, part, head = [], 0, False, []
+    while i < len(lines):
+        block = code_at(lines, i)
+        if block:
+            out += lines[i:block[1]]
+            i = block[1]
+            continue
+        line, s = lines[i], lines[i].strip()
+        i += 1
+        part = part or s.startswith('##')
+        if not s.startswith('|'):
+            head = []
+        if not s or s.startswith(('#', '!', '---', '___')) or is_day(s):
+            out.append(line)
+            continue
+        if s.startswith('|'):
+            row = [c.strip() for c in s.strip('|').split('|')]
+            if not head or re.fullmatch(r'[\s:|-]+', s):
+                head = head or row
+                out.append(line)
+                continue
+            now = [c if not c or from_him(c) or c.startswith('=') else '' for c in row]
+            if any(now):
+                out.append('| ' + ' | '.join(now) + ' |')
+            gone += [c for c, n in zip(row, now) if c and not n]
+            continue
+        m = re.match(r'^(\W*([^:|\n]{2,40})(?<!\d):\W*)(\S.*)?$', line)  # ("adjourned at 12:00" is no name of a line)
+        if m and not re.search(r'[.!?]\s', m.group(2)) and len(m.group(2).split()) < 5:
+            value = m.group(3) or ''
+            where = re.search(r'(?i)\b(?:location|venue|place|where|room)\b', m.group(2))  # "Club meeting room": he named a club and no room
+            fine = from_him(value) and not ritual(m.group(2) + ' ') and not (where and any(w[:4] not in his for w in re.findall(r'[^\W\d_]{3,}', value.lower()) if w not in ('the', 'and'))) or (re.match(r'(?i)\W*(?:date|dated)\W*$', m.group(2)) and is_day(value) and not made_up(value, wish + ' ' + today()))
+            if fine:
+                out.append(line)
+            elif not part:
+                out.append(m.group(1).rstrip() + ' ____________________')
+            else:
+                gone.append(s)
+            continue
+        lead = re.match(r'\s*(?:[-*]|\d+[.)])\s+|\s*', line).group(0)
+        keep = [p for p in pieces(line[len(lead):]) if from_him(p) or gone.append(p.strip())]
+        if keep:
+            out.append(lead + ' '.join(keep))
+    full = []
+    for k, line in enumerate(out):  # a heading with nothing under it
+        if re.match(r'##+ ', line):
+            under = next((x for x in out[k + 1:] if x.strip()), None)
+            if under is None or re.match(r'##+ ', under):
+                continue
+        full.append(line)
+    return full, gone
+
+
 def note(before, after):
     """For the line behind a finished paper: what code has taken out must not come back in the summary ("a letter to Mr. Anderson")."""
     names = lambda t: [w for w in re.findall(r"[A-Z][a-z][\w'\u2019-]+", t) if w.lower() not in PLAIN and w.lower() not in MONTHS and not re.match(r'(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$', w)]
@@ -178,13 +419,34 @@ def note(before, after):
     return said + (' Say in the summary that his name is still to be written at the end, where [your name] stands.' if '[your name]' in after else '')
 
 
+CODE_HEAD = re.compile(r'(?i)\b(?:hsn|sac|gst ?in|code|(?:account|serial|batch|roll|register|phone|mobile|id|part|model) (?:no|number)|phone|mobile|e-?mail|address)\b')
+
+
+def cells(lines, said):
+    """In a table a gap is an empty cell, and so is a code or a number of somebody that he never said ("HSN 7323")."""
+    out, head = [], []
+    for k, line in enumerate(lines):
+        if not line.lstrip().startswith('|') or re.fullmatch(r'[\s:|-]+', line):
+            out.append(line)
+            head = head if line.lstrip().startswith('|') else []
+            continue
+        row = [c.strip() for c in line.strip().strip('|').split('|')]
+        if not head:
+            head = row
+            out.append(line)
+            continue
+        now = ['' if any(is_gap(m) for m in GAP.finditer(c)) or HOLDER.fullmatch(c) or re.fullmatch(r'(?i)<[a-z ]{2,30}>|n/?a|not (?:given|provided|said)|unknown|x{3,}', c) or (said and j < len(head) and CODE_HEAD.search(head[j]) and made_up(c, said)) else c for j, c in enumerate(row)]
+        out.append(line if now == row else '| ' + ' | '.join(now) + ' |')
+    return out
+
+
 def gaps(text, where='it'):
     """What he did not say does not stand in his paper, not as [date of return] and not as John Smith, 123 Main Street. His name is put in when it is known (me.txt); a line that is only
     a gap or an invented name goes; an empty field of a bill becomes a line to write on; a sentence with a gap or an invented day is sent back once, and is left out the second time, so
     that this always comes to an end. said.txt: his own words. Without it (he gave files, the facts may stand there) only the gaps are looked at."""
     me_, said = beside('me.txt'), beside('said.txt')
     seen = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gaps.txt')
-    lines, out, bad, i = text.replace('\r\n', '\n').split('\n'), [], [], 0
+    lines, out, bad, i = cells(text.replace('\r\n', '\n').split('\n'), said), [], [], 0
     bye = next((k for k in range(len(lines) - 1, -1, -1) if BYE.match(lines[k].strip())), None)
     hellos = [k for k, x in enumerate(lines[:bye]) if HELLO.match(x.strip()) and len(x) < 60]
     hello = hellos[-1] if hellos else None  # "Dear Mr. Anderson, St James School" above the subject is no greeting, the last one is
@@ -261,8 +523,9 @@ def gaps(text, where='it'):
         except OSError:
             pass
         stop(f'Not made: he never said {", ".join(dict.fromkeys(h for _, holes in bad for h in holes))}, and nothing is made up in his name. Write these sentences without it in {where}, then run the same command again: ' + ' / '.join(short(p, 140) for p, _ in bad[:4]))
+    record = beside('record.txt')
     if said and not letter:
-        out, gone = paper(out, said)
+        out, gone = told(out, *record.split('\n@', 1)) if record else paper(out, said)
         try:
             open(os.path.join(os.path.dirname(seen), 'terms.txt'), 'w', encoding='utf-8').write(' '.join(gone))
         except OSError:
@@ -271,9 +534,9 @@ def gaps(text, where='it'):
 
 
 def is_day(line):
-    """A line that is only a date, also "Fri Dec 25 2026"."""
+    """A line that is only a date, also "Fri Dec 25 2026"; "12345" is none (it passed as a number of an invoice)."""
     words = re.findall(r'[A-Za-z]+|\d+', re.sub(r'(?i)^\W*date\W*', '', line))
-    return 0 < len(words) < 6 and any(w.isdigit() for w in words) and all(w.isdigit() or w.lower() in ('st', 'nd', 'rd', 'th') or w.lower() in MONTHS or re.match(r'(?i)(mon|tue|wed|thu|fri|sat|sun)[a-z]*$', w) for w in words)
+    return 1 < len(words) < 6 and any(w.isdigit() for w in words) and all(len(w) < 5 for w in words if w.isdigit()) and all(w.isdigit() or w.lower() in ('st', 'nd', 'rd', 'th') or w.lower() in MONTHS or re.match(r'(?i)(mon|tue|wed|thu|fri|sat|sun)[a-z]*$', w) for w in words)
 
 
 def one_date(text):

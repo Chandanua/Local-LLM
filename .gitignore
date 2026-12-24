@@ -33,3 +33,6 @@ frontend/public/vad/
 # temporary runs of a test, never a result
 backend/eval/results/zz-*
 backend/zz-*
+
+# Python leaves these beside a script it ran
+__pycache__/

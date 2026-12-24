@@ -4,11 +4,31 @@ import http from 'node:http';
 import https from 'node:https';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
+import tls from 'node:tls';
+import { X509Certificate } from 'node:crypto';
 import { bankReason } from '../browser/blocked-sites.js';
 import { checkWebUrl, resolvePublic } from '../browser/web-address.js';
 
 export class FetchError extends Error { constructor(code, message) { super(message); this.code = code; } }
 const AGENT_NAME = 'Mozilla/5.0 (compatible; Jarvis; private assistant)';
+
+// Some servers (India's tax office for one) do not send the middle certificate of their chain. A browser then gets it from the address that stands in the server's own
+// certificate, and checks the whole chain up to a root it trusts. The same here: nothing is trusted that was not trusted before, the check runs again in full with that one
+// certificate at hand, and nothing is sent to the server before it has passed. -> the certificate (PEM) or null
+const MIDDLE = new Map(); // host -> PEM
+export async function middleOf(host, list, port, { signal, timeoutMs = 8000, open = openPublic, connect = tls.connect } = {}) {
+  if (MIDDLE.has(host)) return MIDDLE.get(host);
+  const leaf = await new Promise((done) => {
+    const s = connect({ host: list[0].address, port, servername: host, rejectUnauthorized: false, timeout: timeoutMs }, () => { const c = s.getPeerCertificate(false); s.destroy(); done(c?.raw ? new X509Certificate(c.raw) : null); }); // only its certificate is read
+    s.on('error', () => done(null)); s.on('timeout', () => { s.destroy(); done(null); });
+  });
+  const at = /CA Issuers - URI:(http:\/\/\S+)/.exec(leaf?.infoAccess ?? '')?.[1]; if (!at) return null;
+  try {
+    const res = await open(at, { signal, timeoutMs, redirects: 2 }); const parts = []; let size = 0; try { for await (const c of res.body) { size += c.length; if (size > 20_000) return null; parts.push(c); } } finally { res.body.destroy(); }
+    const c = new X509Certificate(Buffer.concat(parts)); if (!c.ca || !leaf.checkIssued(c) || !leaf.verify(c.publicKey)) return null;
+    MIDDLE.set(host, c.toString()); return c.toString();
+  } catch { return null; }
+}
 
 // timeoutMs: for finding the server and getting its whole head, and afterwards for any silence. The caller limits the time for the body (readPublic: totalMs).
 // -> { status, headers, url, body } where body is a stream the caller must read or destroy. method GET or HEAD only.
@@ -29,15 +49,19 @@ export async function openPublic(address, { method = 'GET', headers = {}, signal
       throw new FetchError(err.code === 'BLOCKED_ADDRESS' ? 'BLOCKED_ADDRESS' : 'NOT_REACHED', err.code === 'BLOCKED_ADDRESS' ? err.message : `${web.url.hostname} was not found`);
     }
     const list = found.map((a) => ({ address: a, family: net.isIP(a) }));
-    const res = await new Promise((done, fail) => {
+    const ask = (middle = null) => new Promise((done, fail) => {
       const req = (web.url.protocol === 'https:' ? transport.https : transport.http).request(web.url, {
-        method, signal, agent: false, headers: { 'User-Agent': AGENT_NAME, Accept: '*/*', 'Accept-Encoding': 'identity', ...headers },
+        method, signal, agent: false, ...(middle ? { ca: [...tls.rootCertificates, middle] } : {}), headers: { 'User-Agent': AGENT_NAME, Accept: '*/*', 'Accept-Encoding': 'identity', ...headers },
         lookup: (_h, o, cb) => (o.all ? cb(null, list) : cb(null, list[0].address, list[0].family)),
       }, done);
       over.catch((err) => req.destroy(err)); // one byte every second is no silence, but it is no answer either
       req.setTimeout(timeoutMs, () => req.destroy(late()));
-      req.on('error', (err) => fail(err instanceof FetchError || signal?.aborted ? err : new FetchError('NOT_REACHED', `${web.url.hostname} could not be reached (${err.code ?? err.message})`)));
+      req.on('error', (err) => fail(err instanceof FetchError || signal?.aborted ? err : Object.assign(new FetchError('NOT_REACHED', `${web.url.hostname} could not be reached (${err.code ?? err.message})`), { cause: err })));
       req.end();
+    });
+    const res = await ask(MIDDLE.get(web.url.hostname)).catch(async (err) => {
+      if (err?.cause?.code !== 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' || MIDDLE.has(web.url.hostname) || web.url.protocol !== 'https:') throw err;
+      const middle = await middleOf(web.url.hostname, list, Number(web.url.port || 443), { signal }); if (!middle) throw err; return ask(middle);
     }).finally(() => clearTimeout(clock));
     if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
       res.destroy();

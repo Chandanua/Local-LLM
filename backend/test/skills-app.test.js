@@ -21,7 +21,7 @@ describe.runIf(win)('skills in a job', () => {
   it('the text goes to the brain, the script lies in the work folder, the page counts it', async () => {
     const before = w.stub.requests.length; let there = null;
     w.stub.state.agentScript.push(() => { try { const s = lastRun().steps.find((x) => x.kind === 'sandbox'); there = fs.readdirSync(path.join(JSON.parse(s.result_json).workspace, '.skills')); } catch (err) { there = err.message; } return { tool_calls: [done('I could not finish it.', { status: 'blocked' })] }; });
-    await chatOf(await w.newChat(), 'Make an excel sheet with three expenses'); expect(there.sort()).toEqual(['excel.py', 'jarvis_say.py', 'look.py', 'tz.txt']);
+    await chatOf(await w.newChat(), 'Make an excel sheet with three expenses'); expect(there.sort()).toEqual(['excel.py', 'jarvis_say.py', 'look.py', 'said.txt', 'tz.txt']);
     const sent = JSON.stringify(w.stub.requests.slice(before)); expect(sent).toContain('.skills/excel.py from'); expect(sent).not.toContain('slides.py');
     const list = (await w.get('/api/skills')).body.skills; expect(list).toHaveLength(14); expect(list.find((s) => s.name === 'excel')).toMatchObject({ on: true, title: 'Excel tables' }); expect(list.find((s) => s.name === 'excel').used).toBeGreaterThan(0);
   });

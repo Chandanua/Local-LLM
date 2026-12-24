@@ -73,9 +73,18 @@ export function shapeOf({ thing, parts = [], outline = null, makes, slides = 3, 
   return `# ${cap(thing)}: <what it is about>\n\n${parts.map((p) => `## ${p.name}\n${fill(p.how, p.name)}`).join('\n\n')}`;
 }
 
-// about: { name, thing, says, makes, parts, lines, count, must, outline, columns, formulas, steps, links, from } -> { 'SKILL.md', 'short.md' }
+// The sums that stand in a shape ("=[Quantity]*[Price]" under its head, "Total: =sum(Amount)"): laid beside the maker, so that they count whatever the brain writes there. null: none
+export function sumsIn(text) {
+  const out = { columns: {}, lines: {} }; let head = null; const cut = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  for (const l of /```\n([\s\S]*?)\n```/.exec(String(text))?.[1].split('\n') ?? []) {
+    if (l.startsWith('|')) { if (!head) head = cut(l); else cut(l).forEach((c, i) => { if (c.startsWith('=') && head[i]) out.columns[head[i]] = c; }); } else { head = null; const m = /^([^|:]{1,40}): (=.+)$/.exec(l); if (m) out.lines[m[1]] = m[2]; }
+  }
+  return Object.keys(out.columns).length ? out : null;
+}
+
+// about: { name, thing, title, says, shape, makes, parts, lines, count, must, outline, columns, formulas, steps, links, from } -> { 'SKILL.md', 'short.md' }
 export function writeSkill(a, { today = new Date() } = {}) {
-  const title = cap(a.thing); const day = today.toISOString().slice(0, 10); const shape = a.makes === 'xlsx' ? null : a.lines?.length ? a.lines.join('\n') : a.count ? null : (a.parts?.length || a.outline?.length) ? shapeOf(a) : null;
+  const title = a.title ?? cap(a.thing); const day = today.toISOString().slice(0, 10); const shape = a.shape ? a.shape : a.makes === 'xlsx' ? null : a.lines?.length ? a.lines.join('\n') : a.count ? null : (a.parts?.length || a.outline?.length) ? shapeOf(a) : null;
   const words = a.says ? `He said: "${clean(a.says).replace(/"/g, "'").slice(0, 500)}"` : '';
   const t = []; if (words) t.push(words);
   if (a.count) t.push(`Always ${a.count.n} ${a.count.what}, numbered 1 to ${a.count.n}${a.count.start ? `. Right below each one stands a line of its own that starts with "${a.count.start}"` : ''}. Count them before you finish.`);
@@ -83,13 +92,13 @@ export function writeSkill(a, { today = new Date() } = {}) {
   const make = { docx: ['word.py', 'docx'], pdf: ['pdf.py', 'pdf'] }[a.makes];
   if (a.makes === 'xlsx') t.push(`1. write_file \`data.json\`:\n\`{"sheets": [{"name": "${title.slice(0, 28)}", "columns": ${JSON.stringify(a.columns ?? ['Name', 'Value'])}, "rows": [[${(a.columns ?? ['Name', 'Value']).map((c, i) => (a.formulas?.[c] ? 'null' : i ? '<number>' : '"<name>"')).join(', ')}]]}]}\`\nUse the heads he names now in place of the ones in the middle${Object.keys(a.formulas ?? {}).length ? `; ${Object.keys(a.formulas).join(' and ')} stay${Object.keys(a.formulas).length > 1 ? '' : 's'} null, the script puts the formulas in` : ''}. Every row of his goes in, no row that he did not name.\n2. \`python .skills/excel.py make data.json "<name of the result>.xlsx"\``);
   else if (a.makes === 'pptx') t.push(`1. write_file \`slides.md\`:\n\`\`\`\n${shape ?? shapeOf({ thing: a.thing, makes: 'pptx' })}\n\`\`\`\nAs many slides as he says, else six. Write all of them into the file at once. The title is the first slide. Three to five points on a slide, at most ten words each.\n2. \`python .skills/slides.py make slides.md "<title of the talk>.pptx"\``);
-  else if (make) t.push(`1. write_file \`text.md\` in exactly this shape${a.parts?.length || a.outline?.length ? ', all parts, in this order, none left out, none added' : ''}:\n\`\`\`\n${shape ?? `# ${title}: <what it is about>\n<the text>`}\n\`\`\`\n2. \`python .skills/${make[0]} make text.md "<name of the result>.${make[1]}"\`${make[1] === 'docx' ? '. Only when he says PDF, this in its place: `python .skills/pdf.py make text.md "<name of the result>.pdf"`. One file, not both.' : ''}`);
+  else if (make) t.push(`1. write_file \`text.md\` ${a.record ? 'in this shape and this order. It is a record of what happened: only what he told stands in it. A part he told nothing for is left out with its heading' : `in exactly this shape${a.parts?.length || a.outline?.length ? ', all parts, in this order, none left out, none added' : ''}`}:\n\`\`\`\n${shape ?? `# ${title}: <what it is about>\n<the text>`}\n\`\`\`\n2. \`python .skills/${make[0]} make text.md "<name of the result>.${make[1]}"\`${make[1] === 'docx' ? '. Only when he says PDF, this in its place: `python .skills/pdf.py make text.md "<name of the result>.pdf"`. One file, not both.' : ''}`);
   else if (shape) t.push(`Exactly this shape:\n${shape}`);
-  t.push(a.makes === 'text' ? 'Replace everything in <...>. Write it now with what he gave you, without asking back and without a word before or after it.\n\nOnly if he asks for a file: write it into `text.md`, then `python .skills/word.py make text.md "<name>.docx"`, or for a PDF `python .skills/pdf.py make text.md "<name>.pdf"`.' : 'Replace everything in <...> with real content for what he asks now. The look (fonts, colours, logo) comes by itself, write nothing about it. Do not invent names, prices, dates or reasons; leave out a line you know nothing for. A list has as many points as he gave: each stands once, under the part it fits.');
+  t.push(a.makes === 'text' ? 'Replace everything in <...>. Write it now with what he gave you, without asking back and without a word before or after it.\n\nOnly if he asks for a file: write it into `text.md`, then `python .skills/word.py make text.md "<name>.docx"`, or for a PDF `python .skills/pdf.py make text.md "<name>.pdf"`.' : `Replace everything in <...> with real content for what he asks now. The look (fonts, colours, logo) comes by itself, write nothing about it. Do not invent names, prices, dates or reasons; ${a.keep ? 'a line he gave nothing for stays, with nothing behind the colon' : 'leave out a line you know nothing for'}. A list has as many points as he gave: each stands once, under the part it fits.`);
   const short = t.join('\n\n');
   const plural = /s$/i.test(a.thing) ? a.thing : `${a.thing}s`; const head = {
     name: a.name, description: `Makes ${/questions$|minutes$|notes$/.test(a.thing) ? a.thing : `a ${a.thing}`} the way its owner wants it${a.parts?.length ? `, with the parts ${a.parts.map((p) => p.name).join(', ')}` : ''}. Use it when someone asks for ${/s$/.test(a.thing) ? a.thing : `a ${a.thing}`}.`.slice(0, 1000),
-    metadata: { title, when: [...new Set([a.thing, plural])].join(', '), makes: a.makes, learned: `${a.from ?? 'told'} ${day}`, ...(a.parts?.length ? { parts: a.parts.map((p) => p.name).join(' | ') } : {}), ...(a.must?.length ? { must: a.must.join(' | ') } : {}), ...(a.count ? { count: `${a.count.n} | ${a.count.what}${a.count.start ? ` | ${a.count.start}` : ''}` } : {}), ...(a.links?.length ? { links: a.links.join(' ') } : {}) },
+    metadata: { title, when: [...new Set([a.thing, plural])].join(', '), makes: a.makes, learned: `${a.from ?? 'told'} ${day}`, ...(a.parts?.length ? { parts: a.parts.map((p) => p.name).join(' | ') } : {}), ...(a.must?.length ? { must: a.must.join(' | ') } : {}), ...(a.count ? { count: `${a.count.n} | ${a.count.what}${a.count.start ? ` | ${a.count.start}` : ''}` } : {}), ...(a.links?.length ? { links: a.links.join(' ') } : {}), ...(a.record ? { record: 'yes' } : {}), ...(a.maybe?.length ? { maybe: a.maybe.join(' | ') } : {}) },
   };
   return { 'SKILL.md': writeHead(head, `# ${title}\n\n${short}`), 'short.md': `${short}\n` };
 }
@@ -99,7 +108,7 @@ export function readSkill(store, name) {
   const h = readHead(store.read(name, 'SKILL.md') ?? ''); if (!h || !NAME.test(name)) return null;
   const m = typeof h.head.metadata === 'object' ? h.head.metadata : {}; const list = (v, by = ',') => String(v ?? '').split(by).map(clean).filter(Boolean); let look = null; try { look = JSON.parse(store.read(name, 'look.json')); } catch { /* none */ }
   const [n, what, start] = list(m.count, '|'); const learned = /^(\w+) (\d{4}-\d\d-\d\d)$/.exec(m.learned ?? '');
-  return { name, title: m.title || cap(name.replace(/-/g, ' ')), about: clean(h.head.description ?? ''), when: list(m.when).length ? list(m.when) : [name.replace(/-/g, ' ')], makes: MAKER[m.makes] ? m.makes : null, parts: list(m.parts, '|'), must: list(m.must, '|'), count: n ? { n: Number(n), what, start: start ?? null } : null, from: learned?.[1] ?? 'added', at: learned?.[2] ?? null, links: list(m.links, ' '), look, text: store.read(name, 'short.md')?.trim() || h.body, body: h.body };
+  return { name, title: m.title || cap(name.replace(/-/g, ' ')), about: clean(h.head.description ?? ''), when: list(m.when).length ? list(m.when) : [name.replace(/-/g, ' ')], makes: MAKER[m.makes] ? m.makes : null, parts: list(m.parts, '|'), must: list(m.must, '|'), maybe: list(m.maybe, '|'), record: m.record === 'yes', count: n ? { n: Number(n), what, start: start ?? null } : null, from: learned?.[1] ?? 'added', at: learned?.[2] ?? null, links: list(m.links, ' '), look, text: store.read(name, 'short.md')?.trim() || h.body, body: h.body };
 }
 
 // ---- does it fit this wish? Every word of the thing has to be there, near each other ("the minutes of our club meeting" for "minutes of a meeting")
@@ -142,7 +151,7 @@ export function numbersLost(wish, text, where = 'it') {
 const flat = (t) => String(t).toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}'\u20b9]+/gu, ' ').trim();
 export function lacks(skill, text, where = 'it') {
   const out = []; const lines = String(text).split('\n').map((l) => flat(l.replace(/^\W*(?:\d+[.)]\s*)?/, ''))); let from = 0;
-  for (const p of skill.parts) { const f = flat(p); const i = lines.findIndex((l, k) => k >= from && (l === f || l.startsWith(`${f} `) || l === `${f}s`)); if (i >= 0) from = i; else out.push(lines.some((l) => l.startsWith(f)) ? `the part "${p}" stands in the wrong place in ${where}; the order is: ${skill.parts.join(', ')}` : `the part "${p}" is missing in ${where}`); }
+  for (const p of skill.parts) { const f = flat(p); const i = lines.findIndex((l, k) => k >= from && (l === f || l.startsWith(`${f} `) || l === `${f}s`)); if (i >= 0) from = i; else if (skill.maybe?.includes(p) && !lines.some((l) => l.startsWith(f))) continue; else out.push(lines.some((l) => l.startsWith(f)) ? `the part "${p}" stands in the wrong place in ${where}; the order is: ${skill.parts.join(', ')}` : `the part "${p}" is missing in ${where}`); }
   for (const q of skill.must) if (!flat(text).includes(flat(q))) out.push(`"${q}" is missing in ${where}`);
   // "The tests are slow" under "Done" and under "Problems": it belongs to one of them (a listing or its output may say a thing twice)
   if (skill.parts.length > 1 && !skill.parts.some((p) => /\b(?:code|program|output)\b/i.test(p))) { const points = lines.filter((l) => l.split(' ').length > 2 && l.length < 120); const twice = points.find((l, i) => points.indexOf(l) !== i); if (twice) out.push(`"${twice}" stands twice in ${where}: keep it only in the part where it belongs, and do not fill a part with things he did not say`); }

@@ -527,7 +527,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // (workspace null when no jobsRoot is set up: the run then fails at once). planFirst: false = no separate planning call.
     // 1B.8: wish and place: his own words and where the result goes (a recipe is found and kept by them). practice: a job at night for the laptop brain,
     // with recipe (text) to learn from; it saves into its own folder, asks nobody, and ends when a job of his starts.
-    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null, takes = [], given = [] }) {
+    start({ goal, workspace, mode, chatId = null, planFirst = true, kind = null, marks = {}, wish = null, place = null, practice = false, recipe = null, takes = [], given = [], trial = null }) {
       const id = randomUUID();
       const seed = parseInt(createHash('sha256').update(id).digest('hex').slice(0, 7), 16);
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at, practice)
@@ -539,7 +539,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const jobFolder = !workspace;
       const run = {
         id, goal, mode, seed, chatId, planFirst: planFirst !== false, jobFolder, kind, marks, wish, place, his: takes.length + given.length > 0, onlyWords: jobFolder && Boolean(wish) && !place && wantsWords(wish),
-        ...(practice ? { practice: true, recipe, skipMemory: true, tools: PRACTICE_TOOLS } : {}),
+        ...(practice ? { practice: true, recipe, trial, skipMemory: true, tools: PRACTICE_TOOLS } : {}),
         workspace: jobFolder ? (jobsRoot ? path.join(jobsRoot, jobFolderName(id)) : null) : workspace,
       };
       setPhase(id, lined > 0 ? 'Waiting for another job to finish' : 'Starting');
@@ -626,7 +626,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               asGiven.push({ name, size: s.size, mtimeMs: s.mtimeMs }); uploads.set(name, f.path);
             }
             // MASTER I 3.7: how this kind of work is done well, with its scripts. Without them the job goes on as before.
-            const own = run.wish ? teacher?.forJob(run.wish, { counts: !practice }) ?? null : null;
+            const by = run.trial ?? teacher; const own = run.wish ? by?.forJob(run.wish, { counts: !practice }) ?? null : null; // trial: a skill he is still practising (teach/practise.js)
             try { fits = own?.skill ? [{ name: own.skill.name, title: own.skill.title, first: null, files: [] }] : run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length && !own?.skill ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
             // TEACH 3: what he taught comes before what came with Jarvis: his skill, his rules, his look
             if (own) try { own.put(run.workspace, { told: !given.length && !takes.length }); skillText = [skillText, own.text].filter(Boolean).join('\n\n'); } catch (err) { console.warn('[teach]', err.message); }
@@ -634,7 +634,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             if (own) {
               const sample = !own.skill && asGiven.length && likeThis(run.wish) ? asGiven.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f.name)) : null; // "like this one": his file is the look, once
               if (sample) await sandbox?.exec(`python .skills/look.py learn '${sample.name.replace(/'/g, "'\\''")}' .skills`, { timeoutSec: 40, signal: controller.signal }).catch(() => null);
-              hisCheck = teacher.checker({ folder: run.workspace, wish: run.wish, skill: own.skill, rules: own.rules, signal: controller.signal });
+              hisCheck = by.checker({ folder: run.workspace, wish: run.wish, skill: own.skill, rules: own.rules, signal: controller.signal });
             }
             insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {

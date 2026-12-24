@@ -45,6 +45,8 @@ export const THINGS = [
   // --- learned from the web
   { id: 'gst-bill', way: 'web', say: 'Learn how to make a GST bill.', ends: ['.docx', '.pdf', '.xlsx'],
     also: [/gstin/i, /invoice\s*(?:no|number)/i, /date/i, /hsn|sac/i, /taxable/i, /cgst/i, /sgst/i, /total/i],
+    // since 25 December, right after the first bills: CGST 27,000 on goods for 3,000 had passed. Value, each half of the tax, sum
+    holds: [['3000', '270', '3540'], ['9000', '810', '10620'], ['2000', '120', '2240'], ['9000', '810', '10620'], ['8000', '200', '8400']],
     wishes: ['Make a GST bill for 10 steel bottles at 300 rupees, 18 percent, sold in Karnataka.', 'GST bill for 2 office chairs at 4500 rupees each, 18 percent, same state.', 'I need a GST bill: 50 note pads at 40 rupees, 12 percent, buyer Ravi Stores in Mysuru, we are in Bengaluru.', 'GST bill as a PDF for one printer at 9000 rupees with 18 percent, inside Karnataka.', 'Write a GST bill for 20 kg of sweets at 400 rupees a kg, 5 percent, local customer.'] },
   { id: 'cornell-notes', way: 'web', say: 'Learn how to make Cornell notes.', ends: ['.docx', '.pdf'],
     also: [/cues?|questions?|keywords?/i, /notes?/i, /summary/i],

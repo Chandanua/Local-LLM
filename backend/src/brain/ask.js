@@ -33,7 +33,7 @@ export function createQuestions({ timeoutMs = 10 * 60000 } = {}) {
   const about = new Map(); // id -> { id, text, run }
   return {
     ofRun: (run) => [...about.values()].filter((q) => q.run === run).map(({ id, text }) => ({ id, text })),
-    ask: ({ text, signal, tell, run = null }) => new Promise((resolve) => {
+    ask: ({ text, signal, tell, run = null, picture = null }) => new Promise((resolve) => {
       const id = randomUUID();
       const done = (yes) => { clearTimeout(timer); signal?.removeEventListener('abort', stop); open.delete(id); about.delete(id); tell('ask_money_done', { id, yes: yes === true }); resolve(yes === true); };
       const stop = () => done(false);
@@ -43,7 +43,7 @@ export function createQuestions({ timeoutMs = 10 * 60000 } = {}) {
       about.set(id, { id, text, run });
       if (signal?.aborted) { stop(); return; }
       signal?.addEventListener('abort', stop, { once: true });
-      tell('ask_money', { id, text });
+      tell('ask_money', { id, text, ...(picture ? { picture } : {}) }); // picture: a small one, as a data address
     }),
     // -> false when nobody waits for it any more
     answer: (id, yes) => { const done = open.get(id); if (done) done(yes); return Boolean(done); },

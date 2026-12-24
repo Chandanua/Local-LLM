@@ -119,3 +119,17 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-24T18:33:56.162Z,gemini,gemini-3-flash-preview,true,56161,1020,2104,15996,
 2026-12-24T18:41:51.065Z,free-auto,openai/gpt-oss-20b,true,5913,792,3273,3412,
 2026-12-24T18:41:59.552Z,free-auto,qwen/qwen3.8-27b,true,14433,733,4894,1284,
+2026-12-24T18:58:56.001Z,free-auto,qwen/qwen3.8-27b,true,20919,1505,3883,1259,
+2026-12-24T18:59:00.825Z,gemini,gemini-3-flash-preview,true,25754,1505,4634,6612,
+2026-12-24T19:01:27.802Z,free-auto,openai/gpt-oss-20b,true,7584,1624,4768,6434,
+2026-12-24T19:01:37.802Z,gemini,gemini-3-flash-preview,true,17589,1624,4290,4039,
+2026-12-24T22:05:24.207Z,gemini,gemini-3-flash-preview,true,12760,316,461,1811,
+2026-12-24T22:05:24.365Z,gemini,gemini-3-flash-preview,true,12971,327,423,2194,
+2026-12-24T22:05:32.390Z,free-auto,qwen/qwen3.8-27b,true,21009,327,193,69,
+2026-12-24T22:05:32.709Z,free-auto,qwen/qwen3.8-27b,true,21284,316,292,84,
+2026-12-24T22:12:26.432Z,free-auto,auto/coding:free,false,5,13455,0,,blocked: looks like code (cloud workers get plain text only)
+2026-12-24T22:12:26.462Z,gemini,gemini/gemini-3-flash-preview,false,2,13455,0,,blocked: looks like code (cloud workers get plain text only)
+2026-12-24T22:12:29.130Z,free-auto,openai/gpt-oss-20b,true,2800,6318,639,1257,
+2026-12-24T22:12:29.547Z,free-auto,openai/gpt-oss-20b,true,3176,5973,1211,1150,
+2026-12-24T22:12:35.801Z,gemini,gemini-3-flash-preview,true,9404,5973,1694,1663,
+2026-12-24T22:13:34.630Z,gemini,gemini-3-flash-preview,true,68288,6318,924,15633,

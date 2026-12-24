@@ -116,6 +116,9 @@ import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.j
 import { createHostTools } from './src/tools/host.js';
 import { createSkills } from './src/skills/skills.js';
 import { createStore as createTeachStore } from './src/teach/store.js';
+import { createFindOut } from './src/teach/find-out.js';
+import { createLearner } from './src/teach/learn.js';
+import { createPractice } from './src/teach/practise.js';
 import { createTeacher } from './src/teach/teacher.js';
 import { createOffice } from './src/windows/office.js';
 import { createAppTools } from './src/tools/apps.js';
@@ -688,6 +691,13 @@ export function createApp(config, deps = {}) {
     if (at >= 0 && messages[at + 1]?.role !== 'assistant') chatStore.addReply(chatId, messages[at].id, 'This planned job broke off, because Jarvis stopped while it ran. Look at what is done, then say it again.', { prompt_version: PROMPT_VERSION, planned: true, private: true });
   };
   // 1B.8: homework. What a bigger brain had to do is practised by the laptop brain in a quiet hour.
+  // TEACH 3.1c and 3.4: "learn how to make a GST bill". The laptop brain writes and practises; whatever he asks meanwhile goes first.
+  const first = (label) => (prompt, o = {}) => foreground.background(label, (s) => laptopSays(prompt, { ...o, signal: s }), { stop: o.signal, maxYields: 20 });
+  const learner = createLearner({
+    store: teachStore, reserved: skills.names(), offline: isOffline, change: (n, v) => teacher.note(n, v), think: first('learn'), log: (m) => console.log(m),
+    findOut: deps.findOut ?? createFindOut({ pdfText: async (b) => (await readPdf(b)).text, log: (m) => console.log(m) }),
+    practice: deps.practice ?? createPractice({ runs, foreground, boxFor: (...a) => boxFor(...a), trial: teacher.trial, write: (...a) => laptopSays(...a), log: (m) => console.log(m) }),
+  });
   const homework = createHomework({
     recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true, ownToo: config.laptopHelp.includes('examples'),
     soon: config.jobs, generate: (prompt, { signal } = {}) => laptopSays(prompt, { signal }), pc: deps.pc ?? (() => captureBridge.pc()), ...(deps.homework ?? {}), log: (m) => console.log(m),
@@ -861,9 +871,9 @@ export function createApp(config, deps = {}) {
     return (await res.json()).message?.content ?? '';
   };
   // one short answer from the laptop brain (homework: another wish of the same kind, and which recipe fits)
-  const laptopSays = async (prompt, { signal, format, temperature = 0.8, penalty = null } = {}) => {
+  const laptopSays = async (prompt, { signal, format, temperature = 0.8, penalty = null, most = 200 } = {}) => {
     const limit = AbortSignal.timeout(OLLAMA_TIMEOUT_MS);
-    const res = await ollama.chat({ model: AGENT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, messages: [{ role: 'user', content: prompt }], options: { num_ctx: NUM_CTX, num_predict: 200, temperature, ...(penalty === null ? {} : { presence_penalty: penalty }) }, ...(format ? { format } : {}) }, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    const res = await ollama.chat({ model: AGENT_MODEL, stream: false, think: false, keep_alive: KEEP_ALIVE, messages: [{ role: 'user', content: prompt }], options: { num_ctx: NUM_CTX, num_predict: most, temperature, ...(penalty === null ? {} : { presence_penalty: penalty }) }, ...(format ? { format } : {}) }, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
     if (!res.ok) throw new Error(`the laptop brain did not answer: HTTP ${res.status}`);
     return (await res.json()).message?.content ?? '';
   };
@@ -2025,7 +2035,7 @@ export function createApp(config, deps = {}) {
       else if (event === 'approval_resolved') sse.send('approval_done', { runId: data.runId, approvalId: data.approvalId, decision: data.decision });
       else if (event === 'ask_brain') sse.send('ask_brain', { runId: data.runId, id: data.id });
       else if (event === 'ask_brain_done') sse.send('ask_brain_done', { id: data.id });
-      else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text });
+      else if (event === 'ask_money') sse.send('ask_money', { id: data.id, text: data.text, ...(data.picture ? { picture: data.picture } : {}) });
       else if (event === 'ask_money_done') sse.send('ask_money_done', { id: data.id, yes: data.yes });
       else if (event === 'brain') sse.send('brain', { id: data.id, name: data.name, layer: data.layer });
     };
@@ -2140,6 +2150,17 @@ export function createApp(config, deps = {}) {
       const sample = taught?.kind === 'show' && taught.keep ? shown.map((f) => given.get(chatId, f.fileId)).find(Boolean) : null;
       if (sample) {
         await answerByCode('jarvis', async ({ phase }) => { const out = await teacher.show(taught, sample, { signal: stopped.signal, phase }); return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } }; });
+        return undefined;
+      }
+      if (taught?.kind === 'learn' || taught?.kind === 'practise') { // 3.1c, 3.4: he reads, practises, and asks once. Whatever else he is asked meanwhile goes first
+        await answerByCode('jarvis', async ({ phase, onEvent }) => {
+          parked(true);
+          if (taught.kind === 'practise') { const out = await learner.again(taught.skill, { signal: stopped.signal, phase }); return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } }; }
+          const texts = (await Promise.all(attached.map((f) => given.get(chatId, f.fileId)).filter(Boolean).map(async (f) => { const text = (await extractTextFromFile({ originalname: f.name, buffer: fs.readFileSync(f.path) }).catch(() => null))?.text ?? ''; return text.trim() ? { title: f.name, text } : null; }))).filter(Boolean);
+          if (attached.length && !texts.length) return { reply: 'I could not read any text in that file. Is it a picture or a scan? A link or a text file works too.' };
+          const ask = (text, { picture = null } = {}) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal: stopped.signal, tell: onEvent, picture: picture && picture.length < 400_000 ? `data:image/png;base64,${picture.toString('base64')}` : null }); };
+          const out = await learner.learn(taught, { texts, signal: stopped.signal, phase, ask }); return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } };
+        });
         return undefined;
       }
       if (taught?.kind === 'forget') {

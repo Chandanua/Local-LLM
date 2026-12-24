@@ -77,7 +77,7 @@ def make(src, out, look=None):
     say.out(out, ('.pdf',), USE['make'], src)
     text = re.sub(r'(?i)<today>', say.today(), text)
     say.refuse(text, where=src)
-    raw, text = text, say.one_date(say.gaps(text, where=src))
+    raw, text = text, say.one_date(say.sums(say.gaps(text, where=src), where=src))
     helper, want = his()
     if want:
         text = helper.finish_text(text, bool(re.search(r'(?im)^(dear\b|subject\s*:|respected\b)', text)))
