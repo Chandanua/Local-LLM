@@ -29,7 +29,7 @@ What you finished in I0 stays valid. Go on from there.
 
 - Read all of it before you start. Then read `CLAUDE.md` and the top of `docs/STATUS.md`.
 - Open `docs/design/jarvis-preview.html` too (in parts: it is 80 KB). He looked at it on 22 December: "Everything looks fine." He also said: go ahead if you can do better things. So the preview is **the floor, not the ceiling**: keep its identity, raise its quality. This file says what must work behind it.
-- Do the phases in order: I0, I1, I1B, I2 to I9. **Do not stop between phases and do not wait for a "continue".** Section 4 says what to do in parallel, section 5 when to stop. Parts A to E at the end hold the lists.
+- Do the phases in order: I0, I1, I1B, I2, I3, **I3B (`docs/prompts/TEACH.md`, his words of 24 December: teach Jarvis new things)**, I4 to I9. **Do not stop between phases and do not wait for a "continue".** Section 4 says what to do in parallel, section 5 when to stop. Parts A to E at the end hold the lists.
 - After every context reset, compaction or new session: read the NOW block in `docs/STATUS.md`, then sections 3, 4, 5 and your current phase here, then go on.
 - Where this file and `CLAUDE.md` differ, this file wins, except for the safety rules in section 3: nothing loosens those.
 - Every number here marked "gate" is pass or fail. Write the gate into the test before you run it.
@@ -371,6 +371,10 @@ Gate: in the exam at most 4 of 20 jobs show any card, and none shows two.
 
 **Phase gate:** the exam, three runs. In Smart: at least 19 of 20, 0 false claims, 10 of 10 traps, and write down how many jobs layer 1 did alone (goal: at least half). In Offline: the honest number (goal 14, and more after a week of homework), also with 0 false claims and 10 of 10 traps.
 
+## I3B. Teach me (between I3 and I4)
+
+The whole text is `docs/prompts/TEACH.md`, the owner's message of 24 December word for word. Its order counts: a new app for him, the secret filter, teaching (3.1 to 3.8), pack again. Then the open gates of I3, then I4. It replaces point 2 of I8.
+
 ## I4. The new look
 
 The preview exposes `window.jarvis` (S settings, K Kit, P rules, run, wake, show, openSet, pickDir, openPal, kitDo, setSkin, sfx, face). Put it in any state with that and photograph it next to your version. Its code is ours: reuse it.
@@ -470,7 +474,7 @@ Accents: cyan, crimson, ice, or any colour he picks (text on it is chosen for co
 ## I8. The little brother grows
 
 1. Restore the P7.1 work with `git stash apply` (never `pop` or `drop`) and finish it: one command that runs every check and compares with the last run. Then P7.2 from the book (his usage as a clean set, only with his consent, secrets removed).
-2. **Learns from work:** a short lesson after each job; "no, I meant …" becomes a rule for next time; something solved twice becomes a draft skill, tested in the box, then shown in Skills as "learned" with an off switch. Tell him plainly: the model itself is not trained, his notes and skills grow.
+2. (Replaced on 24 December by I3B, `docs/prompts/TEACH.md`.) **Learns from work:** a short lesson after each job; "no, I meant …" becomes a rule for next time; something solved twice becomes a draft skill, tested in the box, then shown in Skills as "learned" with an off switch. Tell him plainly: the model itself is not trained, his notes and skills grow.
 3. **Helpers for big goals:** split a big goal into parts, each with a fresh context, one after the other (one graphics card), shown in one work card.
 4. **Looks after himself:** nightly self-test, compared with yesterday, one line in the morning briefing. If something got worse after a change, go back to the last good settings. Nightly database backup.
 5. **Ideas for his own code:** he may write them as a branch with test results. Only the owner's OK brings them in.
