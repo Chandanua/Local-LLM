@@ -73,6 +73,24 @@ for name, end in (('nothing', ''), ('no information', 'Contact information not p
     n, t = through('notice', 'I need a notice about the science fair on 3 February in the main hall.', NOTICE + end); ok(f'a notice with {name} under Contact', n == 1 and t.rstrip().endswith('## Contact\n____________________') and '9 am' not in t and 'Wednesday, 3 February 2027 at the main hall.' in t and 'Date: ' + say.today() in t, t)
 REPORT = '# Weekly report: ' + say.today() + '\n\n## Done\n- Worked 3 days on the page\n\n## Problems\n- None\n\n## Next week\n- The search'
 n, t = through('report', 'Weekly report: worked on the page, next the search', REPORT); ok('a report is no contract and stays as it is', t == REPORT, t)
+def deck(name, said, md, read=''):  # slides: numbers and titles he never gave
+    at = os.path.join(out, 'deck-' + name); shutil.copytree(src, os.path.join(at, '.skills')); s = os.path.join(at, '.skills')
+    for f in ('rules.json', 'look.json', 'read.txt'):
+        if os.path.exists(os.path.join(s, f)): os.remove(os.path.join(s, f))
+    open(os.path.join(s, 'me.txt'), 'w').write('Arjun Rao'); open(os.path.join(s, 'said.txt'), 'w').write(said)
+    if read: open(os.path.join(s, 'read.txt'), 'w').write(read)
+    open(os.path.join(at, 'slides.md'), 'w').write(md); r = subprocess.run([sys.executable, os.path.join('.skills', 'slides.py'), 'make', 'slides.md', 'a.pptx'], cwd=at, capture_output=True, text=True)
+    if r.returncode: return r.stdout + r.stderr, '', []
+    from pptx import Presentation
+    slides = list(Presentation(os.path.join(at, 'a.pptx')).slides); return r.stdout, '\n'.join(x.text_frame.text for x in slides[0].shapes if x.has_text_frame and x.text_frame.text.strip()), [x.chart for d in slides for x in d.shapes if x.has_chart]
+D = '# Clean Water\nDr. Arjun Rao, Environmental Science\n\n## Use\n- Farming takes most\nchart: bar; farming=70, industry=20\n'
+line, first, charts = deck('none', 'Slides about clean water', D); ok('a chart nobody asked for with invented numbers is left out', not charts and 'left out' in line, line)
+ok('his name without a title and a subject he never gave', first == 'Clean Water\nArjun Rao', first)
+line, first, charts = deck('wish', 'Slides about clean water with one chart', D); ok('a chart he asked for says that the numbers are an example', len(charts) == 1 and charts[0].has_title and charts[0].chart_title.text_frame.text == 'Example numbers' and 'summary' in line, line)
+line, first, charts = deck('his', 'Slides about water: farming 70, industry 20. I am Dr. Arjun Rao, Environmental Science', D); ok('his own numbers and his own title stay', len(charts) == 1 and not charts[0].has_title and 'Dr. Arjun Rao, Environmental Science' in first, first + line)
+line, first, charts = deck('read', 'Slides about water', D, '{"text": "farming uses 70 percent, industry 20 percent"}'); ok('numbers from a page that was read stay', len(charts) == 1 and not charts[0].has_title, line)
+line, first, charts = deck('sub', 'Slides about the Moon', D.replace('Dr. Arjun Rao, Environmental Science', 'Astronomy and Space Exploration')); ok('a line under the title without a person stays', 'Astronomy and Space Exploration' in first, first)
+line, first, charts = deck('other', 'Slides about the Moon', D.replace('Dr. Arjun Rao, Environmental Science', 'Dr. John Smith, a short look')); ok('an invented speaker goes', 'Smith' not in first and 'a short look' in first, first)
 good = '{"a": [1, {"b": 2}]}'
 for name, x in (('a stray mark behind', good + '`'), ('a last bracket too much', good + '}'), ('in a fence', '```json\n' + good + '\n```'), ('the last bracket is missing', good[:-1])): ok('data with ' + name, say.loads(x) == {'a': [1, {'b': 2}]})
 try: say.loads('{"a": 1, "b" 2}'); ok('broken data stays broken', False)

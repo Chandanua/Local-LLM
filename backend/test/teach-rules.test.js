@@ -40,6 +40,10 @@ describe('the files of a job', () => {
     expect(brokenRules([of('thanks-slide')], [at('a.pptx', 'Bees Any questions? The end', 'The end')], {})).toHaveLength(1); expect(brokenRules([of('file-names')], [at('list.docx', '')], {})[0]).toMatch(/call the file ar_list\.docx/); expect(brokenRules([of('comments')], [at('a.py', 'print(1)'), at('b.py', '# says hi\nprint(1)')], {})).toHaveLength(1);
     expect(brokenRules([of('metric')], [at('a.docx', 'It is 5 Miles')], {})).toHaveLength(1); expect(brokenRules([of('no-emoji')], [at('a.txt', 'Hi 🎉')], {})).toHaveLength(1);
   });
+  it('the draft beside the file with the right name is no fault, a draft alone is', () => {
+    const rule = (text) => [{ id: 1, for: 'all', text }]; const f = (...names) => names.map((name) => ({ name, text: 'x' }));
+    const start = rule('Always start the names of files you make for me with the word "ar_".'); expect(brokenRules(start, f('months.xlsx', 'ar_months.xlsx'))).toEqual([]); expect(brokenRules(start, f('months.xlsx'))).toHaveLength(1); expect(brokenRules(start, f('months.xlsx', 'ar_months.pdf'))).toHaveLength(1);
+  });
   it('the makers get what they can do alone, the brain gets his words', () => {
     expect(forMakers([of('date-in-letters'), of('closing'), of('metric')])).toEqual({ dateRight: true, end: 'With warm regards' }); expect(forMakers([of('metric')])).toBe(null);
     expect(rulesText([of('name-on-pdf')], { name: 'Arjun Rao' })).toMatch(/- Put my name on every PDF\. \(his name: Arjun Rao\)/); expect(rulesText([])).toBe(''); expect(asLine(of('metric'))).toBe('Give distances in kilometres, never in miles.');

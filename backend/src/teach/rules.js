@@ -94,7 +94,8 @@ export function brokenRules(rules, files, { name = null, wish = '', now = new Da
     const e = effectsOf(r.text, { name }); const mine = files.filter((f) => DOCS.includes(path.extname(f.name).toLowerCase()) && (r.for === 'all' || (ENDS[r.for] ?? []).includes(path.extname(f.name).toLowerCase()) || appliesTo(r, wish)));
     const miss = (words, where = '') => mine.filter((f) => typeof f.text === 'string' && !flat(where === 'last' ? f.last ?? f.text : f.text).includes(flat(words))).forEach((f) => out.push(`his rule "${asLine(r)}": "${words}" is missing in ${f.name}`));
     if (e.must) miss(e.must); if (e.end) miss(e.end); if (e.name) miss(e.name); if (e.lastSlide) miss(e.lastSlide, 'last'); if (e.lastRow) miss(e.lastRow);
-    const names = files.map((f) => path.basename(f.name));
+    // "months.xlsx" is only the draft of "ar_months.xlsx" once that one is there (25 December: the right file was sent back three times)
+    const all = files.map((f) => path.basename(f.name)); const names = all.filter((n) => !all.some((o) => o !== n && path.extname(o) === path.extname(n) && ((e.fileStart && o.startsWith(e.fileStart) && !n.startsWith(e.fileStart)) || (e.fileDate !== undefined && o.startsWith(day(now, e.fileDate)) && !n.startsWith(day(now, e.fileDate))) || (e.fileLower && !/[A-Z ]/.test(o) && /[A-Z ]/.test(n)))));
     if (e.fileStart) names.filter((n) => !n.startsWith(e.fileStart)).forEach((n) => out.push(`his rule "${asLine(r)}": call the file ${e.fileStart}${n}`));
     if (e.fileDate !== undefined) { const d = day(now, e.fileDate); names.filter((n) => !n.startsWith(d)).forEach((n) => out.push(`his rule "${asLine(r)}": call the file ${d}_${n}`)); }
     if (e.fileLower) names.filter((n) => /[A-Z ]/.test(n)).forEach((n) => out.push(`his rule "${asLine(r)}": call the file ${n.toLowerCase().replace(/ /g, '_')}`));

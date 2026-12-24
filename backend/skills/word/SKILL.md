@@ -35,7 +35,7 @@ Yours <faithfully or sincerely>,
 2. `python .skills/word.py make text.md "<name of the document>.docx"`
 3. Its line says what is in the file. Save it.
 
-Replace everything in <...>, in full sentences, and everything he told you stands in it. The length follows what he told you: one line from him makes four to six sentences, many facts make 150 to 250 words. A reason, an event, a person or a damage he did not mention is an invention: leave it out. Keep `<today>` as it is: the script writes today's date. Dates are written with the year. What he did not say is left out: no [brackets], and never an invented name, date or mark. When you do not know his name, the last line is `[your name]` and you say so in the summary. A leave letter also says class or post, how the missed work is made up and when he is back.
+Replace everything in <...>, in full sentences, and everything he told you stands in it. The length follows what he told you: one line from him makes four to six sentences, many facts make 150 to 250 words. A reason, an event, a person or a damage he did not mention is an invention: leave it out. Keep `<today>` as it is: the script writes today's date. Dates are written with the year. What he did not say is left out: no [brackets], and never an invented name, date or mark. When you do not know his name, the last line is `[your name]` and you say so in the summary. A letter that asks for days off also says class or post, how the missed work is made up and when he is back.
 
 Other documents: `# <title of the document>`, `## <heading of a part>`, plain paragraphs, `- <one short point>`, tables with `|`, `---` for a new page. No `##` headings inside a letter.
 

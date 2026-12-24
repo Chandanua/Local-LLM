@@ -34,6 +34,32 @@ def chart_pairs(rest):
     return pairs
 
 
+def told(pairs):
+    """Did he say these numbers, or did they stand on a page that was read? Without said.txt he gave files, and they may stand there."""
+    said = say.beside('said.txt')
+    if not said:
+        return True
+    there = {float(m.group(0).replace(',', '')) for m in re.finditer(r'\d[\d,]*(?:\.\d+)?', said + ' ' + say.beside('read.txt')) if re.fullmatch(NUMBER, m.group(0).rstrip(','))}
+    return all(n in there for _, n in pairs)
+
+
+def speaker(sub):
+    """The line under the title: "Dr. Arjun Rao, Nutritionist" when he only gave his name -> "Arjun Rao"."""
+    said, me = say.beside('said.txt'), say.beside('me.txt')
+    if not said or not sub:
+        return sub
+    has = lambda t: all(w in said.lower() for w in re.findall(r'\w+', t.lower()))
+    title = re.compile(r'\b(?:Dr|Prof|Mr|Mrs|Ms|Er)\b\.?\s*')
+    keep = []
+    for piece in re.split(r'\s*[,|\u00b7]\s*', sub):
+        if me and me.lower() in piece.lower():
+            piece = me if not has(piece) else piece
+        elif (title.search(piece) or (me and me.lower() in sub.lower())) and not has(piece):
+            continue
+        keep.append(piece)
+    return ', '.join(dict.fromkeys(keep))
+
+
 def parse(text):
     title, sub, slides = '', '', []
     for line in text.replace('\r\n', '\n').split('\n'):
@@ -115,6 +141,14 @@ def make(src, out, color='1F4E78', look=None):
     if not re.fullmatch(r'#?[0-9A-Fa-f]{6}', color):
         say.stop(f'A colour is six letters and digits like C2445A, not {color}; leave it out to get blue.')
     title, sub, slides = parse(text)
+    sub, unsaid = speaker(sub), []
+    for d in slides:
+        if d['chart'] and not told(d['chart'][1]):
+            if re.search(r'(?i)\b(?:charts?|graphs?|diagrams?|plots?)\b', say.beside('said.txt')):
+                d['example'] = True  # he wants a chart and gave no numbers: they show the idea, and it says so
+            else:
+                d['chart'] = None
+            unsaid.append(d)
     try:
         from look import rules
         want = rules()
@@ -232,7 +266,9 @@ def make(src, out, color='1F4E78', look=None):
             data.categories = [a for a, _ in pairs]
             data.add_series(d['title'], [b for _, b in pairs])
             c = s.shapes.add_chart(KIND.get(kind, KIND['bar']), Inches(x), Inches(y0), Inches(w), Inches(h0 if look else 5), data).chart
-            c.has_legend, c.has_title = kind == 'pie', False
+            c.has_legend, c.has_title = kind == 'pie', bool(d.get('example'))
+            if d.get('example'):
+                c.chart_title.text_frame.text = 'Example numbers'
             c.font.size = Pt(14)
             if look:
                 c.font.color.rgb = RGBColor.from_string(ink)
@@ -276,6 +312,10 @@ def make(src, out, color='1F4E78', look=None):
     empty = [str(n) for n, d in enumerate(slides, first) if not (d['points'] or d['chart'] or d['pics'] or d['title'] == last)]
     if empty:
         line += f'. Slide {", ".join(empty)} has only a title'
+    if any(d.get('example') for d in unsaid):
+        line += '. The numbers in the chart come from nobody, so "Example numbers" stands over it: say that in the summary'
+    elif unsaid:
+        line += '. A chart was left out: its numbers come from nobody and he asked for none'
     print(line + f'. It opens. {say.SAVE}')
 
 

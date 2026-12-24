@@ -34,6 +34,8 @@ import { buildTrace } from './trace.js';
 import { createRedactor, privateTextOf, scrubRun } from './private-text.js';
 
 // What he says while a job runs belongs to his own words: the makers let no name, day or number through that he never said (teach/teacher.js put, skills/_shared/jarvis_say.py gaps)
+// what a page or a search told him: numbers in a chart may come from there, others are made up (skills/powerpoint/slides.py)
+const hasRead = (folder, tool, result) => { const f = path.join(folder ?? '', '.skills', 'read.txt'); if (folder && /^(?:browser_|web_search$|read_mail$|memory_search$)/.test(tool) && result && !result.error && fs.existsSync(path.dirname(f))) fs.appendFileSync(f, `\n${JSON.stringify(result).slice(0, 60_000)}`); };
 const heard = (folder, words) => { const f = path.join(folder ?? '', '.skills', 'said.txt'); if (folder && words && fs.existsSync(f)) fs.appendFileSync(f, `\n${words}`); };
 
 const now = () => new Date().toISOString();
@@ -327,6 +329,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             executed: (outcome, durationMs) => {
               audit.executed(id, { durationMs, bytesOut: JSON.stringify(outcome.result ?? {}).length, exitCode: outcome.result?.exitCode ?? null });
               marks.noted({ name: call.name, args: call.args, result: outcome.result, located: d.located });
+              if (outcome.ok) hasRead(run.workspace, call.name, outcome.result);
               if (outcome.ok && !outcome.result?.error) gate.used(gate.standsOn(call, facts));
             },
           };

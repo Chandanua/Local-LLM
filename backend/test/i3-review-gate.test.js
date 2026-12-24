@@ -87,6 +87,13 @@ describe('gate-2: what he attached goes out only with a yes', () => {
   it('his own words and a page everybody knows need no question', async () => { const j = job([[['web_search', { query: 'how to make a summary' }]], [['browser_navigate', { url: 'https://docs.python.org/3/library/csv.html' }]]]); await j.end(); expect(j.cards).toEqual([]); expect(asked.map(([t]) => t).filter((t) => t !== 'finish')).toEqual(['read_file', 'web_search', 'browser_navigate']); });
 });
 
+it('what a search told him is noted for the makers (numbers in a chart), what a program printed is not', async () => {
+  const at = (ws) => path.join(ws, '.skills', 'read.txt'); const seen = [];
+  const search = { ...fake('web_search', {}), execute: (_a, ctx) => { fs.mkdirSync(path.dirname(at(ctx.workspace)), { recursive: true }); return { results: [{ title: 'Water', link: 'https://example.com', text: 'farming uses 70 percent' }] }; } };
+  const look = { ...fake('look_in_folder', {}), execute: (_a, ctx) => { seen.push(fs.existsSync(at(ctx.workspace)) ? fs.readFileSync(at(ctx.workspace), 'utf8') : null); return { files: ['99.txt'] }; } };
+  const j = service({ tools: [search, look] }); j.go([[['web_search', { query: 'water' }]], [['look_in_folder', { path: '.' }]], [['look_in_folder', { path: './' }]]], { goal: 'Slides about water', wish: 'Slides about water' }); await j.end();
+  expect(seen).toHaveLength(2); expect(seen[0]).toContain('farming uses 70 percent'); expect(seen[1]).toBe(seen[0]);
+});
 it('gate-6: an error that was looked up is a text from outside: what comes after it is asked', async () => {
   const box = () => ({ root: '/ws', home: '/ws', toLinux: (p) => p, exec: async () => ({ status: 'ok', exitCode: 0, stdout: '', stderr: '' }) }); const failing = fake('run_shell', { status: 'failed', exitCode: 1, stdout: '', stderr: "Traceback\nValueError: could not convert string to float: 'x'" });
   const j = service({ tools: [failing, fake('web_search', { results: [{ title: 'float', link: 'https://stackoverflow.com/q/1', text: 'strip it first' }] }), fake('run_in_project')], sandboxFor: box });
