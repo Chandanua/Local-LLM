@@ -1,6 +1,7 @@
 // P3.3 (book 8.2.2): malformed tool calls are repaired (jsonrepair), checked against the tool's zod schema,
 // re-asked exactly once with the problems named, and a second failure is thrown as a ToolFormatError.
 import { jsonrepair } from 'jsonrepair';
+import { explain, mend } from './mend.js';
 import { agentPrompt } from './prompts.js';
 
 export class ToolFormatError extends Error {}
@@ -39,9 +40,11 @@ export function checkCalls(reply, registry, mode) {
       problems.push(`call ${i + 1}: unknown tool "${name}". Tools: ${names.join(', ')}`);
       return;
     }
+    const better = mend(tool, args);
+    if (better) { args = better; repaired = true; }
     const parsed = tool.inputSchema.safeParse(args ?? {});
     if (!parsed.success) {
-      problems.push(`call ${i + 1} (${name}): ${parsed.error.issues.map((x) => `${x.path.join('.') || 'arguments'}: ${x.message}`).join('; ')}`);
+      problems.push(`call ${i + 1} (${name}): ${explain(tool, args, parsed.error.issues)}`);
       return;
     }
     calls.push({ name, args: parsed.data, repaired });

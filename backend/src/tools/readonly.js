@@ -27,7 +27,7 @@ function readText(file) {
 export const listDir = defineTool({
   name: 'list_dir',
   description: 'List the files and folders in a folder of the workspace (name, type, size in bytes). Use "." for the top.',
-  inputSchema: z.object({ path: z.string().describe('Folder path relative to the workspace, for example "backend/src"') }),
+  inputSchema: z.object({ path: z.string().default('.').describe('Folder path relative to the workspace, for example "backend/src"') }),
   pathArgs: ['path'],
   readOnly: true,
   execute({ pathAbs }, { workspace }) {
@@ -163,9 +163,9 @@ export const finish = defineTool({
   inputSchema: z.object({
     status: z.enum(['done', 'blocked', 'partial']),
     summary: z.string().min(1),
-    changed_files: z.array(z.string()),
-    evidence: z.array(z.object({ claim: z.string(), tool_result_id: z.string() })),
-    verification: z.string(),
+    changed_files: z.array(z.string()).default([]), // (asked for, but nobody is sent back for leaving them out: code looks for itself)
+    evidence: z.array(z.object({ claim: z.string(), tool_result_id: z.string() })).default([]),
+    verification: z.string().default('not_run'),
     next_steps: z.array(z.string()).optional(),
   }),
   readOnly: true,

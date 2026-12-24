@@ -34,6 +34,7 @@ function parametersOf(schema) {
     if (!node || typeof node !== 'object') return;
     if (node.maximum === Number.MAX_SAFE_INTEGER) delete node.maximum;
     if (node.minimum === Number.MIN_SAFE_INTEGER) delete node.minimum;
+    if (node.type) delete node.default; // (what code puts in when it is left out: nothing the model has to read)
     Object.values(node).forEach(clean);
   };
   clean(json);

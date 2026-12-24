@@ -133,7 +133,7 @@ describe('agent loop (book 8.2)', () => {
 
   it('a re-ask that succeeds keeps the run going', async () => {
     const llm = fakeLlm([
-      calls(toolCall('list_dir', {})), // path missing
+      calls(toolCall('read_file', {})), // path missing
       calls(toolCall('list_dir', { path: '.' })),
       calls(toolCall('finish', finishArgs())),
     ]);
