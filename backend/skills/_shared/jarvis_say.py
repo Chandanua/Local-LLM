@@ -45,7 +45,7 @@ STREET = re.compile(r'(?i)\b\d+[a-z]?,? (?:\w+ ){0,3}(street|st|road|rd|avenue|a
 # words with a capital that name nobody
 PLAIN = set("""a an the to of and for at in on by from with re dear respected sir madam mr mrs ms miss dr prof i i'm i've i'd subject sub date team all everyone students parents members manager branch bank banking department dept office officer
  principal headmaster headmistress head teacher professor hod class school college university library librarian electricity water gas board company corporation bus transport service services customer care support club secretary president
- chairman committee hostel warden landlord owner uncle aunt friend editor doctor hospital clinic shop store firm city town village district state municipal council police station post human resources hr admin administration accounts account
+ chairman committee hostel warden landlord owner uncle aunt friend editor doctor hospital clinic shop store firm district municipal council police station post human resources hr admin administration accounts account
  section division society association apartment flat number passbook certificate bonafide sincerely faithfully truly yours regards warm kind best wishes love thanks thank god internet english hindi kannada maths science covid""".split())
 MONTHS = 'january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec'.split()
 
@@ -81,6 +81,26 @@ def made_up(piece, said, middle=False):
     return out
 
 
+DAY = rf"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(?:the )?(?:\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{'|'.join(MONTHS)})\b|(?:{'|'.join(MONTHS)})\b\.? \d{{1,2}}(?:st|nd|rd|th)?)(?:,? \d{{4}})?"
+WHEN = re.compile(rf",? \b(?:on|since|from|by|at|in|around|until|till|before|after|dated) {DAY}", re.I)
+WHERE = re.compile(r",? \b(?:at|from|to|with|in|for)(?: the)? (?:(?:Mr|Mrs|Ms|Dr|St|Prof)\.? )?[A-Z][\w'\u2019-]+(?: (?:of |the )?[A-Z][\w'\u2019-]+)*")
+
+
+def cut_out(line, said):
+    """"I lost the old one on December 24th." -> "I lost the old one.": what he never said goes, the sentence stays."""
+    for rule in (WHEN, WHERE):
+        line = rule.sub(lambda m: '' if made_up(m.group(0), said) else m.group(0), line)
+    return line
+
+
+def note(before, after):
+    """For the line behind a finished paper: what code has taken out must not come back in the summary ("a letter to Mr. Anderson")."""
+    names = lambda t: [w for w in re.findall(r"[A-Z][a-z][\w'\u2019-]+", t) if w.lower() not in PLAIN and w.lower() not in MONTHS and not re.match(r'(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$', w)]
+    gone = [w for w in dict.fromkeys(names(before)) if w not in after]
+    said = f' He never said {", ".join(gone[:6])}, so that was taken out: do not write it in the summary.' if gone else ''
+    return said + (' Say in the summary that his name is still to be written at the end, where [your name] stands.' if '[your name]' in after else '')
+
+
 def gaps(text, where='it'):
     """What he did not say does not stand in his paper, not as [date of return] and not as John Smith, 123 Main Street. His name is put in when it is known (me.txt); a line that is only
     a gap or an invented name goes; an empty field of a bill becomes a line to write on; a sentence with a gap or an invented day is sent back once, and is left out the second time, so
@@ -88,8 +108,9 @@ def gaps(text, where='it'):
     me_, said = beside('me.txt'), beside('said.txt')
     seen = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gaps.txt')
     lines, out, bad, i = text.replace('\r\n', '\n').split('\n'), [], [], 0
-    hello = next((k for k, x in enumerate(lines) if HELLO.match(x.strip())), None)
     bye = next((k for k in range(len(lines) - 1, -1, -1) if BYE.match(lines[k].strip())), None)
+    hellos = [k for k, x in enumerate(lines[:bye]) if HELLO.match(x.strip()) and len(x) < 60]
+    hello = hellos[-1] if hellos else None  # "Dear Mr. Anderson, St James School" above the subject is no greeting, the last one is
     letter = hello is not None and bye is not None and hello < bye
     signed = next((x.strip() for x in lines[bye + 1:] if x.strip()), '') if letter else ''
     while i < len(lines):
@@ -102,6 +123,11 @@ def gaps(text, where='it'):
         i += 1
         plain = line.strip()
         own = plain in ('[your name]', me_)
+        if letter and at in hellos[:-1]:
+            continue
+        if letter and said and hello < at < bye:
+            line = cut_out(line, said)
+            plain = line.strip()
         if letter and not own and plain:
             first = at < hello and not is_day(plain) and not re.match(r'(?i)\W*sub(ject)?\s*:', plain)
             if at == hello and (re.search(r'\[[^\]]+\]', line) or (said and made_up(re.sub(r'(?i)^\W*(dear|respected)', '', plain), said))):

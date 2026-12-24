@@ -125,7 +125,7 @@ def make(src, out, look=None):
     say.out(out, ('.docx',), USE['make'], src)
     text = re.sub(r'(?i)<today>', say.today(), text).replace('\r\n', '\n')
     say.refuse(text, where=src)
-    text = say.one_date(say.gaps(text, where=src))
+    raw, text = text, say.one_date(say.gaps(text, where=src))
     lacks = missing_in_letter(text.split('\n'))
     if lacks:
         say.stop(' '.join(lacks) + f' No file was made: change {src} and run the same command again.')
@@ -225,7 +225,7 @@ def make(src, out, look=None):
             par.paragraph_format.space_before, par.paragraph_format.space_after = Pt(10 if gap and not first else 0), Pt(0)
         first = gap = False
     doc.save(out)
-    print(f'{out}: {shape(Document(out))}. {say.SAVE}')
+    print(f'{out}: {shape(Document(out))}. {say.SAVE}{say.note(raw, text)}')
 
 
 def shape(doc):

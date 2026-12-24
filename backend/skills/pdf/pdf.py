@@ -77,7 +77,7 @@ def make(src, out, look=None):
     say.out(out, ('.pdf',), USE['make'], src)
     text = re.sub(r'(?i)<today>', say.today(), text)
     say.refuse(text, where=src)
-    text = say.one_date(say.gaps(text, where=src))
+    raw, text = text, say.one_date(say.gaps(text, where=src))
     helper, want = his()
     if want:
         text = helper.finish_text(text, bool(re.search(r'(?im)^(dear\b|subject\s*:|respected\b)', text)))
@@ -215,7 +215,7 @@ def make(src, out, look=None):
             c.drawImage(L['pic'], x, y, w, h, preserveAspectRatio=True, mask='auto')
     pad = 6 if look else 0  # reportlab leaves 6 points inside its frame
     SimpleDocTemplate(out, pagesize=size, title='', author='', leftMargin=edge['left'] * mm - pad, rightMargin=edge['right'] * mm - pad, topMargin=edge['top'] * mm - pad - (first['size'] * 0.3 if look else 0), bottomMargin=edge['bottom'] * mm - pad).build(flow, onFirstPage=foot, onLaterPages=foot)
-    print(f'{out}: {count(len(PdfReader(out).pages))}. {say.SAVE}')
+    print(f'{out}: {count(len(PdfReader(out).pages))}. {say.SAVE}{say.note(raw, text)}')
 
 
 def read(src, pages=None):

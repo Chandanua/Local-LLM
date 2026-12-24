@@ -97,6 +97,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   if (/\b(?:in|on|from) (?:the|this|that|my) (?:image|photo|picture|pic)\b/i.test(text) && QUESTION.test(text)) return said('answer', 'about a picture');
   if (OPINION.test(text) || (ON_TEXT.test(text) && !/\b(?:files?|folders?|projects?|repo(?:sitory)?)\b/i.test(text.slice(0, 200)))) return said('answer', 'about words that stand in the message');
   if (THEN.test(text)) return said('do', 'a command behind a comma');
+  if (namedOnly(text)) return said('do', 'a file named without a verb');
   if (QUESTION.test(text) && (!COMMAND.test(text) || ASKS_YOU.test(text))) {
     if (HOW_TO.test(text) && !TODAY.test(text)) return said('answer', 'asks how, why or what');
     if (ABOUT_NOW.test(text)) return said('answer', 'asks what it means');
@@ -108,7 +109,6 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   if (COMMAND.test(text)) return said('do', 'a command');
   if (WANT.test(text)) return FEELING.test(text) ? said('answer', 'a feeling') : said('do', 'he needs a thing');
   if (TODAY.test(text) && !/^(?:i|we|my|he|she|they|it|this|that)\b/i.test(text)) return said('do', 'fresh facts');
-  if (namedOnly(text)) return said('do', 'a file named without a verb');
   if (text.split(/\s+/).length <= 4 && !FILE.test(text)) return said('answer', 'small talk');
   return { door: 'answer', sure: false, why: 'no rule knows it' };
 }

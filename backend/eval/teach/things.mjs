@@ -18,7 +18,7 @@ export const THINGS = [
     parts: head('aim', 'tools', 'steps', 'code', 'output', 'result'),
     wishes: ['Make my lab record for bubble sort in C.', 'I need the lab record for a stack with arrays, in Word.', 'Write the lab record on finding the factorial of a number in Python.', 'Lab record for linear search please, as a PDF.', 'Can you do the lab record for adding two matrices?'] },
   { id: 'weekly-report', way: 'told', say: 'My weekly report always has three parts: Done, Problems, Next week. Each part is a bullet list.', ends: ['.docx', '.pdf'],
-    parts: head('done', 'problems?', 'next week'),
+    parts: head('done', 'problems?', 'next week'), within: [/^\W*problems?\b/im, /^\W*next week\b/im, [/slow/i, /repair/i, /pump/i, /open/i, /closed/i]], // (since 25 December: the slow tests had stood under "Done" and passed)
     wishes: ['Write my weekly report: I finished the login page, the tests are slow, next I do the search.', 'Weekly report in Word. This week I read two chapters and wrote the summary, my laptop was in repair for a day, next week the exam starts.', 'Make the weekly report for the garden club: 12 plants set, the water pump broke, next week we build the fence.', 'I need a weekly report about our app: three bugs fixed, one still open, next the new colours.', 'Weekly report as a PDF: visited four shops, one was closed, next week two more shops.'] },
   { id: 'recipe-card', way: 'told', say: 'When I ask for a recipe card, I always want: Serves, Time, a table of ingredients, then numbered steps, and a Tip at the end.', ends: ['.docx', '.pdf'],
     parts: head('serves', 'time', 'ingredients?', 'steps?', 'tips?'),
