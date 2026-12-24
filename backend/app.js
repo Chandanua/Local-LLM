@@ -32,6 +32,7 @@ import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
 import { createKept } from './src/llm/kept.js';
+import { createVm } from './src/llm/vm.js';
 import { createModels } from './src/llm/models.js';
 import { openSse } from './src/lib/sse.js';
 import {
@@ -218,7 +219,8 @@ export function createApp(config, deps = {}) {
   const API_TOKEN_BUF = Buffer.from(API_TOKEN);
   const ALLOWED_ORIGINS = new Set(config.allowedOrigins);
   const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]);
-  const kept = createKept({ max: config.modelKeepsMb }); // what the model server keeps of old talks
+  const kept = createKept({ max: config.modelKeepsMb, left: async () => (await vm?.look())?.left ?? null }); // what the model server keeps of old talks
+  let vm = null; // the Linux machine it runs in (the work box is made further down)
   const ollama = createOllama(OLLAMA_HOST, { kept });
   const EMBEDDING_MODEL = EMBED_MODEL;
 
@@ -989,9 +991,10 @@ export function createApp(config, deps = {}) {
   });
   app.locals.ready = ready;
   app.post('/api/ready', (req, res) => res.status(202).json({ started: ready.get() }));
+  vm = deps.vm ?? (config.jobs ? createVm({ box: () => boxFor(path.join(JOBS_ROOT, 'awake'), { alone: false }), foreground, log: (m) => console.log(m) }) : null);
   if (config.jobs) {
     const card = createCardWatch({ ollama, models: [CHAT_MODEL, AGENT_MODEL], numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, foreground, kept, log: (m) => console.log(m) });
-    memoryTimers.push(setInterval(() => card.look(), 3 * 60 * 1000)); kept.whenQuiet(() => card.look());
+    memoryTimers.push(setInterval(() => card.look(), 3 * 60 * 1000)); kept.whenQuiet(60_000, () => card.look()); kept.whenQuiet(5000, () => vm.give());
   }
   for (const t of memoryTimers) t.unref?.();
 

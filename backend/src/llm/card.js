@@ -29,7 +29,7 @@ export function createCardWatch({ ollama, models, numCtx, keepAlive, foreground,
     for (const model of new Set(models)) {
       const at = await onCard(ollama, model);
       // not loaded; fully on it; tried in vain; or he has been away for a while and it goes to sleep soon anyway
-      const heavy = kept?.many(model) ? kept.mb(model) : 0;
+      const heavy = at && kept?.many(model) && await kept.tightSoon(model) ? kept.mb(model) : 0;
       if (!at || (!heavy && (at.share >= FULL || now() < (rest.get(model) ?? 0))) || at.until - now() < minLeftMs) continue;
       const after = await foreground.background('card', (signal) => loadAgain(ollama, { model, numCtx, keepAlive, signal }), { maxYields: 1 });
       if (after && after.share < FULL) rest.set(model, now() + restMs);

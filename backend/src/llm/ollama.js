@@ -28,8 +28,8 @@ export function createOllama(host, { kept = null } = {}) {
 
   // A new talk while the server keeps too much of old ones: the model goes away first, and the request itself loads it again.
   async function askChat(body, signal) {
-    if (kept && !body.messages?.length) { if (body.keep_alive === 0) kept.forget(body.model); } else if (kept) {
-      if (kept.full(body)) {
+    if (kept && !body.messages?.length) { if (body.keep_alive === 0) kept.forget(body.model); else kept.touched(); } else if (kept) {
+      if (kept.full(body) && await kept.tight(body.model)) {
         const ends = AbortSignal.any([signal, AbortSignal.timeout(15000)].filter(Boolean));
         try {
           const mb = kept.mb(body.model); const res = await request('POST', '/api/chat', { model: body.model, messages: [], keep_alive: 0 }, ends); await res.text();

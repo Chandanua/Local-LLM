@@ -1,8 +1,10 @@
 // What the model server keeps of old talks fills its memory (24 December: 5.4 of 5.8 GB, four minutes of silence, the model killed three times in one exam).
 import http from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createForeground } from '../src/lib/foreground.js';
 import { createKept } from '../src/llm/kept.js';
 import { createOllama } from '../src/llm/ollama.js';
+import { createVm } from '../src/llm/vm.js';
 
 const words = (n) => 'word '.repeat(n);
 const job = (goal, steps = 0) => [{ role: 'system', content: words(1500) }, { role: 'user', content: goal },
@@ -25,10 +27,27 @@ describe('what the model server keeps', () => {
   });
   it('no limit set (0): nothing is counted and nothing happens', () => { const kept = createKept({ max: 0 }); run(kept, 'a', 31); expect(kept.mb('m')).toBe(0); });
   it('when it is quiet, it says so once; every new request puts that off', async () => {
-    const said = []; const kept = createKept({ soon: 300, quietMs: 30 }); kept.whenQuiet(() => said.push(1));
-    kept.noted({ model: 'm', messages: job('a') }); await new Promise((r) => setTimeout(r, 60)); expect(said).toEqual([]); // not enough yet
-    run(kept, 'a', 9); await new Promise((r) => setTimeout(r, 15)); run(kept, 'a', 10); await new Promise((r) => setTimeout(r, 20)); expect(said).toEqual([]);
-    await new Promise((r) => setTimeout(r, 40)); expect(said).toEqual([1]); kept.close();
+    const said = []; const kept = createKept(); kept.whenQuiet(30, () => said.push('soon')); kept.whenQuiet(90, () => said.push('later'));
+    kept.noted({ model: 'm', messages: job('a') }); await new Promise((r) => setTimeout(r, 15)); kept.touched(); await new Promise((r) => setTimeout(r, 20)); expect(said).toEqual([]);
+    await new Promise((r) => setTimeout(r, 110)); expect(said).toEqual(['soon', 'later']); kept.close(); kept.touched(); await new Promise((r) => setTimeout(r, 60)); expect(said).toHaveLength(2);
+  });
+});
+
+// Second exam, 24 December: the count said 2202 MB and 810 MB, the server kept 1232 MB and 369 MB, and 3 GB more would have fitted. The model was loaded again twice in 34 seconds.
+describe('the count only makes him look; how much room there really is decides', () => {
+  const full = (kept, goal = 'b') => kept.full({ model: 'm', messages: job(goal) });
+  it('room enough: nothing happens, and he looks again only when much more has come', async () => {
+    let looks = 0; const kept = createKept({ max: 1000, left: async () => { looks += 1; return 3300; } }); run(kept, 'a', 31);
+    expect(full(kept)).toBe(true); expect(await kept.tight('m')).toBe(false); expect(full(kept)).toBe(false); expect(kept.many('m')).toBe(false); expect(looks).toBe(1);
+    run(kept, 'c', 3); expect(full(kept)).toBe(false); run(kept, 'd', 6); expect(full(kept)).toBe(true);
+    kept.forget('m'); run(kept, 'a', 31); expect(full(kept)).toBe(true); // loaded anew: the count starts anew
+  });
+  it('a long job would not fit any more: then it is time; in a quiet minute a little earlier', async () => {
+    const at = (mb) => { const kept = createKept({ left: async () => mb }); run(kept, 'a', 31); return kept; };
+    expect(await at(2100).tight('m')).toBe(true); expect(await at(2400).tight('m')).toBe(false); expect(await at(2400).tightSoon('m')).toBe(true); expect(await at(2800).tightSoon('m')).toBe(false);
+  });
+  it('nobody can say how much room there is: the count decides, as before', async () => {
+    const none = createKept({ left: async () => null }); expect(await none.tight('m')).toBe(true); expect(await createKept({ left: async () => { throw new Error('no box'); } }).tight('m')).toBe(true); expect(await createKept().tight('m')).toBe(true);
   });
 });
 
@@ -67,5 +86,32 @@ describe('the client puts the model away in time', () => {
   it('loaded again by somebody else: the count starts anew', async () => {
     const kept = createKept({ max: 500 }); const o = await start(kept); run(kept, 'a', 12);
     await (await o.chat({ model: 'm', messages: [], keep_alive: 0 })).json(); expect(kept.mb('m')).toBe(0);
+  });
+});
+
+describe('the copies of files that Linux keeps', () => {
+  const info = (left, files) => `MemTotal: 6065152 kB\nMemFree: 1 kB\nMemAvailable:    ${left * 1024} kB\nBuffers:  ${10 * 1024} kB\nCached: ${files * 1024} kB\nSwapCached: 77 kB\n`;
+  const made = (more = {}) => {
+    const ran = []; let free = 700; let t = 0; const said = [];
+    const vm = createVm({ box: () => ({ exec: async (command, opts) => { ran.push(command); if (opts.signal?.aborted) return { exitCode: 143, stdout: '' }; return { exitCode: 0, stdout: command.startsWith('cat') ? info(4200, 3300) : '3218\n' }; } }), windowsFree: () => free, now: () => t, log: (m) => said.push(m), ...more });
+    return { vm, ran, said, set: (f) => { free = f; }, later: (ms) => { t += ms; } };
+  };
+  it('how much room is left, in MB; nobody there: nobody can say', async () => {
+    expect(await made().vm.look()).toEqual({ left: 4200, files: 3310 });
+    expect(await createVm({ box: () => null }).look()).toBeNull(); expect(await createVm({ box: () => ({ exec: async () => ({ exitCode: 1, stdout: '' }) }) }).look()).toBeNull();
+    expect(await createVm({ box: () => ({ exec: async () => { throw new Error('gone'); } }) }).look()).toBeNull();
+  });
+  it('are given back when Windows is short of memory, and not again at once', async () => {
+    const m = made(); expect(await m.vm.give()).toEqual({ files: 3218, before: 700 }); expect(m.ran).toHaveLength(1); expect(m.said[0]).toContain('3218 MB');
+    expect(await m.vm.give()).toBeNull(); expect(m.ran).toHaveLength(1); m.later(91_000); expect(await m.vm.give()).not.toBeNull();
+  });
+  it('with memory enough nothing is started at all', async () => { const m = made(); m.set(5200); expect(await m.vm.give()).toBeNull(); expect(m.ran).toEqual([]); });
+  it('never while somebody waits, and it steps aside when somebody comes', async () => {
+    const fg = createForeground({ settleMs: 0 }); const m = made({ foreground: fg }); const release = fg.enter(); const p = m.vm.give(); await new Promise((r) => setTimeout(r, 20)); expect(m.ran).toEqual([]); release(); expect(await p).not.toBeNull();
+    const slow = createVm({ box: () => ({ exec: (c, { signal }) => new Promise((resolve) => { signal.addEventListener('abort', () => resolve({ exitCode: 143, stdout: '' })); }) }), windowsFree: () => 700, foreground: fg });
+    const q = slow.give(); await new Promise((r) => setTimeout(r, 20)); const busy = fg.enter(); expect(await q).toBeNull(); busy();
+  });
+  it('the little program stops while there is still room for everybody, goes first, and is text a shell takes as it is', async () => {
+    const m = made(); await m.vm.give(); const [c] = m.ran; expect(c.startsWith('/usr/bin/python3 -I -c "')).toBe(true); expect(c).toContain('oom_score_adj'); expect(c).toContain("m('MemAvailable')>900+128"); expect(c).not.toMatch(/[^\\][`$]/);
   });
 });
