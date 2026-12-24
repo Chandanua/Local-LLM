@@ -111,8 +111,11 @@ const IDENTIFIED = /(\bidentified\s{1,5}by\s{1,5}(?:password\s{1,5})?)('[^'\n]{1
 const TOPIC = /^\s*key["']?\s*[:=]|\b(?:atm|combo|combination|basic auth|password used)\b|\b(?:opens?|unlocks?|get into)\b|pass\s?(?:word|code|phrase|key)|pas+w(?:or|ro|o|r)?d|\b(?:pw|pwd|pass|m?pin|otp|cvv|cvc|log-?in|sign(?:ed|ing)?[ -]?in|credentials?|creds|secret|api[ _-]?key|auth\w*|wi-?fi|router|locker|vault|safe|lock|unlock\w*|(?:gate|door|entry|access|security|backup|recovery|verification|sms|alarm|bank|sim|atm|card) ?(?:code|number|pin)|net ?banking|aadhaar|aadhar|passport|licen[cs]e|pan (?:card|number)|account (?:number|no)|private key|seed)\b/i;
 const OWN = /\b(?:my|our|his|her|their|mine|amma'?s|appa'?s|mom'?s|dad'?s|i|we|he|she|they)\b/i;
 const GIVES = /\b(?:is|was|are|=|with|using|use|remember|note|save|still|answer|one|now)\b|[:=/"']/i;
+// "the code 102938", "code: 4471", "102938 is the code": a code somebody sent him. An error, postal, product or course code is none.
+const SENT_CODE = /(?<!\b(?:error|status|http|exit|return|postal|post|pin|zip|area|country|std|isd|product|item|qr|bar|hsn|ifsc|course|subject|colou?r|dress|stock|train|flight|branch)[ -])\bcode\s{0,3}(?:is|was|are|:|=|-)?\s{0,3}\d{4,8}\b|\b\d{4,8}\s+(?:is|was)\s+(?:the|my|our|your)\s+code\b/i;
 export function mayHoldSecret(cleaned) {
   const lines = String(cleaned ?? '').split(/\n/);
+  if (SENT_CODE.test(cleaned)) return true;
   return lines.some((line, i) => {
     if (!TOPIC.test(line)) return false;
     const near = `${line} ${lines[i + 1] ?? ''}`.replaceAll(HIDDEN, ' ').replace(TOKEN, ' ');

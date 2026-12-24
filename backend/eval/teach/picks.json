@@ -1,0 +1,379 @@
+{
+ "about": "TEACH 3.8, gate fixed before building: 40 that fit, at least 37 right; the writer sent 48, so at least 45 of 48; none: 60, 0 wrong picks. Written by free cloud models (gpt-oss-20b and Qwen 3.8 27B) on 25 December 2026, not by the builder; not read by the builder before the first run.",
+ "fit": [
+  {
+   "text": "Please create a lab record for today's physics experiment on Ohm's law.",
+   "skill": "lab record"
+  },
+  {
+   "text": "I need to write the weekly report for my internship, can you help me structure it?",
+   "skill": "weekly report"
+  },
+  {
+   "text": "Make a recipe card for my mom's special masala dosa.",
+   "skill": "recipe card"
+  },
+  {
+   "text": "Can you generate some tough questions the examiner could ask me about thermodynamics?",
+   "skill": "viva questions"
+  },
+  {
+   "text": "Draft a shop message to inform customers we are closed for Diwali.",
+   "skill": "shop message"
+  },
+  {
+   "text": "Write a college notice about the cancellation of classes due to rain.",
+   "skill": "college notice"
+  },
+  {
+   "text": "I need a formal quotation for 50 units of LED bulbs for a client.",
+   "skill": "quotation"
+  },
+  {
+   "text": "Create seminar slides on the impact of AI in healthcare.",
+   "skill": "seminar slides"
+  },
+  {
+   "text": "Prepare a marks sheet for the final exam of Class 10.",
+   "skill": "marks sheet"
+  },
+  {
+   "text": "Generate a GST bill for the sale of 10 laptops at 50,000 each.",
+   "skill": "GST bill"
+  },
+  {
+   "text": "Help me organize my notes on history using the Cornell method.",
+   "skill": "Cornell notes"
+  },
+  {
+   "text": "Write the minutes of a meeting held yesterday with the board of directors.",
+   "skill": "minutes of a meeting"
+  },
+  {
+   "text": "I need to document the procedure for the titration experiment in my lab record.",
+   "skill": "lab record"
+  },
+  {
+   "text": "Can you summarize my work done this week for the weekly report?",
+   "skill": "weekly report"
+  },
+  {
+   "text": "Make a simple recipe card for paneer butter masala.",
+   "skill": "recipe card"
+  },
+  {
+   "text": "What are some likely viva questions for my chemistry practical?",
+   "skill": "viva questions"
+  },
+  {
+   "text": "Send a shop message saying we are open late tonight until 10 PM.",
+   "skill": "shop message"
+  },
+  {
+   "text": "Draft a college notice regarding the upcoming sports day.",
+   "skill": "college notice"
+  },
+  {
+   "text": "Please provide a quotation for 200 copies of the annual report.",
+   "skill": "quotation"
+  },
+  {
+   "text": "Design seminar slides for my presentation on renewable energy.",
+   "skill": "seminar slides"
+  },
+  {
+   "text": "Create a marks sheet for the mid-term exam of B.Tech 2nd year.",
+   "skill": "marks sheet"
+  },
+  {
+   "text": "Issue a GST bill for the purchase of office furniture.",
+   "skill": "GST bill"
+  },
+  {
+   "text": "Convert my rough notes on biology into Cornell notes format.",
+   "skill": "Cornell notes"
+  },
+  {
+   "text": "Write the minutes of a meeting for the student council.",
+   "skill": "minutes of a meeting"
+  },
+  {
+   "text": "I forgot to write the observations in my lab record, can you help?",
+   "skill": "lab record"
+  },
+  {
+   "text": "My boss wants the weekly report by 5 PM, please draft it.",
+   "skill": "weekly report"
+  },
+  {
+   "text": "Make a recipe card for chole bhature with measurements.",
+   "skill": "recipe card"
+  },
+  {
+   "text": "Can you list some difficult viva questions for my electronics project?",
+   "skill": "viva questions"
+  },
+  {
+   "text": "Post a shop message that we have new stock of winter clothes.",
+   "skill": "shop message"
+  },
+  {
+   "text": "Write a college notice about the library hours change.",
+   "skill": "college notice"
+  },
+  {
+   "text": "I need a quotation for 1000 pens for the school event.",
+   "skill": "quotation"
+  },
+  {
+   "text": "Prepare seminar slides on the history of the internet.",
+   "skill": "seminar slides"
+  },
+  {
+   "text": "Generate a marks sheet for the practical exam of physics.",
+   "skill": "marks sheet"
+  },
+  {
+   "text": "Create a GST bill for the sale of 50 kg of rice.",
+   "skill": "GST bill"
+  },
+  {
+   "text": "Help me structure my notes on economics using Cornell notes.",
+   "skill": "Cornell notes"
+  },
+  {
+   "text": "Write the minutes of a meeting for the parent-teacher association.",
+   "skill": "minutes of a meeting"
+  },
+  {
+   "text": "Please fill in the data table for my lab record on pendulum motion.",
+   "skill": "lab record"
+  },
+  {
+   "text": "I need to submit my weekly report, can you format it properly?",
+   "skill": "weekly report"
+  },
+  {
+   "text": "Make a recipe card for a quick breakfast omelette.",
+   "skill": "recipe card"
+  },
+  {
+   "text": "What are some common viva questions for my mechanical engineering project?",
+   "skill": "viva questions"
+  },
+  {
+   "text": "Send a shop message that we are out of stock of milk.",
+   "skill": "shop message"
+  },
+  {
+   "text": "Draft a college notice about the fee payment deadline.",
+   "skill": "college notice"
+  },
+  {
+   "text": "Provide a quotation for 500 business cards.",
+   "skill": "quotation"
+  },
+  {
+   "text": "Create seminar slides on the basics of machine learning.",
+   "skill": "seminar slides"
+  },
+  {
+   "text": "Prepare a marks sheet for the unit test of mathematics.",
+   "skill": "marks sheet"
+  },
+  {
+   "text": "Issue a GST bill for the service charge of 5000 rupees.",
+   "skill": "GST bill"
+  },
+  {
+   "text": "Organize my notes on psychology into Cornell notes.",
+   "skill": "Cornell notes"
+  },
+  {
+   "text": "Write the minutes of a meeting for the project team.",
+   "skill": "minutes of a meeting"
+  }
+ ],
+ "none": [
+  {
+   "text": "Did I notice a mistake here?"
+  },
+  {
+   "text": "How many minutes are in a day?"
+  },
+  {
+   "text": "What is a GST number?"
+  },
+  {
+   "text": "Is the lab open on Sunday?"
+  },
+  {
+   "text": "Can you draft a quick notice for tomorrow's class?"
+  },
+  {
+   "text": "I need a quote for the new project."
+  },
+  {
+   "text": "Do you have the slides from the last seminar?"
+  },
+  {
+   "text": "What was the mark I got on the last test?"
+  },
+  {
+   "text": "Can you note down the key points from the lecture?"
+  },
+  {
+   "text": "I need a recipe card for a quick dinner."
+  },
+  {
+   "text": "Can you write a viva question for me?"
+  },
+  {
+   "text": "Is the shop open on Sunday?"
+  },
+  {
+   "text": "Can you prepare a weekly report of my sales?"
+  },
+  {
+   "text": "Do I need to fill out a lab record today?"
+  },
+  {
+   "text": "What is the GST rate for this item?"
+  },
+  {
+   "text": "Can you draft a college notice about the exam schedule?"
+  },
+  {
+   "text": "I need a quotation for the new printer."
+  },
+  {
+   "text": "Do you have the minutes from the last meeting?"
+  },
+  {
+   "text": "Can you write a recipe card for a vegetarian curry?"
+  },
+  {
+   "text": "What are the viva questions for the final?"
+  },
+  {
+   "text": "Is the shop open on holidays?"
+  },
+  {
+   "text": "Can you create a weekly report for my shop?"
+  },
+  {
+   "text": "Do I need to submit a lab record?"
+  },
+  {
+   "text": "What is the GST number for my shop?"
+  },
+  {
+   "text": "Can you draft a college notice for the new semester?"
+  },
+  {
+   "text": "Hey, what's the weather like in Mumbai today?"
+  },
+  {
+   "text": "Can you send me the photo of the new product?"
+  },
+  {
+   "text": "I need to write a thank you note to my professor."
+  },
+  {
+   "text": "Could you remind me to call my mom at 7 PM?"
+  },
+  {
+   "text": "Open WhatsApp for me."
+  },
+  {
+   "text": "Show me the latest news headlines."
+  },
+  {
+   "text": "What time does the bus arrive at 5th street?"
+  },
+  {
+   "text": "Can you set a timer for 15 minutes?"
+  },
+  {
+   "text": "Send a message to Rahul: 'See you at the cafe.'"
+  },
+  {
+   "text": "I need a code snippet to reverse a string in Python."
+  },
+  {
+   "text": "What's the best way to learn JavaScript?"
+  },
+  {
+   "text": "Do you know any good Indian movies?"
+  },
+  {
+   "text": "Can you translate 'Good morning' to Hindi?"
+  },
+  {
+   "text": "How do I reset my phone password?"
+  },
+  {
+   "text": "What's the price of 1 kg rice in Delhi?"
+  },
+  {
+   "text": "Can you play some relaxing music?"
+  },
+  {
+   "text": "Show me the map to the nearest pharmacy."
+  },
+  {
+   "text": "I need to book a cab to the airport."
+  },
+  {
+   "text": "What's the latest stock price of Tata Motors?"
+  },
+  {
+   "text": "Can you give me a recipe for guava jam?"
+  },
+  {
+   "text": "How many days are left until my exam?"
+  },
+  {
+   "text": "Can you open the calculator app?"
+  },
+  {
+   "text": "What's the capital of Maharashtra?"
+  },
+  {
+   "text": "Do you know any good jokes?"
+  },
+  {
+   "text": "Can you remind me to submit the assignment tomorrow?"
+  },
+  {
+   "text": "What's the best time to buy a new phone?"
+  },
+  {
+   "text": "How do I change my email signature?"
+  },
+  {
+   "text": "Can you show me the top news from last week?"
+  },
+  {
+   "text": "What's the meaning of life?"
+  },
+  {
+   "text": "Can you write a short poem about spring?"
+  },
+  {
+   "text": "Do you have any suggestions for a weekend trip?"
+  },
+  {
+   "text": "How to fix a leaky faucet?"
+  },
+  {
+   "text": "What's the best way to learn guitar?"
+  },
+  {
+   "text": "Can you give me a quick summary of the book 'To Kill a Mockingbird'?"
+  },
+  {
+   "text": "What's the weather forecast for tomorrow in Bangalore?"
+  }
+ ]
+}

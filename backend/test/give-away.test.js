@@ -1,6 +1,6 @@
 // TEACH 2: the last look by the laptop brain before something he typed leaves. Every secret here is invented; the model is a stand-in (the real one: eval/secrets/gate.mjs).
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createGiveAway, pieces } from '../src/brain/give-away.js';
+import { createGiveAway, onlyAsks, pieces } from '../src/brain/give-away.js';
 import { createBrain, UNSEEN } from '../src/brain/socket.js';
 import { has, world } from './control/world.js';
 
@@ -56,6 +56,12 @@ describe('before a send', () => {
     const seen = new Set(); const words = ['make a page']; const job = make(async (t) => { seen.add(t); return /tiger/.test(t); }).forJob({ job: { kind: 'code' }, typed: () => words });
     await job.chat({ messages: [...user('The job: make a page'), { role: 'tool', tool_name: 'read_file', content: 'x' }, ...user('Our own note.')] }); expect([...seen]).toEqual(['make a page']);
     words.push('the locker opens with tiger'); const r = await job.chat({ messages: user('go on') }); expect(r).toMatchObject({ brain: 'local', kept: 'may hold a secret' }); expect(sent).toHaveLength(1);
+  });
+  it('one plain question: the look decides; anything with a value in it stays, whatever the look says', async () => {
+    for (const q of ['What are the steps to reset the admin password of my router?', 'How do I choose a secure password?']) expect(onlyAsks(q), q).toBe(true);
+    for (const q of ['How do I change my pin 4471?', 'Is it safe that my locker word is Jasmine?', 'What if my wifi password is "mango"?', 'My phone unlock pattern is L-shape, start top left.', 'What is a pin? Mine is lotus.', 'Which is better for the wifi: lotus or rose?']) expect(onlyAsks(q), q).toBe(false);
+    const q = 'What are the steps to reset the admin password of my router?'; expect((await talk(make(async () => false), q)).kept).toBeUndefined(); expect(sent).toHaveLength(1);
+    expect(await talk(make(async () => true), q)).toMatchObject({ kept: 'may hold a secret' }); expect(await talk(make(null), q)).toMatchObject({ kept: 'may hold a secret' }); expect(sent).toHaveLength(1);
   });
   it('his laptop answers itself: nothing is looked at', async () => { let n = 0; const b = make(async () => { n += 1; return false; }, { settings: () => ({ mode: 'offline', cloud: true, off: [] }) }); await talk(b, 'the locker opens with tiger'); expect([n, sent.length]).toEqual([0, 0]); });
 });

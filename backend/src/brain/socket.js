@@ -1,6 +1,7 @@
 // MASTER I 1B.1 and 1B.2: one socket, many brains. think() takes messages, tools, a wanted shape and the job's marks and gives back text or tool calls
 // in the shape the agent loop already knows (Ollama's). The job's state is the messages, and those live in Jarvis: a brain can go away in the middle
 // of a job and the next one goes on from the same messages. Who is asked, and in which order, is brains.js; the laptop can be anywhere in it.
+import { onlyAsks } from './give-away.js';
 import { BRAINS, isHere, layerOf, LOCAL, pickBrains } from './brains.js';
 import { createPurse } from './money.js';
 import { createOutgoing, mayHoldSecret } from './outgoing.js';
@@ -110,7 +111,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         clean = filter.clean(messages.filter((m) => !m.home));
         // what he typed (not tool results, which are mostly code): still about a secret after the cleaning -> it stays here
         // trusted: a text our own code wrote around tool results (the review); what he typed was checked when the job started
-        if (!trusted && clean.some((m) => m.role === 'user' && mayHoldSecret(m.content))) { kept = 'may hold a secret'; continue; }
+        if (!trusted && clean.some((m) => m.role === 'user' && mayHoldSecret(m.content) && !(look && onlyAsks(m.content)))) { kept = 'may hold a secret'; continue; }
         if (!trusted && look) kept = await mayLeave(filter.seen(typed ?? messages.filter((m) => m.role === 'user' && !m.home).map((m) => m.content)), { askHim: askMoney, signal });
         if (kept) continue;
       }

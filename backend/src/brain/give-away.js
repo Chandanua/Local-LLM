@@ -22,14 +22,17 @@ const ask = (text) => `Message:\n"""\n${text.replaceAll('"""', "'''")}\n"""`; //
 const talk = (text) => [{ role: 'system', content: RULES }, ...SHOW.flatMap(([m, secret, value]) => [{ role: 'user', content: ask(m) }, { role: 'assistant', content: JSON.stringify({ value, secret }) }]), { role: 'user', content: ask(text) }];
 
 const PIECE = 1500; const MOST = 12; const LARGEST = 6000; // letters: a long text hides one word better than a short one, so a piece is only as large as it must be
-export const pieces = (text) => {
-  const out = []; let rest = String(text ?? '').trim(); const size = Math.min(LARGEST, Math.max(PIECE, Math.ceil(rest.length / (MOST - 2))));
+export const pieces = (text, least = PIECE) => {
+  const out = []; let rest = String(text ?? '').trim(); const size = Math.min(LARGEST, Math.max(least, Math.ceil(rest.length / (MOST - 2))));
   while (rest.length > size) { const at = Math.max(rest.lastIndexOf('\n', size), rest.lastIndexOf('. ', size)); const cut = at > size * 0.8 ? at + 1 : size; out.push(rest.slice(0, cut)); rest = rest.slice(cut === size ? cut - 80 : cut); }
   return rest ? [...out, rest] : out;
 };
 
 // chat({ messages, format, temperature, seed, signal }) -> an Ollama reply, always the brain of this laptop.
 // look(text) -> true (a secret is in it) | false | null (nobody could look) | 'long' (more than it can read in a few seconds). Every text is looked at once; an answer "nobody could look" is not kept.
+// One plain question with nothing in it that could be a value: code's "maybe" is not the last word on it, the look decides (socket.js).
+export const onlyAsks = (text) => { const t = String(text ?? '').trim(); return t.length <= 160 && /^(?:how|what|which|why|when|where|should|is it|is there|are there|can i|can you tell)\b[^?.!\n]*\?$/i.test(t) && !/[\d"“”‘:=/\\]|(?:^|\s)'|\b(?:is|like|called|named|word|as) [A-Z]/.test(t); };
+
 export function createGiveAway({ chat, most = MOST, timeoutMs = 25000, keep = 500 }) {
   const seen = new Map();
   const one = async (text, signal) => {
@@ -46,7 +49,8 @@ export function createGiveAway({ chat, most = MOST, timeoutMs = 25000, keep = 50
   return async (text, { signal } = {}) => {
     const parts = pieces(text); if (parts.length > most) return 'long';
     let unknown = false;
-    for (const p of parts) { const r = await one(p, signal); if (r) return true; if (r === null) unknown = true; }
+    // a longer text is cut in two ways: a word the brain overlooks in one part stands somewhere else in the other
+    for (const p of [...new Set([...parts, ...pieces(text, 600)])]) { const r = await one(p, signal); if (r) return true; if (r === null) unknown = true; }
     return unknown ? null : false;
   };
 }
