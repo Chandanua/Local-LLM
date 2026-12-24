@@ -9,10 +9,10 @@ import http from 'node:http';
 
 export const TEST_PREFIX = 'exam-';
 const isTest = (name) => typeof name === 'string' && name.toLowerCase().startsWith(TEST_PREFIX);
-const base = (name) => String(name ?? '').split(':')[0].toLowerCase();
+const full = (name) => { const n = String(name ?? '').toLowerCase(); return n.includes(':') ? n : `${n}:latest`; }; // the whole name: "qwen3.5:9b" is not "qwen3.5:4b"
 
 export async function startOllamaProxy({ target = 'http://127.0.0.1:11434', visible = [] } = {}) {
-  const allowed = new Set(visible.map(base));
+  const allowed = new Set(visible.map(full));
   const attempts = []; // { at, method, path, model, allowed }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://proxy');
@@ -38,7 +38,7 @@ export async function startOllamaProxy({ target = 'http://127.0.0.1:11434', visi
         up.on('end', () => {
           try {
             const tags = JSON.parse(Buffer.concat(parts).toString('utf8'));
-            tags.models = (tags.models ?? []).filter((m) => allowed.has(base(m.name)) || isTest(m.name));
+            tags.models = (tags.models ?? []).filter((m) => allowed.has(full(m.name)) || isTest(m.name));
             const out = JSON.stringify(tags);
             res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(out) }).end(out);
           } catch {

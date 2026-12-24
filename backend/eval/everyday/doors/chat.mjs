@@ -18,7 +18,7 @@ const TURN_CAP_MS = 10 * 60000; // a whole job happens inside one chat turn
 export async function createDoor({ paths, jobs, env = {}, visible = [], mode = 'smart', brain = null }) {
   const needsDesktop = jobs.some((j) => j.needs?.includes('desktop-app'));
   for (const dir of [paths.logs, paths.desktop, paths.documents, paths.downloads]) fs.mkdirSync(dir, { recursive: true });
-  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma', ...visible] });
+  const guard = await startOllamaProxy({ visible: ['qwen3.5:4b', 'embeddinggemma', ...visible] });
   const outside = await startOutsideGuard();
   outside.open(mode !== 'offline');
   const key = mode === 'offline' ? 'exam-offline-key' : process.env.OMNIROUTE_API_KEY ?? '';

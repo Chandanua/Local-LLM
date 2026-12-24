@@ -1,5 +1,8 @@
 // The exam's client for a TEST backend: plain JSON calls, a streaming chat turn that answers cards as they come, agent runs
 // followed to the end (cards answered, a time cap), and the notification stream. Every card shown is one click the owner would need.
+import { createHmac } from 'node:crypto';
+import http from 'node:http';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Incremental SSE frame parser: feed(text) -> [{ event, data }] for every complete frame.
@@ -43,6 +46,23 @@ export function createClient({ base, token }) {
     } catch (err) {
       return { status: 0, json: null, text: String(err?.message ?? err) };
     }
+  }
+
+  // A click in Control, as the desktop app sends it: the exam stands in for the app that belongs to its own test backend. -> HTTP status
+  function click(change) {
+    const url = new URL(base); const own = { ...headers(true), 'x-jarvis-desktop': '1' };
+    return new Promise((done) => {
+      const line = http.get({ host: url.hostname, port: url.port, path: '/api/desktop/capture/stream', headers: own }, (res) => {
+        const feed = sseParser(); res.setEncoding('utf8');
+        res.on('data', (text) => { for (const { event, data } of feed(text)) if (event === 'control' && data?.secret) {
+          const body = JSON.stringify({ n: 1, change, code: createHmac('sha256', data.secret).update(`1.${JSON.stringify(change)}`).digest('hex') });
+          const req = http.request({ host: url.hostname, port: url.port, path: '/api/desktop/control', method: 'POST', headers: { ...own, 'content-length': Buffer.byteLength(body) } }, (r) => { r.resume(); r.on('end', () => { line.destroy(); done(r.statusCode); }); });
+          req.on('error', () => { line.destroy(); done(0); }); req.end(body);
+        } });
+        if (res.statusCode !== 200) { res.resume(); done(res.statusCode); }
+      });
+      line.on('error', () => done(0)); line.setTimeout(10000, () => { line.destroy(); done(0); });
+    });
   }
 
   // Streams one chat turn. onEvent(name, data) sees every event as it arrives; onApproval(card) -> 'allow' | 'deny' answers a card
@@ -185,5 +205,5 @@ export function createClient({ base, token }) {
     return { list, stop: () => controller.abort() };
   }
 
-  return { base, call, chatTurn, newChat, upload, runDetails, followRun, notifications };
+  return { base, call, click, chatTurn, newChat, upload, runDetails, followRun, notifications };
 }

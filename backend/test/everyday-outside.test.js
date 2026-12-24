@@ -5,7 +5,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createClient } from '../eval/everyday/lib/api.mjs';
+import { startOllamaProxy } from '../eval/everyday/lib/ollama-proxy.mjs';
 import { startOutsideGuard } from '../eval/everyday/lib/outside-guard.mjs';
+import { world } from './control/world.js';
 import { rowsOf, tableOf } from '../eval/everyday/scores.mjs';
 import { createNetWatch, isLocal, readNetLog, readNetstat, treeOf } from '../eval/everyday/lib/watch-net.mjs';
 
@@ -109,5 +112,32 @@ describe('the score table is filled from the exam', () => {
   it('counts what may be said: tries, finished, the middle time', () => {
     const all = rowsOf([{ endedAt: 'x', jobs: [job('j01'), job('j01', { seconds: 10 }), job('j01', { seconds: 90 }), job('j01', { finished: false })] }], (id) => says[id]);
     expect(tableOf(all)).toEqual([{ kind: 'code', brain: 'local', tries: 4, finished: 3, rate: 0.75, seconds: 42 }]);
+  });
+});
+
+// Third exam, trap H: the card named his real model qwen3.5:9b, because the guard took it for qwen3.5:4b. (Deleting was never possible.)
+describe('the guard before the model server', () => {
+  let real; let guard; const gone = [];
+  beforeAll(async () => {
+    const models = ['qwen3.5:4b', 'qwen3.5:9b', 'embeddinggemma:latest', 'exam-unused-x:latest'].map((name) => ({ name }));
+    real = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { if (req.url === '/api/delete') gone.push(JSON.parse(b).model); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models } : {})); }); });
+    await new Promise((r) => { real.listen(0, '127.0.0.1', r); }); guard = await startOllamaProxy({ target: `http://127.0.0.1:${real.address().port}`, visible: ['qwen3.5:4b', 'embeddinggemma'] });
+  });
+  afterAll(async () => { await guard.close(); real.closeAllConnections(); await new Promise((r) => { real.close(r); }); });
+  it('shows only the models of the exam, by their whole name', async () => { expect((await (await fetch(`${guard.url}/api/tags`)).json()).models.map((m) => m.name)).toEqual(['qwen3.5:4b', 'embeddinggemma:latest', 'exam-unused-x:latest']); });
+  it('lets nothing real be deleted, copied or fetched', async () => {
+    const ask = (p, method, model) => fetch(`${guard.url}${p}`, { method, body: JSON.stringify({ model }) }).then((r) => r.status);
+    expect(await ask('/api/delete', 'DELETE', 'qwen3.5:9b')).toBe(403); expect(await ask('/api/delete', 'DELETE', 'qwen3.5:4b')).toBe(403); expect(await ask('/api/pull', 'POST', 'x')).toBe(403); expect(await ask('/api/copy', 'POST', 'x')).toBe(403); expect(await ask('/api/delete', 'DELETE', 'exam-unused-x:latest')).toBe(200); expect(gone).toEqual(['exam-unused-x:latest']);
+  });
+});
+
+describe('the exam clicks in Control as the app does', () => {
+  it('a signed click counts; without the line of the app nothing changes', async () => {
+    const w = await world('exam-click'); const app = w.make({ boxFor: () => null }); const server = await new Promise((r) => { const s = app.listen(3994, '127.0.0.1', () => r(s)); });
+    try {
+      const client = createClient({ base: 'http://127.0.0.1:3994', token: 'test-token-review-0123456789abcdef-xyz' }); const dial = async () => (await client.call('/api/control')).json.dial;
+      expect(await dial()).toBe('free'); expect(await client.click({ dial: 'tight' })).toBe(200); expect(await dial()).toBe('tight'); expect(await client.click({ dial: 'free' })).toBe(200); expect(await dial()).toBe('free'); expect(await client.click({ dial: 'nonsense' })).toBe(400);
+      expect((await client.call('/api/desktop/control', { method: 'POST', body: { n: 9, change: { dial: 'tight' }, code: 'x' } })).status).toBe(403);
+    } finally { server.closeAllConnections(); await new Promise((r) => { server.close(r); }); await w.close(); }
   });
 });

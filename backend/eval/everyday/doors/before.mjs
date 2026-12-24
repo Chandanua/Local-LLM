@@ -31,7 +31,7 @@ export async function createDoor({ paths, jobs, env = {}, visible = [], once = f
   git(ws, ['init', '-q', '-b', 'start']);
 
   // the test backend reaches the model server only through the exam's guard (no real model can be deleted or changed)
-  const guard = await startOllamaProxy({ visible: ['qwen3.5', 'embeddinggemma', ...visible] });
+  const guard = await startOllamaProxy({ visible: ['qwen3.5:4b', 'embeddinggemma', ...visible] });
   const backend = await startTestBackend({
     dataDir: paths.data,
     logFile: path.join(paths.logs, 'backend.log'),
