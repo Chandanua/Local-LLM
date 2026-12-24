@@ -45,7 +45,7 @@ describe('which skill fits', () => {
 describe('the skills themselves', () => {
   it('fourteen, each with a head, and all fit into the room', () => { const all = skills.list(); expect(all).toHaveLength(14); for (const s of all) { expect(tokensOf(s.text)).toBeLessThanOrEqual(MAX_TOKENS); expect(s).toMatchObject({ on: true, used: 0, edited: false }); } });
   it('every script a text names is really given, and none is forgotten', () => {
-    for (const s of skills.list()) { const ws = path.join(tmp, `ws-${s.name}-${n}`); fs.mkdirSync(ws); const text = skills.give([s.name], ws); const there = (fs.existsSync(path.join(ws, '.skills')) ? fs.readdirSync(path.join(ws, '.skills')) : []).filter((f) => f.endsWith('.py') && f !== 'jarvis_say.py'); /* the helper and the time zone are not named */ const named = [...new Set([...text.matchAll(/\.skills\/(\w+\.py)/g)].map((m) => m[1]))]; expect(there.sort()).toEqual(named.sort()); }
+    for (const s of skills.list()) { const ws = path.join(tmp, `ws-${s.name}-${n}`); fs.mkdirSync(ws); const text = skills.give([s.name], ws); const there = (fs.existsSync(path.join(ws, '.skills')) ? fs.readdirSync(path.join(ws, '.skills')) : []).filter((f) => f.endsWith('.py') && !['jarvis_say.py', 'look.py'].includes(f)); /* the helper and the time zone are not named */ const named = [...new Set([...text.matchAll(/\.skills\/(\w+\.py)/g)].map((m) => m[1]))]; expect(there.sort()).toEqual(named.sort()); }
     expect(skills.list().every((s) => s.used === 1)).toBe(true);
   });
   it('no text looks like a secret: it would keep every such job away from a big brain', () => { for (const s of skills.list()) { const ws = path.join(tmp, `q-${s.name}-${n}`); fs.mkdirSync(ws); const text = skills.give([s.name], ws); expect(hideSecrets(text), s.name).toEqual({ text, hidden: 0 }); expect(mayHoldSecret(text), s.name).toBe(false); } });
@@ -137,7 +137,7 @@ describe('what a small brain copies', () => {
   it('all stay well under the room', () => { for (const [name, t] of all()) expect(tokensOf(t), name).toBeLessThanOrEqual(600); });
   it('the scripts get the helper they share and the time of his PC', () => {
     const ws = path.join(tmp, `tz${n}`); fs.mkdirSync(ws); skills.give(['word'], ws, { now: Date.parse('2026-12-23T21:00:00Z') });
-    expect(fs.readdirSync(path.join(ws, '.skills')).sort()).toEqual(['jarvis_say.py', 'tz.txt', 'word.py']);
+    expect(fs.readdirSync(path.join(ws, '.skills')).sort()).toEqual(['jarvis_say.py', 'look.py', 'tz.txt', 'word.py']);
     expect(fs.readFileSync(path.join(ws, '.skills', 'tz.txt'), 'utf8')).toBe(String(-new Date('2026-12-23T21:00:00Z').getTimezoneOffset()));
   });
 });

@@ -5,7 +5,7 @@ when: excel, xlsx, xls, spreadsheet, budget sheet, expense tracker, expense shee
 maybe: table, sheet, budget, expenses, attendance, csv
 not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to, invoice generator, sheet generator
 files: .xlsx, .xls, .csv
-scripts: excel.py, ../_shared/jarvis_say.py
+scripts: excel.py, ../_shared/jarvis_say.py, ../_shared/look.py
 first: excel.py read
 ---
 Do not write openpyxl code yourself. One command does it.

@@ -1,7 +1,8 @@
-"""PDF files. make text.md out.pdf | read in.pdf [pages like 1-3,7] | merge out.pdf a.pdf b.pdf ... [--number] | number in.pdf out.pdf [--style "Page 1 of 6"]
+"""PDF files. make text.md out.pdf [--look business | --template his.pdf] | read in.pdf [pages like 1-3,7] | merge out.pdf a.pdf b.pdf ... [--number] | number in.pdf out.pdf [--style "Page 1 of 6"]
 | pages in.pdf 1-3,7 out.pdf | rotate in.pdf 90 out.pdf | pictures out.pdf a.png b.jpg ..."""
 import io, os, re, sys, unicodedata
 from html import escape
+from itertools import groupby
 sys.dont_write_bytecode = True
 import jarvis_say as say
 from pypdf import PdfReader, PdfWriter
@@ -60,7 +61,7 @@ def need(text, has):
                  'or a web page instead: Windows has these letters. A single sign can also be left out.')
 
 
-def make(src, out):
+def make(src, out, look=None):
     if not os.path.isfile(src) and out.lower().endswith('.pdf') and os.path.isfile(out):
         say.stop(f'There is no file {src}, and {out} is a PDF already; to read it: python .skills/pdf.py read "{out}"')
     text = say.text(src, USE['make'], 'make turns a text into a PDF')
@@ -80,14 +81,36 @@ def make(src, out):
     pdfmetrics.registerFontFamily('D', normal='D', bold='DB', italic='D', boldItalic='DB')
     has = set.intersection(*(set(pdfmetrics.getFont(f).face.charToGlyph) for f in ('D', 'DB')))
     st = getSampleStyleSheet()
+    L = look or {}
     for name in st.byName:
         st[name].fontName = 'DB' if name.startswith(('Heading', 'Title')) else 'D'
     st['Normal'].fontSize, st['Normal'].leading, st['Normal'].spaceAfter = 10.5, 15, 6
+    mm, size = cm / 10, A4
+    edge = {'left': 24, 'right': 24, 'top': 20, 'bottom': 20, **(L.get('margins') or {})}
+    base = {}
+    if look:
+        from look import family, on
+        faces = {'serif': ('Times-Roman', 'Times-Bold'), 'mono': ('Courier', 'Courier-Bold'), 'sans': ('Helvetica', 'Helvetica-Bold')}
+        for a, b in faces.values():
+            pdfmetrics.registerFontFamily(a, normal=a, bold=b, italic=a.replace('-Roman', '') + ('-Italic' if a[0] == 'T' else '-Oblique'), boldItalic=b + ('Italic' if a[0] == 'T' else 'Oblique'))
+        size = tuple(v * mm for v in L['page']) if L.get('page') else A4
+        plain, big = L.get('body') or {'font': 'Arial', 'size': 11}, L.get('heading') or L.get('title') or {'font': 'Arial', 'size': 14}
+        first = L.get('title') or {**big, 'size': big['size'] * 1.6}
+        for name, f, pt, k in (('Normal', plain, plain['size'], 0), ('Title', first, first['size'], 1), *((f'Heading{n}', big, big['size'] * q, 1) for n, q in ((1, 1), (2, 1), (3, 0.88), (4, 0.8)))):
+            s = st[name]
+            s.fontName, s.fontSize, s.leading, s.textColor = faces[family(f['font'])][k], pt, pt * (1.25 if k else 1.42), colors.HexColor('#' + (f.get('colour') or '000000'))
+            s.alignment = {'center': 1, 'right': 2}.get(L.get('titleAlign'), 0) if name == 'Title' else 0
+            s.spaceBefore, s.spaceAfter = (pt * 0.8 if k and name != 'Title' else 0), pt * (0.45 if k else 0.55)
+            base[name] = s.fontName
 
-    def rich(t):
+    def rich(t, bold=False):
         need(t, has)
         t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', escape(t, quote=False))
-        return re.sub(r'(?<!\*)\*([^*\s][^*]*)\*', r'<i>\1</i>', t)
+        t = re.sub(r'(?<!\*)\*([^*\s][^*]*)\*', r'<i>\1</i>', t)
+        if not look:
+            return t
+        # the fonts of a look know the letters of Western Europe; a sign like the rupee comes from DejaVu
+        return ''.join(x if ok else f'<font name="{"DB" if bold else "D"}">{x}</font>' for ok, x in ((ok, ''.join(g)) for ok, g in groupby(t, lambda ch: ch.encode('cp1252', 'ignore') != b'')))
 
     flow, lines, i = [], text.replace('\r\n', '\n').split('\n'), 0
     while i < len(lines):
@@ -97,13 +120,14 @@ def make(src, out):
         if not s:
             continue
         if head:
-            flow.append(Paragraph(rich(head.group(2)), st['Title' if len(head.group(1)) == 1 and not flow else f'Heading{len(head.group(1))}']))
+            flow.append(Paragraph(rich(head.group(2), True), st['Title' if len(head.group(1)) == 1 and not flow else f'Heading{len(head.group(1))}']))
         elif re.fullmatch(r'-{3,}', s):
             flow.append(PageBreak())
         elif pic:
             say.need(pic.group(1), ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'), USE['make'])
             w, h = ImageReader(pic.group(1)).getSize()
-            k = min(16 * cm / w, 20 * cm / h, 1)
+            wide = size[0] - (edge['left'] + edge['right']) * mm
+            k = min(min(16 * cm, wide) / w, 20 * cm / h, 1)
             flow.append(Image(pic.group(1), w * k, h * k))
         elif s.startswith('|'):
             rows = [s]
@@ -113,8 +137,14 @@ def make(src, out):
             cells = [[c.strip() for c in r.strip('|').split('|')] for r in rows]
             cells = [r for r in cells if not all(re.fullmatch(r':?-{2,}:?', c) for c in r)]
             wide = max(len(r) for r in cells)
-            t = Table([[Paragraph(rich(c), st['Normal']) for c in r + [''] * (wide - len(r))] for r in cells], colWidths=[16 * cm / wide] * wide, repeatRows=1)
-            t.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.5, colors.grey), ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#DCE6F1')), ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+            room = size[0] - (edge['left'] + edge['right']) * mm if look else 16 * cm
+            fill = (L.get('tableHead') or (L.get('heading') or {}).get('colour') or '444444') if look else 'DCE6F1'
+            top = st['Normal']
+            if look:
+                from reportlab.lib.styles import ParagraphStyle
+                top = ParagraphStyle('Head', parent=st['Normal'], textColor=colors.HexColor('#' + on(fill)), fontName=faces[family(plain['font'])][1])
+            t = Table([[Paragraph(rich(c, n == 0), top if n == 0 else st['Normal']) for c in r + [''] * (wide - len(r))] for n, r in enumerate(cells)], colWidths=[room / wide] * wide, repeatRows=1)
+            t.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.5, colors.grey), ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#' + fill)), ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
             flow += [t, Spacer(1, 10)]
         elif item:
             need(item.group(1), has)
@@ -123,9 +153,28 @@ def make(src, out):
             flow.append(Paragraph(rich(s), st['Normal']))
 
     def foot(c, d):
+        W, H = size
+        if not look:
+            c.setFont('D', 8)
+            c.drawCentredString(W / 2, 1 * cm, str(d.page))
+            return
+        ground = L.get('ground') or 'FFFFFF'
+        if ground != 'FFFFFF':
+            c.setFillColor(colors.HexColor('#' + ground))
+            c.rect(0, 0, W, H, stroke=0, fill=1)
+        c.setFillColor(colors.HexColor('#555555' if on(ground) == '000000' else '#CCCCCC'))
         c.setFont('D', 8)
-        c.drawCentredString(A4[0] / 2, 1 * cm, str(d.page))
-    SimpleDocTemplate(out, pagesize=A4, leftMargin=2.4 * cm, rightMargin=2.4 * cm, topMargin=2 * cm, bottomMargin=2 * cm).build(flow, onFirstPage=foot, onLaterPages=foot)
+        if L.get('header'):
+            c.drawString(edge['left'] * mm, H - max(edge['top'] - 8, 8) * mm, L['header'])
+        c.drawString(edge['left'] * mm, max(edge['bottom'] - 9, 7) * mm, f"{L.get('footer') or ''} {d.page}".strip())
+        if L.get('pic'):
+            b = L.get('logoBox') or {'width': 24, 'height': 12}
+            w, h = b['width'] * mm, b['height'] * mm
+            x = b['left'] * mm if L.get('kind') == 'pdf' and 'left' in b else W - edge['right'] * mm - w
+            y = H - b['top'] * mm - h if L.get('kind') == 'pdf' and 'top' in b else H - max(edge['top'] - 6, 4) * mm
+            c.drawImage(L['pic'], x, y, w, h, preserveAspectRatio=True, mask='auto')
+    pad = 6 if look else 0  # reportlab leaves 6 points inside its frame
+    SimpleDocTemplate(out, pagesize=size, title='', author='', leftMargin=edge['left'] * mm - pad, rightMargin=edge['right'] * mm - pad, topMargin=edge['top'] * mm - pad - (first['size'] * 0.3 if look else 0), bottomMargin=edge['bottom'] * mm - pad).build(flow, onFirstPage=foot, onLaterPages=foot)
     print(f'{out}: {count(len(PdfReader(out).pages))}. {say.SAVE}')
 
 
@@ -250,7 +299,14 @@ def pictures(out, *files):
 
 
 def main():
-    jobs = {'make': (make, 2, 2), 'read': (read, 1, 2), 'merge': (merge, 3, 999), 'number': (number, 2, 4), 'pages': (pages, 3, 3), 'rotate': (rotate, 3, 3), 'pictures': (pictures, 2, 999)}
+    look = None
+    if sys.argv[1:2] == ['make']:
+        try:
+            from look import chosen
+        except ImportError:
+            chosen = None
+        look = chosen and chosen(sys.argv, 'pdf')
+    jobs = {'make': (lambda *a: make(*a, look), 2, 2), 'read': (read, 1, 2), 'merge': (merge, 3, 999), 'number': (number, 2, 4), 'pages': (pages, 3, 3), 'rotate': (rotate, 3, 3), 'pictures': (pictures, 2, 999)}
     name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
     if name not in jobs:
         say.stop('Say what to do; use: ' + USE['read'] + '  (or make, merge, number, pages, rotate, pictures)', 2)

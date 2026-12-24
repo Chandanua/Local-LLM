@@ -1,6 +1,6 @@
 // P2.7 document-directed gate (book 8.7.6). First draft by the local worker (qwen3.5:4b), fixed and checked by hand.
 import { describe, expect, it } from 'vitest';
-import { contextMessage, decideInjection, isDirected } from '../src/rag/gate.js';
+import { contextMessage, decideInjection, isDirected, onlyRealLabels } from '../src/rag/gate.js';
 
 describe('isDirected', () => {
   it('plain coding questions are not about the files', () => {
@@ -110,4 +110,13 @@ describe('contextMessage', () => {
     const many = ['1', '2', '3', '4', '5', '6', '7'].map((n) => `${n}.txt`);
     expect(contextMessage('not-covered', '', { fileNames: many })).toContain('5.txt and 2 more');
   });
+});
+
+describe('labels of sources that do not exist (seen in the packed app on 25 December)', () => {
+  const context = '[notes.pdf p.2] Bengaluru is the capital.';
+  it.each([
+    ['Bangalore [no sources needed].', '', 'Bangalore.'], ['Bangalore [geography-facts.pdf p.1]', '', 'Bangalore'], ['It is Bengaluru [notes.pdf p.2].', context, 'It is Bengaluru [notes.pdf p.2].'],
+    ['It is Bengaluru [notes.pdf p.2] [other.docx p.9].', context, 'It is Bengaluru [notes.pdf p.2].'], ['Open [index.html] first.', '', 'Open [index.html] first.'], ['Use a[0] and [x, y], see [the guide](https://a.example/g.pdf).', '', 'Use a[0] and [x, y], see [the guide](https://a.example/g.pdf).'],
+    ['```js\nopen("[a.pdf p.1]")\n```', '', '```js\nopen("[a.pdf p.1]")\n```'],
+  ])('%s', (reply, given, clean) => expect(onlyRealLabels(reply, given)).toBe(clean));
 });

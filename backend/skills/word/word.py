@@ -1,4 +1,4 @@
-"""Word files. make text.md out.docx | read in.docx | edit in.docx changes.json out.docx"""
+"""Word files. make text.md out.docx [--look business | --template his.docx] | read in.docx | edit in.docx changes.json out.docx"""
 import json, math, os, re, sys
 sys.dont_write_bytecode = True
 import jarvis_say as say
@@ -53,7 +53,65 @@ def missing_in_letter(lines):
     return lacks
 
 
-def make(src, out):
+def dress(doc, look):
+    """The page, the styles, header, footer and logo of a look. A template (his own file without its words) already has its page, header and footer."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
+    from docx.shared import RGBColor
+    page = doc.sections[0]
+    if not look.get('template'):
+        if look.get('page'):
+            page.page_width, page.page_height = Mm(look['page'][0]), Mm(look['page'][1])
+        for side, v in (look.get('margins') or {}).items():
+            setattr(page, f'{side}_margin', Mm(v))
+        if look.get('pic'):
+            page.header.paragraphs[0].add_run().add_picture(look['pic'], width=Mm((look.get('logoBox') or {}).get('width', 24)))
+            page.header.paragraphs[0].add_run('  ')
+        if look.get('header'):
+            page.header.paragraphs[0].add_run(look['header'])
+        if look.get('footer'):
+            page.footer.paragraphs[0].text = look['footer']
+        if look.get('ground') and look['ground'] != 'FFFFFF':
+            from docx.oxml import OxmlElement
+            bg = OxmlElement('w:background')
+            bg.set(qn('w:color'), look['ground'])
+            doc.element.insert(0, bg)
+            doc.settings.element.append(OxmlElement('w:displayBackgroundShape'))
+    base = Document().styles
+    have = {s.name for s in doc.styles}
+    for name in ('Title', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Caption', 'List Bullet', 'List Number', 'List Bullet 2', 'List Number 2', 'Intense Quote', 'Table Grid'):
+        if name not in have:  # his file never used this style: take it from the plain one, without its list numbers
+            import copy
+            el = copy.deepcopy(base[name].element)
+            for x in el.findall('.//' + qn('w:numPr')):
+                x.getparent().remove(x)
+            doc.styles.element.append(el)
+    size = (look.get('heading') or {}).get('size', 14)
+    for name, part, pt in (('Normal', 'body', None), ('Title', 'title', None), ('Heading 1', 'heading', size), ('Heading 2', 'heading', size * 0.88), ('Heading 3', 'heading', size * 0.8), ('Heading 4', 'heading', size * 0.76)):
+        f, st = look.get(part), doc.styles[name]
+        if not f:
+            continue
+        rpr = st.element.get_or_add_rPr()
+        for x in rpr.findall(qn('w:rFonts')):
+            rpr.remove(x)
+        st.font.name, st.font.size = f['font'], Pt(round((pt or f['size']) * 2) / 2)
+        st.font.color.rgb = RGBColor.from_string(f.get('colour') or '000000')
+        if name == 'Title':
+            for x in st.element.findall('.//' + qn('w:pBdr')):
+                x.getparent().remove(x)
+            st.paragraph_format.alignment = {'center': WD_ALIGN_PARAGRAPH.CENTER, 'right': WD_ALIGN_PARAGRAPH.RIGHT}.get(look.get('titleAlign'), WD_ALIGN_PARAGRAPH.LEFT)
+
+
+def shade(cell, colour):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    el = OxmlElement('w:shd')
+    for k, v in (('val', 'clear'), ('color', 'auto'), ('fill', colour)):
+        el.set(qn('w:' + k), v)
+    cell._tc.get_or_add_tcPr().append(el)
+
+
+def make(src, out, look=None):
     text = say.text(src, USE['make'], 'make turns a text into a Word file')
     say.out(out, ('.docx',), USE['make'], src)
     text = re.sub(r'(?i)<today>', say.today(), text).replace('\r\n', '\n')
@@ -61,14 +119,20 @@ def make(src, out):
     lacks = missing_in_letter(text.split('\n'))
     if lacks:
         say.stop(' '.join(lacks) + f' No file was made: change {src} and run the same command again.')
-    doc = Document()
+    doc = Document((look or {}).get('template'))
     page = doc.sections[0]
-    page.page_width, page.page_height = Mm(210), Mm(297)
-    page.left_margin = page.right_margin = Mm(25)
-    doc.styles['Normal'].font.name = 'Calibri'
-    doc.styles['Normal'].font.size = Pt(11)
+    if not (look and look.get('template')):
+        page.page_width, page.page_height = Mm(210), Mm(297)
+        page.left_margin = page.right_margin = Mm(25)
+        doc.styles['Normal'].font.name = 'Calibri'
+        doc.styles['Normal'].font.size = Pt(11)
+    if look:
+        for x in list(doc.element.body):  # a template keeps its page, not its words
+            if not x.tag.endswith('}sectPr'):
+                doc.element.body.remove(x)
+        dress(doc, look)
     lines = text.split('\n')
-    i, first, gap = 0, True, False
+    i, first, gap, titled = 0, True, False, False
     while i < len(lines):
         line = lines[i].rstrip()
         i += 1
@@ -80,7 +144,8 @@ def make(src, out):
         item = re.match(r'(\s*)([-*]|\d+[.)])\s+(.*)', line)
         if head:
             level = len(head.group(1))
-            doc.add_heading('', 0 if first and level == 1 else level)
+            doc.add_heading('', 0 if first and level == 1 else level - 1 if look and titled and level > 1 else level)
+            titled = titled or (first and level == 1)
             write(doc.paragraphs[-1], head.group(2))
         elif re.fullmatch(r'\s*(-{3,}|\*{3,})\s*', line):
             doc.add_page_break()
@@ -96,15 +161,28 @@ def make(src, out):
             cells = [[c.strip() for c in r.strip().strip('|').split('|')] for r in rows]
             cells = [r for r in cells if not all(re.fullmatch(r':?-{2,}:?', c) for c in r)]
             wide = max(len(r) for r in cells)
-            table = doc.add_table(rows=0, cols=wide, style='Light Grid Accent 1')
-            for r in cells:
+            fill = look and (look.get('tableHead') or (look.get('heading') or {}).get('colour') or '444444')
+            table = doc.add_table(rows=0, cols=wide, style='Table Grid' if look else 'Light Grid Accent 1')
+            for n, r in enumerate(cells):
                 got = table.add_row().cells
                 for k, c in enumerate(r):
                     write(got[k].paragraphs[0], c)
+                if look and n == 0:
+                    from look import on
+                    from docx.shared import RGBColor
+                    for c in got:
+                        shade(c, fill)
+                        for run in c.paragraphs[0].runs:
+                            run.bold, run.font.color.rgb = True, RGBColor.from_string(on(fill))
             doc.add_paragraph()
         elif item:
-            style = 'List Number' if item.group(2)[0].isdigit() else 'List Bullet'
-            write(doc.add_paragraph(style=style + (' 2' if len(item.group(1)) > 1 else '')), item.group(3))
+            style = ('List Number' if item.group(2)[0].isdigit() else 'List Bullet') + (' 2' if len(item.group(1)) > 1 else '')
+            par = doc.add_paragraph(style=style)
+            if look and look.get('template') and par.style.element.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numPr') is None:
+                par.paragraph_format.left_indent, par.paragraph_format.first_line_indent = Mm(12 if style.endswith('2') else 6), Mm(-5)
+                par.add_run((item.group(2) if item.group(2)[0].isdigit() else '\u2022') + '\t')
+                par.paragraph_format.tab_stops.add_tab_stop(Mm(12 if style.endswith('2') else 6))
+            write(par, item.group(3))
         elif line.startswith('> '):
             write(doc.add_paragraph(style='Intense Quote'), line[2:])
         else:
@@ -197,7 +275,14 @@ def edit(src, changes, out):
 
 
 def main():
-    jobs = {'make': (make, 2), 'read': (read, 1), 'edit': (edit, 3)}
+    look = None
+    if sys.argv[1:2] == ['make']:
+        try:
+            from look import chosen
+        except ImportError:
+            chosen = None
+        look = chosen and chosen(sys.argv, 'docx')
+    jobs = {'make': (lambda *a: make(*a, look), 2), 'read': (read, 1), 'edit': (edit, 3)}
     name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
     if name not in jobs:
         say.stop('Say what to do; use: ' + USE['make'] + '  (or read, edit)', 2)

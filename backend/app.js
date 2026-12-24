@@ -52,7 +52,7 @@ import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
 import { cosineSimilarity } from './src/rag/score.js';
 import { identifierHits, queryIdentifiers } from './src/rag/lexical.js';
 import { rrf } from './src/rag/rrf.js';
-import { contextMessage, decideInjection, isDirected } from './src/rag/gate.js';
+import { contextMessage, decideInjection, isDirected, onlyRealLabels } from './src/rag/gate.js';
 import { createSqlIndexStore, INDEX_FORMAT, isFileId } from './src/rag/sql-index-store.js';
 import { importJsonIndexes } from './src/db/import-json-index.js';
 import { prefixFor } from './src/rag/prefix.js';
@@ -2481,6 +2481,8 @@ export function createApp(config, deps = {}) {
         if (!bigBrain && final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
       }
 
+      const labelled = onlyRealLabels(reply, `${contextText ?? ''}\n${question}`);
+      if (labelled !== reply) { reply = labelled; sse.send('replace', { text: reply }); }
       const honest = honestReply(reply, proofs);
       if (honest.changed) {
         // rewritten once by the laptop brain (same start of the prompt, so it is quick), else the honest sentence; what was said aloud is already corrected

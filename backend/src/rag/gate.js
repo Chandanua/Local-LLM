@@ -94,3 +94,8 @@ export function contextMessage(decision, contextText, { fileNames = [] } = {}) {
   }
   return null;
 }
+
+// A label in square brackets that names a file nobody gave him ("[geography-facts.pdf p.1]"), or says that there is none ("[no sources needed]"), is taken out.
+// Code and links stay as they are. given: the text of the documents he really had, with their labels.
+const LABEL = /[ \t]*\[((?:no|without) sources?[^\]\n]{0,40}|[^\][\n]{1,120}\.(?:pdf|docx?|pptx?|xlsx?|txt|md|csv|html?)[ ,]+(?:p(?:age|\.)?\s?\d+(?:-\d+)?|#\d+|L\d+(?:-L?\d+)?))\](?!\()/gi;
+export const onlyRealLabels = (reply, given = '') => String(reply ?? '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(LABEL, (all, label) => (given.includes(`[${label}]`) ? all : '')))).join('');

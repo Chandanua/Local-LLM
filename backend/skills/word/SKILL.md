@@ -5,7 +5,7 @@ when: word, docx, letter, resume, cv, essay, minutes of, invitation
 maybe: document, report, application
 not: in python, with python, using python, script that, script to, program that, program to, tool that, tool to
 files: .docx
-scripts: word.py, ../_shared/jarvis_say.py
+scripts: word.py, ../_shared/jarvis_say.py, ../_shared/look.py
 first: word.py read
 ---
 Do not write python-docx code yourself.

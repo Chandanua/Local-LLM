@@ -246,7 +246,61 @@ def page(ws, wide):
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
 
 
-def make(src, out):
+def dress(book, look):
+    """His fonts and colours on every sheet, his title line above, and his sums where a column of that name is empty."""
+    from look import on
+    head = look.get('heading') or {}
+    fill = head.get('fill') or look.get('tableHead') or head.get('colour') or HEAD[0]
+    plain, big = look.get('body') or {'font': 'Calibri', 'size': 11}, look.get('title')
+    for ws in book:
+        cols, rows = ws.max_column, ws.max_row
+        for r in ws.iter_rows(min_row=1, max_row=rows, max_col=cols):
+            for c in r:
+                top = c.row == 1
+                c.font = Font(name=head.get('font') if top else plain['font'], size=min(14, head.get('size') or 11) if top else plain['size'], bold=top or c.font.bold, color=on(fill) if top else None)
+                if top:
+                    c.fill = PatternFill('solid', fgColor=fill)
+                elif c.fill.fill_type:
+                    c.fill = PatternFill()
+        for c in ws[1]:
+            how = (look.get('formulas') or {}).get(str(c.value))
+            if how and all(ws.cell(r, c.column).value is None for r in range(2, rows + 1)):
+                c.alignment = Alignment(horizontal='right')
+                for r in range(2, rows + 1):
+                    if ws.cell(r, 1).value not in (None, 'Total'):
+                        a, b = 'B', get_column_letter(max(2, min(x.column for x in ws[1] if str(x.value) in look['formulas']) - 1))
+                        word = re.match(r'=(SUM|AVERAGE|MIN|MAX)\(', how, re.I)
+                        ws.cell(r, c.column).value = f'={word.group(1).upper()}({a}{r}:{b}{r})' if word else how.replace('{r}', str(r))
+                        ws.cell(r, c.column).font = Font(name=plain['font'], size=plain['size'])
+                        if 'AVERAGE' in how.upper():
+                            ws.cell(r, c.column).number_format = '0.0'
+
+
+def above(out, look):
+    """The title line of his file (the name of the school or shop) over the table: two rows on top."""
+    from openpyxl import load_workbook
+    words, big, n = look.get('titleText') or look.get('header'), look.get('title') or {'font': 'Calibri', 'size': 16, 'colour': '000000'}, 2
+    book = load_workbook(out)
+    for ws in book:
+        if ws._charts:
+            continue  # moving the rows would leave the chart behind
+        ws.auto_filter.ref = None
+        for r in range(ws.max_row, 0, -1):
+            for c in list(ws[r]):
+                to = ws.cell(r + n, c.column)
+                v = c.value
+                to.value = re.sub(r'(?<![A-Z])([A-Z]{1,2})(\d+)', lambda m: f'{m.group(1)}{int(m.group(2)) + n}', v) if isinstance(v, str) and v.startswith('=') else v
+                to._style = c._style
+        for r in (1, 2):
+            for c in ws[r]:
+                c.value, c._style = None, ws.cell(ws.max_row + 5, 50)._style
+        ws['A1'].value, ws['A1'].font = words, Font(name=big['font'], size=big['size'], bold=True, color=big['colour'])
+        ws.freeze_panes = f'A{n + 2}'
+    book.save(out)
+    return book
+
+
+def make(src, out, look=None):
     if os.path.splitext(src)[1].lower() in ('.csv', '.xlsx', '.tsv'):
         say.stop(f'make takes a data.json, and {src} is a list; use: python .skills/excel.py from "{src}" out.xlsx')
     say.out(out, ('.xlsx',), USE['make'], src)
@@ -292,7 +346,11 @@ def make(src, out):
                     say.stop(f'The chart names a column "{name}" that is not there; the columns are: {", ".join(map(str, cols))}.')
             ws.add_chart(chart_of(ch.get('type'), ch.get('title') or s.get('name'), ws, cols.index(ch['x']) + 1, [cols.index(y) + 1 for y in ys], last),
                          f'{get_column_letter(len(cols) + 2)}2')
+    if look:
+        dress(book, look)
     book.save(out)
+    if look and (look.get('titleText') or look.get('header')):
+        book = above(out, look)
     known = formula_values(book)
     keep_values(out, known)
     report(book, out, known)
@@ -571,7 +629,18 @@ def edit(src, changes, out):
 
 
 def main():
-    jobs = {'from': (from_list, 2, 99), 'make': (make, 2, 2), 'read': (read, 1, 1), 'edit': (edit, 3, 3)}
+    global HEAD
+    look = None
+    if sys.argv[1:2] in (['make'], ['from']):
+        try:
+            from look import chosen, on
+        except ImportError:
+            chosen = None
+        look = chosen and chosen(sys.argv, 'xlsx')
+        if look:
+            fill = (look.get('heading') or {}).get('fill') or look.get('tableHead') or HEAD[0]
+            HEAD = (fill, on(fill))
+    jobs = {'from': (from_list, 2, 99), 'make': (lambda *a: make(*a, look), 2, 2), 'read': (read, 1, 1), 'edit': (edit, 3, 3)}
     name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
     if name not in jobs:
         say.stop('Say what to do; use: ' + USE['from'] + '  (or make, read, edit)', 2)

@@ -1,4 +1,4 @@
-"""PowerPoint. make slides.md out.pptx [color like 1F4E78] | read in.pptx
+"""PowerPoint. make slides.md out.pptx [color like 1F4E78] [--look business | --template his.pptx] | read in.pptx
 slides.md: "# Title" and "## subtitle words" first, then for every slide "## Title", lines with "- point" ("  - smaller"), "![](picture.png)",
 "chart: bar; Jan=5, Feb=8" (bar, line or pie), "notes: what to say"."""
 import os, re, sys
@@ -56,13 +56,58 @@ def parse(text):
         else:
             deep = 1 if re.match(r'(\s{2,}|\t)[-*]', line) else 0
             slides[-1]['points'].append((deep, re.sub(r'^([-*]|\d+[.)])\s+', '', s).replace('**', '')))
+    first = slides[0] if slides else None
+    if title and not sub and len(slides) > 1 and not (first['points'] or first['pics'] or first['chart'] or first['notes']):
+        sub = slides.pop(0)['title']  # "# Title" and then "## a line under it": that is the subtitle, not an empty slide
     return title, sub, slides
 
 
 USE = {'make': 'python .skills/slides.py make slides.md out.pptx', 'read': 'python .skills/slides.py read in.pptx'}
 
 
-def make(src, out, color='1F4E78'):
+def with_look(prs, s, look, d, first):
+    """Puts the look of his slides on one slide. -> the box (x, y, w, h in inches) that is left for the content"""
+    from look import on
+    W, H, mm = prs.slide_width / 914400, prs.slide_height / 914400, 1 / 25.4
+    ground = look.get('ground') or 'FFFFFF'
+    s.background.fill.solid()
+    s.background.fill.fore_color.rgb = RGBColor.from_string(ground)
+    title, body = look.get('title') or {'font': 'Calibri', 'size': 32, 'colour': '1F4E78'}, look.get('body') or {'font': 'Calibri', 'size': 20, 'colour': '222222'}
+    wide = lambda size: size if size >= 26 else 34  # a page title is smaller than one on a slide
+    b = look.get('titleBox')
+    box = [b[k] * mm for k in ('left', 'top', 'width', 'height')] if b else [0.7, 0.45, W - 2.6 if look.get('pic') else W - 1.4, 1.05]
+    if first and not b:
+        box = [0.9, H * 0.32, W - 1.8, 1.5]
+    pt = wide(title['size']) + (8 if first and not b else 0)
+    pt = min(pt, box[2] * 72 / max(1, len(d['title'])) / 0.52 * (2 if box[3] * 72 > pt * 2.3 else 1)) if d['title'] else pt
+    t = s.shapes.title
+    t.left, t.top, t.width, t.height = (Inches(v) for v in box)
+    t.text_frame.text, t.text_frame.word_wrap = d['title'], True
+    t.text_frame.vertical_anchor = MSO_ANCHOR.TOP if b else MSO_ANCHOR.MIDDLE
+    for p in t.text_frame.paragraphs:
+        p.alignment = PP_ALIGN.LEFT
+        for r in p.runs:
+            r.font.name, r.font.size, r.font.bold, r.font.color.rgb = title['font'], Pt(max(20, round(pt))), None if b else True, RGBColor.from_string(title['colour'])
+    if look.get('pic'):
+        g = look.get('logoBox') if look.get('kind') == 'pptx' else None
+        if g:
+            s.shapes.add_picture(look['pic'], *(Inches(g[k] * mm) for k in ('left', 'top', 'width', 'height')))
+        else:
+            s.shapes.add_picture(look['pic'], Inches(W - 1.7), Inches(0.35), width=Inches(1.1))
+    if look.get('footer'):
+        f = s.shapes.add_textbox(Inches(box[0]), Inches(H - 0.62), Inches(W * 0.6), Inches(0.35)).text_frame
+        r = f.paragraphs[0].add_run()
+        r.text, r.font.name, r.font.size, r.font.color.rgb = look['footer'], body['font'], Pt(10), RGBColor.from_string(body['colour'])
+    if not b and look.get('tableHead'):  # a ready look: a line of colour beside the title instead of a bar over it
+        x = s.shapes.add_shape(1, Inches(box[0] - 0.22), Inches(box[1] + 0.12), Inches(0.07), Inches(box[3] - 0.24))
+        x.fill.solid()
+        x.fill.fore_color.rgb = RGBColor.from_string(title['colour'])
+        x.line.fill.background()
+    top = box[1] + box[3] + 0.25
+    return box[0], top, W - 2 * box[0] if box[0] < W * 0.25 else W - box[0] - 0.6, H - top - 0.8
+
+
+def make(src, out, color='1F4E78', look=None):
     text = say.text(src, USE['make'], 'make turns a text into slides')
     say.out(out, ('.pptx',), USE['make'], src)
     say.refuse(text, where=src)
@@ -74,8 +119,15 @@ def make(src, out, color='1F4E78'):
     for d in slides:
         for pic in d['pics']:
             say.need(pic, ('.png', '.jpg', '.jpeg', '.gif', '.bmp'), USE['make'])
-    prs, main = Presentation(), RGBColor.from_string(color.lstrip('#').upper())
-    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    made_by = look and look.get('layouts') and look.get('template')  # his slides use real layouts: fill those
+    prs = Presentation(made_by or None)
+    ink = (look.get('body') or {}).get('colour', '222222') if look else '222222'
+    main = RGBColor.from_string(((look.get('title') or {}).get('colour') or '1F4E78') if look else color.lstrip('#').upper())
+    if look and not made_by:
+        w, h = look.get('page') if look.get('kind') == 'pptx' and look.get('page') else (338.667, 190.5)
+        prs.slide_width, prs.slide_height = Inches(w / 25.4), Inches(h / 25.4)
+    elif not look:
+        prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 
     def bar(slide, h):
         b = slide.shapes.add_shape(1, 0, 0, prs.slide_width, h)
@@ -88,7 +140,29 @@ def make(src, out, color='1F4E78'):
     def place(shape, x, y, w, h):
         shape.left, shape.top, shape.width, shape.height = (Inches(v) for v in (x, y, w, h))
 
-    if title:
+    def spot(s):  # the place for the content on a slide made with his own layout
+        for p in s.placeholders:
+            if p.placeholder_format.idx and p.placeholder_format.type not in (13, 15, 16):  # not the number, footer or date
+                return p
+        return None
+
+    if look and title:
+        s = prs.slides.add_slide(prs.slide_layouts[look['layouts']['first'] if made_by else 0])
+        if made_by:
+            s.shapes.title.text = title
+            under = spot(s)
+            if under is not None:
+                under.text_frame.text = sub or ' '
+        else:
+            x, y, w, h = with_look(prs, s, look, {'title': title}, True)
+            place(s.placeholders[1], x, y, w, min(h, 1.2))
+            s.placeholders[1].text = sub
+            for p in s.placeholders[1].text_frame.paragraphs:
+                p.alignment = PP_ALIGN.LEFT
+                p.font.name, p.font.size, p.font.color.rgb = (look.get('body') or {}).get('font', 'Calibri'), Pt(20), RGBColor.from_string(ink)
+            if not sub:
+                s.placeholders[1]._element.getparent().remove(s.placeholders[1]._element)
+    elif title:
         s = prs.slides.add_slide(prs.slide_layouts[0])
         bar(s, prs.slide_height)
         place(s.shapes.title, 1, 2.3, 11.3, 1.6)
@@ -98,35 +172,58 @@ def make(src, out, color='1F4E78'):
             for p in shape.text_frame.paragraphs:
                 p.font.size, p.font.color.rgb, p.font.bold = Pt(size), RGBColor(255, 255, 255), size == 44
     for d in slides:
-        s = prs.slides.add_slide(prs.slide_layouts[1])
-        bar(s, Inches(0.18))
+        s = prs.slides.add_slide(prs.slide_layouts[look['layouts']['next'] if made_by else 1])
         side = bool(d['pics'] or d['chart'])
-        place(s.shapes.title, 0.7, 0.4, 11.9, 1.1)
-        s.shapes.title.text = d['title']
-        s.shapes.title.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
-        s.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
-        for p in s.shapes.title.text_frame.paragraphs:
+        if look:
+            body = spot(s)
+            if made_by:
+                s.shapes.title.text = d['title']
+                W, H = prs.slide_width / 914400, prs.slide_height / 914400
+                box = [v / 914400 for v in (body.left, body.top, body.width, body.height)] if body is not None else [0.7, 1.7, W - 1.4, H - 2.4]
+            else:
+                box = with_look(prs, s, look, d, False)
+        else:
+            bar(s, Inches(0.18))
+            box = [0.7, 1.7, 11.9, 5.2]
+            place(s.shapes.title, 0.7, 0.4, 11.9, 1.1)
+            s.shapes.title.text = d['title']
+        if not look:
+            s.shapes.title.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+            s.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        for p in s.shapes.title.text_frame.paragraphs if not look else []:
             p.alignment = PP_ALIGN.LEFT
             p.font.size, p.font.bold, p.font.color.rgb = Pt(32 if len(d['title']) < 50 else 26), True, main
-        body = s.placeholders[1]
-        if d['points']:
-            place(body, 0.7, 1.7, 5.6 if side else 11.9, 5.2)
+        body = spot(s) if look else s.placeholders[1]
+        x0, y0, w0, h0 = box
+        half = round(w0 * 0.47, 2)
+        if d['points'] and body is not None:
+            place(body, x0, y0, half if side else w0, h0)
             letters = sum(len(t) for _, t in d['points'])
             size = 24 if letters < (180 if side else 420) and len(d['points']) < 7 else 18 if letters < 800 else 14
+            if look:
+                f = look.get('body') or {'font': 'Calibri', 'size': 20}
+                size, wide = f['size'] if f['size'] >= 14 else 24, half if side else w0
+                while size > 12 and sum(-(-len(t) * size * 0.5 // (wide * 72)) * size * 1.2 + 8 for _, t in d['points']) > h0 * 72:
+                    size -= 1  # until all of it fits
             for k, (deep, t) in enumerate(d['points']):
                 p = body.text_frame.paragraphs[0] if k == 0 else body.text_frame.add_paragraph()
-                p.text, p.level, p.font.size, p.space_after = t, deep, Pt(size - 4 * deep), Pt(8)
-        else:
+                p.text, p.level, p.font.size, p.space_after = t, deep, Pt(size - (2 if look else 4) * deep), Pt(8)
+                if look and not made_by:
+                    for r in p.runs:
+                        r.font.name, r.font.size, r.font.color.rgb = f['font'], Pt(size - 2 * deep), RGBColor.from_string(ink)
+        elif body is not None:
             body._element.getparent().remove(body._element)
-        x, w = (6.7, 5.9) if d['points'] else (1.5, 10.3)
+        x, w = (x0 + w0 - half, half) if d['points'] and look else (x0 + w0 * 0.06, w0 * 0.88) if look else (6.7, 5.9) if d['points'] else (1.5, 10.3)
         if d['chart']:
             kind, pairs = d['chart']
             data = CategoryChartData()
             data.categories = [a for a, _ in pairs]
             data.add_series(d['title'], [b for _, b in pairs])
-            c = s.shapes.add_chart(KIND.get(kind, KIND['bar']), Inches(x), Inches(1.7), Inches(w), Inches(5), data).chart
+            c = s.shapes.add_chart(KIND.get(kind, KIND['bar']), Inches(x), Inches(y0), Inches(w), Inches(h0 if look else 5), data).chart
             c.has_legend, c.has_title = kind == 'pie', False
             c.font.size = Pt(14)
+            if look:
+                c.font.color.rgb = RGBColor.from_string(ink)
             plot = c.plots[0]
             plot.has_data_labels = kind == 'pie' or len(pairs) < 13
             if kind == 'pie':
@@ -134,23 +231,24 @@ def make(src, out, color='1F4E78'):
                 plot.data_labels.font.color.rgb = RGBColor(255, 255, 255)
             else:
                 plot.vary_by_categories = False
-                c.value_axis.major_gridlines.format.line.color.rgb = RGBColor(217, 217, 217)
+                dark = look and int((look.get('ground') or 'FFFFFF')[:2], 16) < 128
+                c.value_axis.major_gridlines.format.line.color.rgb = RGBColor(85, 95, 120) if dark else RGBColor(217, 217, 217)
                 c.value_axis.format.line.fill.background()
-                look = plot.series[0].format
-                look.line.color.rgb = main
+                shape = plot.series[0].format
+                shape.line.color.rgb = main
                 if kind != 'line':
-                    look.fill.solid()
-                    look.fill.fore_color.rgb = main
+                    shape.fill.solid()
+                    shape.fill.fore_color.rgb = main
                     plot.gap_width = 60
                 else:
-                    look.line.width = Pt(3)
+                    shape.line.width = Pt(3)
                     plot.series[0].smooth = False
                     if plot.has_data_labels:
                         plot.data_labels.position = XL_LABEL_POSITION.ABOVE
         for pic in d['pics'][:1]:
-            im = s.shapes.add_picture(pic, Inches(x), Inches(1.7), width=Inches(w))
-            if im.height > Inches(5.2):
-                im.width, im.height = int(im.width * Inches(5.2) / im.height), Inches(5.2)
+            im = s.shapes.add_picture(pic, Inches(x), Inches(y0), width=Inches(w))
+            if im.height > Inches(h0):
+                im.width, im.height = int(im.width * Inches(h0) / im.height), Inches(h0)
         if d['notes']:
             s.notes_slide.notes_text_frame.text = '\n'.join(d['notes'])
     prs.save(out)
@@ -179,8 +277,15 @@ def read(src):
 
 
 def main():
+    look = None
+    if sys.argv[1:2] == ['make']:
+        try:
+            from look import chosen
+        except ImportError:
+            chosen = None
+        look = chosen and chosen(sys.argv, 'pptx')
     if len(sys.argv) in (4, 5) and sys.argv[1] == 'make':
-        make(*sys.argv[2:])
+        make(*sys.argv[2:4], *(sys.argv[4:] or ['1F4E78']), look)
     elif len(sys.argv) == 3 and sys.argv[1] == 'read':
         read(sys.argv[2])
     else:

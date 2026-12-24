@@ -5,7 +5,7 @@ when: powerpoint, power point, pptx, ppt, slides, slide deck, presentation
 maybe: seminar
 not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to
 files: .pptx
-scripts: slides.py, ../_shared/jarvis_say.py
+scripts: slides.py, ../_shared/jarvis_say.py, ../_shared/look.py
 first: slides.py read
 ---
 Do not write python-pptx code yourself.

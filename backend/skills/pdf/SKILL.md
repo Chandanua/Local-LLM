@@ -5,7 +5,7 @@ when: pdf
 maybe: pages, merge, split
 not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to, pdf maker, pdf generator
 files: .pdf
-scripts: pdf.py, ../_shared/jarvis_say.py
+scripts: pdf.py, ../_shared/jarvis_say.py, ../_shared/look.py
 ---
 Join files, and number the pages if he asks:
 1. `python .skills/pdf.py merge merged.pdf "<first file>.pdf" "<second file>.pdf"` (in this order; add `--number` for page numbers)
