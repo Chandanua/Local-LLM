@@ -300,6 +300,18 @@ def above(out, look):
     return book
 
 
+def last_row(ws):
+    """The line he wants under every sheet (his rule), and his name when he wants that."""
+    try:
+        from look import rules
+        want = rules()
+    except ImportError:
+        return
+    for words in (want.get('lastRow') or want.get('end'), want.get('name')):
+        if words and not any(isinstance(c.value, str) and words.lower() in c.value.lower() for r in ws.iter_rows(max_row=ws.max_row) for c in r):
+            ws.cell(ws.max_row + (2 if words == want.get('lastRow') or words == want.get('end') else 1), 1, words)
+
+
 def make(src, out, look=None):
     if os.path.splitext(src)[1].lower() in ('.csv', '.xlsx', '.tsv'):
         say.stop(f'make takes a data.json, and {src} is a list; use: python .skills/excel.py from "{src}" out.xlsx')
@@ -348,6 +360,7 @@ def make(src, out, look=None):
                          f'{get_column_letter(len(cols) + 2)}2')
     if look:
         dress(book, look)
+    last_row(book.worksheets[0])
     book.save(out)
     if look and (look.get('titleText') or look.get('header')):
         book = above(out, look)
@@ -580,6 +593,7 @@ def from_list(*args):
         page(w, w.max_column > 6 or bool(w._charts))
         if a.title:
             w.oddHeader.center.text = a.title.replace('&', 'and')
+    last_row(book.worksheets[0])
     book.save(a.out)
     keep_values(a.out, known)
 
@@ -633,10 +647,10 @@ def main():
     look = None
     if sys.argv[1:2] in (['make'], ['from']):
         try:
-            from look import chosen, on
+            from look import chosen, on, with_rules
         except ImportError:
             chosen = None
-        look = chosen and chosen(sys.argv, 'xlsx')
+        look = chosen and with_rules(chosen(sys.argv, 'xlsx'))
         if look:
             fill = (look.get('heading') or {}).get('fill') or look.get('tableHead') or HEAD[0]
             HEAD = (fill, on(fill))

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { THINGS } from '../eval/teach/things.mjs';
+import { hear } from '../src/teach/hear.js';
+import { fitsWish, isText, lacks, partsOf, readHead, readSkill, scriptsFor, writeHead, writeSkill } from '../src/teach/skill.js';
+import { tokensOf } from '../src/skills/skills.js';
+const say = (id) => THINGS.find((t) => t.id === id).say; const heard = (id) => { const h = hear(say(id)); return { ...h, ...partsOf(h.text, h.thing) }; };
+const store = (files) => ({ read: (n, f) => files[f] ?? null }); const built = (id, more = {}) => { const h = heard(id); const files = writeSkill({ ...h, says: h.text, makes: isText(h.thing) ? 'text' : 'docx', ...more }); return { files, s: readSkill(store(files), h.name) }; };
+describe('what he says about a thing', () => {
+  it.each([['lab-record', ['Aim', 'Tools', 'Steps', 'Code', 'Output', 'Result']], ['weekly-report', ['Done', 'Problems', 'Next week']], ['recipe-card', ['Serves', 'Time', 'Ingredients', 'Steps', 'Tip']]])('%s', (id, parts) => { const h = heard(id); expect(h.kind).toBe('thing'); expect(h.name).toBe(id); expect(h.parts.map((p) => p.name)).toEqual(parts); });
+  it('how each part looks', () => { expect(heard('recipe-card').parts.map((p) => p.how ?? '-')).toEqual(['-', '-', 'table', 'numbers', '-']); expect(heard('weekly-report').parts.every((p) => p.how === 'bullets')).toBe(true); });
+  it('lines and numbers', () => { expect(heard('shop-message').lines).toEqual(['<the offer>', '\u20b9<the price>', 'Till <the last date>', 'See you at the shop!']); expect(heard('viva-questions').count).toEqual({ n: 10, what: 'questions', start: 'Answer:' }); });
+  it.each([['my trip plan always starts with the flight details then hotel then activities', 'trip plan', ['Flight details', 'Hotel', 'Activities']], ['My trip plans always have the date, destination, hotel name, and then the budget.', 'trip plans', ['Date', 'Destination', 'Hotel name', 'Budget']], ['A bug report for me needs the title, steps to reproduce, and the actual result.', 'bug report', ['Title', 'Steps to reproduce', 'Actual result']]])('spoken: %s', (t, thing, parts) => expect(partsOf(t, thing).parts.map((p) => p.name)).toEqual(parts));
+});
+describe('SKILL.md', () => {
+  it('is the open format and comes back as it was', () => {
+    for (const id of ['lab-record', 'weekly-report', 'recipe-card', 'viva-questions', 'shop-message']) { const { files, s } = built(id); const { head } = readHead(files['SKILL.md']); expect(head.name).toBe(id); expect(head.description.length).toBeGreaterThan(30); expect(head.description.length).toBeLessThanOrEqual(1024); expect(s.when[0]).toBe(id.replace('-', ' ')); expect(tokensOf(files['short.md'])).toBeLessThan(700); expect(s.parts).toEqual(heard(id).parts.map((p) => p.name)); }
+    const odd = { name: 'x', description: 'He says: "a: b" # no\nend', metadata: { a: 'yes: "no"', b: '1 | 2' } }; expect(readHead(writeHead(odd, 'Text')).head).toEqual(odd);
+  });
+  it('foreign heads are read too', () => { const h = readHead('---\r\nname: pdf\r\ndescription: >\r\n  Reads and\r\n  writes.\r\nlicense: Apache-2.0\r\nmetadata:\r\n  version: "1.0"\r\nallowed-tools: Bash Read\r\n---\r\n# Hi\r\n'); expect(h.head).toEqual({ name: 'pdf', description: 'Reads and writes.', license: 'Apache-2.0', metadata: { version: '1.0' }, 'allowed-tools': 'Bash Read' }); expect(h.body).toBe('# Hi'); expect(readHead('no head')).toBe(null); });
+  it('the brain gets the shape and the command, a sheet its columns', () => {
+    expect(built('lab-record').files['short.md']).toMatch(/# Lab record: <what it is about>\n\n## Aim\n[\s\S]+## Result[\s\S]+word\.py make text\.md/); expect(built('shop-message').files['short.md']).toMatch(/Till <the last date>\nSee you at the shop!/); expect(scriptsFor('xlsx')).toEqual(['excel.py', 'jarvis_say.py', 'look.py']);
+    const sheet = writeSkill({ name: 'marks-sheet', thing: 'marks sheets', makes: 'xlsx', columns: ['Name', 'Maths', 'Total'], formulas: { Total: '=SUM(B{r}:B{r})' }, from: 'shown' })['short.md']; expect(sheet).toMatch(/"rows": \[\["<name>", <number>, null\]\]/);
+    const notice = writeSkill({ name: 'notice', thing: 'notices', makes: 'docx', from: 'shown', outline: [{ part: 'NOTICE' }, { label: 'Date', right: true }, { part: 'Subject' }, { text: true }, { table: ['Item', 'Price'] }] })['short.md']; expect(notice).toContain('# NOTICE\n\nDate: <the date>\n\n## Subject\n<real words for this part>\n| Item | Price |');
+  });
+});
+describe('which wish it fits', () => {
+  const all = THINGS.map((t) => { const h = hear(t.say, { files: t.way === 'shown' ? [{}] : [] }); return { id: t.id, name: h.name ?? t.id, when: [h.thing] }; });
+  it('each wish finds its own skill and no other', () => { const wrong = []; for (const t of THINGS) for (const w of t.wishes) { const best = all.map((s) => [fitsWish(s, w), s.id]).sort((a, b) => b[0] - a[0])[0]; if (!best[0] || best[1] !== t.id) wrong.push([t.id, w.slice(0, 60), best]); } expect(wrong).toEqual([]); });
+  it('to open, find or read one is another wish', () => { for (const w of ['Open my lab record', 'Find the quotation in my documents', 'Translate this quotation', 'What is a lab record?', 'Send the weekly report to Ravi']) expect(all.map((s) => fitsWish(s, w)).every((n) => n === 0), w).toBe(true); });
+});
+describe('is everything there', () => {
+  const { s } = built('lab-record'); const good = 'Lab record: sort\nAim\nx\n2. Tools:\ny\nSteps\nCode\nOutput\nResult\n';
+  it('parts in his order', () => { expect(lacks(s, good, 'a.docx')).toEqual([]); expect(lacks(s, good.replace('Output\n', ''), 'a.docx')).toEqual(['the part "Output" is missing in a.docx']); expect(lacks(s, good.replace('Aim\nx\n', '') + 'Aim\n', 'a.docx').join()).toMatch(/order/); });
+  it('ten answers, and his own words', () => { const v = built('viva-questions').s; expect(lacks(v, 'Q\nAnswer: a\n'.repeat(10))).toEqual([]); expect(lacks(v, 'Q\nAnswer: a\n'.repeat(9))).toHaveLength(1); expect(lacks(built('shop-message').s, '20% off\n\u20b940\nTill 5 January\nSee you at the shop!')).toEqual([]); expect(lacks(built('shop-message').s, 'Bye')).toHaveLength(2); });
+});

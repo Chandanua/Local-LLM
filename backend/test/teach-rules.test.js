@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { RULES } from '../eval/teach/things.mjs';
+import { appliesTo, asLine, brokenRules, effectsOf, firstSentences, forMakers, inAnswer, rulesText, withRule } from '../src/teach/rules.js';
+import { hear } from '../src/teach/hear.js';
+const rule = (text, more = {}) => { const h = hear(text); return { id: text.slice(0, 8), text, for: h?.for ?? 'all', only: h?.only ?? [], ...more }; }; const of = (id) => rule(RULES.find((r) => r.id === id).say);
+describe('what code understands of a rule', () => {
+  it.each([
+    ['date-in-letters', { dateRight: true }], ['no-emoji', { noEmoji: true }], ['comments', { firstComment: true }], ['file-names', { fileStart: 'ar_' }], ['closing', { end: 'With warm regards' }], ['short-answers', { sentences: 2 }], ['source', { lastRow: 'Checked by:' }], ['thanks-slide', { lastSlide: 'Any questions?' }], ['metric', { never: 'miles' }],
+  ])('%s', (id, e) => expect(effectsOf(of(id).text)).toEqual(e));
+  it('his name, the look, the date in a file name', () => {
+    expect(effectsOf(of('name-on-pdf').text, { name: 'Arjun Rao' })).toEqual({ name: 'Arjun Rao' }); expect(effectsOf('Always use Georgia with size 12 in my letters')).toEqual({ look: { font: 'Georgia', size: 12 } });
+    expect(effectsOf('whenever u make excel sheets put the header in bold blue').look).toEqual({ headColour: '1F4E9E' }); expect(effectsOf('use 1 inch margins for all documents').look).toEqual({ margin: 25.4 }); expect(effectsOf('file names must start with the date like YYYYMMDD')).toEqual({ fileDate: '' });
+  });
+  it('sentences without a sure meaning have no effect', () => { for (const t of ['talk to me in a very formal tone for everything', 'dates should be in DD-MM-YYYY format only', 'Never use more than 5 bullet points per slide', 'Always write in simple words']) expect(effectsOf(t), t).toEqual({}); });
+});
+describe('which rule counts for which wish', () => {
+  it('letters only for letters, PDFs also when he did not say the word, answers only in the chat', () => {
+    const letter = of('closing'); expect(appliesTo(letter, 'Write a letter to my uncle')).toBe(true); expect(appliesTo(letter, 'Make a Word file with a poem', { made: ['.docx'] })).toBe(false);
+    expect(appliesTo(of('name-on-pdf'), 'the packing list please', { made: ['.pdf'] })).toBe(true); expect(appliesTo(of('source'), 'Make a PDF about rain', { made: ['.pdf'] })).toBe(false);
+    expect(appliesTo(of('short-answers'), 'Why is the sky blue?')).toBe(true); expect(appliesTo(of('short-answers'), 'Make a PDF', { made: ['.pdf'] })).toBe(false); expect(appliesTo(of('no-emoji'), 'anything')).toBe(true);
+  });
+});
+describe('new and old rules', () => {
+  it('the same thing said again replaces the old one', () => {
+    const a = rule('Always start the names of files with "ar_".'); const b = rule('From now on start the names of files with "x_".'); expect(withRule([a], b)).toEqual({ list: [b], replaced: [a], dropped: null });
+    const c = rule('From now on answer my questions in at most two sentences.'); const d = rule('From now on answer my questions in at most five sentences.'); expect(withRule([a, c], d).list).toEqual([a, d]); expect(withRule([a], c).list).toEqual([a, c]);
+  });
+  it('twelve at most: the oldest of the same kind makes room, and he is told', () => { let list = []; const texts = ['lemon', 'river', 'paper', 'stone', 'glass', 'cloud', 'tiger', 'grape', 'metal', 'onion', 'piano', 'sugar', 'wheat']; let last; for (const w of texts) { last = withRule(list, rule(`Always mention ${w} somewhere nicely`, { for: 'all', only: [] })); list = last.list; } expect(list).toHaveLength(12); expect(last.dropped.text).toContain('lemon'); });
+});
+describe('the answer in the chat', () => {
+  it('two sentences stay, abbreviations and numbers do not count', () => { expect(firstSentences('Light is scattered, e.g. by air. Blue most. So the sky is blue.', 2)).toBe('Light is scattered, e.g. by air. Blue most.'); expect(firstSentences('It is 3.5 km. Yes! No.', 2)).toBe('It is 3.5 km. Yes!'); expect(firstSentences('One line', 2)).toBe('One line'); });
+  it('emojis go, the text stays', () => expect(inAnswer('Happy birthday 🎉! Have a great day 👨‍👩‍👧 ☕️\n© 2027', [of('no-emoji')])).toBe('Happy birthday! Have a great day\n© 2027'));
+  it('code is never cut', () => expect(inAnswer('A. B. C.\n```js\nx.\n```', [of('short-answers')])).toContain('C.'));
+});
+describe('the files of a job', () => {
+  const at = (name, text, last) => ({ name, text, last });
+  it('what is missing is said with the rule and the file', () => {
+    expect(brokenRules([of('name-on-pdf')], [at('a.pdf', 'Rain. Arjun  RAO')], { name: 'Arjun Rao' })).toEqual([]); expect(brokenRules([of('name-on-pdf')], [at('a.pdf', 'Rain')], { name: 'Arjun Rao' })).toEqual(['his rule "Put my name on every PDF.": "Arjun Rao" is missing in a.pdf']);
+    expect(brokenRules([of('thanks-slide')], [at('a.pptx', 'Bees Any questions? The end', 'The end')], {})).toHaveLength(1); expect(brokenRules([of('file-names')], [at('list.docx', '')], {})[0]).toMatch(/call the file ar_list\.docx/); expect(brokenRules([of('comments')], [at('a.py', 'print(1)'), at('b.py', '# says hi\nprint(1)')], {})).toHaveLength(1);
+    expect(brokenRules([of('metric')], [at('a.docx', 'It is 5 Miles')], {})).toHaveLength(1); expect(brokenRules([of('no-emoji')], [at('a.txt', 'Hi 🎉')], {})).toHaveLength(1);
+  });
+  it('the makers get what they can do alone, the brain gets his words', () => {
+    expect(forMakers([of('date-in-letters'), of('closing'), of('metric')])).toEqual({ dateRight: true, end: 'With warm regards' }); expect(forMakers([of('metric')])).toBe(null);
+    expect(rulesText([of('name-on-pdf')], { name: 'Arjun Rao' })).toMatch(/- Put my name on every PDF\. \(his name: Arjun Rao\)/); expect(rulesText([])).toBe(''); expect(asLine(of('metric'))).toBe('Give distances in kilometres, never in miles.');
+  });
+});

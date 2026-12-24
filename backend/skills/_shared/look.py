@@ -256,6 +256,48 @@ LOOKS = {x['name']: x for x in (
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def rules():
+    """What he wants every time, as far as code can do it: end, lastSlide, lastRow, name, dateRight, look. Jarvis puts it beside this script for a job."""
+    try: return json.load(open(os.path.join(HERE, 'rules.json'), encoding='utf-8'))
+    except (OSError, ValueError): return {}
+
+
+def with_rules(look):
+    """His own font, size, colour of headings and margins on top of a look (or of none)."""
+    own = rules().get('look')
+    if not own: return look
+    out = dict(look or {'body': {'font': 'Calibri', 'size': 11, 'colour': '000000'}, 'title': {'font': 'Calibri', 'size': 24, 'colour': '1F3864'}, 'heading': {'font': 'Calibri', 'size': 14, 'colour': '1F3864'}, 'tableHead': '1F3864'})
+    for part in ('title', 'heading', 'body'):
+        f = dict(out.get(part) or {'font': 'Calibri', 'size': 11, 'colour': '000000'})
+        if own.get('font'): f['font'] = own['font']
+        if part == 'body' and own.get('size'): f['size'] = own['size']
+        if part == 'heading' and own.get('headSize'): f['size'] = own['headSize']
+        if part != 'body' and own.get('headColour'):
+            f['colour'] = own['headColour']
+            if f.get('fill'): f['fill'] = own['headColour']
+        out[part] = f
+    if own.get('headColour'): out['tableHead'] = own['headColour']
+    if own.get('margin'): out['margins'] = {k: own['margin'] for k in ('left', 'right', 'top', 'bottom')}
+    return out
+
+
+DATE = re.compile(r'(?i)^(?:date\s*:?\s*)?(?:\d{1,2}(?:st|nd|rd|th)?[ ./-](?:[a-z]+|\d{1,2})[ ,./-]*\d{4}|[a-z]+ \d{1,2},? \d{4}|\d{4}-\d\d-\d\d)$')
+def is_date(line): return bool(DATE.match(line.strip().replace('*', '')))
+
+
+def finish_text(text, letter=False):
+    """The words that always have to stand in a document he gets: a closing line, his name."""
+    r = rules(); flat = lambda t: re.sub(r'[\W_]+', ' ', t).strip().lower(); missing = [w for w in (r.get('end'),) if w and flat(w) not in flat(text)]
+    if not missing: return text
+    lines = text.rstrip().split('\n')
+    if letter and len(lines) > 2: # the old closing word goes, the name under it stays last
+        for i in range(len(lines) - 1, max(-1, len(lines) - 7), -1):
+            if re.match(r'(?i)^\W*(yours\b.*|sincerely|(?:kind |best |warm |with )*regards|thank(?:s| you)(?: and regards)?|best wishes|with love|love)\W*$', lines[i].strip()): lines[i] = missing[0] + ','; return '\n'.join(lines) + '\n'
+        tail = lines[-1].strip()
+        if 0 < len(tail) < 40 and not re.search(r'[.!?:]$', tail): return '\n'.join(lines[:-1] + [missing[0] + ',', '', tail]) + '\n'
+    return '\n'.join(lines + ['', missing[0]]) + '\n'
+
+
 def option(args, name):
     if name not in args: return None
     i = args.index(name)
@@ -308,6 +350,72 @@ def contrast(a, b): x, y = sorted((light(a), light(b)), reverse=True); return (x
 def on(fill): return 'FFFFFF' if contrast('FFFFFF', fill) >= contrast('000000', fill) else '000000'
 
 
+# ---------- What stands in a file: its text for the rules, and the order of its parts without the words in them
+def texts_of(path):
+    """-> { name, text, last, right }: last = the last slide or the last lines, right = lines that stand on the right"""
+    kind = path.rsplit('.', 1)[-1].lower(); last = ''; right = []
+    if kind == 'docx':
+        from docx import Document
+        d = Document(path); rows = [p.text for p in d.paragraphs]; right = [p.text for p in d.paragraphs if p.alignment == 2 and p.text.strip()]
+        text = '\n'.join([p.text for s in d.sections for p in (*s.header.paragraphs, *s.footer.paragraphs)] + [c for c in body_of(d)])
+    elif kind == 'pptx':
+        from pptx import Presentation
+        slides = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame and sh.text_frame.text.strip()] + [c.text for sh in s.shapes if sh.has_table for r in sh.table.rows for c in r.cells] for s in Presentation(path).slides]
+        rows = ['\n'.join(s) for s in slides]; text = '\n'.join(rows); last = rows[-1] if rows else ''
+    elif kind == 'xlsx':
+        from openpyxl import load_workbook
+        rows = [' | '.join('' if c.value is None else str(c.value) for c in r) for ws in load_workbook(path) for r in ws.iter_rows(max_row=3000) if any(c.value is not None for c in r)]; text = '\n'.join(rows)
+    elif kind == 'pdf':
+        import pypdfium2 as pdfium
+        d = pdfium.PdfDocument(path); pages = pages_of(d); rows = [l['text'] for p in pages for l in p['lines']]; text = '\n'.join(rows)
+        right = [l['text'] for p in pages for l in p['lines'] if l['x0'] > p['w'] * 0.5 and l['x1'] > p['w'] * 0.75]
+    else: text = open(path, encoding='utf-8', errors='replace').read(200000); rows = text.split('\n')
+    return {'name': os.path.basename(path), 'text': text[:60000], 'last': last or '\n'.join([r for r in rows if r.strip()][-4:]), 'right': right[:20]}
+
+
+def body_of(d):
+    for x in d.element.body:
+        if x.tag == W + 'p': yield ''.join(t.text or '' for t in x.iter(W + 't'))
+        elif x.tag == W + 'tbl':
+            for r in x.iter(W + 'tr'): yield ' | '.join(''.join(t.text or '' for t in c.iter(W + 't')) for c in r.iter(W + 'tc'))
+
+
+CELL = re.compile(r"^[A-Za-z\u00c0-\uffff][A-Za-z\u00c0-\uffff .()/%&'\u20b9-]{0,24}$"); LABEL = re.compile(r'^([A-Z][A-Za-z ./]{1,22}?)\s*:(?:\s|$)')
+def outline(path, look):
+    """The order of the parts: [{part}], [{label, right}], [{table: [heads]}], [{list}], [{text}]. No word of what stands in them."""
+    kind = look['kind']; out = []; parts = [p.lower() for p in look.get('parts') or []]
+    def line(text, right=False):
+        text = tidy(text)
+        if not text: return
+        m = LABEL.match(text)
+        if text.lower() in parts: out.append({'part': text})
+        elif m and len(m.group(1).split()) <= 3: out.append({'label': m.group(1), **({'right': True} if right else {})})
+        elif re.match(r'^([-*\u2022]|\d+[.)])\s', text):
+            if not (out and 'list' in out[-1]): out.append({'list': True})
+        elif not (out and 'text' in out[-1]): out.append({'text': True})
+    if kind == 'docx':
+        from docx import Document
+        d = Document(path)
+        for x in d.element.body:
+            if x.tag == W + 'p':
+                jc = x.find(f'{W}pPr/{W}jc'); st = x.find(f'{W}pPr/{W}pStyle')
+                if st is not None and 'List' in (st.get(W + 'val') or '') and ''.join(t.text or '' for t in x.iter(W + 't')).strip():
+                    if not (out and 'list' in out[-1]): out.append({'list': True})
+                else: line(''.join(t.text or '' for t in x.iter(W + 't')), jc is not None and jc.get(W + 'val') == 'right')
+            elif x.tag == W + 'tbl':
+                heads = [tidy(''.join(t.text or '' for t in c.iter(W + 't'))) for c in next(x.iter(W + 'tr')).iter(W + 'tc')]
+                if heads and all(CELL.match(h) for h in heads): out.append({'table': heads})
+    elif kind == 'pdf':
+        import pypdfium2 as pdfium
+        for p in pages_of(pdfium.PdfDocument(path))[:3]:
+            for l in p['lines']:
+                if any(b[2] <= l['base'] <= b[3] and b[1] - b[0] > p['w'] * 0.4 for b in p['bands']):
+                    cells = re.split(r'\s{2,}|\s\|\s', l['text']); cells = cells if len(cells) > 1 else l['text'].split()
+                    if all(CELL.match(c) for c in cells) and not (out and out[-1].get('table') == cells): out.append({'table': cells})
+                elif l['text'] not in (look.get('header'), look.get('footer')): line(l['text'], l['x0'] > p['w'] * 0.55)
+    return out[:40]
+
+
 # ---------- Learning: his file without its words
 def learn(path, folder):
     os.makedirs(folder, exist_ok=True); look = measure(path); kind = look['kind']; pic = None
@@ -315,6 +423,7 @@ def learn(path, folder):
     elif kind == 'pptx': pic = empty_slides(path, os.path.join(folder, 'template.pptx'), look)
     elif kind == 'pdf': pic = logo_of_pdf(path, look)
     if pic: open(os.path.join(folder, 'logo.png'), 'wb').write(png(pic))
+    if kind in ('docx', 'pdf'): look['outline'] = outline(path, look)
     json.dump(look, open(os.path.join(folder, 'look.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1); return look
 
 
@@ -474,6 +583,7 @@ if __name__ == '__main__':
     elif len(a) == 3 and a[0] == 'learn': print(json.dumps(learn(a[1], a[2]), ensure_ascii=False))
     elif len(a) == 3 and a[0] == 'compare': print(json.dumps(compare(json.load(open(a[1], encoding='utf-8')), a[2]), ensure_ascii=False))
     elif len(a) in (2, 3) and a[0] == 'check': print(json.dumps(check(a[1], a[2] if len(a) > 2 else None), ensure_ascii=False))
+    elif len(a) >= 2 and a[0] == 'text': print(json.dumps([texts_of(f) for f in a[1:] if os.path.isfile(f)], ensure_ascii=False))
     elif len(a) == 4 and a[0] == 'picture':  # page 1 as a small picture, for the card
         import pypdfium2 as pdfium
         page = pdfium.PdfDocument(a[1])[0]; page.render(scale=int(a[3]) / page.get_width()).to_pil().save(a[2]); print(a[2])

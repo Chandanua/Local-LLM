@@ -111,6 +111,15 @@ def shade(cell, colour):
     cell._tc.get_or_add_tcPr().append(el)
 
 
+def his():
+    """What he wants every time (look.py puts it together); nothing when that helper is not there."""
+    try:
+        import look
+        return look, look.rules()
+    except ImportError:
+        return None, {}
+
+
 def make(src, out, look=None):
     text = say.text(src, USE['make'], 'make turns a text into a Word file')
     say.out(out, ('.docx',), USE['make'], src)
@@ -119,6 +128,11 @@ def make(src, out, look=None):
     lacks = missing_in_letter(text.split('\n'))
     if lacks:
         say.stop(' '.join(lacks) + f' No file was made: change {src} and run the same command again.')
+    helper, want = his()
+    if want:
+        text = helper.finish_text(text, bool(re.search(r'(?im)^(dear\b|subject\s*:|respected\b|to,?$)', text)))
+        if want.get('dateRight') and not any(helper.is_date(x) for x in text.split('\n')):
+            text = say.today() + '\n\n' + text
     doc = Document((look or {}).get('template'))
     page = doc.sections[0]
     if not (look and look.get('template')):
@@ -131,6 +145,8 @@ def make(src, out, look=None):
             if not x.tag.endswith('}sectPr'):
                 doc.element.body.remove(x)
         dress(doc, look)
+    if want.get('name') and want['name'].lower() not in text.lower():
+        page.header.add_paragraph(want['name']) if page.header.paragraphs[0].text or look else page.header.paragraphs[0].add_run(want['name'])
     lines = text.split('\n')
     i, first, gap, titled = 0, True, False, False
     while i < len(lines):
@@ -188,6 +204,9 @@ def make(src, out, look=None):
         else:
             par = doc.add_paragraph()
             write(par, line)
+            if want.get('dateRight') and helper.is_date(line):
+                from docx.enum.text import WD_ALIGN_PARAGRAPH
+                par.alignment = WD_ALIGN_PARAGRAPH.RIGHT
             # lines that stand together (an address) stay together; a blank line in the text is a space on the page
             par.paragraph_format.space_before, par.paragraph_format.space_after = Pt(10 if gap and not first else 0), Pt(0)
         first = gap = False
@@ -278,10 +297,10 @@ def main():
     look = None
     if sys.argv[1:2] == ['make']:
         try:
-            from look import chosen
+            from look import chosen, with_rules
         except ImportError:
             chosen = None
-        look = chosen and chosen(sys.argv, 'docx')
+        look = chosen and with_rules(chosen(sys.argv, 'docx'))
     jobs = {'make': (lambda *a: make(*a, look), 2), 'read': (read, 1), 'edit': (edit, 3)}
     name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
     if name not in jobs:

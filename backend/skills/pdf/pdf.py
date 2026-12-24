@@ -61,12 +61,26 @@ def need(text, has):
                  'or a web page instead: Windows has these letters. A single sign can also be left out.')
 
 
+def his():
+    """What he wants every time (look.py puts it together); nothing when that helper is not there."""
+    try:
+        import look
+        return look, look.rules()
+    except ImportError:
+        return None, {}
+
+
 def make(src, out, look=None):
     if not os.path.isfile(src) and out.lower().endswith('.pdf') and os.path.isfile(out):
         say.stop(f'There is no file {src}, and {out} is a PDF already; to read it: python .skills/pdf.py read "{out}"')
     text = say.text(src, USE['make'], 'make turns a text into a PDF')
     say.out(out, ('.pdf',), USE['make'], src)
     say.refuse(text, where=src)
+    helper, want = his()
+    if want:
+        text = helper.finish_text(text, bool(re.search(r'(?im)^(dear\b|subject\s*:|respected\b)', text)))
+        if want.get('dateRight') and not any(helper.is_date(x) for x in text.split('\n')):
+            text = say.today() + '\n\n' + text
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
@@ -102,6 +116,10 @@ def make(src, out, look=None):
             s.alignment = {'center': 1, 'right': 2}.get(L.get('titleAlign'), 0) if name == 'Title' else 0
             s.spaceBefore, s.spaceAfter = (pt * 0.8 if k and name != 'Title' else 0), pt * (0.45 if k else 0.55)
             base[name] = s.fontName
+
+    from reportlab.lib.styles import ParagraphStyle as Style
+    st.add(Style('Right', parent=st['Normal'], alignment=2))
+    owner = want.get('name') if want.get('name') and want['name'].lower() not in text.lower() else None
 
     def rich(t, bold=False):
         need(t, has)
@@ -150,13 +168,21 @@ def make(src, out, look=None):
             need(item.group(1), has)
             flow.append(Paragraph(rich(item.group(2)), st['Normal'], bulletText='•' if item.group(1) in '-*' else item.group(1)))
         else:
-            flow.append(Paragraph(rich(s), st['Normal']))
+            flow.append(Paragraph(rich(s), st['Right'] if want.get('dateRight') and helper.is_date(s) else st['Normal']))
+
+    def sign(c):
+        W, H = size
+        if owner:
+            c.setFont('D', 8)
+            c.setFillColor(colors.HexColor('#555555' if not look or on(L.get('ground') or 'FFFFFF') == '000000' else '#CCCCCC'))
+            c.drawRightString(W - edge['right'] * mm, 1 * cm, owner)
 
     def foot(c, d):
         W, H = size
         if not look:
             c.setFont('D', 8)
             c.drawCentredString(W / 2, 1 * cm, str(d.page))
+            sign(c)
             return
         ground = L.get('ground') or 'FFFFFF'
         if ground != 'FFFFFF':
@@ -167,6 +193,7 @@ def make(src, out, look=None):
         if L.get('header'):
             c.drawString(edge['left'] * mm, H - max(edge['top'] - 8, 8) * mm, L['header'])
         c.drawString(edge['left'] * mm, max(edge['bottom'] - 9, 7) * mm, f"{L.get('footer') or ''} {d.page}".strip())
+        sign(c)
         if L.get('pic'):
             b = L.get('logoBox') or {'width': 24, 'height': 12}
             w, h = b['width'] * mm, b['height'] * mm
@@ -302,10 +329,10 @@ def main():
     look = None
     if sys.argv[1:2] == ['make']:
         try:
-            from look import chosen
+            from look import chosen, with_rules
         except ImportError:
             chosen = None
-        look = chosen and chosen(sys.argv, 'pdf')
+        look = chosen and with_rules(chosen(sys.argv, 'pdf'))
     jobs = {'make': (lambda *a: make(*a, look), 2, 2), 'read': (read, 1, 2), 'merge': (merge, 3, 999), 'number': (number, 2, 4), 'pages': (pages, 3, 3), 'rotate': (rotate, 3, 3), 'pictures': (pictures, 2, 999)}
     name, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else (None, [])
     if name not in jobs:

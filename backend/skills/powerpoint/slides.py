@@ -114,6 +114,17 @@ def make(src, out, color='1F4E78', look=None):
     if not re.fullmatch(r'#?[0-9A-Fa-f]{6}', color):
         say.stop(f'A colour is six letters and digits like C2445A, not {color}; leave it out to get blue.')
     title, sub, slides = parse(text)
+    try:
+        from look import rules
+        want = rules()
+    except ImportError:
+        want = {}
+    flat = lambda t: re.sub(r'[\W_]+', ' ', t).strip().lower()
+    if want.get('name') and want['name'].lower() not in text.lower():
+        sub = f'{sub}, {want["name"]}'.strip(', ')
+    last = want.get('lastSlide') or want.get('end')
+    if last and slides and flat(last) != flat(slides[-1]['title']):
+        slides.append({'title': last, 'points': [], 'pics': [], 'chart': None, 'notes': []})
     if not slides:
         sys.exit(f'No slides: every slide in {src} starts with a line "## " and its title.')
     for d in slides:
@@ -261,7 +272,7 @@ def make(src, out, color='1F4E78', look=None):
             line += f', chart on slide {n}'
         if d['pics']:
             line += f', picture on slide {n}'
-    empty = [str(n) for n, d in enumerate(slides, first) if not (d['points'] or d['chart'] or d['pics'])]
+    empty = [str(n) for n, d in enumerate(slides, first) if not (d['points'] or d['chart'] or d['pics'] or d['title'] == last)]
     if empty:
         line += f'. Slide {", ".join(empty)} has only a title'
     print(line + f'. It opens. {say.SAVE}')
@@ -280,10 +291,10 @@ def main():
     look = None
     if sys.argv[1:2] == ['make']:
         try:
-            from look import chosen
+            from look import chosen, with_rules
         except ImportError:
             chosen = None
-        look = chosen and chosen(sys.argv, 'pptx')
+        look = chosen and with_rules(chosen(sys.argv, 'pptx'))
     if len(sys.argv) in (4, 5) and sys.argv[1] == 'make':
         make(*sys.argv[2:4], *(sys.argv[4:] or ['1F4E78']), look)
     elif len(sys.argv) == 3 and sys.argv[1] == 'read':
