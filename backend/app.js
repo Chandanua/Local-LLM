@@ -93,6 +93,7 @@ import { asksAboutHim, leansOn, privateParts, sawPrivate, sawPrivateInProject, s
 import { resultsOf } from './src/brain/results.js';
 import { createScores, EXAM_SCORES } from './src/brain/scores.js';
 import { createServices } from './src/brain/services.js';
+import { createGiveAway } from './src/brain/give-away.js';
 import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
 import { bare, createBrain } from './src/brain/socket.js';
 import { isThin, takesItBack } from './src/brain/thin.js';
@@ -386,6 +387,7 @@ export function createApp(config, deps = {}) {
   const brainClient = createOpenAiClient({ baseUrl: `${config.omniUrl}/v1`, key: omniKey });
   const brain = createBrain({
     client: brainClient, onSent: (s) => { if (s.ref) ledger.sent(s); }, onUsed: ledger.used,
+    look: deps.look === undefined ? createGiveAway({ chat: laptopBrain.chat }) : deps.look, // TEACH 2: the laptop brain looks at what he typed before it leaves
     local: laptopBrain, settings: brainSettings, patience: deps.brainPatience, scores, paid: services.paid, money, usable: () => Boolean(omniKey()),
     spare: (b) => ledger.today().find((p) => p.provider === b.provider)?.left !== 0,
     owner: () => { const { name } = profileStore.get(); return { name: name === 'the user' ? [] : name }; },
@@ -517,6 +519,7 @@ export function createApp(config, deps = {}) {
           return !asksHere();
         },
       }), chatId: run.chatId ?? null,
+      typed: () => [run.wish ?? run.goal, ...(run.heard ?? [])],
       onAsk: (b) => tell('brain', b),
       askHim,
       askMoney: ({ text, signal }) => { phase('Waiting for your Yes or No'); return questions.ask({ text, signal, tell, run: run.id }); },
@@ -2404,10 +2407,12 @@ export function createApp(config, deps = {}) {
         messagesForOllama.push({ role: 'user', content: question });
         proofs.texts = [memoryBlock.text, contextText, ...messagesForOllama.filter((m) => m.role === 'user' && m.content.length > 300).map((m) => m.content)].filter(Boolean); // what these say he may tell again (a short wish is no source)
 
+        // what is looked at before it leaves: what he typed, the summary of what he typed earlier, and an answer whose question is only in that summary
+        const hisWords = () => [summary, ...messagesForOllama.filter((m, i, all) => m.role === 'user' || (m.role === 'assistant' && all.slice(0, i).every((x) => x.role === 'system' || x.home))).filter((m) => !m.home).map((m) => m.content)].filter(Boolean);
         // -> true when a brain outside answered; false: it is the laptop's turn (nobody free, or a secret in it)
         const askOutside = async (up = 0) => {
           const r = await brain.think({
-            messages: messagesForOllama, temperature: temperatureFor(kind), maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
+            messages: messagesForOllama, typed: hisWords(), temperature: temperatureFor(kind), maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
             onText: addToken, onRestart: () => { reply = ''; sse.send('replace', { text: '' }); },
             onAsk: (b) => { askedOutside = true; sse.send('brain', b); }, // the light (1B.11)
             askMoney: ({ text, signal: until }) => questions.ask({ text, signal: until, tell: (name, data) => sse.send(name, data) }),

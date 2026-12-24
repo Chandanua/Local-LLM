@@ -10,6 +10,8 @@ import { filesText, readVerdict, reviewPrompt } from './review.js';
 export const STRONG_LIMITS = Object.freeze({ maxSteps: 60, maxMinutes: 60, maxCallsPerStep: 8, maxTokens: 2000000 });
 
 const MIN = 60000;
+// TEACH 2: nobody could look whether a secret is in what he typed (his own brain does not answer, or the text is too long for it): then he decides
+export const UNSEEN = 'Nobody could check this for secrets. Send it to an online brain?';
 export const bare = (m) => (m.home ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'home')) : m);
 // how long a brain rests after an error
 const restFor = (err) => {
@@ -29,8 +31,27 @@ const PATIENCE = { talk: { firstMs: 4000, stallMs: 8000 }, see: { firstMs: 20000
 // scores: the score table (scores.js). usable(brain): is there a key for the free ones. spare(brain): has it free limit left today.
 // paid(job, { tokens, images }): the services he connected that may be used now, each { id, name, model, maxInput, sees, client, price (null: costs
 // nothing), patience, maxTokens }. money: money.js, asked before every paid call.
-export function createBrain({ client, local, settings, owner = () => ({}), brains = BRAINS, scores = null, usable = () => true, spare = () => true, paid = () => [], money = null, now = Date.now, patience = PATIENCE, onSent = () => {}, onUsed = () => {}, log = () => {} }) {
+export function createBrain({ client, local, settings, owner = () => ({}), brains = BRAINS, scores = null, usable = () => true, spare = () => true, paid = () => [], money = null, now = Date.now, patience = PATIENCE, look = null, onSent = () => {}, onUsed = () => {}, log = () => {} }) {
   const resting = new Map(); // id -> until
+  let unseen = null; // his answer for the time nobody can look: { yes, until }
+  const saidOf = new Map(); // a text that is too long to be looked at -> what he said about it
+
+  // look(text) (give-away.js): is a secret in what he typed? Code has hidden what has a shape; this is for the rest. texts: what he typed, already cleaned.
+  // -> null when it may leave, else why not
+  async function mayLeave(texts, { askHim, signal }) {
+    let nobody = false; const long = [];
+    for (const t of texts) {
+      const r = await look(t, { signal });
+      if (r === true) return 'may hold a secret';
+      if (r === 'long') long.push(t); else if (r === null) nobody = true;
+    }
+    const ask = async () => (await askHim?.({ text: UNSEEN, signal })) === true;
+    for (const t of long) if (!saidOf.has(t)) { saidOf.set(t, await ask()); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
+    if (long.some((t) => saidOf.get(t) === false)) return 'nobody could look';
+    if (!nobody) { unseen = null; return null; } // it answers (again)
+    if (!unseen || unseen.until < now()) unseen = { yes: await ask(), until: now() + 30 * MIN }; // one question for a while, not one for every message
+    return unseen.yes ? null : 'nobody could look';
+  }
   const ready = (id) => (resting.get(id) ?? 0) <= now();
 
   // -> ids in the order they would be asked. as: what the settings would be ({ cloud: true }: "who would it be after his yes?")
@@ -50,8 +71,9 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
   // onText(piece); onRestart() when another brain starts the answer again after some text was already shown.
   // onAsk({ id, name, layer }): who is asked right now (1B.11, the light shows it).
   // purse: what this job or answer has cost and may cost; askMoney({ text, amount, signal }) -> true | false: the question with the amount (money.js).
+  // typed: what he wrote himself for this job; null: every message in his name is his (the chat).
   // carries: a Map that lives as long as the job (see stepKey); end: a brain that stays there between the steps (Claude Code) goes home with it.
-  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, hard = false, job = { kind: 'talk' }, out, onText, onRestart, onAsk, handOver = false, avoid = [], trusted = false, ref = null, chatId = null, purse = createPurse(), askMoney = null, carries = null }) {
+  async function think({ messages, tools, format, temperature = 0.2, maxTokens = 4096, seed, signal, hard = false, job = { kind: 'talk' }, out, onText, onRestart, onAsk, handOver = false, avoid = [], trusted = false, typed = null, ref = null, chatId = null, purse = createPurse(), askMoney = null, carries = null }) {
     signal?.throwIfAborted();
     const started = now();
     const before = purse.spent;
@@ -89,6 +111,8 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
         // what he typed (not tool results, which are mostly code): still about a secret after the cleaning -> it stays here
         // trusted: a text our own code wrote around tool results (the review); what he typed was checked when the job started
         if (!trusted && clean.some((m) => m.role === 'user' && mayHoldSecret(m.content))) { kept = 'may hold a secret'; continue; }
+        if (!trusted && look) kept = await mayLeave(filter.seen(typed ?? messages.filter((m) => m.role === 'user' && !m.home).map((m) => m.content)), { askHim: askMoney, signal });
+        if (kept) continue;
       }
       const brain = brains.find((b) => b.id === id) ?? paid(job, { tokens: Math.ceil(chars / 3.5), images }).find((b) => b.id === id);
       if (!brain) continue; // a service he removed a moment ago
@@ -148,7 +172,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
     // askHim({ signal }) -> true | false: his one yes, asked when the job is the first that needs a brain outside.
     // mayShow(): may a brain outside see what this job works on (a project of his)? Until then only the laptop thinks. askShow({ signal }): the question, once.
     // onAsk: see think(), told only when it is somebody else than before. askMoney: see think().
-    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, onAsk, isPrivate = () => false, ref = null, chatId = null, askHim = null, askMoney = null, mayShow = () => true, askShow = null } = {}) {
+    forJob({ job, out = createOutgoing({ owner: owner() }), onBrain, onAsk, isPrivate = () => false, ref = null, chatId = null, askHim = null, askMoney = null, mayShow = () => true, askShow = null, typed = null } = {}) {
       const mineToo = { out, ref, chatId, askMoney, purse: createPurse(), carries: new Map() }; // one of each for the whole job
       let atWork = LOCAL;
       const asking = (b) => { if (b.id !== atWork) { atWork = b.id; onAsk?.(b); } };
@@ -193,7 +217,7 @@ export function createBrain({ client, local, settings, owner = () => ({}), brain
           const verdict = reply.handOver ? null : readVerdict(reply.message.content);
           return verdict && { ...verdict, reply };
         },
-        async chat(args) { locked ||= isPrivate(args.messages); if (!mayShow() && goesOut(open())) await show(args.signal); const r = await think({ ...args, job: mine(), onAsk: asking, ...mineToo }); last = r.brain; if (r.kept) kept = true; onBrain?.(r); return r; },
+        async chat(args) { locked ||= isPrivate(args.messages); if (!mayShow() && goesOut(open())) await show(args.signal); const r = await think({ ...args, job: mine(), onAsk: asking, typed: typed?.() ?? null, ...mineToo }); last = r.brain; if (r.kept) kept = true; onBrain?.(r); return r; },
         end() { for (const c of mineToo.carries.values()) c.end(); mineToo.carries.clear(); }, // the job is over
       };
     },

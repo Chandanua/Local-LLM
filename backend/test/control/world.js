@@ -33,6 +33,16 @@ export async function world(label) {
   w.serious = () => w.as(request(w.app).put('/api/settings/character')).send({ level: 'serious' }); // no joke behind the sentence a test compares
   w.newChat = async () => (await w.post('/api/chats', {})).body.id;
   w.chat = async (chatId, message, more = {}) => { const events = sseEvents((await w.post('/api/chat', { message, chatId, ...more }).buffer(true)).text); const of = (e) => events.find((x) => x.event === e)?.data; return { meta: of('meta'), done: of('done'), error: of('error'), events }; };
+  // the same, every event as it comes: on(event, data) may answer a question of his
+  w.live = (chatId, message, on) => new Promise((resolve, reject) => {
+    const events = []; const srv = w.app.listen(0, '127.0.0.1', () => {
+      const req = http.request({ host: '127.0.0.1', port: srv.address().port, path: '/api/chat', method: 'POST', headers: { Host: 'localhost:3994', Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' } }, (res) => {
+        let text = ''; res.on('data', (d) => { text += d; const parts = text.split('\n\n'); text = parts.pop(); for (const e of parts.flatMap((p) => sseEvents(`${p}\n\n`))) { events.push(e); on?.(e.event, e.data); } });
+        res.on('end', () => { srv.close(); const of = (e) => events.find((x) => x.event === e)?.data; resolve({ meta: of('meta'), done: of('done'), error: of('error'), events }); });
+      });
+      req.on('error', reject); req.end(JSON.stringify({ message, chatId }));
+    });
+  });
   w.contents = () => w.sent.map((b) => JSON.parse(b).messages.map((m) => `${m.role}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`));
   w.close = async () => { for (const a of w.apps) await a.locals.shutdown(); await stub.close(); w.omni.closeAllConnections(); await new Promise((r) => { w.omni.close(r); }); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); };
   return w;

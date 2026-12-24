@@ -195,7 +195,7 @@ export async function runAgent(run, deps) {
   let webSaid = '';
   let hard = false; // the next step needs thought
   let shown = null; // the tools the laptop brain sees; { show, more }
-  const heard = []; // what he said while it runs and what he answered: that lives as long as the job, whatever happens to the talk
+  const heard = run.heard = []; // what he said while it runs and what he answered: that lives as long as the job, whatever happens to the talk
   const heardText = () => (heard.length ? `He has also said, while you were working on this:\n${heard.map((h) => `- ${h}`).join('\n')}` : '');
   const doneMeans = deps.doneMeans?.length ? `Done means (the app checks this before the job can end):\n${deps.doneMeans.map((p) => `- ${p}`).join('\n')}` : '';
   const nowText = () => runNow({ workspace: run.workspace, mode: run.mode, date: (deps.now ?? new Date()).toDateString(), days: daysSaid(run.wish ?? '', { now: Number(deps.now ?? Date.now()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }), more: shown?.more ?? [] });

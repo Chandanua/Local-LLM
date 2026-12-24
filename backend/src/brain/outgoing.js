@@ -210,6 +210,8 @@ export function createOutgoing({ owner = {} } = {}) {
 
   return {
     clean: (value) => deep(value, cleanText),
+    // the same text without counting it: it is only looked at, not sent ("What was sent" shows what left)
+    seen(value) { const before = { ...totals }; const r = deep(value, cleanText); Object.assign(totals, before); return r; },
     restore: (value) => deep(value, restoreText),
     totals: () => ({ ...totals }),
     // For a streamed answer: push(piece) -> the text that is safe to show; a half-arrived "[[na" waits for its end.

@@ -8,6 +8,7 @@ const FINAL = { done: true, done_reason: 'stop', prompt_eval_count: 40, eval_cou
 // P3.3 agent runs: a plan request (format with "steps") gets state.plan; a request with tools takes the next
 // message from state.agentScript (a function gets the request body), or a plain "stub reply" when it is empty.
 // 1B.2: a plain chat answer takes the next text from state.chatScript, or "stub reply"; { httpStatus } = the model server fails.
+// TEACH 2: "is a secret in what he typed?" gets no, or yes when state.secret(text) says so; kept in state.looks, not in requests.
 // 1B.12: the remark after an answer gets state.remark (NONE = no remark) and is kept in state.remarks, not in requests.
 export const STUB_PLAN = {
   goal: 'stub goal',
@@ -118,7 +119,7 @@ function streamAnswer(json, entry, res, state) {
 
 export async function startStubOllama() {
   const requests = [];
-  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set(), remark: 'NONE', remarks: [], models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] };
+  const state = { agentScript: [], chatScript: [], plan: null, inflight: new Set(), remark: 'NONE', remarks: [], secret: null, looks: [], models: [{ name: 'test-model:latest' }, { name: 'test-embed:latest' }] };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -134,6 +135,10 @@ export async function startStubOllama() {
         state.remarks.push(json);
         if (state.remarkHangs) return undefined;
         return send({ message: { role: 'assistant', content: state.remark }, ...FINAL });
+      }
+      if (json?.format?.properties?.secret) {
+        const text = /^Message:\n"""\n([\s\S]*)\n"""$/.exec(json.messages.at(-1).content)[1]; state.looks.push(text);
+        return send({ message: { role: 'assistant', content: JSON.stringify({ value: '', secret: state.secret?.(text) ? 'yes' : 'no' }) }, ...FINAL });
       }
       requests.push(entry);
       if (req.url === '/api/chat' && state.trial && json.model !== 'test-model' && json.messages.length) { const m = state.trial(json); return m.error ? send(m, 400) : send({ message: { role: 'assistant', content: '', ...m }, done: true, eval_count: 20, eval_duration: m.ns ?? 5e8 }); }

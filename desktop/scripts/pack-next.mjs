@@ -37,3 +37,4 @@ try {
 } catch (err) { // the app is open: Windows does not let its folder be moved
   const wait = path.join(next, `ready-${stamp}`); fs.renameSync(made, wait); console.log(`Jarvis is running (${err.code}), so the new one waits in ${wait}. Quit Jarvis in the tray, then rename that folder to win-unpacked.`);
 }
+fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); // only what this script made on the way
