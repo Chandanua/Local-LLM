@@ -27,14 +27,45 @@ function withoutComments(html) {
   for (let m = html.indexOf('<!--'); m >= 0; m = html.indexOf('<!--', at)) { const end = html.indexOf('-->', m + 4); if (end < 0) break; out += html.slice(at, m) + ' '.repeat(end + 3 - m); at = end + 3; }
   return out + html.slice(at);
 }
-// how deep in { } each place of a script lies; what stands in quotes and comments does not count
-function depthIn(code) {
-  const depth = new Uint16Array(code.length + 1); let d = 0; let quote = '';
+// the script with blanks where words in quotes and notes stand (every place keeps its number), or null when that cannot be told
+function withoutWords(code) {
+  let out = ''; let quote = '';
   for (let i = 0; i < code.length; i += 1) {
-    const c = code[i]; depth[i] = d;
-    if (quote) { if (c === '\\' && quote.length === 1) { i += 1; depth[i] = d; } else if (quote === '//' ? c === '\n' : code.startsWith(quote, i)) quote = ''; } else if (c === '"' || c === "'" || c === '`') quote = c; else if (code.startsWith('//', i)) quote = '//'; else if (code.startsWith('/*', i)) { quote = '*/'; i += 1; depth[i] = d; } else if (c === '{') d += 1; else if (c === '}' && d) d -= 1;
+    const c = code[i]; const blank = c === '\n' ? '\n' : ' ';
+    if (quote) {
+      if (c === '\\' && quote.length === 1) { out += '  '; i += 1; continue; }
+      if (quote === '//' ? c === '\n' : code.startsWith(quote, i)) { if (quote === '*/') { out += ' '; i += 1; } quote = ''; }
+      out += blank;
+    } else if (c === '"' || c === "'" || c === '`') { quote = c; out += ' '; } else if (code.startsWith('//', i)) { quote = '//'; out += ' '; } else if (code.startsWith('/*', i)) { quote = '*/'; out += '  '; i += 1; } else out += c;
   }
-  return depth;
+  return quote && quote !== '//' ? null : out.slice(0, code.length).padEnd(code.length);
+}
+// What of a script runs at once, while the page is still being read, and what only later, when something calls it. -> (place) => true: at once. null: it cannot be told
+function atOnce(code) {
+  const t = withoutWords(code); if (t === null || t.length > 60_000) return null;
+  const pair = new Map(); const open = []; // each bracket and its partner
+  for (let i = 0; i < t.length; i += 1) { if ('({['.includes(t[i])) open.push(i); else if (')}]'.includes(t[i])) { const o = open.pop(); if (o === undefined) return null; pair.set(o, i); pair.set(i, o); } }
+  if (open.length) return null;
+  const bodies = []; const nameBefore = (at) => /([\w$]+)\s*[=:]\s*(?:async\s*)?$/.exec(t.slice(Math.max(0, at - 80), at))?.[1] ?? null;
+  const add = (from, to, name) => bodies.push({ from, to, name, now: /^\s*\)?\s*\(/.test(t.slice(to + 1, to + 20)) }); // (function () { … })()
+  for (const m of t.matchAll(/=>\s*(\{)?/g)) {
+    const from = m.index + 2; const head = t.slice(0, m.index).trimEnd(); const start = head.endsWith(')') ? pair.get(head.length - 1) : head.search(/[\w$]+$/);
+    let to = m[1] ? pair.get(m.index + m[0].length - 1) : from; if (!m[1]) while (to < t.length && !/[,;)\]}]/.test(t[to])) to = '({['.includes(t[to]) ? pair.get(to) + 1 : to + 1;
+    add(from, to, nameBefore(start));
+  }
+  for (const m of t.matchAll(/([\w$]+)?\s*\(/g)) { // function name(…) {, name(…) { in an object or a class; not if (…) {
+    const close = pair.get(m.index + m[0].length - 1); const brace = /^\s*\{/.exec(t.slice(close + 1, close + 40)); if (!brace || /^(?:if|for|while|switch|catch|with)$/.test(m[1] ?? '')) continue;
+    const from = close + brace[0].length; add(from, pair.get(from), m[1] && m[1] !== 'function' ? m[1] : nameBefore(t.lastIndexOf('function', m.index + 8)));
+  }
+  const runs = (at) => bodies.every((b) => b.now || at <= b.from || at >= b.to);
+  for (let again = true, n = 0; again && n < 10; n += 1) { // a function that is called at once runs at once
+    again = false;
+    for (const b of bodies) {
+      if (b.now || !b.name) continue;
+      b.now = [...t.matchAll(new RegExp(`(?<![\\w$.])${esc(b.name)}\\s*\\(`, 'g'))].some((m) => !/\bfunction\s*\*?\s*$/.test(t.slice(Math.max(0, m.index - 12), m.index)) && !/^\s*\{/.test(t.slice(pair.get(m.index + m[0].length - 1) + 1)) && runs(m.index)); again ||= b.now;
+    }
+  }
+  return (at) => t[at] !== ' ' && runs(at);
 }
 
 const JS = /^(?:|module|text\/javascript|application\/javascript|text\/ecmascript)$/i;
@@ -94,14 +125,18 @@ export function pageFaults(file, { root = path.dirname(file), before = null } = 
   // ---- what the scripts look for
   const made = new Set([...code.matchAll(/\bid\s*=\s*\\?['"`]?([\w-]+)|setAttribute\(\s*['"]id['"]\s*,\s*['"`]([\w-]+)/g)].map((m) => m[1] ?? m[2]));
   let alone = true; try { alone = fs.readdirSync(dir).filter(isPage).length < 2; } catch { /* the page is all there is */ }
+  const starts = html.search(/<body(?=[\s>])/i); const first = starts >= 0 ? starts : html.search(/<(?!\/|!|(?:html|head|meta|title|link|base|noscript|template)(?=[\s>]))[a-z]/i); // nobody wrote <body>: it begins with the first thing on the page
   for (const x of scripts) {
-    const depth = depthIn(x.text);
+    const now = x.late || /\breadyState\b/.test(x.text) ? null : atOnce(x.text);
+    // before the body is there, every look at the page gives nothing, and the next step on it is an error
+    const early = now && (first < 0 || x.at < first) && !/\bif\s*\(\s*!?\s*document\.body\b|\bdocument\.body\s*(?:&&|\|\|)/.test(x.text)
+      && [...x.text.matchAll(/\bdocument\s*\.\s*(?:body\s*[.[]|(?:querySelector\(\s*['"`](?!(?:html|:root|head|meta|link|style|title|script)\b)[^'"`]*['"`]\s*\)|getElementsBy\w+\([^()]*\)\s*\[\s*\d+\s*\])\s*\.(?!\s*\?))/g)].some((m) => now(m.index));
+    if (early) { say('the script uses the page before it is there, so it stops with an error', 'take this <script> out of the <head> and put it at the end, right before </body>'); continue; }
     for (const m of [...x.text.matchAll(/getElementById\(\s*['"`]([\w-]+)['"`]\s*\)/g)].slice(0, MANY)) {
       const [, id] = m; const there = ids.filter((e) => e.id === id); if (made.has(id)) continue;
       if (!there.length) { if (x.own || alone) say(`the script looks for “${id}”, which is not on the page`, `use the id that is really there${ids.length ? ` (${ids.slice(0, 6).map((e) => e.id).join(', ')})` : ''}, or give the element this one`); continue; }
       if (there.length > 1) say(`“${id}” is there twice`, 'an id may stand on one element only: take the second one out');
-      const from = Math.max(x.text.lastIndexOf(';', m.index), x.text.lastIndexOf('\n', m.index)); // (a function that is only written down here runs later)
-      if (!x.late && there[0].at > x.at && depth[m.index] === 0 && !/=>|\bfunction\b/.test(x.text.slice(from + 1, m.index))) say(`the script runs before “${id}” is there, so it does nothing`, 'put the <script> at the end, right before </body>');
+      if (there[0].at > x.at && now?.(m.index)) say(`the script runs before “${id}” is there, so it does nothing`, 'put the <script> at the end, right before </body>');
     }
   }
 

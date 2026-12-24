@@ -69,6 +69,41 @@ def wrapped(text, most=2000):
     return '\n'.join(re.sub(rf'(.{{1,{most}}})(?: |$)', r'\1\n', line).rstrip('\n') if len(line) > most else line for line in text.split('\n'))
 
 
+SHORT = ''.join(rf'(?<!\b{x}\.)' for x in ('Rs', 'Dr', 'Mr', 'Ms', 'No', 'Mrs', 'Prof', 'vs', 'St'))  # no sentence ends behind these
+CUE = re.compile(r'\b(new|first|highest|lowest|largest|record|total|average|increas\w+|decreas\w+|rose|fell|grew|doubled|halved|results?|found|conclu\w+|decided|deadline|risks?|therefore|will)\b', re.I)
+FIGURE = re.compile(r'(?<![\w.])(?!(?:19|20)\d\d(?![\d.,]))(?:\d[\d,.]*\d|\d(?=\s*(?:%|per cent|percent|lakh|crore|million|billion|kg|km|years?|months?|days?|hours?|people|times)))')
+NAME = re.compile(r'(?<=[a-z,] )(?!(?:I|January|February|March|April|May|June|July|August|September|October|November|December|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b)[A-Z][a-z]+')
+
+
+def telling(text, most=12):
+    """The sentences with figures that stand only once in the text, with their page: a summary must not miss them. [] when it has few figures."""
+    pages = re.split(r'(?m)^\[(page|slide) (\d+)\]$', text)
+    pages = [('', pages[0])] + [(f'[{a} {n}] ', t) for a, n, t in zip(pages[1::3], pages[2::3], pages[3::3])]
+    lines = {}
+    for _, t in pages:
+        for x in {re.sub(r'\d+', '#', y.strip()) for y in t.splitlines()}:
+            lines[x] = lines.get(x, 0) + 1
+    all_, count = [], {}
+    for at, t in pages:
+        kept = [x.strip() for x in t.splitlines()]
+        kept = [x for x in kept if not (lines[re.sub(r'\d+', '#', x)] > 2 and len(pages) > 3 and not re.search(r'[.!?]$', x))]  # the line at the top or foot of every page
+        said = '\n'.join(x if re.search(r'[a-z]', x) and (len(x.split()) > 3 or x[:1].islower() or re.search(r'[.!?]$', x)) else f'\n{x}\n' for x in kept)  # a heading stands alone
+        for par in re.split(r'\n\s*\n|\n(?=[-*•]\s|\d+[.)]\s)', said):
+            for x in re.split(rf'{SHORT}(?<=[.!?])\s+(?=[A-Z0-9"“(])', ' '.join(par.split())):
+                key = re.sub(r'\W+', ' ', x.lower()).strip()
+                count[key] = count.get(key, 0) + 1
+                all_.append((at, x, key))
+    got = []
+    for i, (at, x, key) in enumerate(all_):
+        if not key or count[key] != 1 or x[0] == '#' or x[-1] == '?' or not FIGURE.search(x):
+            continue
+        if re.match(r'(It|They|This|These|That|He|She)\b', x) and i and all_[i - 1][0] == at:  # "It now sends 46 lakh litres": what does?
+            x = f'{all_[i - 1][1]} {x}'
+        if 5 <= len(x.split()) <= 60:
+            got.append((3 + min(2, len(NAME.findall(x))) + min(2, len(CUE.findall(x))), i, f'{at}{x[:260]}'))
+    return [] if len(got) < 3 else [x for _, _, x in sorted(sorted(got, key=lambda g: (-g[0], g[1]))[:most], key=lambda g: g[1])]
+
+
 def free(name):
     stem, ext = os.path.splitext(name)
     n = 2
@@ -90,6 +125,9 @@ def main():
         name = free('text.txt')
         open(name, 'x', encoding='utf-8').write(wrapped(text))
         print(f'{words} words, short enough for one reading: {name} (page marks like [page 2] are in it). Now read_file {name}; if it says it shows only a part, read on with startLine.')
+        show = telling(text)
+        if show:
+            print('Sentences with figures that stand only once in it; the most important of them belong into the summary:\n' + '\n'.join(show))
         return
     most = int(sys.argv[2]) if len(sys.argv) == 3 else 9000
     parts, now = [], ''

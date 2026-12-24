@@ -7,6 +7,19 @@ from bs4 import BeautifulSoup
 USE = 'python .skills/check.py index.html'
 
 
+def at_once(code):  # what of a script runs right away: no words in quotes, no notes, no function that waits to be called
+    code = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`', ' ', code, flags=re.S)
+    while (m := re.search(r'\{[^{}]*\}', code)):
+        before, at = code[:m.start()].rstrip(), 0
+        if before.endswith(')'):
+            for at in range(len(before) - 1, -1, -1):  # back to the bracket this one closes
+                if before[at:].count('(') == before[at:].count(')'):
+                    break
+        waits = before.endswith('=>') or (before.endswith(')') and not re.search(r'\b(if|for|while|switch|catch|with)\s*$', before[:at]))
+        code = code[:m.start()] + (' ' if waits else ' ' + m[0][1:-1] + ' ') + code[m.end():]
+    return re.sub(r'=>[^;\n]*', ' ', code)
+
+
 def main():
     if len(sys.argv) != 2:
         say.stop(f'It takes one page; use: {USE}', 2)
@@ -33,6 +46,11 @@ def main():
     code = '\n'.join(e.get_text() for e in s.find_all('script'))
     made = set(re.findall(r'id\s*=\s*\\?["\']([\w-]+)', code))
     bad += [f'the script looks for id "{i}", which is not in the page' for i in sorted(set(re.findall(r'getElementById\(\s*["\']([\w-]+)["\']', code)) - set(ids) - made)]
+    for e in s.head.find_all('script') if s.head else []:
+        if not any(k in e.attrs for k in ('src', 'defer', 'async')) and e.get('type', '') != 'module' and 'readyState' not in e.get_text():
+            now = at_once(e.get_text())
+            if re.search(r'\bdocument\s*\.\s*(body\s*\.|getElementById\s*\([^()]*\)\s*\.)', now) and not re.search(r'if\s*\(\s*document\.body', now):
+                bad.append('a script in the <head> uses the page before it is there, so it stops with an error: take it out of the <head> and put it at the end, right before </body>')
     def beside(tag, key):  # the text of the files the page brings along
         at = [os.path.join(os.path.dirname(f) or '.', (e.get(key) or '').split('?')[0]) for e in s.find_all(tag) if e.get(key)]
         return ''.join('\n' + open(p, encoding='utf-8', errors='replace').read() for p in at if os.path.isfile(p) and p.endswith(('.css', '.js')))

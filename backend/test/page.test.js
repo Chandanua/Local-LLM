@@ -69,6 +69,27 @@ describe('scripts that cannot work', () => {
     expect(him(page('<button id="go">Go</button>', '<script src="a.js"></script>'), { 'a.js': listen })).toEqual(['the script runs before “go” is there, so it does nothing']);
     expect(him(page(`<div id="list"></div><script>document.getElementById('list').innerHTML = '<p id="one">x</p>'; document.getElementById('one').title = 'x';</script>`))).toEqual([]);
   });
+  // exam job 14, 24 December: the saved look was put on before there was a page to put it on, and the script stopped right there
+  describe('a script in the head that uses the page at once', () => {
+    const early = (code, body = BUTTON) => him(page(`${body}<script>document.getElementById('dark-mode-btn').onclick = () => document.body.classList.toggle('dark');</script>`, `${DARK}<script>${code}</script>`));
+    const BROKEN = 'the script uses the page before it is there, so it stops with an error';
+    it.each([
+      ['as the exam had it', "const saved = localStorage.getItem('theme') || 'dark';\ndocument.body.classList.add(saved);"], ['inside an if', "if (localStorage.getItem('theme') === 'dark') { document.body.classList.add('dark'); }"],
+      ['in a function that is called right there', "function look() {\n  document.body.className = 'dark';\n}\nlook();"], ['in one that is called by another', "const look = () => { document.body.className = 'dark'; };\nfunction start() { look(); }\nstart();"],
+      ['a function that calls itself', "(function () { document.body.className = 'dark'; })();"], ['found by its name', "document.querySelector('#dark-mode-btn').title = 'Dark';"], ['with quotes and notes around', "// it's his choice {\nconst a = '}'; const b = `{`;\ndocument.body.className = a + b;"],
+    ])('%s', (_, code) => { expect(early(code)).toEqual([BROKEN]); });
+    it.each([
+      ['when the page is ready', "addEventListener('DOMContentLoaded', () => { document.body.classList.add('dark'); });"], ['a function for later', "function look() { document.body.classList.toggle('dark'); }"], ['an arrow for later', "window.onload = () => document.body.classList.add('dark');"],
+      ['the root is there already', "document.documentElement.classList.add('x'); document.querySelector('html').lang = 'en';"], ['asked first', "if (document.body) document.body.classList.add('dark');"], ['asked softly', "document.body?.classList.add('dark');"],
+      ['it looks whether the page is ready', "function look() { document.body.classList.add('dark'); }\nif (document.readyState === 'loading') addEventListener('DOMContentLoaded', look); else look();"], ['only in a note', "// document.body.classList.add('dark');\nconst t = 'document.body.x = 1';"],
+      ['a method for later', "const page = { look() { document.body.classList.add('dark'); }, later: function () { document.body.title = 'x'; } };"],
+    ])('is fine: %s', (_, code) => { expect(early(code)).not.toContain(BROKEN); });
+    it('not in the head: the body is there, and a script that waits', () => {
+      expect(him(page(`<script>document.body.classList.add('dark');</script>${BUTTON}<script>document.getElementById('dark-mode-btn').onclick = () => document.body.classList.toggle('dark');</script>`, DARK))).toEqual([]);
+      expect(him(page('<p>x</p>', `${DARK}<script type="module">document.body.classList.add('dark');</script>`))).toEqual([]);
+      expect(him(`<!DOCTYPE html><title>x</title>${DARK}<script>document.body.classList.add('dark');</script><p>x</p>`)).toEqual([BROKEN]); // (nobody wrote <body>: it begins with the first thing on the page)
+    });
+  });
   it('a function that nobody wrote, a script with a mistake, a file that is missing, a name that is there twice', () => {
     expect(him(page('<button onclick="flip()">Dark</button>'))).toEqual(['the button “Dark” calls flip(), and there is no such function']);
     expect(him(page('<button onclick="alert(1)">Hi</button><button onclick="window.print()">Print</button><button onclick="this.remove()">Away</button>'))).toEqual([]);
