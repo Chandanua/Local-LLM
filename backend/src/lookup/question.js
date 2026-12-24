@@ -1,6 +1,6 @@
 // MASTER I 3.10: which open source answers this question. Strict on purpose: parseFact is for sentences that code can answer completely; whatever is left over
 // ("... and should I take an umbrella for the trek?") makes it null, and a job with the web tools takes it.
-import { stripPolite } from '../chat/intent.js';
+import { stripPolite, stripTail } from '../chat/intent.js';
 
 const CURRENCY = { dollar: 'USD', dollars: 'USD', usd: 'USD', 'us dollar': 'USD', 'us dollars': 'USD', rupee: 'INR', rupees: 'INR', inr: 'INR', rs: 'INR', 'indian rupee': 'INR', 'indian rupees': 'INR', euro: 'EUR', euros: 'EUR', eur: 'EUR', pound: 'GBP', pounds: 'GBP', gbp: 'GBP', yen: 'JPY', jpy: 'JPY', aud: 'AUD', cad: 'CAD', chf: 'CHF', sgd: 'SGD', cny: 'CNY', yuan: 'CNY', 'australian dollar': 'AUD', 'australian dollars': 'AUD', 'canadian dollar': 'CAD', 'canadian dollars': 'CAD', 'singapore dollar': 'SGD', 'singapore dollars': 'SGD', $: 'USD', '€': 'EUR', '£': 'GBP', '₹': 'INR' };
 const CUR = Object.keys(CURRENCY).filter((k) => /^\w/.test(k)).sort((a, b) => b.length - a.length).join('|');
@@ -12,7 +12,7 @@ const HERE = /^(?:here|outside|my (?:town|city|place|area)|near me|home)$/i;
 const NO_PLACE = /^the (?!netherlands|hague|maldives|philippines|bahamas|gambia|nilgiris|andamans?|u\.?k|u\.?s|usa|uae|city of|united|czech)|\b(?:yesterday|last|ago|next|past|months?|years?|weeks?|january|february|march|april|may|june|july|august|september|october|november|december|winter|summer|spring|autumn|monsoon|history|mars|venus|jupiter|mercury|moon|sun|space|earth|heaven|hell)\b/i;
 const PLACE = /^(?:the )?\p{L}[\p{L}.'’-]*(?: \p{L}[\p{L}.'’-]*){0,3}(?:, ?\p{L}[\p{L} ]{1,30})?$/u;
 // ("the temperature of Mars", "the temperature for baking bread": a thing has one too, so only "in" and "at" make it the weather)
-const W1 = new RegExp(`^${ASK}(?:be )?(?:the )?(?:current )?(?:(?:weather|forecast)(?: (?:forecast|report|update))?|temperature(?!.* (?:of|for) ))(?: (?:be|look|is|going to be)(?: like)?| like)?(?: (?:in|for|at|of|like in) (.+)| (here|outside))?$`, 'i');
+const W1 = new RegExp(`^${ASK}(?:be )?(?:the )?(?:current )?(?:(?:weather|forecast)(?: (?:forecast|report|update))?|temp(?:erature)?(?!.* (?:of|for) ))(?: (?:be|look|is|going to be)(?: like)?| like)?(?: (?:in|for|at|of|like in) (.+)| (here|outside))?$`, 'i');
 const W2 = /^(?:will|is|does|do|should|would) (?:it|there|i|we) (?:going to |be |get |have |need |take |carry )*(?:an? |some |any )?(rain(?:ing|y)?|umbrella|snow(?:ing)?|hot|cold|warm|sunny|cloudy)(?: (?:in|for|at) (.+)| (here|outside))?$/i;
 const W3 = /^(.{2,40}) weather$/i;
 const NAME = '([\\w.+#@/ -]{1,50}?)';
@@ -20,7 +20,7 @@ const LTS = /\b(?:lts|long[- ]term(?:[- ]support(?:ed)?)?)\b/i;
 const V1 = new RegExp(`^${ASK}(?:the )?(?:latest|newest|current|most recent|last)(?: stable)? (?:version|release)(?: number)? (?:of|for) (?:the )?${NAME}(?: (?:package|library|module|framework|app))?$`, 'i');
 const V2 = new RegExp(`^${ASK}(?:the )?(?:latest|newest) ${NAME} (?:version|release)$`, 'i');
 const V3 = new RegExp(`^(?:what|which) (?:version|release) of ${NAME} is (?:the )?(?:latest|newest|current|out)$`, 'i');
-const R1 = new RegExp(`^(?:(?:how much (?:is|are)|convert|what(?:'s| is| are))\\s+)?(?:([\\d][\\d,]*(?:\\.\\d+)?|an?|one)? ?)?([$€£₹]|(?:${CUR})\\b)? ?(\\d[\\d,]*(?:\\.\\d+)?)? ?(?:worth )?(?:to|in|into) (?:the )?(${CUR})$`, 'i');
+const R1 = new RegExp(`^(?:(?:how much (?:is|are)|convert|what(?:'s| is| are))\\s+)?(?:([\\d][\\d,]*(?:\\.\\d+)?|an?|one)? ?)?([$€£₹]|(?:${CUR})\\b)? ?(\\d[\\d,]*(?:\\.\\d+)?)? ?(?:worth )?(?:to|in|into) (?:the )?(${CUR})(?: (?:exchange |conversion )?(?:rate|price))?$`, 'i');
 const R2 = new RegExp(`^${ASK}(?:the )?(?:current )?(?:(${CUR}) (?:exchange )?(?:rate|price)|(?:exchange )?rate (?:of|for) (?:the )?(${CUR}))(?: (?:to|in|against) (?:the )?(${CUR}))?$`, 'i');
 const N1 = new RegExp(`^${ASK}(?:(?:is|are) there )?(?:any |some )?(?:in )?(?:the )?(?:latest |newest |top |new |current |big |breaking )?(.{0,30}?)\\s*(?:news|headlines)(?: (?:about|on|of|from|in|regarding|for) (.+))?$`, 'i');
 // "remind me to watch the news", "open BBC news", "I hate the news": something is to be done with it, or it is no question
@@ -29,7 +29,7 @@ const N2 = /^(?:what happened|what's happening|what is happening)(?: in (?:the )
 
 // -> { kind: 'weather', place | null, day, rain } | { kind: 'version', name, registry } | { kind: 'rate', from, to, amount } | { kind: 'news', topic } | null
 export function parseFact(message, { weekday = new Date().getDay() } = {}) {
-  const raw = stripPolite(message).replace(/[\s?.!]+$/, '');
+  const raw = stripTail(stripPolite(message).replace(/[\s?.!]+$/, '')).replace(/[\s?.!,]+$/, '');
   if (!raw || raw.length > 120 || /[\n:;]/.test(raw)) return null;
   let day = 0; let dated = 0;
   const text = raw.replace(WHEN, (m) => {
@@ -38,7 +38,7 @@ export function parseFact(message, { weekday = new Date().getDay() } = {}) {
     if (/day after tomorrow/.test(w)) day = 2; else if (/tomorrow/.test(w)) day = 1; else if (/week$|days$/.test(w)) day = 'week'; else if (/weekend/.test(w)) day = (6 - weekday + 7) % 7;
     else { const k = WEEK.findIndex((d) => w.endsWith(d)); if (k >= 0) day = (k - weekday + 7) % 7 || (/next/.test(w) ? 7 : 0); }
     return ' ';
-  }).replace(/\s+/g, ' ').replace(/ ,/g, ',').trim();
+  }).replace(/\s+/g, ' ').replace(/ ,/g, ',').trim().replace(/\bclimate\b/i, (m) => (dated ? 'weather' : m)); // (in India "the climate today" is the weather)
   const place = (p, here) => { if (here || !p || HERE.test(p.trim())) return null; const t = p.trim().replace(/^the city of /i, ''); return PLACE.test(t) && !NO_PLACE.test(t) && !/\b(?:and|or|if|my|when|because|than|with)\b/i.test(t) ? t : undefined; };
   if (dated <= 1 && day !== 7) {
     let m = W1.exec(text); let p = m && place(m[1], m[2]);

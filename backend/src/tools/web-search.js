@@ -61,6 +61,13 @@ export const createWebSearchTool = (lookup) => defineTool({
   },
 });
 
+// He is offline by choice and plans "every weekday at 8, tell me the weather": one question for all the mornings (permissions/question.js), asked when he plans it.
+// Only code calls this; nothing is looked up here.
+export const planLookup = defineTool({
+  name: 'plan_lookup', description: 'A plan of his that looks something up each time.', inputSchema: z.object({ text: z.string().min(1).max(4000) }), readOnly: true, risk: 'low', online: true, byCode: true,
+  execute: async () => ({ ok: true }),
+});
+
 // The text of an error, fit to leave the laptop: no paths, no names of files, no long numbers, and only words that error texts are made of (lookup/error-words.js).
 // -> '' when nothing useful is left
 export function errorQuery(line) {

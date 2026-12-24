@@ -85,3 +85,6 @@ time,to,model,ok,ms,prompt_chars,answer_chars,tokens,note
 2026-12-23T15:02:07.236Z,gemini,gemini-3-flash-preview,true,31112,541,1284,7947,
 2026-12-23T15:03:25.716Z,free-auto,openai/gpt-oss-20b,true,2226,579,1161,907,
 2026-12-23T15:04:00.068Z,gemini,gemini-3-flash-preview,true,36584,564,1368,2021,
+2026-12-23T22:16:48.951Z,gemini,gemini-3-flash-preview,true,12547,1414,3548,2797,
+2026-12-24T01:07:05.451Z,gemini,gemini-3-flash-preview,true,23704,1470,4343,4244,
+2026-12-24T01:07:12.687Z,free-auto,openai/gpt-oss-20b,true,7112,1470,6297,6000,

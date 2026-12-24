@@ -149,4 +149,4 @@ export function askForAll(asks) {
 }
 
 // 1B.2: the one question of a job that needs the web while he is offline by choice.
-export const offlineQuestion = (tool) => `You are offline by choice. ${tool === 'open_path' ? 'Open this web page?' : 'Look this one up?'}`;
+export const offlineQuestion = (tool) => `You are offline by choice. ${tool === 'open_path' ? 'Open this web page?' : tool === 'plan_lookup' ? 'Look it up each time anyway?' : 'Look this one up?'}`;

@@ -80,6 +80,7 @@ export function toolPhase(name, args) {
     case 'change_file': return `Bringing the changes back to ${short(baseName(a.path)) || 'your folder'}`;
     case 'offer_branch': return 'Putting the changes on a branch';
     case 'web_search': return 'Looking it up';
+    case 'plan_lookup': return 'Planning it';
     case 'ask_him': return 'Asking you';
     case 'add_package': return `Adding ${short([a.names ?? []].flat().join(', ')) || 'a package'}`;
     case 'download': { let what = ''; try { what = decodeURIComponent(baseName(new URL(a.url).pathname)); } catch { /* no name in it */ } return `Downloading ${short(what) || 'a file'}`; }

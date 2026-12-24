@@ -2,18 +2,18 @@
 // one of his folders that code understands completely and answers by itself, the same with every brain and without the internet. Anything more ("... and delete
 // them", "that I have not used this year") goes to the brain, which has the same tools.
 import path from 'node:path';
-import { and, many, notDone, PLACE, plain, WHERE, whichFolder } from './by-code.js';
+import { and, IN, many, notDone, PLACE, plain, WHERE, whichFolder } from './by-code.js';
 
 const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20 };
 const N = `(\\d{1,2}|${Object.keys(NUMBER).join('|')})`;
-const ASKS = '(?:(?:find|list|show(?: me)?|give me|tell me|get(?: me)?|search for|look for|check for|are there|is there|do i have|what are|what is|which are|what|which)\\s+)?';
+const ASKS = "(?:(?:find|list|show(?: me)?|give me|tell me|get(?: me)?|search for|look for|check for|are there|is there|do i have|what are|what is|what's|which are|what|which)\\s+)?";
 const THINGS = '(files?|things?|items?|photos?|pictures?|images?|videos?|movies?|songs?|documents?|pdfs?)';
-const IN_IT = new RegExp(`\\s+(?:in|inside|from|of|on|within)\\s+${PLACE}(?=\\s*(?:$|[,;]|and\\b|plus\\b|as well\\b|(?:are|is) (?:the )?(?:biggest|largest|heaviest|newest|latest)\\b))`, 'i');
+const IN_IT = new RegExp(`${IN}(?=\\s*(?:$|[,;]|and\\b|plus\\b|as well\\b|(?:are|is) (?:the )?(?:biggest|largest|heaviest|newest|latest)\\b))`, 'i');
 const BIGGEST = '(biggest|largest|heaviest|newest|latest|most recent)';
 const TOP = new RegExp(`^${ASKS}(?:all )?(?:the |my )?(?:${N}\\s+)?${BIGGEST}(?:\\s+${N})?(?:\\s+${THINGS})?$|^which\\s+${THINGS}\\s+(?:are|is)\\s+(?:the )?${BIGGEST}$|^what(?:'s| is|)\\s+(?:taking|takes|using|uses|eating)(?: up)? (?:the )?most (?:of the )?space$`, 'i');
 const SAME = new RegExp(`^${ASKS}(?:if there are |whether there are )?(?:any |all the |all |the )?(?:(?:duplicated?|identical|double|doubled)(?:\\s+${THINGS})?|duplicates|${THINGS} (?:that|which) are (?:there )?(?:twice|double|the same|identical|duplicates))$`, 'i');
-const COUNT = new RegExp(`^how many ${THINGS}(?: are(?: there)?| do i have| have i)?$`, 'i');
-const SIZE = new RegExp(`^(?:how (?:big|large) is|what(?:'s| is) the (?:total )?size of|how much (?:space|room) does)\\s+${PLACE}(?:\\s+(?:take|use|need|have)(?: up)?)?$`, 'i');
+const COUNT = new RegExp(`^(?:how many|(?:${ASKS})?(?:the )?(?:total )?number of|count(?: up)?(?: (?:all|the|my))*) ${THINGS}(?: are(?: there)?| do i have| have i)?$`, 'i');
+const SIZE = new RegExp(`^(?:how (?:big|large) is|(?:what(?:'s| is) |tell me |show me |give me |check |find )?(?:the )?(?:total |full )?size of|how much (?:space|room|storage) (?:does|is))\\s+${PLACE}(?:\\s+(?:take|use|need|have|taking|using)(?: up)?)?$`, 'i');
 const onlyOf = (word) => { const w = String(word ?? '').toLowerCase().replace(/s$/, ''); return ['photo', 'picture', 'image'].includes(w) ? 'photos' : ['video', 'movie'].includes(w) ? 'videos' : w === 'song' ? 'music' : w === 'document' ? 'documents' : w === 'pdf' ? '*.pdf' : null; };
 
 // -> { top: { by: 'size'|'date', n }, same, count, only } with what he wants of it, or null
@@ -36,15 +36,21 @@ export function parseFolderLook(message) {
   return null;
 }
 
-const PICTURES = '(photos?|pictures?|pics?|images?|videos?|movies?)';
-const BY_DAY = '(?:by|to|after|with|using|based on|according to)\\s+(?:the |their |its )?(?:date|day|time|dates|date and time|day and time)(?:\\s+(?:and time )?(?:(?:that |when )?(?:they|it|each(?: one)?|i)\\s+(?:were |was |had been )?)?(?:taken|shot|captured|took)(?: them)?)?';
-const RENAME = new RegExp(`^(?:rename|name)\\s+(?:(?:all|these|those|the|my|our|every|of)\\s+)*${PICTURES}(?:\\s+(?:in|inside|from|of|on)\\s+${PLACE})?\\s+${BY_DAY}(?:\\s+(?:in|inside|from|of|on)\\s+${PLACE})?$`, 'i');
+const PICTURES = '(photos?|pictures?|pics?|images?|videos?|movies?|media)(?: files?)?';
+const DAY = '(?:(?:the|their|its|exif|actual|original)\\s+)*(?:(?:capture|shooting|recording)\\s+)?(?:date and time|day and time|dates?|days?|time)(?:\\s+(?:and time )?(?:of (?:capture|recording|shooting)|(?:(?:that |when |on which )?(?:they|it|each(?: one)?|i|we)\\s+(?:were |was |had been )?)?(?:taken|shot|captured|recorded|clicked|took)(?: on)?(?: them)?))?';
+const BY_DAY = `(?:by|to|after|with|using|based on|according to|from|as per)\\s+${DAY}`;
+const RENAME = new RegExp(`^(?:rename|name)\\s+(?:(?:all|these|those|the|my|our|every|of)\\s+)*(?:(?:desktop|downloads|documents)\\s+)?${PICTURES}(?:${IN})?\\s+${BY_DAY}(?:${IN})?$`, 'i');
 const THEY_ARE = /[\s.,(]+(?:they|the (?:photos|pictures|images|videos|files)|these) are (?:all )?(?:in|at)\s+["']?[a-z]:[\\/][^"'),;]*["')\s.]*$/i;
+// "give the photos new names based on ...", "change the names of the photos to ...", "use the date taken to rename ...": all of them are "rename ... by ..."
+const CHANGE = '(?:change|update|set|edit|fix)'; const NEW_NAMES = '(?:(?:new|better|proper)\\s+)?(?:file\\s?)?names?';
+const SAME_AS = [[new RegExp(`^use\\s+(${DAY})\\s+to (?:re)?name\\s+(.+)$`, 'i'), 'rename $2 by $1'], [new RegExp(`^give\\s+${NEW_NAMES}\\s+to\\s+`, 'i'), 'rename '], [new RegExp(`^give\\s+(.+?)\\s+${NEW_NAMES}\\s+(?=(?:by|using|based on|according to|from|as per)\\s)`, 'i'), 'rename $1 '],
+  [new RegExp(`^(?:${CHANGE}|rename)\\s+(?:the\\s+)?(?:file\\s?)?names?\\s+of\\s+`, 'i'), 'rename '], [new RegExp(`^${CHANGE}\\s+((?:(?:all|these|those|the|my)\\s+)*(?:photo|picture|pic|image|video|movie|media)s?)(?:'s)?\\s+(?:file\\s?)?names?\\s+`, 'i'), 'rename $1 ']];
+const asRename = (text) => { const [from, to] = SAME_AS.find(([re]) => re.test(text)) ?? []; return from ? text.replace(from, to) : text; };
 // -> { only, to } for the tool rename_files, or null
 export function parseRename(message) {
   const all = plain(message); if (all.length > 400) return null;
-  const m = [all, all.replace(WHERE, ''), all.replace(THEY_ARE, '')].map((t) => RENAME.exec(t)).find(Boolean);
-  return m ? { only: /^(?:video|movie)/i.test(m[1]) ? 'videos' : 'photos', to: '{date}_{time}' } : null;
+  const m = [all, all.replace(WHERE, ''), all.replace(THEY_ARE, '')].map((t) => RENAME.exec(asRename(t))).find(Boolean);
+  return m ? { only: /^media/i.test(m[1]) ? 'photos and videos' : /^(?:video|movie)/i.test(m[1]) ? 'videos' : 'photos', to: '{date}_{time}' } : null;
 }
 
 export function createFolderWishes({ runs, findPlace }) {
@@ -73,7 +79,7 @@ export function createFolderWishes({ runs, findPlace }) {
 
   const rename = async (text, args, how) => {
     how.phase?.('Looking at the folder'); const { dir, reply } = await whichFolder(findPlace, text, how); if (reply) return { reply, meta };
-    const r = await call('rename_files', { path: dir, ...args }, text, how); const f = r.result ?? {}; const name = path.basename(dir) || dir; const thing = args.only.replace(/s$/, '');
+    const r = await call('rename_files', { path: dir, ...args }, text, how); const f = r.result ?? {}; const name = path.basename(dir) || dir; const thing = / and /.test(args.only) ? 'file' : args.only.replace(/s$/, '');
     if (!r.ok) return { reply: notDone(r, 'OK, the names stay as they are.'), runId: r.runId, meta };
     const none = f.noDateCount ?? 0; const example = f.examples?.[0]?.split(' -> '); const said = [];
     if (f.renamed) said.push(`Renamed ${many(f.renamed, thing)} in ${name} by the date they were taken, for example ${example[0]} is now ${example[1]}.`);

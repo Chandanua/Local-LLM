@@ -53,7 +53,7 @@ export function createHandlers({ notify, runs, resolveWorkspace, memoryService, 
       validate: (p) => (text(p.text, 600) && isUuid(p.chatId) ? null : 'payload needs text and chatId'),
       again: false, // half of it may have happened already: never a second time by itself
       brokeOff: (p) => wishBrokeOff(p),
-      run: (p, { job, signal, parked, patch }) => doWish(p, { title: job.title, signal, parked, movedTo: (chatId) => patch({ chatId }) }),
+      run: (p, { job, signal, parked, patch }) => doWish(p, { title: job.title, signal, parked, keep: patch }),
     },
 
     // P5.5: the morning briefing (default cron 30 8 * * 1-5): facts -> model -> the "Briefings" chat + a notification with the first line.

@@ -1,13 +1,15 @@
 // What the wishes that code does by itself have in common: the words for one of his folders, which folder that is, and what he hears when it was not done.
 import fs from 'node:fs';
-import { stripPolite } from './intent.js';
+import { stripPolite, stripTail } from './intent.js';
 
-export const plain = (message) => stripPolite(message).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\s.!?]+$/, '').trim();
+export const plain = (message) => stripTail(stripPolite(message).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\s.!?]+$/, '')).replace(/[\s.!?]+$/, '').trim();
 
 // "this folder", "my Downloads", "E:\Old stuff", "my StayNet folder". A path ends before a second wish ("... and make").
 const PATH = '["\']?[a-z]:[\\\\/](?:(?!\\s(?:and|then|but|also|so|or|if|when|because)\\s)[^,;])*';
 const NAMED = '(?:the |my )(?:(?!(?:files?|photos?|pictures?|images?|videos?|documents|duplicates?|copies|empty|in|from|of|on|with|and) )[\\w.&-]+ ){1,4}folder';
 export const PLACE = `(?:(?:this|that|the|my) (?:folder|directory)(?:\\s+${PATH})?|(?:my |the )?(?:desktop|downloads|documents)(?: folder)?|(?:the |my )?(?:folder |directory )?${PATH}|${NAMED})`;
+// "... in this folder", "... here": where a wish about a folder happens
+export const IN = `(?:\\s+(?:in|inside|from|of|on|within)\\s+${PLACE}|\\s+(?:(?:from|in|over) )?here)`;
 // "(The files are in E:\\x.)" behind a wish only says where
 export const WHERE = /[\s.:,(]+(?:(?:the|my|all)(?: the)? (?:files?|folders?|things) (?:is|are)(?: all)?(?: in| at)?|it(?:'s| is)(?: in| at)?|in|at)?[\s:]*["']?[a-z]:[\\/][^"'),;]*["')\s.]*$/i;
 

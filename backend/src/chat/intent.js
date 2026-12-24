@@ -6,6 +6,10 @@
 const POLITE = /^(?:(?:hey|hi|hello|ok|okay|yo|so|and|now|please|kindly|quickly|just|jarvis|good (?:morning|afternoon|evening))[\s,!.:]+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|kindly\s+|just\s+|quickly\s+)*|i\s+(?:want|need)\s+you\s+to\s+|i(?:'d| would)\s+like\s+you\s+to\s+|go\s+ahead\s+and\s+)/i;
 const TAIL = /(?:[\s,]+(?:please|now|for\s+me|quickly|right\s+now|thanks|thank\s+you|jarvis|sir|again|on\s+(?:my|this|the)\s+(?:pc|laptop|computer)))+$/i;
 
+// ... and at the end: "please", "thanks", "na". (Not "now": that can be the time he means.)
+const THANKS = /(?:[\s,.!]+(?:please|pls|plz|kindly|thanks(?: a lot)?|thank you(?: (?:so|very) much)?|thx|jarvis|sir|bro|yaar|na|for me))+[\s.!]*$/i;
+export const stripTail = (text) => text.replace(THANKS, '');
+
 export function stripPolite(message) {
   let text = String(message ?? '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 6; i += 1) {

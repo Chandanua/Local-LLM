@@ -27,7 +27,7 @@ import { wantsChange, wantsFile } from './src/honesty/done-means.js';
 import { createFolders } from './src/tools/folders.js';
 import { createDownloadTool } from './src/tools/download.js';
 import { askHim } from './src/tools/ask.js';
-import { createLookup, createWebSearchTool, lookupReply } from './src/tools/web-search.js';
+import { createLookup, createWebSearchTool, lookupReply, planLookup } from './src/tools/web-search.js';
 import { createPackageTool } from './src/tools/packages.js';
 import { createReady } from './src/llm/ready.js';
 import { createOllama } from './src/llm/ollama.js';
@@ -432,11 +432,12 @@ export function createApp(config, deps = {}) {
   };
   const models = createModels({ ollama, inUse: () => [AGENT_MODEL, CHAT_MODEL, EMBED_MODEL] }); // MASTER I 2.2: the one he thinks with comes first
   const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
-  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  const isOffline = () => brainSettings().mode === 'offline'; // he chose it himself; "no big brains" in Control is something else
+  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), planLookup, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
-  ...createBigTools({ models, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: () => brainSettings().mode === 'offline', ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  ...createBigTools({ models, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -510,7 +511,7 @@ export function createApp(config, deps = {}) {
     blockedDomains: blockedList,
     control,
     locks,
-    offline: () => brainSettings().mode === 'offline', // he chose it himself; "no big brains" in Control is something else
+    offline: isOffline,
   });
   const doJob = createDoJob({ runs, knownFolders, undo });
   // MASTER I 3.1: his own words, done: an app is opened by one tool call, everything else is a job. -> what answerByCode writes down.
@@ -527,9 +528,9 @@ export function createApp(config, deps = {}) {
     return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
   };
   // MASTER I 3.10: "weather in Mysuru?", "latest version of ffmpeg?", "euro rate", "news about ISRO": looked up by code, with the link, without waiting for a model
-  const factAnswer = async (question, { chatId, signal, onEvent, phase = () => {} }) => {
-    phase('Looking it up');
-    const r = await runs.runTool({ goal: question, name: 'web_search', args: { query: question }, chatId, signal, asked: true, onEvent });
+  const factAnswer = async (question, { chatId, signal, onEvent, phase = () => {}, online }) => {
+    phase('Looking it up'); const left = online === false && isOffline(); // a plan: he said No to looking it up while he is offline
+    const r = left ? { ok: false, decision: 'rejected', result: { note: 'offline' }, runId: null } : await runs.runTool({ goal: question, name: 'web_search', args: { query: question }, chatId, signal, asked: true, onEvent, offlineOk: online === true });
     const f = lookup.fact(question); const fact = { kind: f.kind, ...(f.kind === 'weather' ? { place: f.place ?? lookup.home() ?? r.result?.guessed ?? null } : {}) };
     const why = r.result?.error;
     const reply = r.ok ? lookupReply(r.result)
@@ -553,7 +554,14 @@ export function createApp(config, deps = {}) {
       }
       return { reply: said.join('\n\n'), runId, meta: { ...(fact ? { fact } : {}), ...(own ? { private: true } : {}) } };
     };
-    return Object.assign(answer, { needsTown: parts.some((p) => p.kind === 'weather' && !p.place) });
+    return Object.assign(answer, { needsTown: parts.some((p) => p.kind === 'weather' && !p.place), needsWeb: parts.some((p) => p.ask) });
+  };
+  // A plan that looks something up while he is offline by choice: one question for all the times. -> true | false | undefined (not needed, or no answer)
+  const mayLookUp = async (text, { chatId, signal, onEvent, phase = () => {} }) => {
+    if (!isOffline() || !(lookup.fact(text) || togetherWish(text)?.needsWeb)) return undefined;
+    phase('Waiting for your Yes or No');
+    const r = await runs.runTool({ goal: text, name: planLookup.name, args: { text }, chatId, signal, asked: true, onEvent });
+    return r.ok ? true : r.decision === 'rejected' ? false : undefined;
   };
   // A plan with the weather in it, and nobody knows his town yet
   const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
@@ -620,9 +628,9 @@ export function createApp(config, deps = {}) {
     },
   });
   // A planned wish that is due: done like a message of his, and answered in the chat it was planned in.
-  const doWish = async ({ text, chatId }, { title, signal, parked, movedTo }) => {
+  const doWish = async ({ text, chatId, online }, { title, signal, parked, keep }) => {
     const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one, and it is the one for all the next times)
-    if (id !== chatId) movedTo?.(id);
+    if (id !== chatId) keep?.({ chatId: id });
     const turn = chatStore.addUserMessage(id, text, { planned: true });
     const big = bigWish(text); const app1 = big ? null : await wantedApp(text);
     // a job of its chat like any other: seen there with its question and its Stop (and a sign on the desktop while nobody looks)
@@ -631,7 +639,8 @@ export function createApp(config, deps = {}) {
       chatId: id, messageId: turn.messageId, text, planned: true,
       run: async ({ onEvent, started, signal: halted }) => {
         const pass = (name, data) => { if (name === 'parked') parked?.(data.parked); onEvent(name, data); };
-        const how = { chatId: id, signal: signal ? AbortSignal.any([signal, halted]) : halted, onEvent: pass };
+        const how = { chatId: id, signal: signal ? AbortSignal.any([signal, halted]) : halted, onEvent: pass, online };
+        if (online === undefined && !big && !app1) { how.online = await mayLookUp(text, how); if (how.online !== undefined) keep?.({ online: how.online }); else if (isOffline()) how.online = false; } // (asked once; no answer: not this time)
         const r = await (big ? big(how) : app1 ? openWish(app1, how) : lookup.fact(text) ? factAnswer(text, how) : togetherWish(text)?.(how) ?? jobWish(text, { ...how, onStart: started })).catch((err) => { failure = err; throw err; });
         chatStore.addReply(id, turn.messageId, r.reply, { prompt_version: PROMPT_VERSION, planned: true, ...r.meta });
         return r;
@@ -2171,12 +2180,18 @@ export function createApp(config, deps = {}) {
       const wish = asReminder(asked);
       const repeat = findAgain(wish);
       const isReminder = (t) => /^remind me\b/i.test(t) || /\bset (?:a|an) (?:alarm|reminder)\b/i.test(t);
+      const planWish = (text, when, label) => async (how) => {
+        const online = await mayLookUp(text, how); how.phase('Planning it');
+        const job = jobs.enqueue('wish', { text, chatId, ...(online === undefined ? {} : { online }) }, { ...when, maxAttempts: 1 });
+        const web = online === true ? ' I look it up although you are offline.' : online === false ? ' While you are offline I leave out what needs the internet.' : '';
+        return { reply: `Planned${label}: ${text}. The answer will be in this chat. You find it under Jobs.${web}${online === false ? '' : askTown(text)}`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+      };
       const plan = async () => {
         if (repeat) {
           const own = isReminder(repeat.rest) ? reminderText(repeat.rest) || 'Reminder' : null;
-          const job = own ? jobs.enqueue('reminder', { text: own }, { cron: repeat.cron, title: `Reminder: ${own.slice(0, 60)}` }) : jobs.enqueue('wish', { text: repeat.rest, chatId }, { cron: repeat.cron, maxAttempts: 1 });
-          return own ? { reply: `Reminder set, ${repeat.label}: ${own}.`, event: seriousReminder(own) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: own } }, done: { reminderJobId: job.id } }
-            : { reply: `Planned, ${repeat.label}: ${repeat.rest}. The answer will be in this chat. You find it under Jobs.${askTown(repeat.rest)}`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+          if (!own) return planWish(repeat.rest, { cron: repeat.cron }, `, ${repeat.label}`);
+          const job = jobs.enqueue('reminder', { text: own }, { cron: repeat.cron, title: `Reminder: ${own.slice(0, 60)}` });
+          return { reply: `Reminder set, ${repeat.label}: ${own}.`, event: seriousReminder(own) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: own } }, done: { reminderJobId: job.id } };
         }
         if (cannotRepeat(wish)) return { reply: 'I can repeat something every 5, 10, 15, 20 or 30 minutes, every 1, 2, 3, 4, 6, 8 or 12 hours, or on days at a time. Which one do you want?' };
         const reminder = await extractReminder(wish, { ...where, askModel: askReminderModel });
@@ -2189,11 +2204,10 @@ export function createApp(config, deps = {}) {
         const when = findWhen(wish, where);
         const later = when ? withoutSpans(wish, when.spans).replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '') : '';
         if (!later || when.at <= Date.now() || !['do', 'look'].includes(route(later, where).door)) return null;
-        const job = jobs.enqueue('wish', { text: later, chatId }, { runAt: new Date(when.at).toISOString(), maxAttempts: 1 });
-        return { reply: `Planned for ${when.label}: ${later}. The answer will be in this chat. You find it under Jobs.${askTown(later)}`, meta: { planned: { jobId: job.id, at: job.runAt } } };
+        return planWish(later, { runAt: new Date(when.at).toISOString() }, ` for ${when.label}`);
       };
       const planned = await plan().catch((err) => { console.warn(`[chat ${res.locals.requestId}] planning failed:`, err.message); return null; });
-      if (planned) { await answerByCode('reminders', async () => planned); return undefined; }
+      if (planned) { await answerByCode('reminders', async ({ phase, onEvent }) => (typeof planned === 'function' ? planned({ chatId, signal: stopped.signal, onEvent, phase }) : planned)); return undefined; }
       if (stoppedNow()) return undefined;
     }
 

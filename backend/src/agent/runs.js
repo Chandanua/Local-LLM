@@ -217,10 +217,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
   // The decision for one tool call (I2: permissions/gate.js). The audit row is always written before the tool runs.
   // No answer after patienceMs: only that part waits (I2 2.4). The caller gets { decision: 'waiting', later }, goes on with the rest, and asks the gate about
   // this call again when `later` resolves. single: there is no rest, so it waits right here.
-  function gateFor(run, signal, { single = false } = {}) {
+  // offlineOk: he is offline by choice, and said yes to looking this up when he planned it
+  function gateFor(run, signal, { single = false, offlineOk = false } = {}) {
     const open = []; // { call, keys, later }: questions he has not answered yet
     const marks = createMarks({ wish: run.wish ?? run.goal, folder: run.jobFolder ? null : run.workspace || null, root: () => run.workspace });
-    const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline, blockedDomains });
+    const gate = createGate({ run, policy: () => policy.get(), control, locks, registry, marks, offline: () => !offlineOk && offline(), blockedDomains });
     // "Show StayNet's files to the big brain?" -> true | false. No answer for a while: the laptop goes on alone; a later yes counts from then on.
     const askShow = async () => {
       const his = run.jobFolder ? (folders?.copies(run.workspace) ?? []).map((c) => c.him) : [run.workspace];
@@ -766,7 +767,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // asked: true (I1): his own message asked for exactly this call, so the screen and the clipboard may be used for it;
     // only code that read the message passes it, never a model or a request. Control still decides, as for every call.
     // -> { runId, ok, decision, result, images }
-    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent, asked = false }) {
+    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent, asked = false, offlineOk = false }) {
       const id = randomUUID();
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
         VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'running', ?)`, id, chatId, String(goal).slice(0, 4000), mode, model, promptVersion, policy.get().version, now());
@@ -782,7 +783,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const trace = traceFor(run);
       const call = { name, args };
       try {
-        const gate = await gateFor(run, sig, { single: true })({ step: 1, toolCallId: 't1.1', call });
+        const gate = await gateFor(run, sig, { single: true, offlineOk })({ step: 1, toolCallId: 't1.1', call });
         let outcome;
         if (gate.allowed) {
           setPhase(id, toolPhase(name, args));

@@ -77,6 +77,7 @@ const TOOLS = Object.freeze({
   open_app: 'apps', open_path: address, use_app: (args, _run, facts) => { const big = bigIn({ ...args, kind: facts?.kind, element: facts?.element, focus: facts?.focus }, sendsSomething); const page = facts?.kind === 'browser' && args?.action !== 'look'; return [big, page && 'click' /* a web page, only in his own browser */, 'hand'].filter(Boolean); },
   browser_navigate: (args) => page(args?.url), browser_navigate_back: 'web', browser_snapshot: 'web', browser_find: 'web', web_search: 'web',
   browser_click: (_args, _run, facts) => clickLine(facts?.element), browser_type: 'click', download: (args) => (args?.place ? ['dl', 'desk'] : 'dl'),
+  plan_lookup: null, // only the question of "offline by choice"
   look_at_windows: (args) => { const r = readLook(args?.command); return r.reaches ? 'web' : r.ok ? null : UNKNOWN /* the tool refuses it before he is asked */; }, set_level: null,
   list_windows: 'scr', screenshot: 'scr', clipboard_read: 'clip', clipboard_write: 'clip', memory_remember: 'mem',
   delete_files: 'del', delete_model: 'mdl', replace_model: 'mdl', push_project: 'git', send_message: 'msg', send_mail: 'msg', install_program: 'inst', remove_program: 'inst',

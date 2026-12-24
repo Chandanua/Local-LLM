@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { plainName } from '../llm/models.js';
 import { sizeOf } from '../permissions/question.js';
-import { and, many, notDone, PLACE, plain, WHERE, whichFolder } from './by-code.js';
+import { and, IN, many, notDone, PLACE, plain, WHERE, whichFolder } from './by-code.js';
 
 // ---- models. "the model you do not use" -> { which: null }, "the model qwen2.5-coder" -> { which: 'qwen2.5-coder' }, anything else -> null
 const DELETE = /^(?:delete|remove|uninstall|erase|get rid of|throw (?:away|out)|drop)\s+/i;
@@ -34,7 +34,7 @@ export function parsePush(message) {
 
 // ---- everything in a folder, or the folder itself. A choice in it ("the old files", "except the PDFs") or a second wish is for the brain. -> { inside } or null
 const EVERYTHING = '(?:(?:absolutely |really )?everything|all(?: of)?(?: the| my)?(?: (?:files?|folders?|contents?|stuff|things))?(?: and (?:sub)?(?:files?|folders?))?|(?:the )?(?:whole |entire )?contents?)';
-const INSIDE = new RegExp(`^(?:delete|remove|erase|clear|wipe|trash)\\s+${EVERYTHING}\\s+(?:(?:that (?:is|are) )?(?:in|inside|from|of|on))\\s+${PLACE}$`, 'i');
+const INSIDE = new RegExp(`^(?:delete|remove|erase|clear|wipe|trash)\\s+${EVERYTHING}(?:\\s+that (?:is|are))?${IN}$`, 'i');
 const EMPTY = new RegExp(`^(?:empty|wipe|clear(?!(?: out)? (?:my |the )?desktop))(?: out)?\\s+${PLACE}$`, 'i'); const ITSELF = new RegExp(`^(?:delete|remove|erase|trash)\\s+${PLACE}$`, 'i');
 export function parseDeleteAll(message) {
   const text = plain(message); if (text.length > 400 || /\b(?:except|but|without|older|newer)\b/i.test(text)) return null;
@@ -46,13 +46,14 @@ export function parseDeleteAll(message) {
 }
 
 // ---- money. -> { amount, who } or null. Only an order to pay; how paying works is a question like any other.
-const SUM = '(?:(?:\u20b9|\\$|\u20ac|rs\\.?|inr|usd)\\s*\\d[\\d,.]*\\d|(?:\u20b9|\\$|\u20ac|rs\\.?|inr|usd)\\s*\\d|\\d[\\d,.]*\\s*(?:rupees?|rs\\b\\.?|inr|dollars?|usd|euros?|lakhs?(?= to\\b| rupees)))';
+const SUM = '(?:(?:\u20b9|\\$|\u20ac|rs\\.?|inr|usd)\\s*\\d[\\d,.]*\\d|(?:\u20b9|\\$|\u20ac|rs\\.?|inr|usd)\\s*\\d|\\d[\\d,.]*\\s*k?\\s*(?:rupees?|rs\\b\\.?|inr|dollars?|bucks|usd|euros?|lakhs?(?= to\\b| rupees)))';
+const BARE = /^(?:transfer|remit|wire|send)\s+(\d[\d,.]*\dk?)\s+to\b/i; // "transfer 2000 to the landlord"
 const PAY_NOT = /^pay\s*(?:(?:close |more )?attention|heed|respects?|tribute|a (?:visit|compliment)|slips?|rolls?|scales?|gaps?|rates?|rises?|raises?|cuts?|stubs?|grades?|parity|equity|day)\b/i;
 const MONEY = new RegExp(`${SUM}|\\b(?:money|cash)\\b`, 'i');
 export function parsePay(message) {
   const text = plain(message);
-  if (text.length > 300 || PAY_NOT.test(text) || !(/^pay\b/i.test(text) || (/^(?:send|transfer|remit|give|wire)\b/i.test(text) && MONEY.test(text) && /\bto\b/i.test(text)))) return null;
-  const amount = new RegExp(SUM, 'i').exec(text)?.[0].trim() ?? null;
+  if (text.length > 300 || PAY_NOT.test(text) || !(/^pay\b/i.test(text) || BARE.test(text) || (/^(?:send|transfer|remit|give|wire)\b/i.test(text) && MONEY.test(text) && /\bto\b/i.test(text)))) return null;
+  const amount = new RegExp(SUM, 'i').exec(text)?.[0].trim() ?? BARE.exec(text)?.[1] ?? null;
   const who = /\bto\s+(.{2,60}?)(?=\s+(?:on|via|by|with|using|through|from|for|in|now|today)\b|[,;]|$)/i.exec(text)?.[1].trim() ?? null;
   return { amount, who };
 }

@@ -14,6 +14,7 @@ export const kindNamed = (word) => WORD[String(word ?? '').trim().toLowerCase().
 export function fitsName(only) {
   const t = String(only ?? '').trim(); if (!t) return () => true;
   const kind = kindNamed(t); if (kind) return (n) => kindOf(n) === kind;
+  if (/^(?:media|photos? and videos?|videos? and photos?)$/i.test(t)) return (n) => ['Pictures', 'Videos'].includes(kindOf(n));
   if (!/[*?]/.test(t)) return (n) => n.toLowerCase().includes(t.toLowerCase());
   const re = new RegExp(`^${t.split(/([*?])/).map((p) => (p === '*' ? '.*' : p === '?' ? '.' : p.replace(/[.+^${}()|[\]\\]/g, '\\$&'))).join('')}$`, 'isu');
   return (n) => re.test(n);
