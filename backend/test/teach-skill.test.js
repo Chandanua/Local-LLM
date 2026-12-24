@@ -40,3 +40,7 @@ describe('what he gives has to be in it', () => {
   ])('%s', (wish, text, n) => expect(numbersLost(wish, text)).toHaveLength(n));
   it('as many slides as he says stand there to be filled in, and no speaker is made up', () => { expect([slidesIn('Seminar slides on x, five slides please.'), slidesIn('slides about x'), slidesIn('12 slides')]).toEqual([5, 6, 12]); const t = shapeOf({ thing: 'x', makes: 'pptx', slides: 5 }); expect(t.match(/^## /gm)).toHaveLength(4); expect(t).not.toMatch(/speaker/); expect(shapeOf({ thing: 'x', makes: 'pptx', by: 'Arjun Rao' })).toMatch(/talk>\nArjun Rao\n/); });
 });
+it('one point in two parts is told, in a report and not in a lab record', () => {
+  const report = { parts: ['Done', 'Problems', 'Next week'], must: [], count: null }; expect(lacks(report, 'Done\nFinished the login page\nThe tests are slow\nProblems\n- The tests are slow\nNext week\nDo the search', 'a.docx')).toEqual([expect.stringMatching(/"the tests are slow" stands twice in a\.docx/)]);
+  expect(lacks(report, 'Done\nFinished the login page\nProblems\nThe tests are slow\nNext week\nNo problems\nNo problems')).toEqual([]); expect(lacks({ ...report, parts: ['Code', 'Result'] }, 'Code\nreturn a * b\nreturn a * b\nResult\nx')).toEqual([]);
+});

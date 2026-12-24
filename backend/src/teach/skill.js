@@ -130,6 +130,8 @@ export function lacks(skill, text, where = 'it') {
   const out = []; const lines = String(text).split('\n').map((l) => flat(l.replace(/^\W*(?:\d+[.)]\s*)?/, ''))); let from = 0;
   for (const p of skill.parts) { const f = flat(p); const i = lines.findIndex((l, k) => k >= from && (l === f || l.startsWith(`${f} `) || l === `${f}s`)); if (i >= 0) from = i; else out.push(lines.some((l) => l.startsWith(f)) ? `the part "${p}" stands in the wrong place in ${where}; the order is: ${skill.parts.join(', ')}` : `the part "${p}" is missing in ${where}`); }
   for (const q of skill.must) if (!flat(text).includes(flat(q))) out.push(`"${q}" is missing in ${where}`);
+  // "The tests are slow" under "Done" and under "Problems": it belongs to one of them (a listing or its output may say a thing twice)
+  if (skill.parts.length > 1 && !skill.parts.some((p) => /\b(?:code|program|output)\b/i.test(p))) { const points = lines.filter((l) => l.split(' ').length > 2 && l.length < 120); const twice = points.find((l, i) => points.indexOf(l) !== i); if (twice) out.push(`"${twice}" stands twice in ${where}: keep it only in the part where it belongs, and do not fill a part with things he did not say`); }
   if (skill.count) { const n = skill.count.start ? (String(text).match(new RegExp(`^\\W*${esc(skill.count.start)}`, 'gim')) ?? []).length : null; if (n !== null && n !== skill.count.n) out.push(`${where} has ${n} lines that start with "${skill.count.start}", and he wants ${skill.count.n}`); }
   return out;
 }

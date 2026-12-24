@@ -37,3 +37,7 @@ it('a rule about the page makes his letter a Word file; every other letter stays
   for (const w of RULES.find((r) => r.id === 'date-in-letters').wishes) { expect(t.door(w), w).toBe('do'); expect(t.forJob(w).text, w).toMatch(/Word file \(\.docx\)/); }
   for (const w of ['What does a letter to the bank look like?', 'Write a letter to the bank here in the chat.', 'Write an e-mail to the bank.', 'Make the letter shorter.', 'How do I write a letter?', 'Write a poem about rain.', 'What is the first letter of the Greek alphabet?', 'Write the word letter in Kannada.']) expect(t.door(w), w).toBe(null);
 });
+it('his own words lie beside the makers, and only when he gave no files', () => {
+  t.listen('Weekly report always has done, problems, next week.'); const wish = 'Write my weekly report: I finished the login page'; const at = (o) => { const f = path.join(base, `s${n += 1}`); fs.mkdirSync(f, { recursive: true }); t.forJob(wish).put(f, o); return path.join(f, '.skills', 'said.txt'); };
+  expect(fs.readFileSync(at({ told: true }), 'utf8')).toMatch(/^Write my weekly report: I finished the login page\n[\s\S]*Problems/); expect(fs.existsSync(at())).toBe(false);
+});

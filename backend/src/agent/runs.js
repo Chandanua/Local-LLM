@@ -33,6 +33,9 @@ import { verifyChanges } from './reflect.js';
 import { buildTrace } from './trace.js';
 import { createRedactor, privateTextOf, scrubRun } from './private-text.js';
 
+// What he says while a job runs belongs to his own words: the makers let no name, day or number through that he never said (teach/teacher.js put, skills/_shared/jarvis_say.py gaps)
+const heard = (folder, words) => { const f = path.join(folder ?? '', '.skills', 'said.txt'); if (folder && words && fs.existsSync(f)) fs.appendFileSync(f, `\n${words}`); };
+
 const now = () => new Date().toISOString();
 export const ACTIVE = new Set(['queued', 'planning', 'running', 'waiting']);
 const clip = (text, max = 32 * 1024) => (text.length <= max ? text : JSON.stringify({ truncated: true, partial: text.slice(0, max - 60) }));
@@ -263,7 +266,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       const said = approvals.request({ runId: run.id, stepN: step, toolCallId, tool: ASK, args: call.args, preview: null, ruleId: 'question', timeoutSec: policy.get().approvalTimeoutSec, once: true, question: q.question, card: { details: 'A question about this job. A yes here allows nothing else.' } }, { signal }).then((a) => {
         const how = ['allow', 'allow_run'].includes(a.decision) ? 'yes' : a.decision === 'timeout' ? 'none' : 'no';
         audit.record({ runId: run.id, stepN: step, toolCallId, tool: ASK, mode: run.mode, ruleId: 'question', args: call.args, decision: 'ask', resolution: how === 'yes' ? 'allow' : how === 'none' ? 'timeout' : 'deny', resolvedBy: a.resolvedBy, note: 'a question about the job, no permission' });
-        given.set(text, questions.answered(q.question, how, how === 'no' ? a.note ?? '' : ''));
+        given.set(text, questions.answered(q.question, how, how === 'no' ? a.note ?? '' : '')); heard(run.workspace, how === 'yes' ? q.question : a.note); // his yes makes the words of the question his own
         return null;
       });
       let timer;
@@ -623,7 +626,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             const own = run.wish ? teacher?.forJob(run.wish, { counts: !practice }) ?? null : null;
             try { fits = own?.skill ? [{ name: own.skill.name, title: own.skill.title, first: null, files: [] }] : run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length && !own?.skill ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
             // TEACH 3: what he taught comes before what came with Jarvis: his skill, his rules, his look
-            if (own) try { own.put(run.workspace); skillText = [skillText, own.text].filter(Boolean).join('\n\n'); } catch (err) { console.warn('[teach]', err.message); }
+            if (own) try { own.put(run.workspace, { told: !given.length && !takes.length }); skillText = [skillText, own.text].filter(Boolean).join('\n\n'); } catch (err) { console.warn('[teach]', err.message); }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
             if (own) {
               const sample = !own.skill && asGiven.length && likeThis(run.wish) ? asGiven.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f.name)) : null; // "like this one": his file is the look, once
@@ -754,7 +757,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], renew, // 3.11
             copies: () => folders?.copies(run.workspace) ?? [],
-            first, sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; saidMore ||= said.length > 0; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
+            first, sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; saidMore ||= said.length > 0; heard(run.workspace, said.join('\n')); said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {
               const query = errorQuery(error); const call = { name: 'web_search', args: { query } };

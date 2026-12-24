@@ -120,10 +120,12 @@ export function createTeacher({ store, state, script = () => null, reserved = []
     const rules = rulesFor(wish, { made: made.length ? made : ['.docx'], skill: s?.name }).filter((r) => r.for !== 'answers'); const named = lookIn(wish);
     const how = s?.makes === 'pptx' && !s.parts.length ? s.text.replace(/(```\n)[\s\S]*?(\n```)/, (_, a, b) => `${a}${shapeOf({ thing: s.title, makes: 'pptx', slides: slidesIn(wish), by: name() })}${b}`) : s?.text; // as many slides as he wants stand there to be filled in
     const text = [s ? `He taught you how he wants this: ${s.title}. The scripts named below are ready in .skills and tested: do not read them, do not write your own, begin with step 1. What he asks for now comes first.\n\n${how}` : '', rulesText(rules, { name: name() }), !s && needsPage(wish) && !/\bpdfs?\b/i.test(wish) ? 'Make it as a Word file (.docx): his rule is about the page. Then save it for him.' : ''].filter(Boolean).join('\n\n');
-    function put(folder) {
+    // told: all he gave is his own words (no files, where names and days may stand): then the makers let nothing through that he never said
+    function put(folder, { told = false } = {}) {
       const to = path.join(folder, '.skills'); fs.mkdirSync(to, { recursive: true });
       for (const f of new Set([...(s ? scriptsFor(s.makes) : []), 'look.py'])) { const t = script(f); if (t) fs.writeFileSync(path.join(to, f), t); }
       fs.writeFileSync(path.join(to, 'tz.txt'), String(-now().getTimezoneOffset()));
+      if (told) fs.writeFileSync(path.join(to, 'said.txt'), [wish, name(), s?.title, ...(s?.must ?? []), ...(s?.parts ?? []), ...rules.map((r) => r.text)].filter(Boolean).join('\n'));
       const me = name(); if (me && !Array.isArray(me)) fs.writeFileSync(path.join(to, 'me.txt'), String(me)); // under his letters
       const own = forMakers(rules, { name: name() }); if (own) fs.writeFileSync(path.join(to, 'rules.json'), JSON.stringify(own));
       if (named) fs.writeFileSync(path.join(to, 'look.json'), JSON.stringify({ name: named }));

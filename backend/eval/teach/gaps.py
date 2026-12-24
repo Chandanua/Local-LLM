@@ -40,4 +40,28 @@ for kind, tool in (('docx', 'word.py'), ('pdf', 'pdf.py')):
         ok('  the rest stands', all(w in t for w in ('Dear Teacher,', 'Thank you for your help', 'made me curious', '[1]', 'With warm regards')), t)
         ok('  his name', (t.count('Arjun Rao') == 2 and '[your name]' not in t) if me else '[your name]' in t, t)
         c = subprocess.run([sys.executable, os.path.join('.skills', 'look.py'), 'check', 'a.' + kind], cwd=at, capture_output=True, text=True); ok('  the page check has nothing against it', 'to be replaced' not in c.stdout, c.stdout)
+# names, days and numbers he never said; and a letter in which everything is his stays as it is, word for word
+sys.path.insert(0, src); import jarvis_say as say
+def through(name, said, letter, me='', times=2):
+    s = os.path.join(out, 'x'); shutil.rmtree(s, ignore_errors=True); os.makedirs(s); shutil.copy(os.path.join(src, 'jarvis_say.py'), s); open(os.path.join(s, 'said.txt'), 'w', encoding='utf-8').write(said); open(os.path.join(s, 'me.txt'), 'w').write(me); open(os.path.join(s, 't.md'), 'w', encoding='utf-8').write(letter)
+    r = None
+    for k in range(times):
+        r = subprocess.run([sys.executable, '-c', 'import jarvis_say as s; print(s.one_date(s.gaps(open("t.md", encoding="utf-8").read(), "t.md")))'], cwd=s, capture_output=True, text=True, encoding='utf-8', env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        if r.returncode == 0: return k + 1, r.stdout.strip()
+    return 0, r.stderr
+BANK = 'John Smith\n123 Main Street\n\nFri Dec 25 2026\n\nFirst National Bank\nBanking Department\n\nSubject: Request for a New Passbook\n\nDear Mr. Anderson,\n\nI am writing to request a new passbook for my account. I lost the old one on December 24th. Thank you for your help.\n\nWith warm regards,\nJohn Smith\n'.replace('Fri Dec 25 2026', __import__('datetime').datetime.strptime(say.today(), '%d %B %Y').strftime('%a %b %d %Y'))
+n, t = through('bank', 'Write a letter to the bank about a new passbook.', BANK)
+ok('an invented letter: sent back once, then clean', n == 2 and not any(w in t for w in ('John', 'Smith', '123', 'First National', 'Anderson', '24')) and all(w in t for w in ('Banking Department', 'Subject: Request for a New Passbook', 'Dear Sir or Madam,', 'new passbook for my account', 'Thank you for your help.', '[your name]')), t)
+ok('today is written once, as he writes it', t.count(say.today()) == 1 and 'Fri ' not in t, t)
+n, t = through('bank', 'Write a letter to the bank about a new passbook.', BANK, me='Arjun Rao'); ok('with his name', t.count('Arjun Rao') == 2 and '[your name]' not in t, t)
+LEAVE = f'Arjun Rao\nBCA, 2nd Year, Section B\n\n{say.today()}\n\nThe Principal\nCity College\n\nSubject: Leave from 5 to 7 January\n\nRespected Sir or Madam,\n\nI am Arjun Rao, a student of BCA second year. I request leave from 5 January to 7 January 2027, because it is my sister\'s wedding. The wedding is on 6 January. I will be back on 8 January. As the brother of the bride I have to be there.\n\nYours faithfully,\nArjun Rao'
+WISH = "Write a leave letter for Arjun Rao, BCA second year, section B, 5 to 7 January 2027, my sister's wedding on 6 January, back on 8 January. Roll number 2, City College."
+n, t = through('leave', WISH, LEAVE); ok('a letter in which all is his stays word for word', n == 1 and t == LEAVE, t)
+n, t = through('teacher', 'Write a letter to my old teacher to say thank you.', f'{say.today()}\n\nDear Mrs. Sharma,\n\nThank you for the years in your class. I learned English and Maths from you. You were the best teacher at Greenwood High.\n\nWith love,\nPriya'); ok('to a teacher: no invented name, the rest stays', 'Dear Teacher,' in t and 'I learned English and Maths from you.' in t and 'Greenwood' not in t and 'Priya' not in t and 'Sharma' not in t, t)
+n, t = through('bill', 'GST bill for 2 office chairs at 4500 rupees each, 18 percent, same state.', '# GST bill\n\nInvoice No: INV-001\nTo: ABC Furniture Ltd\nGSTIN: 29ABCDE1234F1Z5\nDate: ' + say.today() + '\n\n| Item | Total |\n|---|---|\n| Office chair | 9000 |\n\nPayment is due on receipt.'); ok('a bill: empty fields to write on, the rest as it was', n == 1 and t.count('____________________') == 3 and 'ABC' not in t and 'Date: ' + say.today() in t and '| Office chair | 9000 |' in t, t)
+n, t = through('bill for', 'Quotation for Meghana Traders, 10 chairs at 850 rupees', '# QUOTATION\n\nTo: Meghana Traders\n\nValid for 30 days.'); ok('a customer he named stays', n == 1 and 'To: Meghana Traders' in t and 'Valid for 30 days.' in t, t)
+good = '{"a": [1, {"b": 2}]}'
+for name, x in (('a stray mark behind', good + '`'), ('a last bracket too much', good + '}'), ('in a fence', '```json\n' + good + '\n```'), ('the last bracket is missing', good[:-1])): ok('data with ' + name, say.loads(x) == {'a': [1, {'b': 2}]})
+try: say.loads('{"a": 1, "b" 2}'); ok('broken data stays broken', False)
+except ValueError: ok('broken data stays broken', True)
 print('PASS' if not bad else f'FAIL {bad}')

@@ -1,4 +1,5 @@
 // The review of I3 (December 2026), what helps the laptop brain: help-1 to help-6. A made-up brain, made-up files in the temp folder. The findings are in eval/results/2026-12-23-i3-review.md.
+import { writtenDay } from '../src/agent/prompts.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -131,7 +132,7 @@ describe('help-5: a long job is shortened, and what it has to know stays', () =>
     const many = [...'abcdefghijklmn'].map((c) => tool(`extra_${c}`, async () => ({}))); const parts = Array.from({ length: 14 }, (_, i) => calls(['read_part', { part: i }]));
     const r = await job([...parts, finish()], { tools: many, help: ['tools', 'blocks'], budget: { numCtx: 32768 }, doneMeans: ['a new .pdf file is there'], skills: 'How posters are done well: use .skills/poster.py', notes: (k) => (k === 1 ? ['Make it blue.'] : []) });
     const after = r.seen.find((m) => /^Progress so far/.test(m[1].content)); expect(after).toBeTruthy(); const text = textOf(after);
-    for (const s of ['I have read a lot.', 'More tools, call them by name', 'extra_n', 'Your work folder: ', new Date().toDateString(), 'Done means', 'a new .pdf file is there', 'Make it blue.', '.skills/poster.py', 'The job:\nMake a poster']) expect(text, s).toContain(s);
+    for (const s of ['I have read a lot.', 'More tools, call them by name', 'extra_n', 'Your work folder: ', writtenDay(new Date()), 'Done means', 'a new .pdf file is there', 'Make it blue.', '.skills/poster.py', 'The job:\nMake a poster']) expect(text, s).toContain(s);
     expect(after.filter((m) => m.role === 'user' && mayHoldSecret(m.content))).toEqual([]); // our own fixed words must not keep a job from the bigger brains
   });
 });

@@ -37,52 +37,154 @@ def placeholders(*texts):
 GAP = re.compile(r"\[([A-Za-z][A-Za-z'\u2019 /,&-]{2,60})\](?!\()")
 KEYS = re.compile(r"(?i)\b(names?|date|address|phone|mobile|number|e-?mail|your|insert|company|firm|city|signature|reason|class|office|recipient|receiver|sender|school|college|department|position|amount|time|details?)\b")
 HIS_NAME = re.compile(r"(?i)\[(?:(?:your|my)(?: full)? name|(?:the )?sender(?:['\u2019]s)?(?: full)? name|(?:full )?name of (?:the )?sender|(?:your )?signature|name)\]")
-ROLE = re.compile(r"(?i)\b(teacher|principal|manager|warden|professor|landlord|uncle|aunt|friend|editor|doctor)\b")
+ROLE = re.compile(r"(?i)\b(teacher|principal|manager|warden|professor|landlord|uncle|aunt|friend|editor|doctor|librarian|grandfather|grandmother|neighbour|cousin)\b")
+HELLO = re.compile(r'(?i)^\W*(dear|respected)\b|^(sir|madam|sir\s*/\s*madam)\s*[,:!]?$')
+BYE = re.compile(r'(?i)^\W*(yours\b|sincerely\b|regards\b|(warm|kind|best) (regards|wishes)\b|with (regards|love|thanks|(?:warm|kind|best) (?:regards|wishes))\b|thanking you\b|thank you\s*,|love\s*,|lovingly\b)')
+FIELD = re.compile(r'(?i)^(\W*(?:to|from|customer|client|buyer|seller|billed? to|name|phone|mobile|e-?mail|address|gst ?in(?: (?:no|number))?|(?:invoice|bill|quotation|account|roll|register)(?: (?:no|number))?|signature|signed(?: by)?|prepared by)\W*:\W*)(\S.*)$')
+STREET = re.compile(r'(?i)\b\d+[a-z]?,? (?:\w+ ){0,3}(street|st|road|rd|avenue|ave|lane|cross|main|block|sector|layout|drive)\b|\b(street|avenue)\b|\b\d{5,6}\b|\S@\S')
+# words with a capital that name nobody
+PLAIN = set("""a an the to of and for at in on by from with re dear respected sir madam mr mrs ms miss dr prof i i'm i've i'd subject sub date team all everyone students parents members manager branch bank banking department dept office officer
+ principal headmaster headmistress head teacher professor hod class school college university library librarian electricity water gas board company corporation bus transport service services customer care support club secretary president
+ chairman committee hostel warden landlord owner uncle aunt friend editor doctor hospital clinic shop store firm city town village district state municipal council police station post human resources hr admin administration accounts account
+ section division society association apartment flat number passbook certificate bonafide sincerely faithfully truly yours regards warm kind best wishes love thanks thank god internet english hindi kannada maths science covid""".split())
+MONTHS = 'january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec'.split()
 
 
 def is_gap(m):
     return bool(KEYS.search(m.group(1))) or (m.group(1)[0].islower() and ' ' in m.group(1).strip())
 
 
-def gaps(text, where='it'):
-    """What he did not say is left out, it never stands in his letter as [date of return]. His name is put in when it is known (me.txt); a line that is only a gap goes;
-    a sentence with a gap is sent back once, and is left out the second time, so that this always comes to an end."""
-    here = os.path.dirname(os.path.abspath(__file__))
+def beside(name):
     try:
-        me_ = open(os.path.join(here, 'me.txt'), encoding='utf-8').read().strip()
+        return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding='utf-8').read().strip()
     except OSError:
-        me_ = ''
-    seen = os.path.join(here, 'gaps.txt')
+        return ''
+
+
+def made_up(piece, said, middle=False):
+    """Names, days and numbers that he never said. said: his own words; middle: a sentence, so its first word has a capital anyway."""
+    known = {w.lower().strip(".'\u2019") for w in re.findall(r"[^\W\d_][\w'\u2019.-]*", said)}
+    now = re.findall(r'\w+', today().lower())
+    out = []
+    for k, m in enumerate(re.finditer(r"[^\W_][\w'\u2019-]*", piece)):
+        w = re.sub(r"['\u2019]s$", '', m.group(0))
+        low = w.lower()
+        if w[0].isdigit():
+            if low not in now and not re.search(rf'(?<!\d){re.escape(re.match(r"[0-9]+", w).group(0).lstrip("0") or "0")}(?!\d)', said):
+                out.append(w)
+        elif low in MONTHS and middle:
+            if not any(x[:3] == low[:3] for x in known) and low not in now:
+                out.append(w)
+        elif w[0].isupper() and not (middle and (k == 0 or re.search(r'[.!?:"\u201c]\s*$', piece[:m.start()]))) and not (w.isupper() and len(w) < 6):
+            if not any(x in known or x in PLAIN for x in (low, low.rstrip('s'), low + 's')):
+                out.append(w)
+    return out
+
+
+def gaps(text, where='it'):
+    """What he did not say does not stand in his paper, not as [date of return] and not as John Smith, 123 Main Street. His name is put in when it is known (me.txt); a line that is only
+    a gap or an invented name goes; an empty field of a bill becomes a line to write on; a sentence with a gap or an invented day is sent back once, and is left out the second time, so
+    that this always comes to an end. said.txt: his own words. Without it (he gave files, the facts may stand there) only the gaps are looked at."""
+    me_, said = beside('me.txt'), beside('said.txt')
+    seen = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gaps.txt')
     lines, out, bad, i = text.replace('\r\n', '\n').split('\n'), [], [], 0
+    hello = next((k for k, x in enumerate(lines) if HELLO.match(x.strip())), None)
+    bye = next((k for k in range(len(lines) - 1, -1, -1) if BYE.match(lines[k].strip())), None)
+    letter = hello is not None and bye is not None and hello < bye
+    signed = next((x.strip() for x in lines[bye + 1:] if x.strip()), '') if letter else ''
     while i < len(lines):
         block = code_at(lines, i)
         if block:
             out += lines[i:block[1]]
             i = block[1]
             continue
-        line = HIS_NAME.sub(lambda m: me_ or '[your name]', lines[i])
+        at, line = i, HIS_NAME.sub(lambda m: me_ or '[your name]', lines[i])
         i += 1
-        hello = re.match(r'(?i)\s*(dear|respected)\s+\[([^\]]+)\]', line)
-        if hello:
-            role = ROLE.search(hello.group(2))
-            line = f'{hello.group(1)} {role.group(1).capitalize() if role else "Sir or Madam"}{line[hello.end():]}'
+        plain = line.strip()
+        own = plain in ('[your name]', me_)
+        if letter and not own and plain:
+            first = at < hello and not is_day(plain) and not re.match(r'(?i)\W*sub(ject)?\s*:', plain)
+            if at == hello and (re.search(r'\[[^\]]+\]', line) or (said and made_up(re.sub(r'(?i)^\W*(dear|respected)', '', plain), said))):
+                role = ROLE.search(plain) or ROLE.search(said)
+                line = f'{re.match(r"[A-Za-z]*", plain).group(0) or "Dear"} {role.group(1).capitalize() if role else "Sir or Madam"},'
+            elif said and (first or at > bye) and (made_up(plain, said) or (first and STREET.search(plain) and plain not in said)):
+                if plain == signed or at > bye:
+                    if at > bye and any(x.strip() in (me_ or '[your name]', '[your name]') for x in out[-3:]):
+                        continue
+                    line = me_ or ('[your name]' if at > bye else '')
+                    if not line:
+                        continue
+                else:
+                    continue
+            plain = line.strip()
+            if at == hello or at > bye:
+                out.append(line)
+                continue
         found = [m for m in GAP.finditer(line) if is_gap(m)]
-        if not found or line.strip() == '[your name]':
+        field = None if letter or '|' in line else FIELD.match(line)
+        if field and (found or (said and not own and (made_up(field.group(2), said) or STREET.search(field.group(2))) and not is_day(field.group(2)))) and field.group(2).strip() != me_:
+            out.append(field.group(1) + '____________________')
+            continue
+        if found and plain != '[your name]':
+            rest = GAP.sub('', line)
+            if '|' not in line and (not re.search(r'\w', rest) or re.fullmatch(r'\s*[^:]{1,30}:[\s,.;]*', rest)):
+                continue  # "[address of sender]", "Phone: [your number]"
+        body = letter and hello < at < bye and said
+        if not plain or plain == '[your name]' or not (found or body):
             out.append(line)
             continue
-        rest = GAP.sub('', line)
-        if '|' not in line and (not re.search(r'\w', rest) or re.fullmatch(r'\s*[^:]{1,30}:[\s,.;]*', rest)):
-            continue  # "[address of sender]", "Phone: [your number]"
-        parts = re.split(r'(?<=[.!?])\s+', line)
-        bad += [p for p in parts if any(is_gap(m) for m in GAP.finditer(p))]
-        out.append(' '.join(p for p in parts if not any(is_gap(m) for m in GAP.finditer(p))))
+        keep = []
+        for piece in re.split(r'(?<=[.!?])\s+(?=\W*[A-Z])', line):
+            holes = [m.group(0) for m in GAP.finditer(piece) if is_gap(m)] or (made_up(piece, said, True) if body else [])
+            if holes:
+                bad.append((piece, holes))
+            else:
+                keep.append(piece)
+        out.append(' '.join(keep))
     if bad and not os.path.exists(seen):
         try:
             open(seen, 'w').write('1')
         except OSError:
             pass
-        stop(f'Not made: he did not say what belongs into {", ".join(dict.fromkeys(m.group(0) for p in bad for m in GAP.finditer(p) if is_gap(m)))}, and nothing is made up. Write these sentences without it in {where}, then run the same command again: ' + ' / '.join(short(p, 120) for p in bad[:4]))
-    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out))
+        stop(f'Not made: he never said {", ".join(dict.fromkeys(h for _, holes in bad for h in holes))}, and nothing is made up in his name. Write these sentences without it in {where}, then run the same command again: ' + ' / '.join(short(p, 140) for p, _ in bad[:4]))
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).lstrip('\n')
+
+
+def is_day(line):
+    """A line that is only a date, also "Fri Dec 25 2026"."""
+    words = re.findall(r'[A-Za-z]+|\d+', re.sub(r'(?i)^\W*date\W*', '', line))
+    return 0 < len(words) < 6 and any(w.isdigit() for w in words) and all(w.isdigit() or w.lower() in ('st', 'nd', 'rd', 'th') or w.lower() in MONTHS or re.match(r'(?i)(mon|tue|wed|thu|fri|sat|sun)[a-z]*$', w) for w in words)
+
+
+def one_date(text):
+    """Today, however the brain has written it ("Fri Dec 25 2026"), stands there the way he writes a date."""
+    d, m, y = today().lower().split()
+    def mine(line):
+        w = re.findall(r'[a-z]+|\d+', line.lower())
+        return is_day(line) and y in w and d in w and any(x[:3] == m[:3] for x in w)
+    return '\n'.join(('Date: ' if re.match(r'(?i)\W*date\W', x) else '') + today() if mine(x) else x for x in text.split('\n'))
+
+
+def loads(text):
+    """JSON with a stray mark behind it, or with the last bracket missing: what is meant is clear, so it is read. Anything else raises as before."""
+    import json
+    t = text.strip().strip('`').strip()
+    t = t[4:].strip() if t.startswith('json') else t
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError as first:
+        try:
+            data, end = json.JSONDecoder().raw_decode(t)
+            if re.fullmatch(r'[\s`}\];.]*', t[end:]) and isinstance(data, (dict, list)):
+                return data
+        except json.JSONDecodeError:
+            for add in ('}', ']', ']}', '}]', '}]}', ']}]}'):
+                for cut in (t, re.sub(r'[\]}\s]+$', '', t)):
+                    try:
+                        return json.loads(cut + add)
+                    except json.JSONDecodeError:
+                        pass
+        raise first
 
 
 def refuse(*texts, where='it'):

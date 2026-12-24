@@ -134,7 +134,7 @@ HEAD = ('1F4E78', 'FFFFFF')
 
 def load_json(path, use):
     try:
-        return json.loads(say.text(path, use, listed=('.json',)))
+        return say.loads(say.text(path, use, listed=('.json',)))
     except json.JSONDecodeError as e:
         say.stop(f'{path} is not valid JSON (line {e.lineno}: {e.msg}); write it again with write_file, then: {use}')
 

@@ -22,4 +22,6 @@ export const runSystem = ({ assistantName, name }) => agentPrompt('run_system.md
 runSystem({ assistantName: 'a', name: 'n' });
 // What changes stands at the end of the first messages (3.11).
 // days: what "5 to 7 January" in his wish means (briefing/days-said.js)
+// "Friday, 25 December 2026": the way he writes a date, because it is copied into his letters
+export const writtenDay = (d) => { const day = new Date(d); return `${day.toLocaleDateString('en-GB', { weekday: 'long' })}, ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`; };
 export const runNow = ({ workspace, mode, date, more = [], days = [] }) => `Now: ${date}.${days.length ? ` In his words: ${days.join('; ')}.` : ''} Your work folder: ${workspace} (all paths are relative to it). Mode: ${mode}.${more.length ? `\n${moreTools(more)}` : ''}`;

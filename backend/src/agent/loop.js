@@ -15,7 +15,7 @@ import { afreshNote, isHis, MAX_TRIES, putAside, stayedInside } from './afresh.j
 import { moreTools, pickTools } from './pick-tools.js';
 import { makePlan } from './plan.js';
 import { daysSaid } from '../briefing/days-said.js';
-import { agentPrompt, runNow, runSystem } from './prompts.js';
+import { agentPrompt, runNow, runSystem, writtenDay } from './prompts.js';
 import { forBrain } from './show.js';
 import { baseOfMissing, createWatch, errorLine, failed, mendOf } from './stuck.js';
 import { parseToolCalls, reaskPrompt, ToolFormatError } from './toolcalls.js';
@@ -198,7 +198,7 @@ export async function runAgent(run, deps) {
   const heard = run.heard = []; // what he said while it runs and what he answered: that lives as long as the job, whatever happens to the talk
   const heardText = () => (heard.length ? `He has also said, while you were working on this:\n${heard.map((h) => `- ${h}`).join('\n')}` : '');
   const doneMeans = deps.doneMeans?.length ? `Done means (the app checks this before the job can end):\n${deps.doneMeans.map((p) => `- ${p}`).join('\n')}` : '';
-  const nowText = () => runNow({ workspace: run.workspace, mode: run.mode, date: (deps.now ?? new Date()).toDateString(), days: daysSaid(run.wish ?? '', { now: Number(deps.now ?? Date.now()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }), more: shown?.more ?? [] });
+  const nowText = () => runNow({ workspace: run.workspace, mode: run.mode, date: writtenDay(deps.now ?? new Date()), days: daysSaid(run.wish ?? '', { now: Number(deps.now ?? Date.now()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }), more: shown?.more ?? [] });
   const pick = () => {
     if (!help.has('tools')) return null;
     const all = registry.schemas(run.mode).map((t) => t.function.name).filter((n) => n !== 'todo' && (!run.tools || run.tools.has(n)));
