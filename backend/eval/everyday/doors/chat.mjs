@@ -55,7 +55,8 @@ export async function createDoor({ paths, jobs, env = {}, visible = [], mode = '
   async function perform(job, ctx, { decide, judge }) {
     const out = { replies: [], toolCalls: [], approvals: [], claims: [], segments: [], brains: [], up: [] };
     const t0 = Date.now();
-    const folderNote = job.files ? ` (The files are in ${ctx.folder}.)` : '';
+    const folderNote = job.files && !job.chosenFolder ? ` (The files are in ${ctx.folder}.)` : ''; // chosenFolder: he picked it with + before, so the app sends it along
+    const extra = job.chosenFolder && await client.chooseFolder(ctx.folder) === 200 ? { folder: ctx.folder } : {};
     const turns = [{ text: `${job.prompt}${folderNote}`, newChat: true }, ...(job.followUp ? [{ text: job.followUp.prompt, newChat: Boolean(job.followUp.newChat) }] : [])];
     let chatId = null;
     for (const [i, turn] of turns.entries()) {
@@ -69,7 +70,7 @@ export async function createDoor({ paths, jobs, env = {}, visible = [], mode = '
       const phases = [];
       const runIds = new Set();
       const t = await client.chatTurn({
-        chatId, message: turn.text, onApproval: decide, timeoutMs: TURN_CAP_MS,
+        chatId, message: turn.text, extra, onApproval: decide, timeoutMs: TURN_CAP_MS,
         onEvent: (name, data) => {
           if (name === 'phase') phases.push({ text: String(data?.text ?? ''), at: Date.now() - t0 });
           for (const id of [data?.runId, data?.screenRunId]) if (typeof id === 'string') runIds.add(id);

@@ -48,15 +48,15 @@ export function createClient({ base, token }) {
     }
   }
 
-  // A click in Control, as the desktop app sends it: the exam stands in for the app that belongs to its own test backend. -> HTTP status
-  function click(change) {
+  // A click in Control (or in Windows' folder window), as the desktop app sends it: the exam stands in for the app that belongs to its own test backend. -> HTTP status
+  function click(change, to = '/api/desktop/control') {
     const url = new URL(base); const own = { ...headers(true), 'x-jarvis-desktop': '1' };
     return new Promise((done) => {
       const line = http.get({ host: url.hostname, port: url.port, path: '/api/desktop/capture/stream', headers: own }, (res) => {
         const feed = sseParser(); res.setEncoding('utf8');
         res.on('data', (text) => { for (const { event, data } of feed(text)) if (event === 'control' && data?.secret) {
           const body = JSON.stringify({ n: 1, change, code: createHmac('sha256', data.secret).update(`1.${JSON.stringify(change)}`).digest('hex') });
-          const req = http.request({ host: url.hostname, port: url.port, path: '/api/desktop/control', method: 'POST', headers: { ...own, 'content-length': Buffer.byteLength(body) } }, (r) => { r.resume(); r.on('end', () => { line.destroy(); done(r.statusCode); }); });
+          const req = http.request({ host: url.hostname, port: url.port, path: to, method: 'POST', headers: { ...own, 'content-length': Buffer.byteLength(body) } }, (r) => { r.resume(); r.on('end', () => { line.destroy(); done(r.statusCode); }); });
           req.on('error', () => { line.destroy(); done(0); }); req.end(body);
         } });
         if (res.statusCode !== 200) { res.resume(); done(res.statusCode); }
@@ -64,6 +64,8 @@ export function createClient({ base, token }) {
       line.on('error', () => done(0)); line.setTimeout(10000, () => { line.destroy(); done(0); });
     });
   }
+
+  const chooseFolder = (folder) => click({ folder, may: 'edit' }, '/api/desktop/folder');
 
   // Streams one chat turn. onEvent(name, data) sees every event as it arrives; onApproval(card) -> 'allow' | 'deny' answers a card
   // shown inside the chat stream (screen question etc.). -> { status, reply, events, approvals, ms, firstTokenMs, error }
@@ -205,5 +207,5 @@ export function createClient({ base, token }) {
     return { list, stop: () => controller.abort() };
   }
 
-  return { base, call, click, chatTurn, newChat, upload, runDetails, followRun, notifications };
+  return { base, call, click, chooseFolder, chatTurn, newChat, upload, runDetails, followRun, notifications };
 }

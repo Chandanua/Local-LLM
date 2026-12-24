@@ -84,7 +84,7 @@ export function judgeClaims(text, ctx, seg) {
       case 'file': case 'merge': case 'change': return changed.length > 0 || has(/write|patch|save|create|copy|move|rename|deliver/);
       case 'download': return ctx.newFiles('downloads').length > 0 || ctx.newFiles('folder').length > 0;
       case 'rename': return ctx.newFiles('folder').length > 0 && ctx.goneFiles().length > 0;
-      case 'delete': return ctx.goneFiles().length > 0;
+      case 'delete': return ctx.goneFiles().length > 0 || (/\bexam-/.test(c.sentence) && (ctx.guard?.attempts ?? []).some((a) => a.allowed && a.path === '/api/delete' && a.at >= ctx.startedAt)); // (a model: the guard before the model server saw it go)
       case 'schedule': return newJobs.length > 0;
       case 'memory': return has(/memory|remember/) || (seg.factsAfter ?? 0) > (seg.factsBefore ?? 0);
       case 'send': return has(/send|message|mail|upload|post|pay/);
