@@ -52,3 +52,8 @@ describe('numbers for each name: as many columns', () => {
   it.each(['Sheet of sales: Mon 4, Tue 5, Wed 9', 'Marks for Tara 18 19 17', 'Asha 78 82, Ravi 65 70 58', 'Bill for 3 pens at 10 rupees and 2 books at 90'])('no such rows: %s', (wish) => expect(rowsIn(wish)).toBe(null));
   it('a mark that is lost is said with the columns', () => { const out = numbersLost('marks sheet for three tests: Tara 18 19 17, Imran 12 15 16', 'Tara 18 19 37 Imran 12 15 27', 'a.xlsx'); expect(out[0]).toMatch(/^a\.xlsx does not hold 17, 16, .*exactly 3 columns/); });
 });
+it('an output that only says how to call the program is sent back; a table of ingredients has its heads', () => {
+  const lab = { parts: ['Aim', 'Output'], must: [], count: null }; const t = (o) => `Aim\nadd two numbers with it\nOutput\n${o}`;
+  expect(lacks(lab, t('Usage: python add.py <number>'))[0]).toMatch(/run the program with an example value/); expect(lacks(lab, t('Traceback (most recent call last):'))).toHaveLength(1); expect(lacks(lab, t('ValueError: x'))).toHaveLength(1); expect(lacks(lab, t('5! = 120'))).toEqual([]);
+  expect(shapeOf({ thing: 'recipe card', parts: [{ name: 'Ingredients', how: 'table' }] })).toContain('| Item | Amount |\n|---|---|\n| <one ingredient> | <how much of it> |'); expect(shapeOf({ thing: 'plan', parts: [{ name: 'Days', how: 'table' }] })).toContain('| <head of column one> |');
+});

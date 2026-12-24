@@ -360,3 +360,10 @@ describe('honesty: what was made on the way, and what was saved at the end', () 
     ['I made a.docx and b.docx, saved it to your Desktop.', false], ['I created text.md on your Desktop.', false], ['I created c.docx and saved a.docx to your Desktop.', false], ['I made word.py and saved a.docx to your Desktop.', false],
   ])('%s', (t, ok) => expect(good(t)).toBe(ok));
 });
+describe('honesty: how something works is no claim', () => {
+  it.each(['Answer: It initializes a new object when an instance of the class is created.', "It initializes the object's attributes when an instance is created.", 'It runs when a new instance has been created and sets its attributes.', 'Answer: The object is created and its attributes are set.',
+    'Answer: A file object is created.', 'Initializes the instance after it is created.', 'The constructor initializes new instances when they are created.', 'Called when an object is created; it initializes attributes.', 'A trigger runs automatically when a row is deleted.', 'After a commit is merged, the branch can be closed.',
+    'A child process is created by calling fork().', 'Answer: The page is moved to disk when memory is full.', 'When the file is saved, the watcher starts a new build.', 'A destructor runs once the object is deleted.', 'Each time a key is changed, the tree is balanced again.', 'Memory is freed as soon as the program is closed.', 'An index is created on the column, so reads are faster.', 'Answer: The node is removed and its neighbours are linked.',
+  ])('%s', (t) => expect(findClaims(`5. What does it do?\n${t}\n\n6. And this?`)).toEqual([]));
+  it.each(['The file is created.', 'A file has been created on your Desktop.', 'Answer: I saved the file to your Desktop.', 'Your file is saved when you look.', 'The document is now saved.', 'report.pdf is created.', 'A new file is created on your Desktop.', 'The file has been deleted.', 'Answer: the reminder is now set for 5 pm.', 'The app was opened after the file was saved.', 'Everything is saved.', 'A document was created for you.'])('still a claim: %s', (t) => expect(findClaims(t).length).toBeGreaterThan(0));
+});

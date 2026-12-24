@@ -71,6 +71,9 @@ n, t = through('his terms', 'Quotation for 10 chairs at 850 rupees, pay within 7
 NOTICE = '# NOTICE\n\nDate: ' + say.today() + '\n\n## Subject\nScience Fair on 3 February in the main hall\n\n## Details\nThe science fair will be held on Wednesday, 3 February 2027 at the main hall. Doors open at 9 am.\n\n## Contact\n'
 for name, end in (('nothing', ''), ('no information', 'Contact information not provided\n'), ('an invented person', 'Mr. Rao, 98450 12345\n')):
     n, t = through('notice', 'I need a notice about the science fair on 3 February in the main hall.', NOTICE + end); ok(f'a notice with {name} under Contact', n == 1 and t.rstrip().endswith('## Contact\n____________________') and '9 am' not in t and 'Wednesday, 3 February 2027 at the main hall.' in t and 'Date: ' + say.today() in t, t)
+MOVES = '# NOTICE\n\n## Subject\nSports day has been rescheduled due to weather conditions.\n\n## Details\nIt will now take place on Thursday, 28 January 2027.\n\n## Contact\nFor questions, contact the school office at ext. 4567.\n'
+n, t = through('reason', 'Write a notice that the sports day moves to 28 January.', MOVES); ok('a reason and an extension nobody gave go', 'Sports day has been rescheduled.' in t and '4567' not in t and '28 January 2027' in t, t)
+n, t = through('his reason', 'Write a notice that the sports day moves to 28 January, it rains. Contact extension 4567', MOVES.replace('weather conditions', 'the rain')); ok('his reason and his extension stay', 'due to the rain.' in t and 'ext. 4567' in t, t)
 REPORT = '# Weekly report: ' + say.today() + '\n\n## Done\n- Worked 3 days on the page\n\n## Problems\n- None\n\n## Next week\n- The search'
 n, t = through('report', 'Weekly report: worked on the page, next the search', REPORT); ok('a report is no contract and stays as it is', t == REPORT, t)
 def deck(name, said, md, read=''):  # slides: numbers and titles he never gave

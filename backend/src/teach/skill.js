@@ -55,7 +55,10 @@ const FACT = /^(?:serves|time|date|day|place|venue|price|cost|level|class|sectio
 const MEANS = [[/^(?:done|finished|completed|achievements?|what (?:i|we) did|this week)$/i, 'what is finished'], [/^(?:problems?|issues?|blockers?|challenges?|difficult(?:y|ies)|risks?)$/i, 'what is slow, broken, late, closed or missing'], [/^(?:next(?: week| month| steps?)?|plans?|to[- ]?do|upcoming)$/i, 'what comes next'],
   [/^(?:decisions?|decided)$/i, 'what was decided'], [/^(?:attendees|present|people|participants|who (?:came|was there))$/i, 'who was there'], [/^(?:tasks?|action items?|who does what)$/i, 'who does what, until when']];
 const meansOf = (name) => MEANS.find(([re]) => re.test(name))?.[1] ?? null;
-const fill = (how, name) => ({ table: `| <head of column one> | <head of column two> |\n|---|---|\n| <what stands there> | <what stands there> |`, numbers: '1. <first step>\n2. <second step>\n3. <third step>', bullets: `- <${meansOf(name) ?? `what he gave you for ${name.toLowerCase()}`}>`, code: '```\n<the whole code that works>\n```' }[how] ?? (/^output$/i.test(name) ? '```\n<the lines the program prints, exactly as they come out>\n```' : FACT.test(name) ? `<${name.toLowerCase()}: one short line>` : null) ?? `<${meansOf(name) ? `${meansOf(name)}, in full sentences` : `real words about the ${name.toLowerCase()}, two to five sentences`}>`);
+// real heads where the name says them: the small brain had put "Fresh mango | Yogurt" there
+const HEADS = [[/^ingredients?$/i, 'Item | Amount', '<one ingredient> | <how much of it>'], [/^(?:items?|things to buy|price list)$/i, 'Item | Quantity | Price | Total', '<one thing> | <how many> | <price of one> | <price of all>']];
+const tableOf = (name) => { const h = HEADS.find(([re]) => re.test(name)); return h && `| ${h[1]} |\n|${h[1].split('|').map(() => '---').join('|')}|\n| ${h[2]} |`; };
+const fill = (how, name) => ({ table: tableOf(name) ?? `| <head of column one> | <head of column two> |\n|---|---|\n| <what stands there> | <what stands there> |`, numbers: '1. <first step>\n2. <second step>\n3. <third step>', bullets: `- <${meansOf(name) ?? `what he gave you for ${name.toLowerCase()}`}>`, code: '```\n<the whole code that works>\n```' }[how] ?? (/^output$/i.test(name) ? '```\n<the lines the program prints, exactly as they come out>\n```' : FACT.test(name) ? `<${name.toLowerCase()}: one short line>` : null) ?? `<${meansOf(name) ? `${meansOf(name)}, in full sentences` : `real words about the ${name.toLowerCase()}, two to five sentences`}>`);
 
 // The text with places to fill in. parts from his words, or the outline measured in his file.
 export function shapeOf({ thing, parts = [], outline = null, makes, slides = 3, by = null }) {
@@ -143,6 +146,9 @@ export function lacks(skill, text, where = 'it') {
   for (const q of skill.must) if (!flat(text).includes(flat(q))) out.push(`"${q}" is missing in ${where}`);
   // "The tests are slow" under "Done" and under "Problems": it belongs to one of them (a listing or its output may say a thing twice)
   if (skill.parts.length > 1 && !skill.parts.some((p) => /\b(?:code|program|output)\b/i.test(p))) { const points = lines.filter((l) => l.split(' ').length > 2 && l.length < 120); const twice = points.find((l, i) => points.indexOf(l) !== i); if (twice) out.push(`"${twice}" stands twice in ${where}: keep it only in the part where it belongs, and do not fill a part with things he did not say`); }
+  // the output of a program that was only told how to call it is no output
+  const all = String(text).split('\n').map((l) => l.trim()); const o = skill.parts.some((p) => /^output$/i.test(p)) ? all.findIndex((l) => /^\W*output\W*$/i.test(l)) : -1; const printed = o < 0 ? '' : all.slice(o + 1).find(Boolean) ?? '';
+  if (/^(?:usage\b|traceback \(|\w*error:)/i.test(printed)) out.push(`the output in ${where} is only "${printed.slice(0, 60)}": run the program with an example value, and put what it prints then under Output`);
   if (skill.count) { const n = skill.count.start ? (String(text).match(new RegExp(`^\\W*${esc(skill.count.start)}`, 'gim')) ?? []).length : null; if (n !== null && n !== skill.count.n) out.push(`${where} has ${n} lines that start with "${skill.count.start}", and he wants ${skill.count.n}`); }
   return out;
 }

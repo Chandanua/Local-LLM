@@ -104,7 +104,7 @@ def cut_out(line, said):
 BUSINESS = re.compile(r'(?im)^#\s.*\b(quotation|quote|estimate|offer|invoice|bill|receipt|notice|order|agreement|contract)\b')
 COUNTS = r'(?:\d+|one|two|three|four|five|six|seven|ten|fourteen|fifteen|thirty|sixty|ninety)'
 TERM = re.compile(rf'(?i)\b({COUNTS})(?:\s*\(\d+\))?[- ](?:(?:working|business|calendar)[- ])?(day|week|month|year|hour)s?\b|\b(\d{{1,2}})(?::\d\d)?\s?([ap])\.?m\b')
-REACH = re.compile(r'(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)|\S+@\S+\.\w+|\b(?:https?://|www\.)\S+|\b(?:Mr|Mrs|Ms|Dr|Prof)\. ?[A-Z]\w+')
+REACH = re.compile(r'(?i:\b(?:ext|extn|extension|tel|phone|mobile)\b)[.: ]*(?:no\.? ?)?\d+|(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)|\S+@\S+\.\w+|\b(?:https?://|www\.)\S+|\b(?:Mr|Mrs|Ms|Dr|Prof)\. ?[A-Z]\w+')
 DATED = re.compile(rf'(?i)\b{DAY}')
 NOTHING = re.compile(r'(?i)^\W*(?:n/?a|none given|not (?:given|provided|known|available|specified|mentioned)|(?:no )?[\w ]{0,30}(?:information|details?)(?: (?:was|were|is|are))? ?(?:not )?(?:given|provided|available|specified|known)?)\W*$')
 
@@ -120,7 +120,18 @@ def terms(piece, said):
         d, mon = re.search(r'\d{1,2}', m.group(0)).group(0), next(x for x in re.findall(r'[a-z]+', m.group(0).lower()) if x in MONTHS)[:3]
         if not (re.search(rf'(?<!\d)0?{d}(?!\d)', low) and re.search(rf'\b{mon}', low)):
             out.append(m.group(0))
-    return out + [m.group(0) for m in REACH.finditer(piece) if m.group(0).lower().rstrip('.,') not in low]
+    figures = re.sub(r'(?<=\d)[ -](?=\d)', '', low)  # "98450 12345" and "9845012345" are the same number
+    return out + [m.group(0) for m in REACH.finditer(piece) if m.group(0).lower().rstrip('.,') not in low and not ('@' not in m.group(0) and re.search(r'\d{3,}$', m.group(0)) and re.sub(r'\D', '', m.group(0)) in figures)]
+
+
+REASON = re.compile(r'(?i),?\s+(?:due to|because of|owing to|on account of|in view of)\s+[^.,;:!?|()]+')
+SMALL = set('the a an of to in on for and or our your his her their its with some any this that these those very own bad good other certain reasons reason circumstances conditions condition situation issues issue work'.split())
+
+
+def no_reason(line, said):
+    """He said that the sports day moves; "due to weather conditions" is nobody's reason. It stays when one of its words is his."""
+    low = said.lower()
+    return REASON.sub(lambda m: m.group(0) if any(w[:5] in low for w in re.findall(r'[^\W\d_]{3,}', re.sub(r'(?i)^,?\s+(?:due to|because of|owing to|on account of|in view of)', '', m.group(0)).lower()) if w not in SMALL) else '', line)
 
 
 def paper(lines, said):
@@ -136,7 +147,7 @@ def paper(lines, said):
         i += 1
         s = line.strip()
         if business and s and not s.startswith(('#', '|', '!', '---')) and not re.match(r'(?i)\W*(?:date|dated|issued(?: on)?)\W', s) and not is_day(s):
-            keep = [p for p in pieces(line) if not terms(p, said) or gone.append(p.strip())]
+            keep = [p for p in pieces(no_reason(line, said)) if not terms(p, said) or gone.append(p.strip())]
             if not re.search(r'\w', ' '.join(keep)):
                 continue
             line = ' '.join(keep)
@@ -193,7 +204,7 @@ def gaps(text, where='it'):
         if letter and at in hellos[:-1]:
             continue
         if letter and said and hello < at < bye:
-            line = cut_out(line, said)
+            line = cut_out(no_reason(line, said), said)
             plain = line.strip()
         if letter and said and at < hello and re.match(r'(?i)\W*sub(ject)?\s*:', plain):
             line = cut_out(line, said)

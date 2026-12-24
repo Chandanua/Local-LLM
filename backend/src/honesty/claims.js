@@ -248,6 +248,13 @@ function refine(verb, l, c, vi, ve, names, hasCode, subjectIsThing = false) {
 const ME = /\b(?:i|we|jarvis)\b/; const HAS = /\b(?:has|have|had|was|were|it's|that's|they've|everything's)\b/; const IS = /\b(?:is|are|it's|that's|they're|everything's)\b/;
 const each = (l, re, first) => (first.test(l) ? l.matchAll(re) : []);
 
+// How something works, and nothing Jarvis did: "`__init__` runs when an instance is created", "Answer: a process is created by fork". A right answer
+// on a question sheet was replaced with "I have not made that file" (25 December). A place on his PC or a file name keeps it a claim.
+const WHEN_ANY = /\b(?:when(?:ever)?|once|after|before|until|as soon as|(?:every|each) time|where|which|that) (?:(?:an?|any|each|every|new|newly|multiple|two|more|its?|their|they)\b[^,;.]*|[a-z]+s )$/;
+const WHEN_THE = /\b(?:when(?:ever)?|once|after|before|until|as soon as|(?:every|each) time) (?:the|this|that)\b[^,;.]*$/;
+const ONE_OF_MANY = /(?:^|[,;:] |\b(?:and|so|then|means|because) )(?:an?|any|each|every) [^,;:.]*$/;
+function explains(l, at, now) { const before = l.slice(0, at); return WHEN_ANY.test(before) || (now && (WHEN_THE.test(before) || ONE_OF_MANY.test(before) || /^(?:answer|a|ans)\s?[:.)] /.test(l))); }
+
 function claimsIn(c, names, hasCode) {
   const l = c.replace(/[A-Z]+/g, (s) => s.toLowerCase()); // same length as c, so positions match
   if (!l || /\?["')\]]*$/.test(l) || /^done means\b/.test(l) || COND_START.test(l)) return [];
@@ -261,7 +268,7 @@ function claimsIn(c, names, hasCode) {
   };
   const history = HISTORY.test(l) || longAgo(l);
   const byOther = (ve) => BY_OTHER.test(c.slice(ve));
-  const heads = [];
+  const heads = []; const his = names.length > 0 || /\b(?:desktop|downloads|documents)\b/.test(l) || /\b(?:your|you|i|i've|we)\b/.test(l);
 
   // 1. Jarvis did it: "I opened", "I've saved", "we sent", "I'm opening"
   for (const re of [ACTIVE, PROGRESSIVE]) {
@@ -312,7 +319,7 @@ function claimsIn(c, names, hasCode) {
     const v = m[1] ?? m[2];
     const ve = m.index + m[0].length;
     const vi = ve - v.length;
-    if (history || byOther(ve) || !free(m.index, ve)) continue;
+    if (history || byOther(ve) || !free(m.index, ve) || (!his && explains(l, m.index, false))) continue;
     const verb = norm(v);
     add(refine(verb, l, c, vi, ve, names, hasCode, true), verb);
   }
@@ -322,7 +329,7 @@ function claimsIn(c, names, hasCode) {
     const verb = norm(m[2]);
     const marked = /\b(?:now|all|successfully|just|already)\b/.test(m[0]);
     if (GENERIC.test(l) || history || byOther(ve) || !free(m.index, ve)) continue;
-    if (!specific(l, c, m.index, m[1], marked, names)) continue;
+    if (!specific(l, c, m.index, m[1], marked, names) || (!his && !marked && explains(l, m.index, true))) continue;
     if (verb === 'installed' && !/\b(?:now|successfully|just)\b/.test(m[0])) continue; // "Python is installed" reports, it does not claim
     add(refine(verb, l, c, vi, ve, names, hasCode, true), verb);
   }
@@ -345,7 +352,7 @@ function claimsIn(c, names, hasCode) {
   const here = READY_HERE.exec(l);
   if (here && free(here.index, here.index + here[0].length) && (pc || (BINARY.test(l) && !IN_REPLY.test(l)))) add('file', 'ready');
   const ready = READY_YOUR.exec(l);
-  if (ready && free(ready.index, ready.index + ready[0].length)) {
+  if (ready && free(ready.index, ready.index + ready[0].length) && (his || !explains(l, ready.index + Math.max(0, ready[0].search(/\b(?:is|are|has|have)\b/)), true))) {
     const np = ready[1];
     if (SCHED_NOUN.test(np)) add('schedule', 'ready');
     else if (!IN_REPLY.test(l) && (pc || BINARY.test(np) || (TEXTUAL.test(np) && !hasCode))) add('file', 'ready');
