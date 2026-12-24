@@ -160,6 +160,8 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     async changedCopy(workspace, dir) { for (const c of of(workspace)) if (inside(c.root.toLowerCase(), dir.toLowerCase()) || inside(dir.toLowerCase(), c.root.toLowerCase())) { const ch = await changesOf(c); if (ch.changed.length + ch.added.length + ch.renamed.length + ch.removed.length) return true; } return false; },
     // Files that lie in the work folder as he gave them: they are not a result.
     untouched(workspace) { const out = new Set(); for (const c of of(workspace)) for (const [rel, b] of c.base) { const p = path.join(c.dir, rel); try { if (fs.statSync(p).mtimeMs === b.copiedAt) out.add(p); } catch { /* gone */ } } return out; },
+    // a file of the work folder -> the same file in his folder, or null: it is new
+    hisFile(workspace, file) { for (const c of of(workspace)) { const rel = path.relative(c.dir, file).split(path.sep).join('/'); if (c.base.has(rel)) return path.join(c.root, rel); } return null; },
     forget: (workspace) => jobs.delete(workspace),
   };
 }

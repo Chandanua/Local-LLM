@@ -14,7 +14,8 @@ import { setAside } from './afresh.js';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { PROJECT } from '../files/kinds.js';
 import { createSlot } from '../lib/slot.js';
-import { doneMeans, openPoints, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
+import { doneMeans, openPoints, resultsIn, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
+import { pagesWork } from '../honesty/page.js';
 import { checkReply } from '../honesty/check.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, createQuestions, readAnswer } from '../tools/ask.js';
@@ -281,6 +282,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const d = gate.decide(call);
         if (d.decision === 'deny' || (d.decision === 'ask' && d.asks.some((a) => a.exact || a.line === 'offline'))) return { d, early: true };
       }
+      const needs = registry.get(call.name)?.factsNeed;
+      const first = needs ? gate.first(call, needs) : null; if (first) return { d: first, early: true };
       const facts = await registry.facts(call.name, call.args, ctx);
       return { facts, d: gate.decide(call, facts) };
     };
@@ -409,6 +412,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     return Object.assign(decide, { askShow, afterwards, heard: marks.heard, noted: marks.noted, given: marks.given });
   }
 
+  const notRight = (run) => { try { const list = run.notRight?.() ?? []; return list.length ? { notRight: list } : {}; } catch { return {}; } };
   function traceFor(run) {
     let lastStep = 0;
     const countTokens = (reply) => store.run('UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE id = ?',
@@ -467,8 +471,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           verification: details.verification ?? (status === 'finished' && !details.writtenFiles?.length && !handoff?.files?.length ? 'read-only run, nothing to verify' : 'not_run'),
           nextSteps: details.next_steps ?? [],
           finishStatus: details.status,
+          ...(details.notOpened ? { notOpened: details.notOpened } : {}), // his folder stayed closed: nothing was tried
           ...(details.refused ? { refused: true } : {}), // a rule or his No stopped something: the answer says what would allow it, and it is no example to learn from
           ...(details.openPoints ? { openPoints: details.openPoints } : {}),
+          ...(status === 'finished' ? notRight(run) : {}), // 3.2: what he will notice in a page although the job is done
           error: details.error,
           tokens: details.tokens,
           // 1B.2: who thought ({ id, name, steps }), when a bigger brain took over ({ why, step }), what a second brain still found
@@ -570,6 +576,11 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const trace = traceFor(run);
         const points = run.jobFolder && run.wish ? doneMeans(run.wish, run.place) : []; // MASTER I 3.2
         const asGiven = []; const uploads = new Map(); const stillGiven = () => asGiven.filter((f) => { try { const s = fs.statSync(path.join(run.workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => path.join(run.workspace, f.name));
+        const asHeGave = () => new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]);
+        if (run.jobFolder && run.wish && !run.onlyWords) { // a page is looked at by code before it reaches him
+          const pages = pagesWork(run.wish, (file) => folders?.hisFile(run.workspace, file) ?? uploads.get(path.relative(run.workspace, file)) ?? null); points.push(pages);
+          run.notRight = () => pages.wrong({ files: resultsIn(run.workspace, asHeGave()) });
+        }
         let llm = null;
         try {
           let sandbox = null; let fits = []; let skillText = '';
@@ -599,7 +610,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             // MASTER I 3.7: how this kind of work is done well, with its scripts. Without them the job goes on as before.
             try { fits = run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
-            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.length ? { doneMeans: points.map((p) => p.text) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.
@@ -673,7 +684,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             if (controller.signal.aborted) return await trace.final('cancelled', {});
             if (!r.ok || r.result?.error) {
               const reason = r.result?.error === 'denied by the user' ? 'you said no' : r.result?.error?.message ?? r.result?.reason ?? 'it could not be opened';
-              return await trace.final('blocked', { summary: `I did not open ${p}: ${reason}.`, notOpened: p });
+              return await trace.final('blocked', { summary: `I did not open ${p}: ${reason}.${r.result?.rule === 'switched-off' ? ' Pick it with + under “Work in a folder”, then I can read it, or switch that on.' : ''}`, notOpened: p });
             }
             const { here, from, copied, notCopied, tooBig, notReadable, files } = r.result;
             if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}${notReadable ? ` There, but not readable now (open in another program?): ${notReadable.join(', ')}. Tell him; do not make them new.` : ''}`);
@@ -724,10 +735,10 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               return list.length ? list.map((x) => `- ${x.title} (${x.link})\n${x.text}`).join('\n').slice(0, 2500) : null;
             } } : {}),
             ...(run.jobFolder && run.wish ? {
-              doneMeans: points.map((p) => p.text),
+              doneMeans: points.map((p) => p.text).filter(Boolean),
               openPoints: async ({ did, said, tries = 0 }) => {
                 if (folders) { run.changedHis = await folders.changed(run.workspace); run.goneHis = run.changedHis ? [] : await folders.gone(run.workspace); }
-                const left = openPoints(points, { said: softIn === tries ? null : said /* what is missing in the words is said once in each try */, workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) });
+                const left = openPoints(points, { said: softIn === tries ? null : said /* what is missing in the words is said once in each try */, workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: asHeGave() });
                 if (left.some((p) => p.soft)) softIn = tries;
                 return left.map((p) => p.why);
               },
@@ -737,7 +748,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
                 if (run.onlyWords && !saidMore) return { error: 'he asked for an answer, not for a file', hint: 'Write the whole answer into the summary of finish. He reads it in the chat.' };
                 if (heldIn === tries) return null;
                 // the file is looked at before it reaches him, not after: once in each try, then it is his to judge
-                const left = openPoints(points.filter((p) => p.file), { workspace: run.workspace, said: '', given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) });
+                const left = openPoints(points.filter((p) => p.file), { workspace: run.workspace, said: '', given: asHeGave() });
                 if (!left.length) return null;
                 heldIn = tries; if (left.some((p) => p.soft)) softIn = tries;
                 return { error: 'not saved yet, it is not what he asked for', still_open: left.map((p) => p.why), hint: 'Put that right in your work folder, then call save_to again. If it has to be like this, call save_to again as it is.' };

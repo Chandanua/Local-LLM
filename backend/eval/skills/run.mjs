@@ -55,8 +55,13 @@ await example('web-page', 'a class that is switched on and has no style is named
   const page = (style, script) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="x"><title>Club</title><link rel="stylesheet" href="s.css"><style>${style}</style></head><body><button id="b">Dark mode</button><script>${script}</script></body></html>`;
   put('s.css', 'body { color: #222; }'); const on = "document.getElementById('b').onclick = () => document.body.classList.toggle('dark');";
   put('dark.html', page('', on)); const no = await sh(`${S}check.py dark.html`); put('dark.html', page('body.dark { background: #111; }', on)); const yes = await sh(`${S}check.py dark.html`); put('s.css', 'body.dark { background: #111; }'); put('dark.html', page('', on)); const linked = await sh(`${S}check.py dark.html`);
-  put('dark.html', page('.dark { color: #eee; }', "document.body.classList.toggle(localStorage.t === 'dark');")); const odd = await sh(`${S}check.py dark.html`); put('dark.html', page('', "document.body.classList.add('seen'); document.querySelectorAll('.seen');")); const mark = await sh(`${S}check.py dark.html`);
+  put('dark.html', page('.dark { color: #eee; }', "document.body.classList.toggle(localStorage.t === 'dark');")); const odd = await sh(`${S}check.py dark.html`); put('dark.html', page('', "document.getElementById('b').onclick = () => document.body.classList.add('seen'); document.querySelectorAll('.seen');")); const mark = await sh(`${S}check.py dark.html`);
   return (no.code === 1 && no.out.includes('no style has .dark') && yes.code === 0 && linked.code === 0 && odd.code === 1 && odd.out.includes('name of the class first') && mark.code === 0) || [no, yes, linked, odd, mark].map((r) => `${r.code} ${r.out}`).join('\n');
+});
+await example('web-page', 'a button that nothing listens to is named', async () => {
+  const page = (more) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Club</title><style>body.dark { color: #eee; }</style></head><body><button id="d">Dark mode</button>${more}</body></html>`;
+  put('dead.html', page('')); const no = await sh(`${S}check.py dead.html`); put('live.html', page(`<script>document.getElementById('d').addEventListener('click', () => document.body.classList.toggle('dark'));</script>`)); const yes = await sh(`${S}check.py live.html`);
+  return (no.code === 1 && /button "Dark mode" does nothing/.test(no.out) && yes.code === 0) || `${no.out} | ${yes.out}`;
 });
 await example('web-page', 'ids made by the script are no fault', async () => { put('ok.html', '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="x"><title>T</title></head><body><script>document.body.innerHTML=\'<b id="q">1</b>\';document.getElementById("q")</script></body></html>'); const r = await sh(`${S}check.py ok.html`); return r.code === 0 || r.out; });
 // ---- python tool
@@ -217,7 +222,7 @@ await example('charts', 'highest and lowest are named; wrong use is one sentence
 });
 await example('pictures', 'wrong use is one sentence with the right command', async () => all([`${S}pictures.py resize none.jpg o.jpg 100`, `${S}pictures.py resize n.jpg o.jpg wide`, `${S}pictures.py resize n.jpg o.abc 100`, `${S}pictures.py shrink n.jpg o.jpg small`, `${S}pictures.py crop n.jpg o.jpg 1,2`, `${S}pictures.py rotate n.jpg o.jpg 45`, `${S}pictures.py convert text.md o.png`, `${S}pictures.py qr "<link or text for the code>" o.png`, `${S}pictures.py qr x`, `${S}pictures.py blur n.jpg`], 'n.jpg', 'pictures.py resize in.jpg out.jpg 800', '<link or text for the code>'));
 await example('study-helper', 'words to replace and wrong files are refused', async () => {
-  put('h.json', { title: 'T', questions: [{ q: '<one question from the notes>', a: '<the right answer>' }] }); put('br.json', '{"questions": [');
+  put('h.json', { title: 'T', questions: [{ q: '<one question from the notes>', a: '<the right answer>' }] }); put('br.json', '{"questions": ['); put('changes.json', []);
   return all([`${S}cards.py h.json h.html`, `${S}cards.py br.json h.html`, `${S}cards.py none.json h.html`, `${S}cards.py h.json`], '<the right answer>', 'not valid JSON', 'changes.json');
 });
 await example('web-page', 'words to replace are named; wrong use is one sentence', async () => {

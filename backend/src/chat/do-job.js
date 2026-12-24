@@ -7,10 +7,11 @@ import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
 import { sentenceSpans } from '../honesty/claims.js';
 import { comesOut, wantsFile, wantsWords, wordsFromFile } from '../honesty/done-means.js';
+import { PAGE_WRONG } from '../honesty/page.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, TELL_ME } from '../tools/ask.js';
 import { allowLine, triedAndHelp, triedWays } from '../honesty/tried.js';
-import { saveNewFile } from '../tools/deliver.js';
+import { saveForHim } from '../tools/deliver.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
 const MAX_AUTO_FILES = 5;
@@ -125,9 +126,25 @@ export function onlyOnce(summary) {
 // kept: { names, place, why, folder }: files that are finished and were not saved, because of him.
 // open: he asked for no file, so the summary is the answer; files that came out anyway are named with their folder.
 // wish: his words, to see whether the answer is the one he asked for
-export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false, steps = [], wish = '' }) {
+// "...: (1) first (page 7), (2) second (page 3), (3) third" in one line is hard to read: one point, one line
+const MARK = /(^|[\s;,:.])\(?(\d{1,2})[.)]\s+(?=\S)/g;
+export function onePerLine(text) {
+  return text.split('\n').map((line) => {
+    const marks = []; for (const m of line.matchAll(MARK)) if (Number(m[2]) === marks.length + 1) marks.push({ at: m.index + m[1].length, end: m.index + m[0].length });
+    if (marks.length < 3) return line;
+    const points = marks.map((m, i) => `${i + 1}. ${line.slice(m.end, marks[i + 1]?.at).trim().replace(/[,;]?(?:\s+(?:and|&))?$/i, '').trim()}`);
+    return [line.slice(0, marks[0].at).trim(), ...points].filter(Boolean).join('\n');
+  }).join('\n');
+}
+
+// final.notRight: what code saw in a finished page that does not work (honesty/page.js): he hears it from us, not when he clicks
+export function jobReply(job) {
+  const text = replyOf(job); const { notRight = [] } = job.final;
+  return notRight.length && job.status === 'finished' && !job.final.openPoints?.length ? `${text}\n${notRight.length > 1 ? 'Some things do' : 'One thing does'} not work yet: ${notRight.join('; ')}.` : text;
+}
+function replyOf({ status: ended, final, proofs, saved, kept = null, open = false, steps = [], wish = '' }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
-  const summary = forHim(final.summary, { saved: saved.length > 0 });
+  const summary = onePerLine(forHim(final.summary, { saved: saved.length > 0 }));
   const back = backLine(proofs.back ?? [], final.workspace);
   const line = [back, saved.length ? savedLine(saved) : ''].filter(Boolean).join(' ');
   if (status === 'finished') {
@@ -159,15 +176,15 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
   if (status !== 'cancelled' && steps.some((s) => s.tool === ASK && s.kind === 'tool' && /"tell_me":true/.test(s.result_json ?? ''))) return `${line ? `${line} ` : ''}${TELL_ME}`; // two Noes (3.9)
   if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
   if (final.openPoints?.length) { // code found it unfinished: its own words do not count
-    if (open) return 'I did not do that. None of my tools did it or found anything, so nothing has changed.';
-    const missing = final.openPoints.join('; ').replace(/ \(\.\w+\)/g, '').replace(/ in the work folder/g, '');
+    if (open && !final.notRight?.length) return 'I did not do that. None of my tools did it or found anything, so nothing has changed.';
+    const missing = [...final.openPoints.filter((p) => !p.startsWith(PAGE_WRONG)), ...(final.notRight ?? [])].join('; ').replace(/ \(\.\w+\)/g, '').replace(/ in the work folder/g, '');
     const rest = line || !proofs.changed.length ? '' : ` What I have so far is in my work folder: ${final.workspace}`;
     return `${line ? `${line} But it is not all of what you asked for` : proofs.changed.length ? 'That is not what you asked for yet' : 'I did not get it done'}: ${missing}.${rest} ${triedAndHelp('verify_failed', steps)}`;
   }
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
   const allow = final.refused && !/\bControl\b|you said no/i.test(own ?? '') ? allowLine(steps) : ''; // a rule or his No: one line, what would allow it
-  const ways = own && !allow ? triedWays(own, steps) : '';
+  const ways = own && !allow && !final.notOpened ? triedWays(own, steps) : '';
   const tried = (own ? ` ${allow || ways}` : ` ${triedAndHelp(status, steps)}${allow && ` ${allow}`}`).trimEnd(); // what was tried, and what would help
   if (line) return `${line} But it is not fully checked. ${why}${tried}`;
   return `${why}${own || open ? '' : ' Nothing was saved.'}${tried}`;
@@ -219,7 +236,7 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
           const may = await runs.maySave(runId, path.basename(file), place);
           if (may !== 'allow') { kept = { names: files.map((f) => path.basename(f)), place, why: may, folder: final.workspace }; break; }
           try {
-            const s = await saveNewFile(file, dir);
+            const s = await saveForHim(file, dir, undefined, final.workspace);
             saved.push({ name: s.name, path: s.path, place });
           } catch (err) {
             console.warn(`[do-job ${runId}] ${path.basename(file)} was not saved: ${err.message}`);

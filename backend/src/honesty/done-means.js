@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { stripPolite } from '../chat/intent.js';
-import { route } from '../chat/router.js';
+import { route, toSomebody } from '../chat/router.js';
 
 // One text out of a zip, or null
 export function zipText(buf, name) {
@@ -77,7 +77,7 @@ const onlyWords = (wish) => { const m = ON_WORDS.exec(wish); return WANTS_TO_KNO
 // ---- he wants to read something, not to get a file: the whole answer has to stand in the summary (all he sees of a job)
 const WORDS = /^(?:summari[sz]e|sum up|explain|list|tell|describe|compare|find|search|look|count|show|give|read|check|analy[sz]e|name|suggest|recommend|what|which|how|who|whose|when|where|why|is|are|was|were|does|do|did|has|have)\b/i;
 const TO_FILE = /\b(?:save|store|put|export|write|convert|turn|make|create|fix|correct|rename|move|delete|change|edit|replace|add)\b.{0,60}?\b(?:it|them|this|that|these|those|files?|folders?|desktop|documents|downloads|pdf|word|docx|excel|xlsx|csv|sheet|slides|powerpoint|pptx)\b/i;
-export const wantsWords = (wish) => { const w = stripPolite(String(wish ?? '')); return WORDS.test(w) && !wantsFile(w) && !TO_FILE.test(w); };
+export const wantsWords = (wish) => { const w = stripPolite(String(wish ?? '')); return WORDS.test(w) && !wantsFile(w) && !TO_FILE.test(w) && !toSomebody(w); };
 
 const HOW_MANY = '(\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)';
 const POINTS = new RegExp(`\\b${HOW_MANY}\\s+(?:(?!or\\b)[a-z-]+\\s+){0,2}?(points?|bullets?|ideas?|reasons?|tips|steps|questions?|examples?|facts?|ways|names)\\b`, 'i');
@@ -188,6 +188,7 @@ export function doneMeans(wish, place) {
 function pointsOf(wish, place) {
   const said = String(wish ?? '');
   if (!place) {
+    if (toSomebody(said)) return [{ text: 'the message was sent', check: ({ did }) => (did.some((t) => /^(?:send_message|send_mail|use_app)$/.test(t)) ? '' : 'nothing was sent yet: call send_message with the name and the words, or finish with status "blocked"') }];
     if (CHANGES.test(stripPolite(said)) && !onlyWords(stripPolite(said))) return [{ text: 'a tool really did it (looking around does not count)', check: ({ did }) => (did.some((t) => !ONLY_LOOKS.test(t)) ? '' : 'no tool that can do this has run; if you have none, finish with status "blocked"') }];
     return route(said).door === 'do' ? [{ text: 'a tool really did or found something', check: ({ did }) => (did.some((t) => !OWN_NOTES.test(t)) ? '' : 'no tool did or found anything yet') }] : [];
   }
@@ -268,10 +269,13 @@ function filesIn(dir, depth = 3, out = []) {
   return out;
 }
 
+// What came out of a job so far. given: files that lie there as he gave them (a private copy of his): they are no result.
+export const resultsIn = (workspace, given = new Set()) => (workspace ? filesIn(workspace).filter((f) => !given.has(f.path)) : []);
+
 // The points that are still open -> [{ text, why }]. did: names of the tools that really did or found something.
-// given: files that lie there as he gave them (a private copy of his): they are no result. said: what he will read; without it the points about words are left out.
+// said: what he will read; without it the points about words are left out.
 export function openPoints(points, { workspace, did = [], given = new Set(), said = null }) {
   if (!points?.length) return [];
-  const files = workspace ? filesIn(workspace).filter((f) => !given.has(f.path)) : [];
+  const files = resultsIn(workspace, given);
   return points.filter((p) => !p.soft || typeof said === 'string').map((p) => ({ text: p.text, why: p.check({ files, did, said }), ...(p.soft ? { soft: true } : {}) })).filter((p) => p.why);
 }

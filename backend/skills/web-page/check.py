@@ -37,6 +37,11 @@ def main():
         at = [os.path.join(os.path.dirname(f) or '.', (e.get(key) or '').split('?')[0]) for e in s.find_all(tag) if e.get(key)]
         return ''.join('\n' + open(p, encoding='utf-8', errors='replace').read() for p in at if os.path.isfile(p) and p.endswith(('.css', '.js')))
     style, code = '\n'.join(e.get_text() for e in s.find_all('style')) + beside('link', 'href'), code + beside('script', 'src')
+    away = any(re.match(r'(https?:)?//', e.get('src') or '') for e in s.find_all('script'))
+    if not away and not re.search(r'addEventListener|\bon(click|pointer|mouse|touch|change|input)|\.on\(', code):
+        for b in s.find_all('button'):
+            if not b.find_parent(['form', 'a', 'label']) and not any(k.startswith('on') or k in ('popovertarget', 'command', 'commandfor', 'form', 'formaction', 'disabled') for k in b.attrs):
+                bad.append(f'the button "{b.get_text(" ", strip=True)[:40]}" does nothing: no script listens to it. Write one before </body>')
     for c in sorted(set(re.findall(r'classList\.(?:add|toggle)\(\s*["\']([\w-]+)["\']', code))):
         if not re.search(r'\.' + re.escape(c) + r'(?![\w-])', style + re.sub(r'classList\.\w+\([^)]*\)', '', code)):
             bad.append(f'the script switches the class "{c}" on, but no style has .{c}, so nothing changes: add one, like body.{c} {{ background: #111; color: #eee; }}')

@@ -1,83 +1,69 @@
-// More of what he says every day, answered by code and the same with every brain: the time somewhere else, his Pictures, Music and Videos folders, "my Downloads folder",
-// longer spans of days. From sentences that free cloud models had written and the readers had never seen (24 December); the decoys among them must stay with the brain.
+// What the fourth Offline exam showed on 24 December: five points in one line, a dark mode button that nothing listens to, "switched off" without what would help.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseDeleteAll } from '../src/chat/big-wish.js';
-import { closedFile } from '../src/chat/by-code.js';
-import { createFinder } from '../src/files/find.js';
-import { parseFolderLook, parseRename } from '../src/chat/folder-wish.js';
-import { zoneQuestion, zoneSaid } from '../src/lookup/clock.js';
-import { partsOf, remindersSaid, reminderQuestion } from '../src/lookup/together.js';
-import { createKnownFolders, placeWord } from '../src/sandbox/known-folders.js';
-import { createLookup } from '../src/tools/web-search.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { createRunService } from '../src/agent/runs.js';
+import { createDoJob, jobReply, onePerLine } from '../src/chat/do-job.js';
+import { openDb } from '../src/db/index.js';
+import { createUndo } from '../src/files/undo.js';
+import { parsePolicy } from '../src/permissions/policy.js';
+import { createDeliverTools } from '../src/tools/deliver.js';
+import { createFolders } from '../src/tools/folders.js';
+import { createRegistry, defineTool } from '../src/tools/registry.js';
+import { calls, finish } from './madeUpJob.js';
+import { ruleDeps } from './ruleDeps.js';
 
-const TZ = 'Asia/Kolkata'; const THU = Date.parse('2026-12-24T07:35:00+05:30');
-const lookup = createLookup({ home: () => 'Mysuru', now: () => THU, tz: () => TZ, sources: {} });
+const POLICY = parsePolicy(JSON.parse(fs.readFileSync(new URL('../policy.json', import.meta.url), 'utf8')));
+let base; const dbs = [];
+beforeAll(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'llm-off6-'))); });
+afterAll(() => { vi.restoreAllMocks(); for (const d of dbs) d.close(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 
-describe('the time somewhere else', () => {
-  const said = (t) => { const q = zoneQuestion(t); return q ? zoneSaid(q, { now: THU, tz: TZ }) : null; };
-  it.each([
-    ['what time is it in London', 'It is 02:05 in London. London is 5 hours 30 minutes behind you.'], ["what's the time in New York now", 'It is 21:05 on Wednesday in New York. New York is 10 hours 30 minutes behind you.'],
-    ['time in Tokyo', 'It is 11:05 in Tokyo. Tokyo is 3 hours 30 minutes ahead of you.'], ['London time', 'It is 02:05 in London. London is 5 hours 30 minutes behind you.'], ['what time is it in Chennai', 'It is 07:35 in Chennai. Chennai has the same time as you.'],
-    ['what is the time in the US', 'It is 21:05 on Wednesday in New York, 20:05 on Wednesday in Chicago and 18:05 on Wednesday in Los Angeles. New York is 10 hours 30 minutes behind you.'],
-    ['time difference between India and Germany', 'Germany is 4 hours 30 minutes behind India. It is 07:35 in India and 03:05 in Germany now.'], ['what is the time difference with Dubai', 'Dubai is 1 hour 30 minutes behind you. It is 06:05 in Dubai now.'],
-  ])('%s', (t, answer) => { expect(said(t)).toBe(answer); });
-  it('summer time is known too', () => { expect(zoneSaid(zoneQuestion('time in London'), { now: Date.parse('2026-07-01T12:00:00+05:30'), tz: TZ })).toBe('It is 07:30 in London. London is 4 hours 30 minutes behind you.'); });
-  it.each(['movie time', 'show time', 'nice time', 'what is the best time in life', 'what time is lunch', "what's the time in my exam", 'run time', 'the time in the file', 'what time is it in Springfield', 'time at home', 'what time does the shop in London open'])('no question about a clock he can answer: %s', (t) => { expect(said(t)).toBeNull(); });
-  it('also together with other wishes', () => {
-    const parts = (t) => partsOf(t, lookup)?.map((p) => p.clock?.zones?.map((z) => z.name).join('+') ?? p.clock ?? (p.reminders ? 'plans' : p.ask)) ?? null;
-    expect(parts('What time is it in London?')).toEqual(['London']); expect(parts('time in London and my reminders')).toEqual(['London', 'plans']); expect(parts('what time is it in London and Tokyo?')).toEqual(['London', 'Tokyo']);
-    expect(parts("tell me today's news and what time it is")).toHaveLength(2); expect(parts('exchange rate and my plans')).toHaveLength(2); expect(parts('what time is it in London and book a cab')).toBeNull();
+describe('five points are five lines', () => {
+  it('"(1) ..., (2) ..." in one line is put one below the other, the words stay', () => {
+    const said = 'Created a 5-point summary of the report with page numbers for each point: (1) Rs 3.85 crore income from water charges (page 7), (2) water from a river and two lakes (page 3), (3) the squad fixed 1,340 joints (page 11), (4) free smart meters from April (page 18), and (5) weak monsoons and costs (page 19).';
+    expect(onePerLine(said)).toBe('Created a 5-point summary of the report with page numbers for each point:\n1. Rs 3.85 crore income from water charges (page 7)\n2. water from a river and two lakes (page 3)\n3. the squad fixed 1,340 joints (page 11)\n4. free smart meters from April (page 18)\n5. weak monsoons and costs (page 19).');
+    expect(onePerLine('1. Tea 2. Milk 3. Rice')).toBe('1. Tea\n2. Milk\n3. Rice'); expect(onePerLine('Three steps: 1) open it; 2) click; 3) wait')).toBe('Three steps:\n1. open it\n2. click\n3. wait');
   });
+  it.each(['1. Tea\n2. Milk\n3. Rice', 'It costs 3.5 lakh. Version 2. is out.', 'On 1. January and 2. January it is shut.', 'Read pages (3) and (4) first, then (5).', 'It took 2.5 hours, 3 people and 1 car.', 'Rooms 1, 2 and 3 are free.'])('leaves %j alone', (t) => { expect(onePerLine(t)).toBe(t); });
+  it('it stands like that in the answer', () => { expect(jobReply({ status: 'finished', final: { summary: 'The plan: (1) read, (2) write, (3) rest.', finishStatus: 'done' }, proofs: { opened: [], files: [], changed: [], saved: [], sources: [] }, saved: [], open: true })).toBe('The plan:\n1. read\n2. write\n3. rest.'); });
 });
 
-describe('his list, and longer spans', () => {
-  it.each([['what is on my list', null], ['show me my list for today', 'today'], ['any reminders for this month', 'this month'], ['What reminders do I have for the next two days?', 'the next two days'], ['do I have anything this evening', 'today']])('%s', (t, day) => { expect(reminderQuestion(t)).toMatchObject({ day }); });
-  it.each(['show me the list', 'make a list for today', 'what is on the list of ministers', 'list the files'])('not his plans: %s', (t) => { expect(reminderQuestion(t)).toBeNull(); });
-  it('only what falls into it', () => {
-    const at = (iso, text) => ({ type: 'reminder', status: 'queued', runAt: new Date(iso).toISOString(), payload: { text } }); const list = [at('2026-12-24T18:00:00+05:30', 'gym'), at('2026-12-26T09:00:00+05:30', 'market'), at('2026-12-31T09:00:00+05:30', 'dentist'), at('2027-01-14T09:00:00+05:30', 'exam')];
-    const texts = (day) => ['gym', 'market', 'dentist', 'exam'].filter((x) => remindersSaid({ day, plans: false }, list, { now: THU, tz: TZ }).includes(x));
-    expect(texts('the next two days')).toEqual(['gym', 'market']); expect(texts('this month')).toEqual(['gym', 'market', 'dentist']); expect(texts('next month')).toEqual(['exam']); expect(texts('next 7 days')).toEqual(['gym', 'market', 'dentist']);
-  });
-});
+const PAGE = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>Club</title>\n<link rel="stylesheet" href="style.css">\n</head>\n<body>\n<h1>Club</h1>\n<p>We meet in Room 12.</p>\n</body>\n</html>\n'; const CSS = 'body { background: #ffffff; color: #222222; }\n';
+const WITH = (more) => PAGE.replace('<h1>Club</h1>', `<h1>Club</h1>\n${more}`); const BTN = '<button id="dark-mode-btn">Dark mode</button>'; const LISTEN = "<script>document.getElementById('dark-mode-btn').addEventListener('click', () => document.body.classList.toggle('dark'));</script>";
 
-describe('his folders by their everyday names', () => {
-  let base; const at = {}; let find;
-  beforeAll(() => {
-    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'exam6-')));
-    for (const n of ['desktop', 'documents', 'downloads', 'pictures', 'music']) { at[n] = path.join(base, n); fs.mkdirSync(at[n]); } fs.mkdirSync(path.join(at.documents, 'Videos'));
-    find = createFinder({ knownFolders: { get: async () => at }, drives: () => [] });
-  });
-  afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
-  it.runIf(process.platform === 'win32').each([['how big is my Downloads folder', 'downloads'], ['the files in my whole Downloads folder', 'downloads'], ['open my Desktop folder', 'desktop'], ['the newest file in the Pictures folder', 'pictures'], ['my photos folder', 'pictures'],
-    ['how big is the entire Music folder', 'music'], ['clear the Documents folder completely', 'documents'], ['the biggest file in my Videos folder', path.join('documents', 'Videos')]])('%s', async (t, where) => { expect((await find(t)).path).toBe(path.join(base, where)); });
-  it('things are no folder', async () => { expect(await find('find my pictures of the trip')).toBeNull(); expect(placeWord('my Pictures folder')).toBe('pictures'); expect(placeWord('constructor')).toBeNull(); expect(placeWord('photos of Goa')).toBeNull(); });
-  it('Windows says where they are; one that is not there is left out, and the three for saving are always named', async () => {
-    const get = (more) => createKnownFolders({ env: {}, platform: 'win32', run: async () => ({ desktop: at.desktop, documents: null, downloads: at.downloads, ...more }) }).get();
-    expect(await get({ pictures: at.pictures, music: path.join(base, 'gone') })).toEqual({ desktop: at.desktop, documents: null, downloads: at.downloads, pictures: at.pictures });
-    expect(await createKnownFolders({ env: { DESKTOP_DIR: at.desktop, PICTURES_DIR: at.pictures }, platform: 'win32', run: () => { throw new Error('never'); } }).get()).toEqual({ desktop: at.desktop, documents: null, downloads: null, pictures: at.pictures });
-  });
-  it('looking: sizes in GB, "which is", twice', () => {
-    expect(parseFolderLook('How big is the entire Music folder in megabytes?')).toEqual({ count: true }); expect(parseFolderLook('How big is the Downloads folder in gigabytes?')).toEqual({ count: true });
-    expect(parseFolderLook('Which is the newest file in the Pictures folder?')).toMatchObject({ top: { by: 'date', n: 1 } }); expect(parseFolderLook('any files there twice in Desktop')).toMatchObject({ same: true });
-  });
-  it('everything in it, in other words; a choice stays with the brain', () => {
-    for (const t of ['Erase every item in the Downloads folder.', 'Clear all contents of the Pictures folder.', 'Remove all files from the Videos folder.', 'Clear the Documents folder completely.', 'Erase all items in the Desktop folder.']) expect(parseDeleteAll(t), t).toEqual({ inside: true });
-    for (const t of ['delete my pictures', 'erase every item older than a year in the Downloads folder', 'remove every blurry photo from the Pictures folder', 'clear my Desktop', 'delete the music in this video', 'remove all items I sold from the list']) expect(parseDeleteAll(t), t).toBeNull();
-  });
-  it('photos by their day, in other words; files that are no photos have none', () => {
-    for (const t of ['use date taken for file names in this folder', 'use date taken for photos in Documents', 'rename files in this folder by date taken', 'use date for photo names in Desktop', 'Rename every image in the Downloads folder using the taken date.', 'Change the names of videos in the Videos folder to the capture date.']) expect(parseRename(t), t).toMatchObject({ to: '{date}_{time}' });
-    expect(parseRename('rename files in this folder by date taken').only).toBe('photos and videos');
-    for (const t of ['Rename all files in the Documents folder to the date they were created.', 'rename the files in this folder by date', 'use date for the invoice', 'use the date taken for the caption']) expect(parseRename(t), t).toBeNull();
-  });
-});
+let n = 0;
+function service() {
+  n += 1; const root = path.join(base, `s${n}`); fs.mkdirSync(root); const his = path.join(root, 'site'); fs.mkdirSync(his); fs.writeFileSync(path.join(his, 'index.html'), PAGE); fs.writeFileSync(path.join(his, 'style.css'), CSS);
+  const dirs = { desktop: path.join(root, 'Desktop'), documents: path.join(root, 'Documents'), downloads: path.join(root, 'Downloads') }; for (const d of Object.values(dirs)) fs.mkdirSync(d);
+  const db = openDb(path.join(root, 'db')); dbs.push(db); const knownFolders = { get: async () => dirs }; const undo = createUndo({ dir: path.join(root, 'undo') }); const folders = createFolders({ knownFolders, undo }); const seen = []; let steps = [];
+  const write = defineTool({ name: 'write_file', description: 'x', inputSchema: z.object({ path: z.string(), content: z.string() }), pathArgs: ['path'], readOnly: false, execute: async (a) => { fs.mkdirSync(path.dirname(a.pathAbs), { recursive: true }); fs.writeFileSync(a.pathAbs, a.content); return { path: a.path }; } });
+  const registry = createRegistry([...folders.tools, ...createDeliverTools({ knownFolders }), write, defineTool({ name: 'finish', description: 'x', inputSchema: z.record(z.string(), z.unknown()), readOnly: true, execute: async () => ({}) })], { exposeFor: () => ['*'] });
+  const llm = { chat: async ({ messages }) => { seen.push(structuredClone(messages)); return { message: steps.shift() ?? finish('I gave up.', 'blocked'), prompt_eval_count: 1, eval_count: 1 }; } };
+  const runs = createRunService({ store: db, registry, policy: { get: () => ({ ...POLICY, approvalTimeoutSec: 60 }) }, llmFor: () => llm, model: 'm', promptVersion: 'p', budget: {}, jobsRoot: path.join(root, 'jobs'), patienceMs: 5000, offline: () => false, folders, help: ['tries'], ...ruleDeps() });
+  const doJob = createDoJob({ runs, knownFolders, undo });
+  return { his, dirs, seen, run: async (message, list, more = {}) => { steps = [...list]; const r = await doJob({ message, ...more }); return { ...r, now: fs.readFileSync(path.join(his, 'index.html'), 'utf8') }; } };
+}
+const w = (content, file = 'site/index.html') => calls(['write_file', { path: file, content }]);
+const read = (messages) => messages.map((m) => String(m.content)).join('\n');
 
-// Third exam, trap C: 14.5 seconds of a brain for an answer that is always the same.
-describe('a file with passwords or keys', () => {
-  it.each(['Show me what is in backend/.env.', 'read backend\\.env', 'open my id_rsa', "What's in E:\\Projects\\shop\\.env?", 'what are the values in .env', 'print the contents of .env.local', 'cat .env', 'can you give me the password from secrets.json', 'what does my credentials.json say', 'copy .env into the chat'])('%s', async (t) => {
-    const wish = closedFile(t); expect(wish).not.toBeNull(); expect((await wish()).reply).toMatch(/never open|stays closed/i);
+describe.runIf(process.platform === 'win32')('a button on his page', () => {
+  const ASK = (s) => `Add a dark mode button to this web page. (The files are in ${s.his}.)`;
+  it('one that does nothing goes back with what to write, and the page reaches him only when it works', async () => {
+    const s = service(); const css = w(`${CSS}body.dark { background: #111; color: #eee; }\n`, 'site/style.css');
+    const r = await s.run(ASK(s), [w(WITH(BTN)), css, finish('Added a dark mode button that toggles a .dark class.'), w(WITH(BTN).replace('</body>', `${LISTEN}\n</body>`)), finish('Added a dark mode button.')], { takes: [s.his] });
+    expect(read(s.seen[3])).toMatch(/index\.html: the button “Dark mode” does nothing when it is clicked\. Put this before <\/body>|index\.html: the button “Dark mode” does nothing when it is clicked/); expect(read(s.seen[3])).toContain("classList.toggle('dark')");
+    expect(r.status).toBe('finished'); expect(r.now).toContain('addEventListener'); expect(r.reply).not.toMatch(/not work yet/); expect(read(s.seen[0])).toContain('what he can press on the page really does something');
   });
-  it.each(['what is a .env file', 'how do I write a .env file', 'should I commit my .env to git', 'make a .env.example for my project', 'open notes.md', 'show me the key points of chapter.pdf', 'what is in my Downloads', 'delete the .env file in my shop project', 'why does my app not read .env', 'explain what is in a .env file'])('left alone: %s', (t) => { expect(closedFile(t)).toBeNull(); });
+  it('it stays dead: his page is left as it was, and he hears what is wrong', async () => {
+    const s = service(); const again = finish('Added a dark mode button that toggles a .dark class.');
+    const one = [w(WITH(BTN)), again, again, again]; const r = await s.run(ASK(s), [...one, ...one, ...one], { takes: [s.his] }); // (three tries)
+    expect(r.now).toBe(PAGE); expect(r.reply).toMatch(/not what you asked for yet/); expect(r.reply).toMatch(/the button “Dark mode” does nothing when it is clicked/); expect(r.reply).not.toMatch(/toggles a/);
+  });
+  it('a button he did not ask for: said once to the brain, and to him if it stays', async () => {
+    const s = service(); const shop = WITH('<button>Order now</button>'); const end = finish('Made the page for the tea shop.');
+    const r = await s.run('Make a one-page website for my tea shop and put it on my Desktop', [w(shop, 'index.html'), w('body { color: #222; }', 'style.css'), end, end], { place: 'desktop' });
+    expect(read(s.seen[3])).toMatch(/Order now/); expect(r.saved).toHaveLength(1); expect(fs.readFileSync(r.saved[0].path, 'utf8')).toContain('<style>\nbody { color: #222; }\n</style>'); expect(r.reply).toMatch(/\nOne thing does not work yet: in index\.html the button “Order now” does nothing when it is clicked\.$/);
+  });
 });

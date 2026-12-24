@@ -5,12 +5,14 @@
 // file at its target (measured 22 Dec), and it opens the source again by path. So every name is checked with lstat, made
 // with O_EXCL ('wx'), checked again before one byte is written, and filled from the source handle that was checked.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { defineTool } from './registry.js';
 import { ToolError, relativeTo } from './workspace.js';
 import { PLACES, isFullPath } from '../sandbox/known-folders.js';
 import { copyInternetMark } from '../files/internet-mark.js';
+import { onePage } from '../files/one-page.js';
 
 const fsp = fs.promises; // looked up on every call, so a test can stage a race by replacing fs.promises.open
 
@@ -192,6 +194,16 @@ export async function saveNewFile(srcPath, destDir, wantedName, { maxBytes = MAX
   }
 }
 
+// The same for him: a web page takes its own style, scripts and pictures along, inside the one file. -> also needs: what still has to lie beside it
+export async function saveForHim(srcPath, destDir, wantedName, workspace) {
+  const page = workspace ? onePage(srcPath, workspace) : null; if (!page?.took.length) return { ...(await saveNewFile(srcPath, destDir, wantedName)), needs: page?.left ?? [] };
+  const name = pickName(wantedName, srcPath); const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'jarvis-page-')); const whole = path.join(tmp, 'page.html');
+  try {
+    await fsp.writeFile(whole, page.html, { flag: 'wx' }); const saved = await saveNewFile(whole, destDir, name);
+    await copyInternetMark(srcPath, saved.path); return { ...saved, needs: page.left };
+  } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+}
+
 // A program that reaches into the work folder (a script of a skill, a path of the box) runs there and nowhere else.
 const PROGRAM = /\.(?:pyw?|[cm]?js|bat|cmd|ps1|sh|html?)$/i;
 const sourceOf = async (file) => { if (!PROGRAM.test(file)) return ''; try { const st = await fsp.stat(file); return st.size > 2 * 1024 * 1024 ? '' : await fsp.readFile(file, 'utf8'); } catch { return ''; } };
@@ -264,7 +276,7 @@ export function createDeliverTools({ knownFolders }) {
       const p = await plan(args, ctx);
       const own = mine.get(ctx.runId) ?? new Map(); const key = path.join(p.dir, p.name).toLowerCase(); const had = own.get(key);
       const same = had && await fsp.lstat(had.path).then((s) => s.isFile() && s.size === had.size && s.mtimeMs === had.mtimeMs, () => false); // (he has not touched it since)
-      let saved = await saveNewFile(args.pathAbs, p.dir, args.name); const beside = await modulesBeside(args.pathAbs);
+      const { needs, ...first } = await saveForHim(args.pathAbs, p.dir, args.name, ctx.workspace); let saved = first; const beside = [...await modulesBeside(args.pathAbs), ...needs].slice(0, 5);
       if (same) { try { await fsp.rename(saved.path, had.path); saved = { ...saved, path: had.path, name: had.name }; } catch { /* open in a program: then it stays beside it */ } }
       if (ctx.runId) { const s = await fsp.lstat(saved.path); own.set(key, { path: saved.path, name: saved.name, size: s.size, mtimeMs: s.mtimeMs }); mine.set(ctx.runId, own); if (mine.size > 40) mine.delete(mine.keys().next().value); }
       return {
