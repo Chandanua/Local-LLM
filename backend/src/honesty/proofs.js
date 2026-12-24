@@ -25,7 +25,7 @@ export function proofsOfRun(run) {
     if (step.tool === 'use_app' && r.did) { proofs.windows += 1; if (r.sent) proofs.sent = true; }
     if (step.tool === 'open_app' && r.opened === true) proofs.opened.push(r.name);
     else if (step.tool === 'open_path' && r.opened) proofs.opened.push(String(r.opened));
-    else if (step.tool === 'save_to' && r.saved === true && realFile(r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place });
+    else if (step.tool === 'save_to' && r.saved === true && realFile(r.path)) { if (!proofs.saved.some((s) => s.path === r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place }); }
     else if (step.tool === 'download' && r.downloaded === true) { proofs.downloaded.push(r.name); if (r.place && realFile(r.path)) proofs.saved.push({ name: r.name, path: r.path, place: r.place }); }
     else if (step.tool === 'add_package' && r.added) proofs.installed.push(...r.added);
     else if (step.tool === 'work_on' && r.copied) { proofs.took.push(r.from); proofs.sources.push(...(r.files ?? [r.from]).map((f) => String(f).split(/[\\/]/).pop())); }

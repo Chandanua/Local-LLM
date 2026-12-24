@@ -28,7 +28,7 @@ describe('what "done" means, from his words', () => {
   it.each([
     ['Make a 6-slide PowerPoint about solar energy with one chart.', ['a PowerPoint file that opens', 'it has 6 slides', 'there is a chart in it']],
     ['Create an Excel sheet from this list and save it in my Documents', ['an Excel file that opens']],
-    ['Write a one-page leave letter to the principal in Word', ['a Word file that opens']], ['Make a QR code maker in Python and put it on my Desktop.', ['a Python program']],
+    ['Write a one-page leave letter to the principal in Word', ['a Word file that opens', 'it fills one page: 150 to 300 words']], ['Make a QR code maker in Python and put it on my Desktop.', ['a Python program']],
     ['Write a Python script that prints a one', ['a Python program']], ['Make a PDF reader', ['a finished file that is not empty']],
     ['turn this into a 3-slide deck', ['a PowerPoint file that opens', 'it has 3 slides']],
     ['Make a PDF about word games', ['a PDF that opens']], ['Convert this PDF to a Word document', ['a Word file that opens']], ['Draw a bar chart of these numbers', ['a picture or page with it']],

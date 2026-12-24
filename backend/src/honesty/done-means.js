@@ -68,7 +68,7 @@ const OWN_NOTES = /^(?:todo|ask_him|write_file|apply_patch)$/;
 const CHANGES = /^(?!(?:add|change|set|move) \d)(?:pay|buy|order|book|reserve|turn|switch|lock|unlock|print|install|uninstall|update|upgrade|push|pull|commit|send|mail|e-?mail|text|message|whatsapp|post|tweet|upload|share|call|ring|phone|delete|remove|empty|erase|rename|move|copy|close|quit|kill|set|change|add|put|play|pause|record|connect|disconnect|enable|disable|mute|unmute|shut|restart|reboot|download|merge|submit|cancel|subscribe|unsubscribe|follow|transfer|clean|tidy|organi[sz]e|sort|open|start|launch|increase|decrease|raise|lower|dim|save|backup|back up|sync|format|hide|minimi[sz]e|maximi[sz]e)\b/i; // ("add 5 and 7" is a sum)
 // The same verbs for words that stand in his message, or for something he only wants to know: "sort these numbers: 5, 3, 9", "merge the following two lists: ...", "update me on
 // the election", "sort my downloads by size and tell me the top three". Nothing of his is different afterwards. ("add this to my calendar: ..." is for his calendar.)
-const ON_WORDS = /^(?:sort|order|format|merge|combine|join|split|update|add|remove|rename|clean(?: up)?|change|set|move|reverse|shuffle|group|number|tidy(?: up)?|organi[sz]e)\b([^:\n]*)(?::|\n)\s*\S/i;
+const ON_WORDS = /^(?:sort|order|format|merge|combine|join|split|update|add|remove|rename|clean(?: up)?|change|set|move|reverse|shuffle|group|number|tidy(?: up)?|organi[sz]e)\b((?:[^:\n]|:(?=[\\/]))*)(?::(?![\\/])|\n)\s*\S/i; // ("E:\" and "https://" are no colon before words)
 const HERE = /\b(?:these|this|the following|the (?:list|numbers?|text|words?|names?) below|(?:list|json|csv|xml|yaml|text|numbers|words|lines|names) (?:here|below))\b/i;
 const INTO_HIS = /\b(?:to|into|in|on|onto|from) (?:my|our|the (?!following|list below|text below))/i;
 const WANTS_TO_KNOW = /^update me\b|^(?:sort|order|group|rank)\b.*\band (?:then )?(?:tell|show|give|list) me\b/i;
@@ -105,10 +105,77 @@ function inWords(wish) {
   return points.slice(0, 3);
 }
 
-// -> [{ text, check({ files, did, said }) -> '' or why not, soft }]
+// ---- a text he asked for: what he told stands in it, and it is about as long as he said
+const unXml = (s) => s.replace(/<[^>]+>/g, '').replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&(lt|gt|quot|apos|nbsp|amp);/g, (_, x) => ({ lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', amp: '&' })[x]);
+const PARTS = { '.docx': /^word\/document\.xml$/, '.pptx': /^ppt\/slides\/slide\d+\.xml$/, '.xlsx': /^xl\/(?:sharedStrings|worksheets\/[^/]+)\.xml$/ };
+// f: { path, read() } -> the plain text of a Word, PowerPoint or Excel file, a web page or a text file, one line for each paragraph; null for everything else
+export function textIn(f) {
+  const ext = path.extname(f.path).toLowerCase(); const lines = (t) => t.split(/\r?\n/).map((l) => l.replace(/[ \t\u00a0]+/g, ' ').trim()).filter(Boolean).join('\n');
+  if (/^\.(?:md|txt)$/.test(ext)) return lines(f.read().toString('utf8'));
+  if (/^\.html?$/.test(ext)) return lines(unXml(f.read().toString('utf8').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '').replace(/<\/(?:p|div|h\d|li|tr|td|section|title|header|footer|button|a)>|<br\s*\/?>/gi, '\n')));
+  if (!PARTS[ext]) return null;
+  const buf = f.read(); const at = (n) => Number(/(\d+)\.xml$/.exec(n)?.[1] ?? 0);
+  const names = (zipNames(buf) ?? []).filter((n) => PARTS[ext].test(n)).sort((a, b) => at(a) - at(b)); if (!names.length) return null;
+  return lines(names.map((n) => zipText(buf, n) ?? '').map((x) => unXml((ext === '.xlsx' ? (x.match(/<t[ >][\s\S]*?<\/t>/g) ?? []).join('\n') : x).replace(/<\/(?:w|a):p>|<w:br\/>/g, '\n').replace(/<w:tab\/>/g, ' '))).join('\n'));
+}
+const MONTHS = ['jan(?:uary)?', 'feb(?:ruary)?', 'mar(?:ch)?', 'apr(?:il)?', 'may', 'june?', 'july?', 'aug(?:ust)?', 'sep(?:t(?:ember)?)?', 'oct(?:ober)?', 'nov(?:ember)?', 'dec(?:ember)?'];
+const DAY = '(\\d{1,2})(?:st|nd|rd|th)?'; const TO = '\\s*(?:to|till|until|and|&|-|\u2013)\\s*'; const MONTH = `(${MONTHS.join('|')})`;
+const DATES = [new RegExp(`(?<![\\d.])${DAY}(?:${TO}${DAY})?\\s+(?:of\\s+)?${MONTH}\\b`, 'gi'), new RegExp(`\\b${MONTH}\\s+${DAY}(?:${TO}${DAY})?(?!\\d)`, 'gi')];
+// words with a capital that are no fact of his: how a sentence begins, programs, kinds of files, places on his PC, languages, fonts
+const NO_FACT = new RegExp(`^(?:i|a|an|the|my|our|your|his|her|he|she|it|we|you|they|this|that|these|those|and|or|but|so|if|in|on|at|to|for|from|with|of|by|as|please|sir|madam|dear|mr|mrs|ms|dr|jarvis|microsoft|office|word|excel|power ?point|outlook|google|docs?|sheets?|slides?|pdfs?|csv|png|jpe?g|svg|qr|html|css|json|xml|cv|pptx?|docx|xlsx|python|javascript|windows|notepad|canva|desktop|documents|downloads|a[345]|english|hindi|kannada|tamil|telugu|malayalam|marathi|urdu|sanskrit|bengali|gujarati|punjabi|french|german|spanish|times new roman|arial|calibri|cambria|verdana|${MONTHS.join('|')})$`, 'i');
+// -> [{ show, there(text) }]: names, places and days out of his own words, which belong into the text he wants
+export function toldFacts(wish) {
+  const said = stripPolite(String(wish ?? '')).replace(/\([^()]*\b[A-Za-z]:[\\/][^()]*\)/g, ' ').replace(/\b(?:https?:\/\/|www\.)\S+|\b[A-Za-z]:[\\/]\S*|\S+@\S+|\b[\w-]+\.[a-z]{2,4}\b/gi, ' ');
+  const plain = (t) => t.toLowerCase().replace(/['\u2019]s\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); const out = [];
+  const words = said.match(/\S+/g) ?? [];
+  if (words.filter((w) => /^\W*[A-Z]/.test(w)).length <= words.length * 0.6) {
+    for (const sentence of said.split(/(?<=[.!?])\s+(?=\W*[A-Z])|\n+/)) {
+      for (const [k, part] of sentence.split(/[,;:()"\u201c\u201d]|[.!?](?=\s|$)/).entries()) {
+        let run = []; const take = () => { while (run.length && NO_FACT.test(run[0])) run.shift(); while (run.length && NO_FACT.test(run.at(-1))) run.pop(); const name = run.join(' '); if (name.length > 1 && !NO_FACT.test(name) && !out.some((f) => f.show === name)) out.push({ show: name, there: (t) => plain(name).split(' ').every((w) => ` ${plain(t)} `.includes(` ${w} `)) }); run = []; };
+        for (const [i, raw] of (part.match(/\S+/g) ?? []).entries()) {
+          const w = raw.replace(/['\u2019](?:s|m|ve|d|ll|re)$/i, '');
+          if (/^\p{Lu}[\p{L}\p{N}.&'\u2019-]*$/u.test(w) && !(i === 0 && k === 0)) run.push(w); else take(); // (the first word of a sentence always has a capital)
+        }
+        take();
+      }
+    }
+  }
+  for (const [k, re] of DATES.entries()) for (const m of said.matchAll(re)) {
+    const [month, ...days] = k ? [m[1], m[2], m[3]] : [m[3], m[1], m[2]]; const at = MONTHS.findIndex((x) => new RegExp(`^${x}$`, 'i').test(month)); const list = days.filter(Boolean).map(Number);
+    if (list.some((d) => d < 1 || d > 31)) continue;
+    const number = (d) => new RegExp(`(?<!\\d)0?${d}(?!\\d)`);
+    out.push({ show: `${list.join(' and ')} ${month[0].toUpperCase()}${month.slice(1)}`, there: (t) => list.every((d) => number(d).test(t)) && (new RegExp(`\\b(?:${MONTHS[at]})\\b`, 'i').test(t) || number(at + 1).test(t)) });
+  }
+  return out.slice(0, 8);
+}
+const PAGES_SAID = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|single)[- ]pages?\b/i;
+const WORDS_SAID = /\b(?:(at most|not more than|no more than|up to|under|less than|below|within|max(?:imum)?(?: of)?)\s+|(at least|more than|over|min(?:imum)?(?: of)?)\s+)?(?:about\s+|around\s+)?(\d{2,5})[- ]words?\b( or (?:less|fewer))?/i;
+// soft: he is sent back for it once only, he may have a good reason
+function inText(wish) {
+  const kind = kindIn(wish); if (kind && !['docx', 'pptx', 'html'].includes(kind.id)) return [];
+  const texts = (files) => files.filter((f) => (kind ? kind.ext.includes(path.extname(f.path).toLowerCase()) : true)).map((f) => ({ name: path.basename(f.path), text: textIn(f) })).filter((f) => f.text);
+  const points = []; const facts = toldFacts(wish);
+  if (facts.length) points.push({ soft: true, text: `what he told you stands in it: ${facts.map((f) => f.show).join(', ')}`, check: ({ files }) => {
+    const all = texts(files).map((f) => ({ ...f, not: facts.filter((x) => !x.there(f.text)).map((x) => x.show) })).sort((a, b) => a.not.length - b.not.length);
+    return all[0]?.not.length ? `${all[0].name} does not say ${all[0].not.join(', ')}, and he told you that: write it in where it belongs` : '';
+  } });
+  const w = WORDS_SAID.exec(wish); const p = w ? null : PAGES_SAID.exec(wish);
+  if ((!w && !p) || !(kind ? kind.id === 'docx' : true) || /\bweb ?(?:site|page)/i.test(wish)) return points;
+  const n = w ? Number(w[3]) : NUMBER[p[1].toLowerCase()] ?? (/^single$/i.test(p[1]) ? 1 : Number(p[1])); const most = w && (w[1] || w[4]); const least = w && w[2]; const pages = p && (n === 1 ? 'one page' : `${n} pages`);
+  points.push({ soft: true, text: w ? `it has ${most ? 'at most ' : least ? 'at least ' : 'about '}${n} words` : `it fills ${pages}: ${n * 150} to ${n * 300} words`, check: ({ files }) => {
+    const all = texts(files).map((f) => ({ ...f, k: (f.text.match(/\S*[\p{L}\p{N}]\S*/gu) ?? []).length }));
+    const good = ({ k }) => (w ? (least || k <= n * (most ? 1.05 : 1.3)) && (most || k >= n * (least ? 0.95 : 0.75)) : k >= n * 110 && k <= n * 480);
+    if (!all.length || all.some(good)) return '';
+    const { name, k } = all.sort((a, b) => b.k - a.k)[0];
+    return w ? `${name} has ${k} words, he asked for ${most ? 'at most ' : least ? 'at least ' : ''}${n}` : `${name} has ${k} words, too ${k < n * 110 ? 'few' : 'many'} for ${pages}: ${n * 150} to ${n * 300} are right. ${k < n * 110 ? 'Say more about what he told you, in full sentences, and invent no facts' : 'Make it shorter'}`;
+  } });
+  return points;
+}
+
+// -> [{ text, check({ files, did, said }) -> '' or why not, soft, file: it is about a file, so it can be looked at before that is saved }]
 export function doneMeans(wish, place) {
   const points = pointsOf(wish, place);
-  return place ? points : [...points, ...inWords(String(wish ?? ''))].slice(0, 4);
+  return place ? [...points, ...inText(String(wish ?? ''))].map((p) => ({ ...p, file: true })) : [...points, ...inWords(String(wish ?? ''))].slice(0, 4);
 }
 function pointsOf(wish, place) {
   const said = String(wish ?? '');
@@ -153,7 +220,7 @@ function pointsOf(wish, place) {
 }
 
 // He wants his own files to be different afterwards (MASTER I 3.5).
-const EDITS = /^(?:fix|correct|edit|update|change|improve|shorten|rewrite|rename|sort|clean|tidy|refactor|proofread|add|remove|replace|format|translate|move|organi[sz]e|reorder|merge|split|continue|finish|work (?:in|on))\b/i;
+const EDITS = /^(?:fix|correct|edit|update|change|improve|shorten|rewrite|rename|sort|clean|tidy|refactor|proofread|add|remove|replace|format|translate|move|organi[sz]e|reorder|split|continue|finish|work (?:in|on))\b/i;
 export const wantsChange = (wish) => { const w = stripPolite(String(wish ?? '')); return EDITS.test(w) && !onlyWords(w); };
 
 // He wants other names for the files of a folder. (A single file that he names comes back from its copy with the new name.)
@@ -162,9 +229,12 @@ const OF_FILES = /\b(?:files?|photos?|pictures?|pics?|images?|videos?|movies?|so
 export const wantsNames = (wish) => { const w = stripPolite(String(wish ?? '')); return NEW_NAMES.test(w) && OF_FILES.test(w) && !/\b(?:script|program|function|variable|class|column|code)\b/i.test(w); };
 
 // Something is to come out of the files he attached (MASTER I 3.5): a changed one or a new one. A summary or a comparison is an answer in the chat.
-const MAKES_OUT = /^(?:convert|make|create|turn|extract|compress|shrink|resize|crop|rotate|combine|join|put|export|save|draw|build|generate|unzip|unpack|highlight|number|fill|delete|cut)\b/i;
+const MAKES_OUT = /^(?:merge|convert|make|create|turn|extract|compress|shrink|resize|crop|rotate|combine|join|put|export|save|draw|build|generate|unzip|unpack|highlight|number|fill|delete|cut)\b/i;
 const AS_FILE = /\b(?:as|into|to) (?:an? |one )?(?:new )?(?:pdf|word|docx|excel|xlsx|csv|power ?point|pptx|slides?|presentation|png|jpe?g|html|text file|file)\b/i;
 export const wantsFile = (wish) => { const w = stripPolite(String(wish ?? '')); return EDITS.test(w) || MAKES_OUT.test(w) || AS_FILE.test(w); };
+// One new thing comes out of files on his PC, and they stay as they are: "merge these PDFs", "make a chart from sales.csv". (What is made of every single file belongs beside it.)
+const ONE_OUT = /^(?:merge|combine|join|draw|plot)\b/i; const OUT_OF = /^(?:convert|turn|extract|export)\b/i; const MAKES_NEW = /^(?:make|create|build|generate|write|prepare|design)\b/i;
+export const comesOut = (wish) => { const w = stripPolite(String(wish ?? '')); return ONE_OUT.test(w) || (!/\b(?:all|every|each)\b/i.test(w) && (OUT_OF.test(w) || (MAKES_NEW.test(w) && Boolean(kindIn(w))))); };
 
 const SKIP = /^(?:\.|node_modules$|__pycache__$|venv$|dist-packages$)/;
 function filesIn(dir, depth = 3, out = []) {

@@ -203,6 +203,7 @@ async function modulesBeside(file) {
 }
 
 export function createDeliverTools({ knownFolders }) {
+  const mine = new Map(); // job -> Map(the file it saved -> { path, name, size, mtimeMs }): a better version of its own file takes the place of the first one
   // places: a job that is only practice (homework/practice.js) saves into folders of its own, never into his
   async function folderOf(place, places) {
     const folders = places ?? await knownFolders.get();
@@ -228,7 +229,7 @@ export function createDeliverTools({ knownFolders }) {
 
   return [defineTool({
     name: 'save_to',
-    description: "Save a finished file from your work folder to the owner's Desktop, Documents or Downloads as a new file. Nothing there is replaced: a taken name gets (2), (3) and so on, so tell the owner the name this returns.",
+    description: "Save a finished file from your work folder to the owner's Desktop, Documents or Downloads as a new file. Nothing of his is replaced: a taken name gets (2), (3) and so on, so tell the owner the name this returns. Saved again in the same job, it takes the place of your own first version.",
     inputSchema: z.object({
       path: z.string().min(1).describe('The finished file in your work folder, for example "qr_maker.py"'),
       place: z.string().trim().toLowerCase().pipe(z.enum(PLACES)).describe('Where to save it: desktop, documents or downloads'),
@@ -261,10 +262,14 @@ export function createDeliverTools({ knownFolders }) {
     },
     execute: async (args, ctx) => {
       const p = await plan(args, ctx);
-      const saved = await saveNewFile(args.pathAbs, p.dir, args.name); const beside = await modulesBeside(args.pathAbs);
+      const own = mine.get(ctx.runId) ?? new Map(); const key = path.join(p.dir, p.name).toLowerCase(); const had = own.get(key);
+      const same = had && await fsp.lstat(had.path).then((s) => s.isFile() && s.size === had.size && s.mtimeMs === had.mtimeMs, () => false); // (he has not touched it since)
+      let saved = await saveNewFile(args.pathAbs, p.dir, args.name); const beside = await modulesBeside(args.pathAbs);
+      if (same) { try { await fsp.rename(saved.path, had.path); saved = { ...saved, path: had.path, name: had.name }; } catch { /* open in a program: then it stays beside it */ } }
+      if (ctx.runId) { const s = await fsp.lstat(saved.path); own.set(key, { path: saved.path, name: saved.name, size: s.size, mtimeMs: s.mtimeMs }); mine.set(ctx.runId, own); if (mine.size > 40) mine.delete(mine.keys().next().value); }
       return {
         saved: true, place: args.place, name: saved.name, path: saved.path, bytes: saved.bytes,
-        ...(saved.name === p.name ? {} : { note: `${p.name} was already there and stays as it is, so this file is ${saved.name}.` }),
+        ...(saved.name === p.name || same ? {} : { note: `${p.name} was already there and stays as it is, so this file is ${saved.name}.` }),
         ...(beside.length ? { note: `It needs ${beside.join(' and ')} beside it: save that too, to the same place.` } : {}),
         changedFiles: [], // the work folder did not change: the agent loop must not check or list this Desktop path as a work file
       };

@@ -375,7 +375,7 @@ export async function runAgent(run, deps) {
         if (watch.mustThink) hard = true;
         return;
       }
-      const not = refused ? null : deps.notWanted?.(call); // a file nobody asked for
+      const not = refused ? null : await deps.notWanted?.(call, { tries: tries.length }); // a file nobody asked for, or one that is not what he asked for
       if (not) {
         resultIds.add(toolCallId);
         trace.tool(step, toolCallId, call, { ok: false, args: call.args, result: not }, 'not wanted');

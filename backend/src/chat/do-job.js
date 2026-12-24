@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
-import { wantsFile } from '../honesty/done-means.js';
+import { sentenceSpans } from '../honesty/claims.js';
+import { comesOut, wantsFile } from '../honesty/done-means.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, TELL_ME } from '../tools/ask.js';
 import { allowLine, triedAndHelp } from '../honesty/tried.js';
@@ -13,6 +14,7 @@ import { saveNewFile } from '../tools/deliver.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
 const MAX_AUTO_FILES = 5;
+const WANTS_CODE = /\b(?:python|scripts?|programs?|code|apps?|web ?sites?|web ?pages?|html|games?)\b/i;
 // what no rule knows is still a job that makes or handles a file, never "talk"
 const jobKind = (message) => { const kind = kindOf(message); return kind === 'talk' ? 'files' : kind; };
 const NOT_A_RESULT = /^(?:test[_-].*|.*[_.-]tests?\.\w+|\..*|requirements\.txt|.*\.(?:log|pyc|tmp))$/i;
@@ -93,12 +95,25 @@ const WHY_NOT = {
   rules: 'the rules do not allow it',
 };
 
+// What only the job itself can use has no place in his answer: a script of a skill, a tool, the work folder once the file is on his Desktop. And "Done." before the news is no news.
+const BARE = /^(?:(?:it|that|everything)(?:['\u2019]s| is) )?(?:all )?(?:done|finished|completed?|ready|set)[.!]+$|^task (?:is )?(?:done|finished|completed?)[.!]+$/i;
+const INSIDE = /\.skills\b|\b(?:save_to|run_shell|write_file|work_on|list_dir)\b|\b(?:changes|questions)\.json\b/; const WORK_FOLDER = /\b(?:in|to|into|from|inside) (?:my|your|the) work(?:ing)? folder\b/i;
+export function forHim(summary, { saved = false } = {}) {
+  const src = String(summary ?? '').trim(); const spans = sentenceSpans(src);
+  const out = spans.filter((s) => BARE.test(s.text.trim()) || INSIDE.test(s.text) || (saved && WORK_FOLDER.test(s.text)));
+  if (!out.length) return src;
+  let text = ''; let at = 0;
+  for (const s of out) { text += src.slice(at, s.start); at = s.end; while (/[ \t]/.test(src[at] ?? '')) at += 1; }
+  text = (text + src.slice(at)).split('\n').map((l) => l.trimEnd()).filter((l) => !/^\s*(?:[-*\u2022]|\d{1,2}[.)])?\s*$/.test(l)).join('\n').trim();
+  return text || (saved ? '' : src);
+}
+
 // The answer, written from what is really there. proofs: proofsOfRun(run); saved: the files that reached his folders.
 // kept: { names, place, why, folder }: files that are finished and were not saved, because of him.
 // open: he asked for no file, so the summary is the answer; files that came out anyway are named with their folder.
 export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false, steps = [] }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
-  const summary = String(final.summary ?? '').trim();
+  const summary = forHim(final.summary, { saved: saved.length > 0 });
   const back = backLine(proofs.back ?? [], final.workspace);
   const line = [back, saved.length ? savedLine(saved) : ''].filter(Boolean).join(' ');
   if (status === 'finished') {
@@ -160,7 +175,7 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
   // onEvent(name, data): 'phase' { text, since } | 'approval_request' | 'approval_resolved' | 'ask_brain'. -> { runId, status, reply, saved, brains }
   // place: null = no file asked for. takes: his folders and files this is about (full paths, from find.js)
   return async function doJob({ message, place: said = null, takes = [], given = [], chatId = null, marks = {}, signal, onEvent = () => {}, onStart = () => {} }) {
-    const place = said ?? (given.length && wantsFile(message) ? 'desktop' : null); // what comes out of a file he attached has no place of its own on his PC
+    const place = said ?? ((given.length && wantsFile(message)) || (takes.length && comesOut(message)) ? 'desktop' : null); // what comes out of a file he attached, or out of several of his, has no place of its own on his PC
     const started = runs.start({ goal: jobGoal(message, place), workspace: null, mode: 'auto', chatId, planFirst: false, kind: place ? jobKind(message) : kindOf(message), marks, wish: message, place, takes, given });
     const { runId } = started;
     onStart(runId);
@@ -182,7 +197,7 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
     if (place && run.status === 'finished' && final.finishStatus !== 'partial' && !saved.length && !proofs.back.length && (proofs.changed.length || given.length)) {
       const dir = (await knownFolders.get())?.[place];
       if (dir) {
-        const files = resultFiles(final.workspace, new Set([...proofs.took.map((p) => path.basename(p)), ...unchanged(final.workspace, proofs.given)]), given.length ? new Set(proofs.given.map((f) => f.name)) : null); // (the file he gave is no result)
+        const files = resultFiles(final.workspace, new Set([...proofs.took.map((p) => path.basename(p)), ...unchanged(final.workspace, proofs.given)]), given.length || (takes.length && !WANTS_CODE.test(message)) ? new Set(proofs.given.map((f) => f.name)) : null); // (the file he gave is no result)
         for (const file of files) {
           const may = await runs.maySave(runId, path.basename(file), place);
           if (may !== 'allow') { kept = { names: files.map((f) => path.basename(f)), place, why: may, folder: final.workspace }; break; }

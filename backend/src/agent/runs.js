@@ -657,7 +657,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             trace.tool(step, toolCallId, call, outcome, g.decision);
             return outcome;
           };
-          const notesOnFiles = []; let softIn = -1; let saidMore = false;
+          const notesOnFiles = []; let softIn = -1; let heldIn = -1; let saidMore = false;
           // A folder whose files he wants sorted or renamed is not copied: tidy_folder and rename_files do it where they are, however big they are.
           const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
           const isProject = (p) => { try { return fs.readdirSync(p).some((n) => PROJECT.test(n)); } catch { return false; } };
@@ -679,7 +679,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}${notReadable ? ` There, but not readable now (open in another program?): ${notReadable.join(', ')}. Tell him; do not make them new.` : ''}`);
           }
           if (notesOnFiles.length) {
-            run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.`;
+            run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n${run.place && !wantsChange(run.wish) ? `- They are only for reading. What you make out of them is a new file in your work folder, beside them: save that one with save_to, place "${run.place}".` : '- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.'}`;
             if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: ({ did }) => (run.changedHis || did.some((t) => ['delete_files', 'tidy_folder', 'rename_files'].includes(t)) ? '' : run.goneHis?.length ? `nothing is deleted by taking it out of the copy: use delete_files with the full path (${run.goneHis.slice(0, 5).join(', ')}${run.goneHis.length > 5 ? ', ...' : ''})` : 'nothing in the copy of his files has changed yet') });
           }
           if (asGiven.length) {
@@ -732,7 +732,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
                 return left.map((p) => p.why);
               },
               // he only wants to read the answer: a file on his Desktop that nobody asked for is no help (3.9). What he says while it runs may change that.
-              notWanted: (call) => (run.onlyWords && !saidMore && call.name === 'save_to' ? { error: 'he asked for an answer, not for a file', hint: 'Write the whole answer into the summary of finish. He reads it in the chat.' } : null),
+              notWanted: async (call, { tries = 0 } = {}) => {
+                if (call.name !== 'save_to') return null;
+                if (run.onlyWords && !saidMore) return { error: 'he asked for an answer, not for a file', hint: 'Write the whole answer into the summary of finish. He reads it in the chat.' };
+                if (heldIn === tries) return null;
+                // the file is looked at before it reaches him, not after: once in each try, then it is his to judge
+                const left = openPoints(points.filter((p) => p.file), { workspace: run.workspace, said: '', given: new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]) });
+                if (!left.length) return null;
+                heldIn = tries; if (left.some((p) => p.soft)) softIn = tries;
+                return { error: 'not saved yet, it is not what he asked for', still_open: left.map((p) => p.why), hint: 'Put that right in your work folder, then call save_to again. If it has to be like this, call save_to again as it is.' };
+              },
               ...(folders ? { handBack } : {}),
               unproven: (summary, written) => {
                 const proofs = proofsOfRun({ steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) });
