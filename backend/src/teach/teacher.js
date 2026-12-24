@@ -12,6 +12,9 @@ import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, partsOf, readSki
 export function needless(call, { has = [], wish = '', held = false } = {}) {
   const a = call.args ?? {}; const at = String(a.path ?? a.file ?? '').replace(/\\/g, '/');
   if ((['read_file', 'work_on', 'look_in_folder', 'search_files'].includes(call.name) && /(?:^|\/)\.skills(?:\/|$)/.test(at)) || (call.name === 'run_shell' && /^\s*(?:cat|head|tail|sed -n|less|more|nl)\b[^|;&]*\.skills\//.test(String(a.command ?? '')))) return { error: 'the scripts in .skills are ready and tested, there is nothing to read in them', hint: 'Do step 1 of the way you were given now: write the text, then run the one command.' };
+  const cmd = call.name === 'run_shell' ? String(a.command ?? '') : ''; const done = has.find((f) => /\.docx$/i.test(f));
+  // the letter is finished, and he wants no PDF: on 25 December the brain spent two minutes on turning it into one, and on reading it line by line
+  if (done && cmd && !/\.skills\//.test(cmd) && /\bdocx\b|\bpypdf\b|\breportlab\b|\.pdf\b/i.test(cmd) && !/\bpdfs?\b/i.test(wish)) return { error: `${done} is finished, and its line said what stands in it`, hint: `Nothing else is wanted. Call save_to for ${done} now, then finish.` };
   const name = at.split('/').at(-1); const paper = has.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f));
   if (call.name === 'save_to' && SOURCE.test(name) && paper && !String(wish).toLowerCase().includes(name.toLowerCase())) return { error: `${name} is only your notes, he wants the finished file`, hint: `Save ${paper} in its place.` };
   if (call.name === 'ask_him' && held) return { error: 'he was not asked: his wish says it already', hint: 'Put right what is still open, then save the file.' };

@@ -781,7 +781,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               // he only wants to read the answer: a file on his Desktop that nobody asked for is no help (3.9). What he says while it runs may change that.
               notWanted: async (call, { tries = 0 } = {}) => {
                 if (['write_file', 'apply_patch', 'edit_file'].includes(call.name)) justHeld = false;
-                if (hisCheck) { const no = needless(call, { wish: run.wish, held: justHeld, has: call.name === 'save_to' ? resultsIn(run.workspace, asHeGave()).map((f) => path.basename(f.path)) : [] }); if (no) return no; }
+                if (hisCheck) { const no = needless(call, { wish: run.wish, held: justHeld, has: call.name === 'save_to' || (call.name === 'run_shell' && /pdf|docx/i.test(call.args?.command ?? '')) ? resultsIn(run.workspace, asHeGave()).map((f) => path.basename(f.path)) : [] }); if (no) return no; }
                 if (call.name !== 'save_to') return null;
                 if (run.onlyWords && !saidMore) return { error: 'he asked for an answer, not for a file', hint: 'Write the whole answer into the summary of finish. He reads it in the chat.' };
                 if (heldIn === tries) return null;

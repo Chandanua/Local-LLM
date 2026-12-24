@@ -61,7 +61,7 @@ def beside(name):
         return ''
 
 
-def made_up(piece, said, middle=False):
+def made_up(piece, said, middle=False, names=()):
     """Names, days and numbers that he never said. said: his own words; middle: a sentence, so its first word has a capital anyway."""
     known = {w.lower().strip(".'\u2019") for w in re.findall(r"[^\W\d_][\w'\u2019.-]*", said)}
     now = re.findall(r'\w+', today().lower())
@@ -75,6 +75,8 @@ def made_up(piece, said, middle=False):
         elif low in MONTHS and middle:
             if not any(x[:3] == low[:3] for x in known) and low not in now:
                 out.append(w)
+        elif w in names:
+            out.append(w)  # "Arjun has been attending": as a first word it could be any word, but it is a name elsewhere in this letter
         elif w[0].isupper() and not (middle and (k == 0 or re.search(r'[.!?:"\u201c]\s*$', piece[:m.start()]))) and not (w.isupper() and len(w) < 6):
             if not any(x in known or x in PLAIN for x in (low, low.rstrip('s'), low + 's')):
                 out.append(w)
@@ -83,14 +85,15 @@ def made_up(piece, said, middle=False):
 
 DAY = rf"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(?:the )?(?:\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{'|'.join(MONTHS)})\b|(?:{'|'.join(MONTHS)})\b\.? \d{{1,2}}(?:st|nd|rd|th)?)(?:,? \d{{4}})?"
 WHEN = re.compile(rf",? \b(?:on|since|from|by|at|in|around|until|till|before|after|dated) {DAY}", re.I)
-WHERE = re.compile(r",? \b(?:at|from|to|with|in|for)(?: the)? (?:(?:Mr|Mrs|Ms|Dr|St|Prof)\.? )?[A-Z][\w'\u2019-]+(?: (?:of |the )?[A-Z][\w'\u2019-]+)*")
+WHERE = re.compile(r",? \b(?:at|from|to|with|in|for)(?: the)? (?:(?:Mr|Mrs|Ms|Dr|St|Prof)\.? )?[A-Z][\w'\u2019-]+(?: (?:of |the )?[A-Z\d][\w'\u2019-]*)*")
+LONG = re.compile(r",? \b(?:(?:for|over|in|within|since) (?:the )?(?:(?:past|last) )?(?:few|several|many|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:days?|weeks?|months?|years?|hours?|nights?)|since (?:yesterday|last (?:night|week|month|year|\w+day)))\b", re.I)
 
 
 def cut_out(line, said):
     """"I lost the old one on December 24th." -> "I lost the old one.": what he never said goes, the sentence stays."""
     for rule in (WHEN, WHERE):
         line = rule.sub(lambda m: '' if made_up(m.group(0), said) else m.group(0), line)
-    return line
+    return LONG.sub(lambda m: m.group(0) if m.group(0).strip(' ,').lower() in said.lower() or re.search(r'(?i)\b(two|three|four|five|six|seven|eight|nine|ten|\d+|yesterday|last \w+)\b', m.group(0)) and re.search(r'(?i)\b(two|three|four|five|six|seven|eight|nine|ten|\d+|yesterday|last \w+)\b', m.group(0)).group(0).lower() in said.lower() else '', line)
 
 
 def note(before, after):
@@ -112,6 +115,7 @@ def gaps(text, where='it'):
     hellos = [k for k, x in enumerate(lines[:bye]) if HELLO.match(x.strip()) and len(x) < 60]
     hello = hellos[-1] if hellos else None  # "Dear Mr. Anderson, St James School" above the subject is no greeting, the last one is
     letter = hello is not None and bye is not None and hello < bye
+    names = {w for x in lines for m in re.finditer(r'(?<![.!?] )(?<=[a-z,] )[A-Z][a-z]+', x) for w in [m.group(0)] if made_up('x ' + w, said, True)} if letter and said else set()
     signed = next((x.strip() for x in lines[bye + 1:] if x.strip()), '') if letter else ''
     while i < len(lines):
         block = code_at(lines, i)
@@ -128,6 +132,13 @@ def gaps(text, where='it'):
         if letter and said and hello < at < bye:
             line = cut_out(line, said)
             plain = line.strip()
+        if letter and said and at < hello and re.match(r'(?i)\W*sub(ject)?\s*:', plain):
+            line = cut_out(line, said)
+            plain = line.strip()
+        if letter and at < hello and plain == '[your name]':
+            continue  # it stands at the end already
+        if letter and said and at > bye and plain and any(x.strip() for x in out[-6:] if x.strip() == (me_ or '[your name]')) and not all(w.lower() in said.lower() for w in re.findall(r'\w+', plain)):
+            continue  # "Post: Student" under the name
         if letter and not own and plain:
             first = at < hello and not is_day(plain) and not re.match(r'(?i)\W*sub(ject)?\s*:', plain)
             if at == hello and (re.search(r'\[[^\]]+\]', line) or (said and made_up(re.sub(r'(?i)^\W*(dear|respected)', '', plain), said))):
@@ -161,7 +172,7 @@ def gaps(text, where='it'):
             continue
         keep = []
         for piece in re.split(r'(?<=[.!?])\s+(?=\W*[A-Z])', line):
-            holes = [m.group(0) for m in GAP.finditer(piece) if is_gap(m)] or (made_up(piece, said, True) if body else [])
+            holes = [m.group(0) for m in GAP.finditer(piece) if is_gap(m)] or (made_up(piece, said, True, names) if body else [])
             if holes:
                 bad.append((piece, holes))
             else:

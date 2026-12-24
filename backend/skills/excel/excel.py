@@ -333,6 +333,8 @@ def make(src, out, look=None):
                     c.number_format = '0.0%'
         last = ws.max_row
         totals = s.get('total') or []
+        # a column of names or days has no sum: "Total 0" under the names of a class helps nobody
+        totals = [n for n in totals if n in cols and any(isinstance(v, (int, float)) and not isinstance(v, bool) or str(v).startswith('=') for v in (ws.cell(r, cols.index(n) + 1).value for r in range(2, last + 1)))]
         if totals:
             ws.cell(last + 1, 1, 'Total').font = Font(bold=True)
             for name in totals:
