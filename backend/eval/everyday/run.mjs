@@ -268,6 +268,8 @@ async function main() {
       door: { type: 'string', default: 'before' }, label: { type: 'string' }, only: { type: 'string' }, repeat: { type: 'string', default: '1' },
       selftest: { type: 'boolean', default: false }, 'skip-needs': { type: 'string', default: '' }, 'min-idle': { type: 'string', default: '300' },
       mode: { type: 'string', default: 'smart' }, brain: { type: 'string' },
+      // --continue: what a stopped run of this label has done stays, only the rest is run. --max-minutes: no new job after that. --free-gb: wait for this much memory before each job
+      continue: { type: 'boolean', default: false }, 'max-minutes': { type: 'string', default: '0' }, 'free-gb': { type: 'string', default: '0' },
       model: { type: 'string' }, ctx: { type: 'string' }, 'think-jobs': { type: 'string' }, 'think-chat': { type: 'string' }, 'penalty-jobs': { type: 'string' }, 'laptop-help': { type: 'string' }, 'penalty-chat': { type: 'string' },
     },
   });
@@ -290,9 +292,20 @@ async function main() {
   };
   const records = [];
   const skipNeeds = opt['skip-needs'].split(',').filter(Boolean);
+  const earlier = path.join(RESULTS_DIR, `${label}.json`);
+  if (opt.continue && fs.existsSync(earlier)) {
+    const was = JSON.parse(fs.readFileSync(earlier, 'utf8'));
+    if (was.door !== meta.door || was.mode !== meta.mode || JSON.stringify(was.laptop ?? {}) !== JSON.stringify(meta.laptop ?? {})) throw new Error(`${label} was run with other settings`);
+    records.push(...was.jobs.filter((r) => r.ran)); meta.startedAt = was.startedAt;
+    if (!was.commit.split(', ').includes(meta.commit)) meta.commit = `${was.commit}, ${meta.commit}`; else meta.commit = was.commit;
+  }
+  const t0 = Date.now(); const minutes = Number(opt['max-minutes']); const freeGb = Number(opt['free-gb']); let left = 0;
   try {
     for (let k = 1; k <= Number(opt.repeat); k += 1) {
       for (const job of jobs) {
+        if (records.some((r) => r.id === job.id && r.repeat === k)) continue;
+        if (minutes && Date.now() - t0 > minutes * 60000) { left += 1; continue; }
+        for (let n = 0; os.freemem() / 1073741824 < freeGb; n += 1) { if (n === 36) throw new Error(`less than ${freeGb} GB of memory free for 3 minutes`); await new Promise((r) => setTimeout(r, 5000)); }
         process.stdout.write(`[${new Date().toLocaleTimeString()}] run ${k} ${job.id} ${job.title} ... `);
         const rec = await runJob(job, String(k), { paths, door, notes, minIdle: Number(opt['min-idle']), skipNeeds });
         rec.repeat = k;
@@ -305,8 +318,8 @@ async function main() {
     notes.stop();
     await door.close();
   }
-  const { file, summary } = writeResults(label, { ...meta, endedAt: new Date().toISOString() }, records);
-  console.log(`\n${JSON.stringify(summary)}\nresults: ${file}`);
+  const { file, summary } = writeResults(label, { ...meta, endedAt: left ? '(not all jobs yet)' : new Date().toISOString() }, records);
+  console.log(`\n${JSON.stringify(summary)}\nresults: ${file}${left ? `\nstill to run: ${left}, with --continue` : ''}`);
   return 0;
 }
 
