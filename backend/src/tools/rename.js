@@ -7,7 +7,7 @@ import { fitsName, kindOf, LEAVE, PROJECT } from '../files/kinds.js';
 import { insidePlace, realPlace } from '../files/place.js';
 import { dateInName, takenIn } from '../files/taken.js';
 import { isSecretPath } from '../permissions/secret-names.js';
-import { PLACES } from '../sandbox/known-folders.js';
+import { placeWord } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
 
 const MOST = 5000;
@@ -38,8 +38,8 @@ export function createRename({ lock = () => null, knownFolders, undo, chosen = (
 
   async function planOf({ path: raw, only, to, replace, with: by, names }) {
     if ([to, replace, names].filter(given).length !== 1) stop('BAD_PATTERN', `Give exactly one of to, replace and names. ${PATTERN}`);
-    const word = String(raw ?? '').trim().toLowerCase().replace(/^my /, '');
-    const at = realPlace(PLACES.includes(word) ? (await knownFolders.get())?.[word] : raw, { lock, write: true });
+    const word = placeWord(raw);
+    const at = realPlace(word ? (await knownFolders.get())?.[word] : raw, { lock, write: true });
     if (!at.isFolder) stop('NOT_A_FOLDER', 'that is a file: give the folder it is in, and names with the old and the new name');
     if (/^[a-z]:\\?$/i.test(at.path)) stop('TOO_BIG', 'The files of a whole drive are never renamed. Take one folder.');
     const pattern = given(to) ? String(to).trim().replace(/\.([a-z0-9]{2,5})$/i, (end) => (kindOf(`x${end}`) === 'Other' ? end : '')) : null;

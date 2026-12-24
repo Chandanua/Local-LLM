@@ -9,7 +9,7 @@ import { kindNamed, kindOf } from '../files/kinds.js';
 import { insidePlace, PlaceError, realPlace } from '../files/place.js';
 import { sameFiles } from '../files/same.js';
 import { isSecretPath } from '../permissions/secret-names.js';
-import { PLACES } from '../sandbox/known-folders.js';
+import { placeWord } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
 import { resolveInWorkspace } from './workspace.js';
 
@@ -34,8 +34,8 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     return { path: at, isFolder: stat.isDirectory(), stat };
   };
   const placeOf = async (raw, workspace) => {
-    const text = String(raw ?? '').trim(); const word = text.toLowerCase().replace(/^my /, ''); const root = workspace ? fs.realpathSync.native(workspace) : null;
-    const at = PLACES.includes(word) ? realPlace((await knownFolders.get())?.[word], { lock }) : root && text && !/^(?:[a-z]:|[\\/])/i.test(text) ? placeInJob(text, root) : realPlace(raw, { lock });
+    const text = String(raw ?? '').trim(); const word = placeWord(text); const root = workspace ? fs.realpathSync.native(workspace) : null;
+    const at = word ? realPlace((await knownFolders.get())?.[word], { lock }) : root && text && !/^(?:[a-z]:|[\\/])/i.test(text) ? placeInJob(text, root) : realPlace(raw, { lock });
     return root && inside(root.toLowerCase(), at.path.toLowerCase()) ? { ...at, own: path.relative(root, at.path).split(path.sep).join('/') || '.' } : at;
   };
   const failed = (err) => errorResult(err.code ?? 'NOT_FOUND', err.message);

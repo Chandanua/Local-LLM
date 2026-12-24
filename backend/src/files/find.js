@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../permissions/secret-names.js';
+import { placeWord } from '../sandbox/known-folders.js';
 import { SKIP_FOLDERS } from './copy.js';
 import { realPlace } from './place.js';
 
@@ -17,10 +18,10 @@ const NAMED_FILES = new RegExp(`(?:["'“‘]([^"'”’\\\\/:]{1,120}\\.(?:${EX
 const FOLDER = /^[\s\S]*\b(?:my|the|in|into|from|inside)\s+["'“‘]?([\p{L}\p{N}][\p{L}\p{N} _.&+#-]{0,60}?)["'”’]?\s+(?:folder|directory|project|repo(?:sitory)?)\b/iu;
 const FOLDER_CALLED = /\b(?:folder|directory|project|repo(?:sitory)?)\s+(?:called\s+|named\s+)?["'“‘]([^"'”’\\/:]{1,80})["'”’]|\b(?:folder|directory|project|repo(?:sitory)?)\s+(?:called|named)\s+([\p{L}\p{N}][\p{L}\p{N}_.&+#-]{0,60})/iu;
 const PROJECT = /\b(?:[Pp]roject|[Rr]epo|[Ff]older)\s+([A-Z][\w.&+#-]{1,60})/;
-const KNOWN = /\b(?:my|the)\s+(desktop|documents|downloads)\b/i;
+const KNOWN = /\b(?:my|the)\s+(?:(?:entire|whole|complete|full)\s+)?(desktop|documents|downloads)\b|\b(?:my|the|in|from|of)\s+(?:(?:entire|whole|complete|full)\s+)?(pictures|photos|music|videos)\s+folder\b/i;
 const DOC = /\b(?:in|of|from|on|at|open|read|fix|edit|update|change|improve|shorten|translate|summari[sz]e|check|correct|proofread|rename|rewrite|sort)\s+(?:the\s+\w+\s+(?:in|of)\s+)?my\s+([\p{L}\p{N}][\p{L}\p{N} _-]{0,50}?)(?:\s+(?:file|document|doc|sheet|spreadsheet|presentation|slides|pdf|notes?))?(?=\s+(?:on|in|from|to|into|and|so|by|with|for)\b|[.,!?]|$)/iu;
 const DRIVE = /\b(?:on|in|from|at)\s+(?:my\s+|the\s+)?(?:drive\s+)?([c-z])(?::(?![\\/]\w)|\s+drive\b)/i;
-const NOT_A_NAME = /^(?:own|new|other|same|whole|current|work|safe|work ?space|recycle|this|that|it|desktop|documents|downloads|mail|e-?mail|inbox|calendar|screen|clipboard|memory|computer|laptop|pc|phone|life|name|day|head|friend|mom|dad|boss)$/i;
+const NOT_A_NAME = /^(?:own|new|other|same|whole|entire|complete|full|current|work|safe|work ?space|recycle|this|that|it|desktop|documents|downloads|mail|e-?mail|inbox|calendar|screen|clipboard|memory|computer|laptop|pc|phone|life|name|day|head|friend|mom|dad|boss)$/i;
 
 const plainQuotes = (t) => String(t ?? '').replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
 // What his words name. -> { paths: [text], files, folder, doc, known, drive }
@@ -28,13 +29,14 @@ export function namesIn(message) {
   const text = plainQuotes(message).replace(WEB, ' ');
   const paths = [...text.matchAll(FULL)].map((m) => m[2]);
   const rest = text.replace(FULL, ' ');
-  const folder = (FOLDER_CALLED.exec(rest)?.slice(1).find(Boolean) ?? FOLDER.exec(rest)?.[1] ?? PROJECT.exec(rest)?.[1])?.replace(/^(?:my|the)\s+/i, '').trim();
+  const folder = (FOLDER_CALLED.exec(rest)?.slice(1).find(Boolean) ?? FOLDER.exec(rest)?.[1] ?? PROJECT.exec(rest)?.[1])?.replace(/^(?:(?:my|the|entire|whole|complete|full)\s+)+/i, '').trim();
   const named = [...new Set([...rest.matchAll(NAMED_FILES)].map((m) => m[1] ?? m[2]))].slice(0, 8); const doc = DOC.exec(rest)?.[1]?.trim();
   // "make hello.txt", "save it as b.pdf", "convert a.docx to b.pdf": that one is to be made, not to be found
   const toMake = (f) => { const at = rest.indexOf(f); return /(?:\b(?:called|named|as|to|into)|^\W*(?:please\s+)?(?:make|create|write|generate|build|save|draw)(?:\s+(?:me|a|an|the|new|file|empty|small|short|simple))*)\s+["']?$/i.test(rest.slice(0, at)); };
   const files = named.filter((f) => !toMake(f));
   const ok = (n) => (n && !NOT_A_NAME.test(n) ? n : null);
-  return { paths, files, file: files[0] ?? null, folder: ok(folder), doc: ok(doc), known: KNOWN.exec(rest)?.[1].toLowerCase() ?? null, drive: DRIVE.exec(rest)?.[1].toUpperCase() ?? null };
+  const isPlace = (d) => / (?:folder|directory)$/i.test(d ?? '') || placeWord(d); // ("in my Downloads folder" names no document)
+  return { paths, files, file: files[0] ?? null, folder: ok(folder), doc: isPlace(doc) ? null : ok(doc), known: placeWord(KNOWN.exec(rest)?.slice(1).find(Boolean)), drive: DRIVE.exec(rest)?.[1].toUpperCase() ?? null };
 }
 
 // "E:\My Files\report.docx and make it shorter": the longest beginning that is really there. Only words behind the last \ are left out: a shorter folder
@@ -102,8 +104,9 @@ export function createFinder({ knownFolders, drives, recents = () => [], lock = 
     // a folder he has used before needs only its name ("add dark mode to StayNet")
     if (!n.file) { const r = recents().find((p) => flat(path.basename(p)).length > 3 && new RegExp(`(?<![\\p{L}\\p{N}])${path.basename(p).replace(/[^\p{L}\p{N}]+/gu, '[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'iu').test(message)); if (r) { try { return { path: open(r).path, isFolder: true, others: [] }; } catch { /* gone */ } } }
     const known = (await knownFolders.get().catch(() => null)) ?? {};
-    if (!named) return n.known && known[n.known] ? { path: known[n.known], isFolder: true, others: [], known: n.known } : null;
-    const near = [n.known && known[n.known], ...recents(), known.desktop, known.documents, known.downloads].filter(Boolean);
+    if (n.known && known[n.known] && (!named || (!n.file && placeWord(n.folder) === n.known))) return { path: known[n.known], isFolder: true, others: [], known: n.known }; // ("my Pictures folder" is Windows' own one)
+    if (!named) return null;
+    const there = known[n.known]; const near = [there, ...recents(), known.desktop, known.documents, known.downloads].filter(Boolean);
     const all = n.drive ? [`${n.drive}:\\`] : drives();
     const target = flat(named); if (target.length < 2) return null;
     const stem = (name) => flat(name.replace(/\.[^.]*$/, ''));
@@ -119,9 +122,9 @@ export function createFinder({ knownFolders, drives, recents = () => [], lock = 
       return timed.length ? { path: timed[0].path, isFolder: timed[0].isFolder, others: timed.slice(1, 6).map((t) => t.path) } : null;
     };
     if (n.folder) { const r = recents().find((p) => flat(path.basename(p)) === target); if (r) { try { return { path: open(r).path, isFolder: true, others: [] }; } catch { /* gone */ } } }
-    const inPlace = n.drive ? [] : n.known ? [near[0]] : near;
+    const inPlace = n.drive ? [] : there ? [there] : near;
     const first = inPlace.length ? await pick(await walk(inPlace, want, { ms: ms / 2, depth: 4, closed })) : null;
-    if (first || n.known) return first ?? { missing: named };
+    if (first || there) return first ?? { missing: named };
     // the word "my report" alone is no sure sign of a file: without a drive or a hit near him it is left to the job
     const far = await pick(await walk(all, want, { ms, depth: 5, closed }));
     return far ?? (n.file || n.folder || n.drive ? { missing: named } : null);

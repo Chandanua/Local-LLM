@@ -25,7 +25,7 @@ describe('wishes joined by "and" (j05)', () => {
   it('a greeting before it, and the time and the date', () => {
     expect(parts('Good morning! Tell me the weather and my reminders')).toHaveLength(2); expect(parts('Good evening Jarvis, the news and the weather please')).toHaveLength(2); const at = (t) => partsOf(t, lookup)?.map((p) => p.clock ?? null) ?? null;
     for (const t of ['What time is it?', "what's the time", 'time?', 'tell me the time', 'what is the time now']) expect(at(t), t).toEqual(['time']); for (const t of ['What day is it today?', "what's the date", "what's today's date?", 'which day is today']) expect(at(t), t).toEqual(['date']);
-    expect(at('tell me the date and the weather')).toEqual(['date', null]); for (const t of ['what time is it in New York', 'what is the time complexity', 'time flies', 'what day is my exam', 'the date of the exam', 'good morning', 'set the time']) expect(at(t), t).toBeNull();
+    expect(at('tell me the date and the weather')).toEqual(['date', null]); for (const t of ['what time is it in Springfield', 'what is the time complexity', 'time flies', 'what day is my exam', 'the date of the exam', 'good morning', 'set the time']) expect(at(t), t).toBeNull();
   });
   it('his reminders alone are one, too', () => {
     for (const t of ['What are my reminders?', 'show me my reminders', 'my reminders', 'do I have any reminders?', 'What reminders do I have', 'list all my reminders', 'read me my reminders please', 'which reminders are set?', 'tell me my reminders']) expect(reminderQuestion(t), t).toEqual({ day: null, plans: false });

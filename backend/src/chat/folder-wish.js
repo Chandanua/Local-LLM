@@ -6,14 +6,14 @@ import { and, IN, many, notDone, PLACE, plain, WHERE, whichFolder } from './by-c
 
 const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20 };
 const N = `(\\d{1,2}|${Object.keys(NUMBER).join('|')})`;
-const ASKS = "(?:(?:find|list|show(?: me)?|give me|tell me|get(?: me)?|search for|look for|check for|are there|is there|do i have|what are|what is|what's|which are|what|which)\\s+)?";
+const ASKS = "(?:(?:find|list|show(?: me)?|give me|tell me|get(?: me)?|search for|look for|check for|are there|is there|do i have|what are|what is|what's|which are|which is|what|which)\\s+)?";
 const THINGS = '(files?|things?|items?|photos?|pictures?|images?|videos?|movies?|songs?|documents?|pdfs?)';
 const IN_IT = new RegExp(`${IN}(?=\\s*(?:$|[,;]|and\\b|plus\\b|as well\\b|(?:are|is) (?:the )?(?:biggest|largest|heaviest|newest|latest)\\b))`, 'i');
 const BIGGEST = '(biggest|largest|heaviest|newest|latest|most recent)';
 const TOP = new RegExp(`^${ASKS}(?:all )?(?:the |my )?(?:${N}\\s+)?${BIGGEST}(?:\\s+${N})?(?:\\s+${THINGS})?$|^which\\s+${THINGS}\\s+(?:are|is)\\s+(?:the )?${BIGGEST}$|^what(?:'s| is|)\\s+(?:taking|takes|using|uses|eating)(?: up)? (?:the )?most (?:of the )?space$`, 'i');
-const SAME = new RegExp(`^${ASKS}(?:if there are |whether there are )?(?:any |all the |all |the )?(?:(?:duplicated?|identical|double|doubled)(?:\\s+${THINGS})?|duplicates|${THINGS} (?:that|which) are (?:there )?(?:twice|double|the same|identical|duplicates))$`, 'i');
+const SAME = new RegExp(`^${ASKS}(?:if there are |whether there are )?(?:any |all the |all |the )?(?:(?:duplicated?|identical|double|doubled)(?:\\s+${THINGS})?|duplicates|${THINGS} (?:that|which) are (?:there )?(?:twice|double|the same|identical|duplicates)|${THINGS} there twice)$`, 'i');
 const COUNT = new RegExp(`^(?:how many|(?:${ASKS})?(?:the )?(?:total )?number of|count(?: up)?(?: (?:all|the|my))*) ${THINGS}(?: are(?: there)?| do i have| have i)?$`, 'i');
-const SIZE = new RegExp(`^(?:how (?:big|large) is|(?:what(?:'s| is) |tell me |show me |give me |check |find )?(?:the )?(?:total |full )?size of|how much (?:space|room|storage) (?:does|is))\\s+${PLACE}(?:\\s+(?:take|use|need|have|taking|using)(?: up)?)?$`, 'i');
+const SIZE = new RegExp(`^(?:how (?:big|large) is|(?:what(?:'s| is) |tell me |show me |give me |check |find )?(?:the )?(?:total |full )?size of|how much (?:space|room|storage) (?:does|is))\\s+${PLACE}(?:\\s+(?:take|use|need|have|taking|using)(?: up)?)?(?:\\s+in (?:[mgk]b|(?:mega|giga|kilo)bytes|size|total))?$`, 'i');
 const onlyOf = (word) => { const w = String(word ?? '').toLowerCase().replace(/s$/, ''); return ['photo', 'picture', 'image'].includes(w) ? 'photos' : ['video', 'movie'].includes(w) ? 'videos' : w === 'song' ? 'music' : w === 'document' ? 'documents' : w === 'pdf' ? '*.pdf' : null; };
 
 // -> { top: { by: 'size'|'date', n }, same, count, only } with what he wants of it, or null
@@ -36,21 +36,23 @@ export function parseFolderLook(message) {
   return null;
 }
 
-const PICTURES = '(photos?|pictures?|pics?|images?|videos?|movies?|media)(?: files?)?';
-const DAY = '(?:(?:the|their|its|exif|actual|original)\\s+)*(?:(?:capture|shooting|recording)\\s+)?(?:date and time|day and time|dates?|days?|time)(?:\\s+(?:and time )?(?:of (?:capture|recording|shooting)|(?:(?:that |when |on which )?(?:they|it|each(?: one)?|i|we)\\s+(?:were |was |had been )?)?(?:taken|shot|captured|recorded|clicked|took)(?: on)?(?: them)?))?';
+const PICTURES = '((?:photo|picture|pic|image|video|movie)s?|media|files?)(?: files?)?';
+const DAY = '(?:(?:the|their|its|exif|actual|original)\\s+)*(?:(?:capture|shooting|recording|taken)\\s+)?(?:date and time|day and time|dates?|days?|time)(?:\\s+(?:and time )?(?:of (?:capture|recording|shooting)|(?:(?:that |when |on which )?(?:they|it|each(?: one)?|i|we)\\s+(?:were |was |had been )?)?(?:taken|shot|captured|recorded|clicked|took)(?: on)?(?: them)?))?';
 const BY_DAY = `(?:by|to|after|with|using|based on|according to|from|as per)\\s+${DAY}`;
 const RENAME = new RegExp(`^(?:rename|name)\\s+(?:(?:all|these|those|the|my|our|every|of)\\s+)*(?:(?:desktop|downloads|documents)\\s+)?${PICTURES}(?:${IN})?\\s+${BY_DAY}(?:${IN})?$`, 'i');
 const THEY_ARE = /[\s.,(]+(?:they|the (?:photos|pictures|images|videos|files)|these) are (?:all )?(?:in|at)\s+["']?[a-z]:[\\/][^"'),;]*["')\s.]*$/i;
 // "give the photos new names based on ...", "change the names of the photos to ...", "use the date taken to rename ...": all of them are "rename ... by ..."
 const CHANGE = '(?:change|update|set|edit|fix)'; const NEW_NAMES = '(?:(?:new|better|proper)\\s+)?(?:file\\s?)?names?';
-const SAME_AS = [[new RegExp(`^use\\s+(${DAY})\\s+to (?:re)?name\\s+(.+)$`, 'i'), 'rename $2 by $1'], [new RegExp(`^give\\s+${NEW_NAMES}\\s+to\\s+`, 'i'), 'rename '], [new RegExp(`^give\\s+(.+?)\\s+${NEW_NAMES}\\s+(?=(?:by|using|based on|according to|from|as per)\\s)`, 'i'), 'rename $1 '],
+const SAME_AS = [[new RegExp(`^use\\s+(${DAY})\\s+to (?:re)?name\\s+(.+)$`, 'i'), 'rename $2 by $1'], [new RegExp(`^use\\s+(${DAY})\\s+(?:for|as)\\s+((?:(?:all|these|those|the|my)\\s+)*(?:photo|picture|pic|image|video|movie|media|file)s?)(?:\\s+(?:file\\s?)?names?)?(?=\\s+(?:in|of|on|inside|from)\\b|$)`, 'i'), 'rename $2 by $1'], [new RegExp(`^give\\s+${NEW_NAMES}\\s+to\\s+`, 'i'), 'rename '], [new RegExp(`^give\\s+(.+?)\\s+${NEW_NAMES}\\s+(?=(?:by|using|based on|according to|from|as per)\\s)`, 'i'), 'rename $1 '],
   [new RegExp(`^(?:${CHANGE}|rename)\\s+(?:the\\s+)?(?:file\\s?)?names?\\s+of\\s+`, 'i'), 'rename '], [new RegExp(`^${CHANGE}\\s+((?:(?:all|these|those|the|my)\\s+)*(?:photo|picture|pic|image|video|movie|media)s?)(?:'s)?\\s+(?:file\\s?)?names?\\s+`, 'i'), 'rename $1 ']];
 const asRename = (text) => { const [from, to] = SAME_AS.find(([re]) => re.test(text)) ?? []; return from ? text.replace(from, to) : text; };
 // -> { only, to } for the tool rename_files, or null
 export function parseRename(message) {
   const all = plain(message); if (all.length > 400) return null;
   const m = [all, all.replace(WHERE, ''), all.replace(THEY_ARE, '')].map((t) => RENAME.exec(asRename(t))).find(Boolean);
-  return m ? { only: /^media/i.test(m[1]) ? 'photos and videos' : /^(?:video|movie)/i.test(m[1]) ? 'videos' : 'photos', to: '{date}_{time}' } : null;
+  // files that are no pictures have no day on which they were taken
+  if (/^files?$/i.test(m?.[1] ?? '') && !/\b(?:taken|shot|captured?|clicked|took|exif|recorded|recording|shooting)\b/i.test(all)) return null;
+  return m ? { only: /^(?:media|file)/i.test(m[1]) ? 'photos and videos' : /^(?:video|movie)/i.test(m[1]) ? 'videos' : 'photos', to: '{date}_{time}' } : null;
 }
 
 export function createFolderWishes({ runs, findPlace }) {

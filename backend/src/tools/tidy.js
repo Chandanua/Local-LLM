@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { fitsName, kindOf, LEAVE, PROJECT } from '../files/kinds.js';
 import { insidePlace, realPlace } from '../files/place.js';
 import { isSecretPath } from '../permissions/secret-names.js';
-import { PLACES } from '../sandbox/known-folders.js';
+import { placeWord } from '../sandbox/known-folders.js';
 import { defineTool, errorResult } from './registry.js';
 
 const MOST = 5000;
@@ -18,8 +18,8 @@ export function createTidy({ lock = () => null, knownFolders, undo, chosen = () 
   const failed = (p) => errorResult(p.code, p.message);
   async function facts({ path: raw, by, only, into }) {
     try {
-      const word = String(raw ?? '').trim().toLowerCase().replace(/^my /, '');
-      const at = realPlace(PLACES.includes(word) ? (await knownFolders.get())?.[word] : raw, { lock, write: true });
+      const word = placeWord(raw);
+      const at = realPlace(word ? (await knownFolders.get())?.[word] : raw, { lock, write: true });
       if (!at.isFolder) return { problem: { code: 'NOT_A_FOLDER', message: 'that is a file, not a folder' } };
       if (/^[a-z]:\\?$/i.test(at.path)) return { problem: { code: 'TOO_BIG', message: 'A whole drive is never tidied. Take one folder.' } };
       if (into && !FOLDER.test(into)) return { problem: { code: 'BAD_NAME', message: `"${into}" cannot be the name of a folder` } };

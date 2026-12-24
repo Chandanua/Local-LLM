@@ -8,6 +8,10 @@ import path from 'node:path';
 
 export const PLACES = Object.freeze(['desktop', 'documents', 'downloads']);
 export const FOLDER_ENV = Object.freeze({ desktop: 'DESKTOP_DIR', documents: 'DOCUMENTS_DIR', downloads: 'DOWNLOADS_DIR' });
+// He may name these too ("the newest file in my Pictures folder"); nothing is ever saved there by itself, so they stand apart.
+const MORE = Object.freeze({ pictures: 'PICTURES_DIR', music: 'MUSIC_DIR', videos: 'VIDEOS_DIR' });
+// "my Pictures folder" -> 'pictures', "Desktop" -> 'desktop', anything else -> null
+export const placeWord = (raw) => { const w = String(raw ?? '').trim().toLowerCase().replace(/^(?:my|the) /, '').replace(/ folder$/, '').replace(/^photos$/, 'pictures'); return PLACES.includes(w) || Object.hasOwn(MORE, w) ? w : null; };
 
 // Desktop and Documents from .NET (OneDrive-aware); Downloads has no .NET name, so it is the known folder
 // FOLDERID_Downloads through SHGetKnownFolderPath. Prints one line: {"desktop":...,"documents":...,"downloads":...}.
@@ -18,7 +22,7 @@ export const KNOWN_FOLDERS_SCRIPT = [
   "  Add-Type -Namespace Jarvis -Name KnownFolder -MemberDefinition '[DllImport(\"shell32.dll\", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)] public static extern string SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint dwFlags, IntPtr hToken);'",
   "  $downloads = [Jarvis.KnownFolder]::SHGetKnownFolderPath([Guid]'374DE290-123F-4565-9164-39C4925E467B', 0, [IntPtr]::Zero)",
   '} catch { $downloads = $null }',
-  "@{ desktop = [Environment]::GetFolderPath('Desktop'); documents = [Environment]::GetFolderPath('MyDocuments'); downloads = $downloads } | ConvertTo-Json -Compress",
+  "@{ desktop = [Environment]::GetFolderPath('Desktop'); documents = [Environment]::GetFolderPath('MyDocuments'); downloads = $downloads; pictures = [Environment]::GetFolderPath('MyPictures'); music = [Environment]::GetFolderPath('MyMusic'); videos = [Environment]::GetFolderPath('MyVideos') } | ConvertTo-Json -Compress",
 ].join('\n');
 
 // powershell.exe gets only these, never the backend's whole environment (it holds the API token).
@@ -75,7 +79,7 @@ export function createKnownFolders({ env = process.env, platform = process.platf
       .then(() => run(KNOWN_FOLDERS_SCRIPT, childEnv(env), { timeoutMs: 20000 }))
       .then((out) => {
         if (!out || typeof out !== 'object') throw new Error('PowerShell gave no answer');
-        answer = Object.fromEntries(PLACES.map((p) => [p, typeof out[p] === 'string' ? out[p] : null]));
+        answer = Object.fromEntries([...PLACES, ...Object.keys(MORE)].map((p) => [p, typeof out[p] === 'string' ? out[p] : null]));
         return answer;
       })
       .catch(() => null)
@@ -87,10 +91,10 @@ export function createKnownFolders({ env = process.env, platform = process.platf
     async get() {
       const overridden = PLACES.some((p) => isSet(env?.[FOLDER_ENV[p]]));
       let raw;
-      if (overridden) raw = Object.fromEntries(PLACES.map((p) => [p, isSet(env[FOLDER_ENV[p]]) ? env[FOLDER_ENV[p]] : null]));
+      if (overridden) raw = Object.fromEntries(Object.entries({ ...FOLDER_ENV, ...MORE }).map(([p, name]) => [p, isSet(env[name]) ? env[name] : null]));
       else if (platform === 'win32') raw = await fromWindows();
       else raw = null;
-      return raw ? Object.fromEntries(PLACES.map((p) => [p, usable(raw[p])])) : null;
+      return raw ? Object.fromEntries([...PLACES.map((p) => [p, usable(raw[p])]), ...Object.keys(MORE).map((p) => [p, usable(raw[p])]).filter(([, at]) => at)]) : null;
     },
   };
 }

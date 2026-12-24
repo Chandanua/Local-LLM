@@ -60,6 +60,7 @@ export function parseFact(message, { weekday = new Date().getDay() } = {}) {
   if (m && m[2]) { const n = /^(?:an?|one)$/i.test(m[1] ?? '') ? 1 : Number(String(m[1] ?? m[3] ?? 1).replace(/,/g, '')); const from = CURRENCY[m[2].toLowerCase()]; const to = CURRENCY[m[4].toLowerCase()]; if (from !== to && n > 0 && !(m[1] && m[3])) return { kind: 'rate', from, to, amount: n }; }
   m = R2.exec(text);
   if (m) { const from = CURRENCY[(m[1] ?? m[2]).toLowerCase()]; const to = m[3] ? CURRENCY[m[3].toLowerCase()] : 'INR'; if (from !== to) return { kind: 'rate', from, to, amount: 1 }; }
+  if (/^(?:(?:what(?:'s| is| are)?|check|show(?: me)?|tell me|give me)\s+)?(?:the )?(?:current |today's )?exchange rates?$/i.test(text)) return { kind: 'rate', from: 'USD', to: 'INR', amount: 1 }; // (without a currency it is the dollar he means)
   m = N1.exec(text);
   if (m && !NO_TOPIC.test(`${m[1]} ${m[2] ?? ''}`)) { const topic = [m[1], m[2]].filter(Boolean).join(' ').replace(/\b(?:the|any)\b/gi, '').replace(/\s+/g, ' ').trim(); if (topic.split(' ').length <= 5 && !/\b(?:and|that|which|with)\b/i.test(topic)) return { kind: 'news', topic }; }
   m = N2.exec(text);
