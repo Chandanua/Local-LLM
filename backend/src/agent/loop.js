@@ -165,7 +165,7 @@ async function compactIfNeeded(messages, { llm, budget, goal, fixed, signal, tra
 // reflect(step, check), phase(text) (optional), final(status, details) (may be async). gate({ step, toolCallId, call }) -> { allowed, decision,
 // result?, executed?(outcome, ms) } (P3.6; without it every call runs). verify({ step, changed, signal }) -> { passed,
 // checks, note } (P3.8; without it nothing is checked). help (3.11): what helps the laptop brain, a list of config.laptopHelp. his(): names in the work folder that
-// are copies of his files; renew(n): makes them again as he gave them, before try n + 1 (null = not possible). Returns the final status.
+// are copies of his files; first(result of the last one): the next call code makes before the first step, or null (first.js); renew(n): makes them again as he gave them, before try n + 1 (null = not possible). Returns the final status.
 export async function runAgent(run, deps) {
   const { llm, registry, trace, signal } = deps;
   let strong; let budget; let from; // 1B.3: big brains get longer jobs. The limits count from the moment somebody else took over.
@@ -230,7 +230,7 @@ export async function runAgent(run, deps) {
     return true;
   };
   // 3.11: nobody bigger is there: the laptop brain tries again from the beginning, three tries in all (afresh.js). firstWords() builds the first messages.
-  let firstWords = null;
+  let firstWords = null; let began = []; let looked = []; // what code has read for it before the first step
   const afresh = async (why, step) => {
     if (!help.has('tries') || !firstWords || strong || run.practice || refusedByRule || signal?.aborted || tries.length + 1 >= MAX_TRIES) return false;
     if (open.length || !stayedInside(did) || Date.now() - from.at > budget.maxMinutes * 60000) return false;
@@ -242,8 +242,8 @@ export async function runAgent(run, deps) {
     trace.phase?.(`Trying it another way (${tries.length + 1} of ${MAX_TRIES})`);
     const { aside, left } = run.jobFolder ? putAside(run.workspace, written, tries.length, his) : { aside: [], left: [...written] };
     for (const f of [...written]) { const rel = String(f).replace(/\\/g, '/'); if (aside.includes(rel) || isHis(rel, his)) written.delete(f); }
-    messages = [...firstWords(), ...(heard.length ? [{ role: 'user', content: heardText() }] : []), { role: 'user', content: afreshNote({ why, ways, n: tries.length, aside, left, back, web: webSaid }) }];
-    ways = []; did.length = 0; touched.clear(); changes.length = 0; pictures.length = 0;
+    messages = [...firstWords(), ...began, ...(heard.length ? [{ role: 'user', content: heardText() }] : []), { role: 'user', content: afreshNote({ why, ways, n: tries.length, aside, left, back, web: webSaid }) }];
+    ways = []; did.splice(0, did.length, ...looked); touched.clear(); changes.length = 0; pictures.length = 0;
     failures = 0; nudged = false; finishRefused = false; failedRounds = 0; lastFailedChange = null; lastCheck = null; sentBack = 0; claimsSentBack = false;
     from.step = step; from.tokens = tokens; hard = true; // the time is one for all tries
     watch.anew();
@@ -422,6 +422,7 @@ export async function runAgent(run, deps) {
       }
       if (r.ran && !mended.length && watch.same(call, r.outcome, { files: r.files })) return answer(SAME);
       answer({ ...shown, ...(mended.length ? { mended_for_you: mended } : {}), ...(trouble ? { what_kind: trouble.kind, next: `${trouble.hint} (way ${trouble.tries} of 5)` } : {}) });
+      return r;
     };
     // He has answered something: the call is decided and run now, and the model sees it as a call of its own.
     const answeredParts = async (step) => {
@@ -451,6 +452,18 @@ export async function runAgent(run, deps) {
       from.at += Date.now() - since;
       watch.waited(Date.now() - since);
     };
+
+    if (help.has('first') && deps.first) {
+      const from0 = messages.length; let call = await deps.first(null);
+      for (let n = 1; call && n <= 12; n += 1) {
+        messages.push({ role: 'assistant', content: '', tool_calls: [{ function: { name: call.name, arguments: call.args } }] });
+        const r = await carryOut(call, `t0.first${n}`, 0);
+        if (signal?.aborted) return end('cancelled');
+        call = r && !failed(r.outcome) ? await deps.first(r.outcome.result) : null;
+      }
+      began = messages.slice(from0); looked = [...did];
+      written.clear(); touched.clear(); changes.length = 0; // a text made ready for reading is no work of his
+    }
 
     for (let step = 1; ; step += 1) {
       if (signal?.aborted) return end('cancelled');

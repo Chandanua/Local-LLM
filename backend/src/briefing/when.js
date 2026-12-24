@@ -47,7 +47,7 @@ export function describe(at, now, tz) {
 
 const NUM = '(\\d+(?:\\.\\d+)?|half an?|forty[- ]five|an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)';
 const REL = new RegExp(`\\bin\\s+${NUM}\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\\b`, 'i');
-const DAYWORD = new RegExp(`\\b(today|tonight|tomorrow(?:\\s+(?:morning|afternoon|evening))?|this\\s+(?:morning|afternoon|evening)|(?:on|next|this)\\s+(${DAYS.join('|')})|(${DAYS.join('|')}))\\b`, 'i');
+const DAYWORD = new RegExp(`\\b(today|tonight|tomorrow(?:\\s+(?:morning|afternoon|evening))?|this\\s+(?:morning|afternoon|evening)|(?:on|next|this)\\s+(${DAYS.join('|')})(?:\\s+(?:morning|afternoon|evening))?|(${DAYS.join('|')})(?:\\s+(?:morning|afternoon|evening))?)\\b`, 'i');
 const CLOCK = /(?:\bat\s+|\b)(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b|\bat\s+(\d{1,2})(?::(\d{2}))?\b|\b(\d{1,2}):(\d{2})\b|\bat\s+(noon|midnight)\b|\b(noon|midnight)\b/i;
 const PART = /\bin\s+the\s+(morning|afternoon|evening)\b/i;
 

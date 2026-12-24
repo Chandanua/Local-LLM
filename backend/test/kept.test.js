@@ -112,7 +112,8 @@ describe('the copies of files that Linux keeps', () => {
   });
   it('are given back when Windows is short of memory, and not again at once', async () => {
     const m = made(); expect(await m.vm.give()).toEqual({ files: 3218, before: 700 }); expect(m.ran).toHaveLength(1); expect(m.said[0]).toContain('3218 MB');
-    expect(await m.vm.give()).toBeNull(); expect(m.ran).toHaveLength(1); m.later(91_000); expect(await m.vm.give()).not.toBeNull();
+    expect(await m.vm.give()).toBeNull(); expect(m.ran).toHaveLength(1); m.later(6_000); expect(await m.vm.give()).not.toBeNull(); // (nearly nothing left: five seconds are enough)
+    m.set(2000); m.later(6_000); expect(await m.vm.give()).toBeNull(); expect(m.ran).toHaveLength(2); m.later(91_000); expect(await m.vm.give()).not.toBeNull();
   });
   // Third exam: the model was loaded again 40 seconds after the last time, and 3 GB stayed there for minutes, because nobody asked a second time.
   it('asked too soon after the last time: it comes back by itself', async () => {

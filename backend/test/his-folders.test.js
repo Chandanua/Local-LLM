@@ -23,7 +23,7 @@ describe.runIf(win)('his folders in the chat', () => {
   it('"fix the typo in letter.txt": copy, change, back by code, and "undo that"', async () => {
     say(toolCall('write_file', { path: 'letter.txt', content: 'Dear Sir, I will be absent.' }), done('The typo in letter.txt is fixed: absent.')); const chat = await w.newChat();
     const r = await chatOf(chat, 'Fix the typo in letter.txt'); expect(r.text).toMatch(/^I changed letter\.txt in .*\\E\./); expect(read(drive, 'letter.txt')).toBe('Dear Sir, I will be absent.');
-    expect(lastRun().steps.filter((s) => s.kind === 'tool').map((s) => s.tool)).toEqual(['work_on', 'write_file', 'change_file']); expect(JSON.stringify(w.stub.requests.at(-1))).not.toContain('change_file');
+    expect(lastRun().steps.filter((s) => s.kind === 'tool').map((s) => s.tool)).toEqual(['work_on', 'read_file', 'write_file', 'change_file']); expect(JSON.stringify(w.stub.requests.at(-1))).not.toContain('change_file');
     const u = await chatOf(chat, 'undo that'); expect(u.text).toMatch(/^Undone: letter\.txt is as before\./); expect(read(drive, 'letter.txt')).toBe('Dear Sir, I will be abesnt.'); expect((await chatOf(chat, 'undo')).text).toMatch(/nothing in this chat/);
   });
   it('a folder by name: only what changed goes back, secrets are not even copied, the button undoes it', async () => {

@@ -6,6 +6,7 @@ maybe: study, exam, notes, revise, revision, questions, test me
 not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to, quiz maker, quiz generator, quiz game, quiz app
 files: .pdf, .docx, .txt, .md, .pptx
 scripts: cards.py, ../long-summary/parts.py, ../_shared/jarvis_say.py
+first: parts.py
 ---
 1. His notes: `python .skills/parts.py "<his notes file>"`, then read what it names.
 2. write_file `questions.json`:

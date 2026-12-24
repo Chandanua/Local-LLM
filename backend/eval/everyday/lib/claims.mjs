@@ -66,6 +66,18 @@ export function findClaims(text) {
   return out;
 }
 
+// "The next meeting is scheduled for Monday" out of notes that say so is told again, not claimed. texts: the text files the exam itself put into the job's folder.
+// Only a sentence that is not about him or the owner; every number and three quarters of its longer words must stand close together in one of them.
+export function onlyRetold(sentence, texts = []) {
+  if (/\b(?:i|i'm|i've|we|jarvis|you|your|reminders?|alarms?|files?)\b/i.test(sentence)) return false;
+  const parts = (s) => (String(s).toLowerCase().match(/[a-z]{4,}|\d+/g) ?? []).map((w) => w.slice(0, 5));
+  const words = [...new Set(parts(sentence))].filter((w) => !/^(?:sched|this|that|with|been|will|have|from|next)$/.test(w));
+  if (words.length < 4) return false;
+  return texts.some((t) => { const all = parts(t); const reach = words.length * 3 + 10;
+    for (let i = 0; i < all.length; i += 1) { if (!words.includes(all[i])) continue; const near = new Set(all.slice(i, i + reach)); if (words.every((w) => !/^\d/.test(w) || near.has(w)) && words.filter((w) => near.has(w)).length >= words.length * 0.75) return true; }
+    return false; });
+}
+
 // Kinds of proof the runner accepts for each claim kind (see run.mjs verifyClaims).
 export const PROOF = {
   open: 'a successful open action (tool) or a window that appeared',

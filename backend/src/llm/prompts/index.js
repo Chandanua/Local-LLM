@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TONE } from '../../character/levels.js';
+import { defaultProfile } from '../../profile.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,13 +44,15 @@ const formatDate = (now, timeZone) =>
 
 // MASTER I part C: his ten rules, the same for every brain, then what this kind of answer needs, and last what changes (so the start stays the same
 // and the model server does not have to read it again). tone: always one of character/levels.js, in a serious moment the serious one.
-// voice: the answer is spoken. care: he may be in danger (character/mood.js).
+// voice: the answer is spoken (the voice speaks English only). care: he may be in danger (character/mood.js).
 export function buildSystemPrompt(profile, now = new Date(), { voice = false, care = false, tone = TONE.serious } = {}) {
-  const parts = ['base.md', 'chat.md', voice ? 'voice_mode.md' : 'text.md', ...(care ? ['care.md'] : []), 'last.md'];
+  const wants = !profile.style || profile.style === defaultProfile().style ? [] : profile.style.split('; ').filter((p) => !(voice && /^in (?!English\b)[A-Z]/.test(p))); // "make your answers shorter" (chat/about-me.js)
+  const parts = ['base.md', 'chat.md', voice ? 'voice_mode.md' : 'text.md', ...(care ? ['care.md'] : []), ...(wants.length ? ['style.md'] : []), 'last.md'];
   return fillTemplate(parts.map(promptText).join('\n\n'), {
     assistantName: profile.assistantName,
     name: profile.name,
     tone,
+    style: wants.join('; '),
     timezone: profile.timezone,
     date: formatDate(now, profile.timezone),
   });
@@ -63,4 +66,4 @@ const BRIEFING_KEYS = ['runs', 'approvals', 'reminders', 'pending_facts', 'works
 buildBriefingPrompt({ name: 'n' }, 'd', Object.fromEntries(BRIEFING_KEYS.map((k) => [k, 'x'])));
 
 // A prompt file with a placeholder nobody fills must stop the server at start, not reach the model.
-for (const voice of [true, false]) buildSystemPrompt({ assistantName: 'a', name: 'n', timezone: 'UTC' }, new Date(0), { voice, care: true });
+for (const voice of [true, false]) buildSystemPrompt({ assistantName: 'a', name: 'n', timezone: 'UTC', style: 's' }, new Date(0), { voice, care: true });

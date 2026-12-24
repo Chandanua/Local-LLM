@@ -6,6 +6,7 @@ maybe: document, report, application
 not: in python, with python, using python, script that, script to, program that, program to, tool that, tool to
 files: .docx
 scripts: word.py, ../_shared/jarvis_say.py
+first: word.py read
 ---
 Do not write python-docx code yourself.
 1. write_file `text.md`. A letter is exactly this shape:

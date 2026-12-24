@@ -98,5 +98,8 @@ export function asReminder(message) {
   if (timer) return `remind me in ${(timer[1] ?? timer[2]).replace('-', ' ').replace(/^(\d\S* )(second|sec|minute|min|hour|hr)$/i, (m, a, b) => (a.trim() === '1' ? m : `${a}${b}s`))} that the timer is over`;
   const wake = /^wake\s+me(?:\s+up)?\s+(.+)$/i.exec(text);
   if (wake) return `remind me ${wake[1]} to wake up`;
-  return text.replace(/^(?:(?:do not|don't)\s+let\s+me\s+forget|(?:remember|(?:do not|don't)\s+forget)(?=\s+to\b))/i, 'remind me').replace(/^((?:set|start|put)\s+(?:a|an|the|my)\s+alarm)\s+for\s+(?=\d)/i, '$1 at ');
+  // "Schedule a meeting with Rahul for Friday at 4 pm": he is told of it then (there is no calendar)
+  const plan = /^schedule\s+(?=(?:a|an|the|my|some)\s)(.+)$/i.exec(text);
+  if (plan) return `remind me of ${plan[1]}`;
+  return text.replace(/^(?:ping|notify|alert|nudge|buzz)\s+me\b/i, 'remind me').replace(/^(?:(?:do not|don't)\s+let\s+me\s+forget|(?:remember|(?:do not|don't)\s+forget)(?=\s+to\b))/i, 'remind me').replace(/^((?:set|start|put)\s+(?:a|an|the|my)\s+alarm)\s+for\s+(?=\d)/i, '$1 at ');
 }

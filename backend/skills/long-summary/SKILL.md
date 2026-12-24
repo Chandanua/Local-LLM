@@ -5,6 +5,7 @@ when: summarise, summarize, summary, key points, main points, tldr, sum up, shor
 maybe: long, chapter, lecture
 files: .pdf, .docx, .pptx, .txt, .srt
 scripts: parts.py, ../_shared/jarvis_say.py
+first: parts.py
 ---
 1. `python .skills/parts.py "<his file>"` (.pdf, .docx, .pptx, .txt, .md, .html, .srt). Its line says which files to read.
 2. One file (text.txt): read it all, then write the summary. The script names sentences with figures: the most important of them belong into it.

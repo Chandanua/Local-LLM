@@ -137,9 +137,10 @@ function onceOf(t, marked) {
 
 // ---- the tone (1B.12)
 const LEVEL = [
-  ['serious', /^(?:(?:be|get|stay|go|become|talk)(?: (?:more|a bit|a little|very|really))? serious(?:ly)?(?: mode)?|serious mode(?: on)?|(?:no|no more|stop|enough|quit|cut)(?: (?:with|the|your|making|of|all))* (?:jokes?|joking|sarcasm|teasing|comedy)|don't (?:joke|be funny|be sarcastic|tease me|make jokes)|stop being (?:funny|sarcastic|spicy|savage)|just the facts)(?: any ?more)?$/],
-  ['spicy', /^(?:(?:be|get|become|go)(?: (?:more|a bit|a little))? (?:funny|funnier|spicy|spicier|sarcastic|witty|less savage)|spicy mode(?: on)?|(?:you (?:can|may) )?(?:make jokes|joke|start joking)|stop being (?:so )?serious)$/],
-  ['mild', /^(?:(?:be|get|become|go)(?: (?:more|a bit|a little))? (?:mild|milder|gentle|gentler|softer|nicer|kinder|less (?:spicy|sarcastic|funny))|mild mode(?: on)?|tone it down(?: a bit| a little)?|(?:fewer|less) jokes)$/],
+  // ("more formal" alone may be about the letter he has just got: it needs "with me")
+  ['serious', /^(?:(?:be|get|stay|go|become|talk)(?: (?:more|a bit|a little|very|really))? serious(?:ly)?(?: mode)?|(?:be|talk|stay)(?: (?:more|a bit|a little|very|really))? (?:professional|formal)(?:ly)? (?:with|to) me|(?:use|keep) (?:an? )?(?:(?:more|very) )?(?:serious|professional|formal|businesslike) tone (?:with|to) me|serious mode(?: on)?|(?:no|no more|stop|enough|quit|cut)(?: (?:with|the|your|making|telling|cracking|of|all|any|more))* (?:jokes?|joking|sarcasm|teasing|comedy)|don't (?:joke|be (?:so )?(?:funny|sarcastic)|tease me|(?:make|tell|crack)(?: me)?(?: any| more| your)* jokes)|stop being (?:so )?(?:funny|sarcastic|spicy|savage)|just the facts)(?: any ?more| again)?$/],
+  ['spicy', /^(?:(?:be|get|become|go)(?: (?:more|a bit|a little))* (?:funny|funnier|spicy|spicier|sarcastic|witty|wittier|playful|less savage|less serious)(?: (?:and|or)(?: more)? (?:funny|funnier|spicy|sarcastic|witty|playful))*(?: with me)?|spicy mode(?: on)?|(?:you (?:can|may) )?(?:make(?: more)? jokes|joke|start joking|tell more jokes)|stop being (?:so )?serious)$/],
+  ['mild', /^(?:(?:be|get|become|go)(?: (?:more|a bit|a little))? (?:mild|milder|gentle|gentler|softer|nicer|kinder|less (?:spicy|sarcastic|funny))|(?:be|talk)(?: (?:more|a bit|a little|very))? (?:polite|politely|friendly|friendlier) (?:with|to) me|mild mode(?: on)?|tone it down(?: a bit| a little)?|(?:fewer|less) jokes)$/],
   ['savage', /^(?:roast me(?: (?:hard|harder|more))?|(?:be|go|get) savage|savage mode(?: on)?)$/],
 ];
 

@@ -6,6 +6,7 @@ maybe: table, sheet, budget, expenses, attendance, csv
 not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to, invoice generator, sheet generator
 files: .xlsx, .xls, .csv
 scripts: excel.py, ../_shared/jarvis_say.py
+first: excel.py read
 ---
 Do not write openpyxl code yourself. One command does it.
 

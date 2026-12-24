@@ -38,6 +38,17 @@ it('sentences a cloud worker wrote for another test: at least 95% (first run, be
   const wrong = unseen.filter(([text, doors]) => !doors.includes(route(text, ctx).door)).map(([text]) => text);
   expect(wrong.length, wrong.join('\n')).toBeLessThanOrEqual(6);
 });
+it('120 sentences written for this test by a cloud worker, labelled before the first run: at least 95% (at first sight: 105)', () => {
+  const unseen = JSON.parse(fs.readFileSync(new URL('../eval/router/unseen-2026-12-24.json', import.meta.url), 'utf8')).messages; expect(unseen).toHaveLength(120);
+  const wrong = unseen.filter(([text, doors]) => !doors.includes(route(text, ctx).door)).map(([text]) => `${text} -> ${route(text, ctx).door}`);
+  expect(wrong.length, wrong.join('\n')).toBeLessThanOrEqual(6);
+});
+it('"do" that asks is no command, "me" is nobody else, and what he reads now stands on his screen', () => {
+  const door = (t) => route(t, ctx).door;
+  expect([door('Do you think AI will replace coders?'), door('Did you know that cats sleep 16 hours?'), door('Do my homework in notes.docx'), door('Do my cats need milk?')]).toEqual(['answer', 'answer', 'do', 'answer']);
+  expect([door('Ping me 10 minutes before my next class.'), door('Ping Rohan that I am late'), door('schedule a meeting with Rahul for Friday at 4 PM'), door('Schedule the posts in plan.xlsx')]).toEqual(['schedule', 'do', 'schedule', 'answer']);
+  expect([door("Summarize the article I'm currently reading."), door('explain the page I have open'), door('Summarize the article in news.pdf'), door("I'm reading a book about Rome")]).toEqual(['look', 'look', 'do', 'answer']);
+});
 
 describe('the time of the thing is not the time of the job', () => {
   it.each(['Book me a train to Mysuru tomorrow', 'Add a meeting with Sunil to my calendar for Friday at 3', 'Reserve a table for two tonight'])('%s: now', (text) => { expect(route(text).door).toBe('do'); });

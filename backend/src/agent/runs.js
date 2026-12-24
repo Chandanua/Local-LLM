@@ -13,6 +13,7 @@ import { EventEmitter } from 'node:events';
 import { setAside } from './afresh.js';
 import { runAgent, takeImages, toolPhase } from './loop.js';
 import { PROJECT } from '../files/kinds.js';
+import { firstLook } from './first.js';
 import { createSlot } from '../lib/slot.js';
 import { doneMeans, openPoints, resultsIn, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
 import { pagesWork } from '../honesty/page.js';
@@ -409,7 +410,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
       audit.record({ runId: run.id, stepN: 0, toolCallId: 'after', tool: call.name, mode: run.mode, ruleId: d.ruleId, args: call.args, decision: may ? 'allow' : 'deny', resolvedBy: 'policy', note: may ? 'after the job, by code' : d.reason ?? 'nobody is asked after the job' });
       return may ? 'allow' : d.decision === 'ask' ? 'ask' : d.no ? 'no' : d.ruleId === 'switched-off' ? 'off' : 'rules';
     };
-    return Object.assign(decide, { askShow, afterwards, heard: marks.heard, noted: marks.noted, given: marks.given });
+    // Would it run without a question? For what code does on its own, before the brain starts: nobody is asked for that.
+    const free = async (call) => { try { return (await decided(call, { workspace: run.workspace })).d.decision === 'allow'; } catch { return false; } };
+    return Object.assign(decide, { askShow, afterwards, free, heard: marks.heard, noted: marks.noted, given: marks.given });
   }
 
   const notRight = (run) => { try { const list = run.notRight?.() ?? []; return list.length ? { notRight: list } : {}; } catch { return {}; } };
@@ -576,7 +579,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         const trace = traceFor(run);
         const points = run.jobFolder && run.wish ? doneMeans(run.wish, run.place) : []; // MASTER I 3.2
         const asGiven = []; const uploads = new Map(); const stillGiven = () => asGiven.filter((f) => { try { const s = fs.statSync(path.join(run.workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => path.join(run.workspace, f.name));
-        const asHeGave = () => new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven()]);
+        const asHeGave = () => new Set([...(folders?.untouched(run.workspace) ?? []), ...stillGiven(), ...helpers]);
+        const helpers = []; // texts that code made ready for reading (first.js): no result of the job
         if (run.jobFolder && run.wish && !run.onlyWords) { // a page is looked at by code before it reaches him
           const pages = pagesWork(run.wish, (file) => folders?.hisFile(run.workspace, file) ?? uploads.get(path.relative(run.workspace, file)) ?? null); points.push(pages);
           run.notRight = () => pages.wrong({ files: resultsIn(run.workspace, asHeGave()) });
@@ -668,7 +672,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             trace.tool(step, toolCallId, call, outcome, g.decision);
             return outcome;
           };
-          const notesOnFiles = []; let softIn = -1; let heldIn = -1; let saidMore = false;
+          const notesOnFiles = []; const names = asGiven.map((f) => f.name); let softIn = -1; let heldIn = -1; let saidMore = false;
           // A folder whose files he wants sorted or renamed is not copied: tidy_folder and rename_files do it where they are, however big they are.
           const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
           const isProject = (p) => { try { return fs.readdirSync(p).some((n) => PROJECT.test(n)); } catch { return false; } };
@@ -687,6 +691,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               return await trace.final('blocked', { summary: `I did not open ${p}: ${reason}.${r.result?.rule === 'switched-off' ? ' Pick it with + under “Work in a folder”, then I can read it, or switch that on.' : ''}`, notOpened: p });
             }
             const { here, from, copied, notCopied, tooBig, notReadable, files } = r.result;
+            if (here) names.push(...(files?.length === 1 && files[0] === here ? [here] : (files ?? []).map((f) => `${here}/${f}`)));
             if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}${notReadable ? ` There, but not readable now (open in another program?): ${notReadable.join(', ')}. Tell him; do not make them new.` : ''}`);
           }
           if (notesOnFiles.length) {
@@ -718,12 +723,22 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             handOvers.set(id, gate);
             if (handOvers.size > 20) handOvers.delete(handOvers.keys().next().value);
           }
+          // 3.11: what he gave is read by code before the brain starts (first.js), where his rules let that happen without a question
+          const look = run.jobFolder && mode !== 'plan' ? firstLook({ workspace: run.workspace, files: names, skills: fits }) : null;
+          const first = look && (async (last) => {
+            for (const name of last?.command ? last.changedFiles ?? [] : []) { // the text a script has made ready
+              const at = path.join(run.workspace, name); const s = fs.statSync(at, { throwIfNoEntry: false }); if (!s) continue;
+              helpers.push(at); insertStep(id, 0, { kind: 'sandbox', result: { phase: 'read', given: [{ name, size: s.size, mtimeMs: s.mtimeMs }] } });
+            }
+            const call = look.next(last).value;
+            return call && registry.has(call.name) && (call.name !== 'run_shell' || sandbox) && await gate.free(call) ? call : null;
+          });
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
             llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
             help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], renew, // 3.11
             copies: () => folders?.copies(run.workspace) ?? [],
-            sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; saidMore ||= said.length > 0; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
+            first, sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; saidMore ||= said.length > 0; said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),
             // 3.8, 3.10: what others say about an error, only where his rules let a look-up happen without a question; paths, names and numbers stay here
             ...(registry.get('web_search') && !practice ? { lookUp: async (error) => {
               const query = errorQuery(error); const call = { name: 'web_search', args: { query } };

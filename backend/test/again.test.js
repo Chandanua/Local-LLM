@@ -1,6 +1,7 @@
 // MASTER I 3.1: "every weekday at 8, tell me the weather" -> how often (cron), in words, and what is to be done.
 import { describe, expect, it } from 'vitest';
 import { asReminder, findAgain } from '../src/briefing/again.js';
+import { askWhen, extractReminder } from '../src/briefing/reminders.js';
 
 describe('again and again, in plain words', () => {
   it.each([
@@ -25,6 +26,16 @@ describe('other words for a reminder', () => {
   it.each([
     ['set a timer for 10 minutes', 'remind me in 10 minutes that the timer is over'], ['Start a 5 minute timer', 'remind me in 5 minutes that the timer is over'],
     ['wake me up at 7', 'remind me at 7 to wake up'], ["don't let me forget to call the bank at 4pm", 'remind me to call the bank at 4pm'],
+    ['Schedule a meeting with Rahul for Friday at 4 PM.', 'remind me of a meeting with Rahul for Friday at 4 PM'], ['ping me at 5 to call Amma', 'remind me at 5 to call Amma'], ['notify me in 10 minutes', 'remind me in 10 minutes'],
     ['remind me at 5 to stretch', 'remind me at 5 to stretch'], ['set an alarm for 6:30 am', 'set an alarm at 6:30 am'],
   ])('%s -> %s', (said, same) => { expect(asReminder(said)).toBe(same); });
+  it('a meeting is told at its time; "before my next class" gets the question when that is', async () => {
+    const at = { now: Date.parse('2026-12-24T04:00:00Z'), tz: 'Asia/Kolkata' };
+    expect(await extractReminder(asReminder('Schedule a meeting with Rahul for Friday at 4 PM.'), at)).toMatchObject({ text: 'a meeting with Rahul', at: Date.parse('2026-12-25T10:30:00Z') });
+    expect(await extractReminder(asReminder('Schedule a study session for Sunday morning.'), at)).toMatchObject({ text: 'a study session', at: Date.parse('2026-12-27T03:30:00Z') });
+    expect(await extractReminder('remind me on Sunday evening to study', at)).toMatchObject({ text: 'study', at: Date.parse('2026-12-27T13:30:00Z') });
+    const r = await extractReminder(asReminder('Ping me 10 minutes before my next class.'), at);
+    expect(askWhen(r.text, r.event)).toBe('I do not know when that is: your next class. Give me the time, for example “remind me at 2:50 pm about my next class”.');
+    expect(await extractReminder('remind me to call mum', at)).toMatchObject({ needsWhen: true, text: 'call mum' });
+  });
 });

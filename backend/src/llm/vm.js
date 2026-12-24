@@ -10,6 +10,7 @@ const MB = 1048576;
 export const LOW_MB = 4000; // Windows has less free than this: worth it
 const NONE_MB = 1000; // nearly nothing left: every program waits then, he too, so it is done at once
 const SOFT_MB = 700; // Linux ends the model when its memory is full, Windows only gets slow: so much less room is enough there
+const HURRY_MS = 5000; // then the rest between two times is this short: he had just loaded the model again, and Windows stood at 0.4 GB for half a minute (sixth exam)
 const FEW_FILES_MB = 1200; // fewer copies than this are worth nothing
 const LEAVE_MB = 900; // so much stays free for everybody in there while he asks
 
@@ -37,7 +38,7 @@ export function createVm({ box, windowsFree = () => os.freemem() / MB, foregroun
   async function give() {
     const before = windowsFree();
     if (before >= lowMb) return null;
-    const rest = restMs - (now() - last); // a load right after the last time: nobody would ask again, so he comes back by himself
+    const rest = (before < NONE_MB ? Math.min(HURRY_MS, restMs) : restMs) - (now() - last); // a load right after the last time: nobody would ask again, so he comes back by himself
     if (rest > 0) { again ??= setTimeout(() => { again = null; api.give(); }, rest); again.unref?.(); return null; }
     last = now();
     const work = (signal) => run(`/usr/bin/python3 -I -c "${SCRIPT.replace(/(["$`\\])/g, '\\$1')}"`, { timeoutSec: 20, signal });

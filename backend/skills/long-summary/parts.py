@@ -115,7 +115,7 @@ def free(name):
 def main():
     if len(sys.argv) not in (2, 3):
         say.stop(f'It takes one file; use: {USE}', 2)
-    f = say.need(sys.argv[1], (), USE)
+    f = say.need(sys.argv[1], (), USE, guess=True)
     text = text_of(f).strip()
     if len(re.sub(r'\[(page|slide) \d+\]|\s', '', text)) < 20:
         say.stop(f'There is no text in {f}: it is a scan, its pages are pictures, there are no words in it. Tell him that.'

@@ -150,7 +150,7 @@ def places(doc):
 
 
 def read(src):
-    say.need(src, ('.docx',), USE['read'])
+    src = say.need(src, ('.docx',), USE['read'], guess=True)
     for p in every(Document(src)):
         if p.text.strip():
             level = re.match(r'Heading (\d)', p.style.name or '')
@@ -159,7 +159,7 @@ def read(src):
 
 def edit(src, changes, out):
     """Changes words and keeps the look: the new words take the look of the first letter they replace."""
-    say.need(src, ('.docx',), USE['edit'])
+    src = say.need(src, ('.docx',), USE['edit'], guess=True)
     say.out(out, ('.docx',), USE['edit'])
     try:
         todo = json.loads(say.text(changes, USE['edit'], listed=('.json',)))

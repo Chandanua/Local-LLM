@@ -32,10 +32,12 @@ export async function extractReminder(message, { now = Date.now(), tz = 'UTC', a
     // No time anywhere. Ask "when?" only when this clearly is a request to be reminded ("remind me to call mum", "set a reminder"), not a question
     // that happens to contain the words ("how do I set a reminder in Outlook?", "remind me what git rebase does").
     const request = /^\s*(?:please\s+)?(?:can you\s+|could you\s+)?(?:remind\s+me\s+(?:to|about|that|of)\b|set\s+(?:a|an|the)?\s*(?:reminder|alarm))/i.test(message) && !/\?\s*$/.test(message.trim());
+    const before = /^\s*(?:please\s+)?remind\s+me\b.*?\b(before|after|when)\s+((?:my|the)\s+.{2,60}?)[\s.!]*$/i.exec(message); // "10 minutes before my next class": when that is, nobody told him
+    if (before && !/\?\s*$/.test(message.trim())) return { needsWhen: true, text, event: before[2] };
     return request ? { needsWhen: true, text } : null;
   }
   return { text: text || 'Reminder', at: when.at, label: when.label };
 }
 
 export const confirmation = ({ label, text }) => `Reminder set for ${label}: ${text}.`;
-export const askWhen = (text) => `When should I remind you${text ? ` about "${text}"` : ''}? For example: in 20 minutes, at 5pm, or tomorrow at 9.`;
+export const askWhen = (text, event = null) => (event ? `I do not know when that is: ${event.replace(/^my\b/i, 'your')}. Give me the time, for example “remind me at 2:50 pm about ${event}”.` : `When should I remind you${text ? ` about "${text}"` : ''}? For example: in 20 minutes, at 5pm, or tomorrow at 9.`);

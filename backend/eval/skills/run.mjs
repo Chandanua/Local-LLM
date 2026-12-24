@@ -256,6 +256,11 @@ await example('long-summary', 'short text: one file; long text: parts; a scan ha
   const r = await sh(`mkdir -p w5 && cd w5 && python ../.skills/parts.py ../mid.txt && awk 'length > 2000' text.txt | wc -l && python ../.skills/parts.py ../huge.txt && ls`); const scan = await all([`${S}parts.py pic.pdf`, `${S}parts.py none.pdf`, `${S}parts.py n.jpg`, `${S}parts.py`], 'it is a scan', 'there are no words in it', 'a.pdf');
   return r.code === 0 && scan === true ? has(r.out, '3000 words, short enough for one reading: text.txt', '\n0\n', 'in 5 parts: part_01.txt to part_05.txt', 'part_05.txt\ntext.txt') : [r.out, scan];
 });
+await example('word', 'a file named from the wrong folder is found, when only one can be meant', async () => {
+  const r = await sh(`mkdir -p in1 in2 && printf '# Plan\n\nBuy milk\n' > in1/only.md && printf 'day,rs\nMon,4\nTue,6\n' > in1/cost.csv && cp in1/only.md in2/twice.md && cp in1/only.md in1/twice.md && ${S}word.py make only.md o1.docx && ${S}word.py read o1.docx && ${S}excel.py from cost.csv o1.xlsx; ${S}chart.py cost.csv o1.png --type line --x day --y rs; ${S}pdf.py make only.md o1.pdf`);
+  const two = await sh(`${S}word.py make twice.md o2.docx`); const c = has(r.out, 'this is in1/only.md', 'Buy milk', 'this is in1/cost.csv');
+  return c !== true ? c : !['o1.docx', 'o1.xlsx', 'o1.png', 'o1.pdf'].every(there) ? r.out : two.code === 1 && !there('o2.docx') ? has(two.out, 'There is no file twice.md') : two.out;
+});
 
 const ok = rows.filter((r) => r[2]).length; console.log(`${ok} of ${rows.length} ok`);
 if (keep) console.log('kept:', dir); else fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); // only the folder this script made

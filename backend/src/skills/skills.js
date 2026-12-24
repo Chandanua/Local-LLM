@@ -22,7 +22,7 @@ export function parseSkill(raw) {
   if (!m) throw new Error('a skill starts with its head between two lines of ---');
   const head = Object.fromEntries(m[1].split(/\r?\n/).map((l) => /^([a-z]+):\s*(.*)$/.exec(l)).filter(Boolean).map(([, k, v]) => [k, v.trim()]));
   if (!head.title || !head.about || !head.when) throw new Error('title, about and when are needed');
-  return { title: head.title, about: head.about, when: list(head.when), maybe: list(head.maybe), not: list(head.not), files: list(head.files), scripts: list(head.scripts), text: m[2].replace(/\r\n/g, '\n').trim() };
+  return { title: head.title, about: head.about, when: list(head.when), maybe: list(head.maybe), not: list(head.not), files: list(head.files), scripts: list(head.scripts), first: head.first ?? null, text: m[2].replace(/\r\n/g, '\n').trim() };
 }
 
 // dir: the skills that came with Jarvis. own: where his changed texts lie. state: { get(), set(v) } = { [name]: { off, used, lastUsed } }
@@ -54,7 +54,7 @@ export function createSkills({ dir, own, state, log = () => {} }) {
       if (score > 0 && s.files.some((e) => ends.has(e))) score += 1;
       if (score >= 1) found.push([score, s]);
     }
-    return found.sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name)).slice(0, MOST).map(([, s]) => ({ name: s.name, title: s.title }));
+    return found.sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name)).slice(0, MOST).map(([, s]) => ({ name: s.name, title: s.title, first: s.first, files: s.files }));
   }
 
   // Puts the scripts of these skills into <work folder>/.skills and gives the text for the brain. counts: false for practice

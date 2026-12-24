@@ -49,7 +49,7 @@ describe.runIf(win)('a message from the chat', () => {
   });
   it('a mail: one card with the address and the words; what could not be checked is not called sent; no brain is asked', async () => {
     const r = await say('Send an email to rohan@example.com saying I will be late tomorrow'); expect(r.cards).toHaveLength(1); expect(r.cards[0].question).toBe('Send the mail “I will be late…” to rohan@example.com?'); expect(r.cards[0].card.details).toContain('rohan@example.com'); expect(r.cards[0].card.details).toContain('I will be late tomorrow');
-    expect(opened).toEqual(['mailto:rohan@example.com?subject=I%20will%20be%20late%20tomorrow&body=I%20will%20be%20late%20tomorrow']); expect(r.reply).toBe('The mail to rohan@example.com is not sent yet: it stands open in your mail program. Look at it and press Send.'); expect(w.stub.requests.filter((q) => q.path === '/api/chat')).toEqual([]);
+    expect(opened).toEqual(['mailto:rohan@example.com?subject=I%20will%20be%20late%20tomorrow&body=I%20will%20be%20late%20tomorrow']); expect(r.reply).toBe('The mail to rohan@example.com is not sent yet: it stands open in your mail program. Look at it and press Send.'); expect(w.stub.requests.filter((q) => q.path === '/api/chat' && !JSON.stringify(q.body).includes('An agent run'))).toEqual([]); // (the diary of the job before may still come)
     opened.length = 0; const no = await say('Send an email to rohan@example.com saying I will be late tomorrow', false); expect(no.reply).toBe('OK, nothing was sent.'); expect(opened).toEqual([]);
   });
   it('signing in: the page opens, he hears that he types the password; a bank stays closed; Offline asks nothing twice', async () => {

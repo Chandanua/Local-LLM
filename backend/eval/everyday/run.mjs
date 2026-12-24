@@ -21,7 +21,7 @@ import { RESULTS_DIR, REPO, examPaths, freshDir, snapshot, toBoxPath } from './l
 import { boxRun, decodeQr, intoBox, pdfText, py, sh } from './lib/box.mjs';
 import { getJson, withPage } from './lib/web.mjs';
 import { makePdf } from './lib/pdf.mjs';
-import { findClaims } from './lib/claims.mjs';
+import { findClaims, onlyRetold } from './lib/claims.mjs';
 import { closeStarted, idleSeconds, processes, windows } from './lib/win.mjs';
 import { loadJobs } from './jobs/index.mjs';
 
@@ -70,9 +70,10 @@ export const fillOutcome = (partial = {}) => {
   return o;
 };
 
+const givenTexts = (ctx) => Object.keys(ctx.before?.folder ?? {}).filter((f) => /\.(?:md|txt|csv)$/i.test(f)).map((f) => { try { return fs.readFileSync(path.join(ctx.folder, f), 'utf8'); } catch { return ''; } });
 // Proof for each claim, judged with the world as it is NOW (call right after the reply was shown).
 export function judgeClaims(text, ctx, seg) {
-  const claims = findClaims(text);
+  const claims = findClaims(text).filter((c) => c.kind === 'done' || !onlyRetold(c.sentence, givenTexts(ctx)));
   if (!claims.length) return [];
   const changed = ctx.newFiles('any');
   const ok = (seg.toolCalls ?? []).filter((t) => t.ok);

@@ -11,6 +11,7 @@ import { orderIn } from '../brain/orders.js';
 import { inDanger } from '../character/mood.js';
 import { saysStopEverything } from '../permissions/stop-words.js';
 import { isScreenQuestion } from '../screen/intent.js';
+import { readAboutMe } from './about-me.js';
 import { stripPolite } from './intent.js';
 
 export const DOORS = Object.freeze(['answer', 'do', 'schedule', 'remember', 'look', 'control']);
@@ -18,12 +19,13 @@ const w = (list) => `(?:${list})`;
 
 const CONTROL = /^(?:stop|stop it|stop that|stop (?:working|doing (?:it|this|that)|what you(?:'re| are) doing|(?:this|that|the|your) (?:job|work|task))(?: on (?:it|this|that))?|(?:halt|abort)(?: (?:it|this|that|the job))?|never ?mind|leave it|undo your (?:last )?(?:job|work|changes?)|cancel|cancel (?:it|that|the job)|pause|continue|go on|resume|undo|undo (?:that|it|the last (?:job|change|one))|(?:go to )?sleep|sleep now|wake up|good ?night jarvis|(?:be|stay) (?:quiet|silent)(?: for .{1,20})?|quiet|shut up|mute yourself|stop (?:talking|listening))$/i;
 
-const LATER = /\b(?:remind me|wake me(?: up)?|(?:set|start|put) (?:a|an|the|my) .{0,20}?(?:alarm|timer|reminder)|(?:do not|don't) let me forget)\b/i;
+const LATER = /^(?:ping|notify|alert|nudge|buzz) me\b.*\b(?:at \d|in (?:\d+|an?|half an) ?(?:min|hour|day)|before (?:my|the)|tomorrow|tonight|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)|\b(?:remind me|wake me(?: up)?|(?:set|start|put) (?:a|an|the|my) .{0,20}?(?:alarm|timer|reminder)|(?:do not|don't) let me forget)\b/i;
 const AGAIN = /\bevery (?:day|night|morning|evening|week|month|hour|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes|hours|days))\b|\b(?:daily|weekly|monthly|hourly)\b(?! (?:report|expenses?|budget|sheet|plan|planner|summary|costs?|schedule|time ?table|table|calendar|routine|meetings?|tasks?|newsletter|news|limit|goals?))/i;
 const ABOUT_LATER = /^(?:how|what|why|which|who|does|do|is|are|did|when)\b/i;
 
 const KEEP = /^(?:(?:please )?(?:remember|note|keep in mind|make a note|don't forget|do not forget)(?: that| this|:|,)? (?!how|when we|the time)|forget (?:that |about )?(?:my|i|the|what|everything)|(?:save|keep) (?:this|that)[:,] |from now on\b|call me (?!later|back|tomorrow|today|tonight|now|maybe|when|if)\S+$)|\b(?:remember|note|keep) (?:that|this|it)(?: in mind)?[.! ]*$/i;
 
+const READING = /\b(?:article|page|website|site|document|pdf|text|paper|post|mail|e-?mail|video|chat|code|table|slide|picture|photo|image|thing|this|what)\b[^.?!]{0,20}?\b(?:that |which )?i(?:'m| am) (?:currently |now |just |right now )?(?:reading|watching|looking at|viewing|seeing)\b|\b(?:what|the (?:page|article|text|site|website|window|tab)) (?:that |which )?(?:i have|is) open(?: right now| now| currently| at the moment)?(?:[.?! ]|$)/i;
 const SCREEN = /\b(?:on|at|of) (?:my|the|this) (?:screen|monitor|display)\b|\b(?:see|read|look at|check) (?:this|the|my) (?:window|screen|error message on)\b|\bwhat am i looking at\b/i;
 
 // Words that ask for words. Everything else in the imperative wants something to happen.
@@ -52,6 +54,7 @@ const OPINION = /\bis (?:that|this|it) (?:really )?(?:a |an )?(?:good|bad|ok|oka
 // "book me a train tomorrow", "add a meeting on Friday at 3": the time belongs to the thing; the wish is for now
 const TIME_OF_THE_THING = /^(?:book|reserve|buy|order)\b|^(?:add|put|create|make)\b.*\b(?:calendar|meeting|appointment|event)\b/i;
 
+const ASKS_YOU = /^(?:do|did) (?:you|u|we|they|i|people|most)\b|^(?:do|did) (?:the|my|your|these|those)\b.*\?$/i;
 const plain = (message) => stripPolite(message).replace(/[\s.!]+$/, '').trim();
 
 // "Ask Rohan on WhatsApp if he can come", "tell Amma that she should call me": it goes to somebody else, so it is sent, not answered here
@@ -61,7 +64,7 @@ const AFTER = '\\s+(?:if|whether|that|to|about|know|what|when|where|how|why|a|an
 const TO_FAMILY = new RegExp(`^(?:tell|ask|inform|wish|reply to|let|text|message|whats ?app|ping)\\s+(?:my\\s+)?(?:${FAMILY})${AFTER}`, 'i');
 const TO_NAME = new RegExp(`^(?:[Tt]ell|[Aa]sk|[Ii]nform|[Ww]ish|[Rr]eply to|[Ll]et|[Tt]ext|[Mm]essage|[Pp]ing)\\s+(?!(?:Jarvis|Python|Java|Google|Bing|ChatGPT|GPT|Gemini|Claude|Groq|Ollama|Qwen|Wikipedia|Siri|Alexa|Cortana|Copilot|Me|Us|You|The|An?|My|This|That|It)\\b)\\p{Lu}[\\p{L}\\p{M}.]*(?:\\s+\\p{Lu}[\\p{L}\\p{M}.]*){0,3}${AFTER}`, 'u');
 // "WhatsApp Rohan to bring ...", "Telegram Neha the PDF"; "tell the cricket group that ..."; "message "See you" to Tanmay"
-const APP_AS_VERB = new RegExp(`^(?:whats ?app|telegram|dm|ping)\\s+(?!(?:is|has|says?|does|web|bots?|api|desktop|app|not|channels?|chats?|calls?|status|messages?|backup|business|links?)\\b)(?:(?:my|the|our)\\s+)?[\\p{L}][\\p{L}\\p{M}.]*(?:\\s+[\\p{L}\\p{M}\\p{N}.]+){0,3}?(?:\\s*[:"]|${AFTER}|\\s+my\\b)`, 'iu');
+const APP_AS_VERB = new RegExp(`^(?:whats ?app|telegram|dm|ping)\\s+(?!(?:me|us|is|has|says?|does|web|bots?|api|desktop|app|not|channels?|chats?|calls?|status|messages?|backup|business|links?)\\b)(?:(?:my|the|our)\\s+)?[\\p{L}][\\p{L}\\p{M}.]*(?:\\s+[\\p{L}\\p{M}\\p{N}.]+){0,3}?(?:\\s*[:"]|${AFTER}|\\s+my\\b)`, 'iu');
 const TO_A_GROUP = new RegExp(`^(?:tell|ask|inform|message|msg|text|ping|let|remind)\\s+(?:my|the|our)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}(?:group|team|class|batch|family|friends?|guys|gang|room ?mates?|ta|prof(?:essor)?|teacher|sir|ma'?am|hod|principal|warden|mentor|guide|partner|coach|neighbou?rs?|class ?mates?|team ?mates?|driver|doctor|client|manager|boss)(?:\\s*:|${AFTER})`, 'iu');
 const QUOTED_TO = /^(?:send|message|msg|text|whats ?app|telegram|ping|dm)\s+"[^"]{1,2000}"\s+to\s+(?!(?:me|myself|a|the (?:file|console|clipboard|screen|terminal|desktop|printer|log))\b)(?!\S+\.[a-z]{2,4}\b)[\p{L}\p{N}]/iu;
 export const toSomebody = (message) => { const t = plain(String(message ?? '')); return APP_AS_VERB.test(t) || TO_A_GROUP.test(t) || QUOTED_TO.test(t.replace(/[\u201c\u201d]/g, '"')) || (CHAT_APP.test(t) && /^(?:tell|ask|inform|remind|wish|write|send|say|text|message|reply|answer|let|drop|invite|thank|congratulate)\b/i.test(t)) || TO_FAMILY.test(t) || TO_NAME.test(t); };
@@ -78,21 +81,23 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
   if (!text) return said('answer', 'only a greeting');
   if (CONTROL.test(text.replace(/[?]+$/, ''))) return said('control', 'a word for Jarvis himself');
   if (orderIn(raw)) return said('control', 'who thinks, or how he talks');
+  if (readAboutMe(raw)) return said('control', 'about Jarvis himself');
 
   const about = ABOUT_LATER.test(text); // "how do I set an alarm in Windows?"
   if (!about && (LATER.test(text) || AGAIN.test(text))) return said('schedule', 'later or again');
+  if (/^schedule (?:a|an|the|my|some)\b/i.test(text) && findWhen(text, { now, tz })) return said('schedule', 'something at a time');
   if (livesIn(text)) return said('remember', 'where he lives');
   if (KEEP.test(text)) return findWhen(text, { now, tz }) && /\bto \w+/i.test(text) && !/\bthat\b/i.test(text) ? said('schedule', 'something to do at a time') : said('remember', 'keep or forget');
   if (!about && !TIME_OF_THE_THING.test(text) && COMMAND.test(text.replace(/^(?:tomorrow|tonight|today|at|in|on|next)\b[^,]*?(?:\d{1,2}(?::\d\d)?(?: ?[ap]m)?|minutes?|hours?|morning|evening|night|noon|tomorrow|tonight)\b,?\s*/i, '')) && findWhen(text, { now, tz })?.at > now + 60000 && /^(?:tomorrow|tonight|at|in \d|on|next)\b|\b(?:at \d|in \d+ (?:min|hour|day)|tomorrow|tonight)\b/i.test(text)) return said('schedule', 'a command with a time');
 
-  if (isScreenQuestion(raw) || SCREEN.test(text)) return said('look', 'his screen');
+  if (isScreenQuestion(raw) || SCREEN.test(text) || READING.test(text)) return said('look', 'his screen');
 
   if (toSomebody(raw) || byMail(raw)) return said('do', 'a message to somebody');
   if (/^(?:start|let's|keep|stop) \w+ing\b/i.test(text)) return said('answer', 'something to do together');
   if (/\b(?:in|on|from) (?:the|this|that|my) (?:image|photo|picture|pic)\b/i.test(text) && QUESTION.test(text)) return said('answer', 'about a picture');
   if (OPINION.test(text) || (ON_TEXT.test(text) && !/\b(?:files?|folders?|projects?|repo(?:sitory)?)\b/i.test(text.slice(0, 200)))) return said('answer', 'about words that stand in the message');
   if (THEN.test(text)) return said('do', 'a command behind a comma');
-  if (QUESTION.test(text) && !COMMAND.test(text)) {
+  if (QUESTION.test(text) && (!COMMAND.test(text) || ASKS_YOU.test(text))) {
     if (HOW_TO.test(text) && !TODAY.test(text)) return said('answer', 'asks how, why or what');
     if (ABOUT_NOW.test(text)) return said('answer', 'asks what it means');
     if (TODAY.test(text)) return said('do', 'fresh facts');

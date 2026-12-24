@@ -132,6 +132,7 @@ import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createBigWishes } from './src/chat/big-wish.js';
 import { createMessageWishes } from './src/chat/message-wish.js';
+import { createAboutMe } from './src/chat/about-me.js';
 import { createMailWishes } from './src/chat/mail-wish.js';
 import { closedFile } from './src/chat/by-code.js';
 import { createFolderWishes } from './src/chat/folder-wish.js';
@@ -403,7 +404,8 @@ export function createApp(config, deps = {}) {
   applyBlocked();
   const openAnswers = new Set(); // the chat answers that are being written now, for "Stop everything"
   const ownSource = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], ownCode: [ownSource], blockedDomains: () => blockedList });
+  const ownCode = [ownSource, config.sourceDir].filter(Boolean); // the packed app runs a copy: both are his program
+  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], ownCode, blockedDomains: () => blockedList });
   // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
   const captureBridge = deps.captureBridge ?? createCaptureBridge();
   // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
@@ -427,7 +429,7 @@ export function createApp(config, deps = {}) {
     command: async (c) => { if (closedCommand(c)) throw new Error('the rules do not allow it any more'); const r = await onWindows.command(c); if (!r.ok) throw new Error(r.errors.join(' ').slice(0, 200)); },
   });
   const hisFolders = createFolderList({ get: () => brainSetting('his_folders', []), set: (v) => setSetting('his_folders', v) });
-  const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? [ownSource], chosen: (p) => hisFolders.mayEdit(p) });
+  const folders = createFolders({ lock: lockPath, knownFolders, undo, ownCode: deps.ownCode ?? ownCode, chosen: (p) => hisFolders.mayEdit(p) });
   const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
   const apps = createAppTools({ lock: lockPath, port: PORT, ...(deps.hands ? { hands: deps.hands } : config.hostActions ? {} : { platform: 'none' }) }); // use an open app like a person
   const skills = createSkills({ dir: fileURLToPath(new URL('./skills', import.meta.url)), own: path.join(DATA_DIR, 'skills'), state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, log: (m) => console.warn(m) }); // MASTER I 3.7
@@ -451,7 +453,7 @@ export function createApp(config, deps = {}) {
   ...(apps.hands ? [createMessageTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, open: host ? (name, signal) => (control.level('apps') > 0 ? host.openApp({ name }, { signal }) : Promise.reject(new Error('“Open my apps” is switched off in Control'))) : null, lock: lockPath, copy: host ? copyFiles : null, ...deps.message })] : []),
   ...(host ? [createMailTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, mayPress: () => control.level('hand') > 0, open: (url, signal) => host.openMail({ url }, { signal }), program: async () => host.mailProgram?.() ?? '', lock: lockPath, copy: copyFiles, ...deps.mail }),
     createSignInTool({ open: (url, signal) => host.openPath({ target: url }, { signal }), checkUrl: (url) => host.checkTarget(url) })] : []),
-  ...createBigTools({ models, replace, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  ...createBigTools({ models, replace, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? ownCode, ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? ownCode, copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -580,7 +582,7 @@ export function createApp(config, deps = {}) {
   // A plan with the weather in it, and nobody knows his town yet
   const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
   // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
-  const byCode = [closedFile, createBigWishes({ runs, models, findPlace }), createMailWishes({ runs, has: (name) => registry.has(name) }), ...(registry.has('send_message') ? [createMessageWishes({ runs })] : []), createFolderWishes({ runs, findPlace })];
+  const byCode = [createAboutMe({ profile: profileStore }), closedFile, createBigWishes({ runs, models, findPlace }), createMailWishes({ runs, has: (name) => registry.has(name) }), ...(registry.has('send_message') ? [createMessageWishes({ runs })] : []), createFolderWishes({ runs, findPlace })];
   const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
@@ -2211,7 +2213,7 @@ export function createApp(config, deps = {}) {
         if (cannotRepeat(wish)) return { reply: 'I can repeat something every 5, 10, 15, 20 or 30 minutes, every 1, 2, 3, 4, 6, 8 or 12 hours, or on days at a time. Which one do you want?' };
         const reminder = await extractReminder(wish, { ...where, askModel: askReminderModel });
         if (stopped.signal.aborted) return null;
-        if (reminder?.needsWhen) return { reply: askWhen(reminder.text) }; // a question stays plain
+        if (reminder?.needsWhen) return { reply: askWhen(reminder.text, reminder.event) }; // a question stays plain
         if (reminder) {
           const job = jobs.enqueue('reminder', { text: reminder.text }, { runAt: new Date(reminder.at).toISOString(), title: `Reminder: ${reminder.text.slice(0, 60)}` });
           return { reply: confirmation(reminder), event: seriousReminder(reminder.text) ? null : 'reminder_set', meta: { reminder: { jobId: job.id, at: job.runAt, text: reminder.text } }, done: { reminderJobId: job.id } };

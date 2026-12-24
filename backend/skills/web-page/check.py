@@ -23,7 +23,7 @@ def at_once(code):  # what of a script runs right away: no words in quotes, no n
 def main():
     if len(sys.argv) != 2:
         say.stop(f'It takes one page; use: {USE}', 2)
-    f = say.need(sys.argv[1], ('.html', '.htm'), USE)
+    f = say.need(sys.argv[1], ('.html', '.htm'), USE, guess=True)
     text = say.text(f, USE)
     s, bad = BeautifulSoup(text, 'html.parser'), []
     if not re.match(r'\s*<!doctype html', text, re.I):

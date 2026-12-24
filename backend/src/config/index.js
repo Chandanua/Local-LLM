@@ -65,7 +65,7 @@ function pathList(env, name) {
 }
 
 // a comma list of kinds of job (src/brain/kinds.js), or all
-export const LAPTOP_HELP = Object.freeze(['tools', 'blocks', 'files', 'think', 'tries', 'examples']);
+export const LAPTOP_HELP = Object.freeze(['tools', 'blocks', 'files', 'think', 'tries', 'examples', 'first']);
 function wordList(env, name, words) {
   const v = str(env, name, 'all');
   if (v === 'all') return words;
@@ -247,7 +247,8 @@ export function loadConfig(env = process.env) {
     // The one Windows folder the sandbox sees, and where it appears inside Linux (tools/agent-sandbox/setup.ps1).
     agentWsWindows: str(env, 'AGENT_WS_WINDOWS', 'E:\\AgentWS'),
     agentWsLinux: str(env, 'AGENT_WS_LINUX', '/home/agent/ws'),
-    agentSourceRepo: path.resolve(str(env, 'AGENT_SOURCE_REPO', DEFAULT_REPO)),
+    sourceDir: env.JARVIS_SOURCE_DIR ? path.resolve(env.JARVIS_SOURCE_DIR) : null, // set by the packed app, which runs a copy of this backend
+    agentSourceRepo: path.resolve(str(env, 'AGENT_SOURCE_REPO', str(env, 'JARVIS_SOURCE_DIR', DEFAULT_REPO))),
     // The book says main; here main only holds real-world-tested code and is far behind, so the agent starts from
     // the branch where the work happens. Agent branches never touch main.
     agentBaseBranch: str(env, 'AGENT_BASE_BRANCH', 'testing-building'),

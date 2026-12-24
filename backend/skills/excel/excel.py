@@ -376,7 +376,7 @@ def from_list(*args):
     p.add_argument('--chart', choices=['bar', 'line', 'pie'])
     p.add_argument('--title', default='')
     a = p.parse_args(args)
-    say.need(a.src, ('.csv', '.tsv', '.txt', '.xlsx', '.xlsm'), USE['from'])
+    a.src = say.need(a.src, ('.csv', '.tsv', '.txt', '.xlsx', '.xlsm'), USE['from'], guess=True)
     say.out(a.out, ('.xlsx',), USE['from'], a.src)
     head, rows = rows_of(a.src)
     say.refuse(*head, *(c for r in rows for c in r), where=a.src)
@@ -537,7 +537,7 @@ def from_list(*args):
 
 
 def read(src):
-    say.need(src, ('.xlsx', '.xlsm'), USE['read'])
+    src = say.need(src, ('.xlsx', '.xlsm'), USE['read'], guess=True)
     for ws in load_workbook(src):
         print(f'## {ws.title}: {ws.max_row} rows, {ws.max_column} columns')
         for row in ws.iter_rows(max_row=200):
@@ -549,7 +549,7 @@ def read(src):
 def edit(src, changes, out):
     if src.lower().endswith('.xlsm'):
         sys.exit('A file with macros is not changed this way.')
-    say.need(src, ('.xlsx',), USE['edit'])
+    src = say.need(src, ('.xlsx',), USE['edit'], guess=True)
     say.out(out, ('.xlsx',), USE['edit'])
     todo = load_json(changes, USE['edit'])
     say.refuse(json.dumps(todo, ensure_ascii=False), where=changes)

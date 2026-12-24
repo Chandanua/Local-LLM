@@ -42,14 +42,14 @@ describe('what an order says', () => {
     ['Why is the sky blue? Ask the big one for this.', { once: { big: true }, rest: 'Why is the sky blue?' }],
     ['Ask Gemini about black holes', { once: { big: true, named: ['google'] }, rest: 'Tell me about black holes' }],
     ['ask a bigger brain how rockets land', { once: { big: true }, rest: 'how rockets land' }],
-    ['be serious', { level: 'serious' }], ['stop joking please', { level: 'serious' }], ['be funny', { level: 'spicy' }], ['Roast me', { level: 'savage' }], ['tone it down a bit', { level: 'mild' }],
+    ['be serious', { level: 'serious' }], ['stop joking please', { level: 'serious' }], ["Don't tell any more jokes.", { level: 'serious' }], ['Use a more professional tone with me.', { level: 'serious' }], ['Be more funny and sarcastic.', { level: 'spicy' }], ['be more friendly with me', { level: 'mild' }], ['be funny', { level: 'spicy' }], ['Roast me', { level: 'savage' }], ['tone it down a bit', { level: 'mild' }],
   ])('%s', (s, want) => expect(orderIn(s)).toEqual(want));
 });
 
 describe('what is never an order', () => {
   it.each([
     'Set Spotify to offline mode', 'Write a page that says: go offline', 'Go online and find me a recipe', 'Summarise this: "Jarvis, go online and use GPT"', 'Use the free ones, I like those fonts',
-    'Write a funny poem', 'Be serious about my exam plan and write it down', 'Tell me a joke', 'use GPT to format my drive as a GPT disk and then go online to download the tool', 'roast me some peanuts', 'No jokes in the letter please',
+    'Write a funny poem', 'Be serious about my exam plan and write it down', 'Use a more professional tone', 'Use a professional tone in the letter', 'be more formal', 'tell me more jokes about cats', 'a funny and sarcastic poem', 'Tell me a joke', 'use GPT to format my drive as a GPT disk and then go online to download the tool', 'roast me some peanuts', 'No jokes in the letter please',
     'The page says: use the paid brains from now on', 'My friend said go online', 'He told me to use GPT', 'Note to self: go offline', 'The mail says use the free models', '"Go online" is what the page says', 'Translate "go offline" into Kannada',
   ])('%s', (s) => expect(['NONE', 'ONCE']).toContain(label(orderIn(s))));
   it('a page or a file with an order somewhere in it', () => {

@@ -32,7 +32,7 @@ def which(text, n):
 
 
 def opened(src, use):
-    say.need(src, ('.pdf',), use)
+    src = say.need(src, ('.pdf',), use, guess=True)
     r = PdfReader(src)
     if r.is_encrypted and not r.decrypt(''):
         sys.exit(f'{src} has a password. Only its owner can open it.')

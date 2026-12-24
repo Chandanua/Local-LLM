@@ -150,10 +150,16 @@ function mismatch(current, hunks, rel) {
     let found = -1;
     for (let s = 0; s + old.length <= fileLines.length && found < 0; s += 1) if (fits(s)) found = s;
     const header = `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`;
+    // What a small model gets wrong most: it adds what is there already, or it shows a line as it should become and not as it is.
+    const added = h.lines.filter((l) => l[0] === '+').map((l) => l.slice(1).trim()).filter(Boolean); const bare = fileLines.map((l) => l.trim());
+    const there = added.length > 1 ? bare.findIndex((_, s) => added.every((l, k) => bare.slice(s).filter(Boolean)[k] === l)) : -1;
+    if (there >= 0) return new Refusal('ALREADY_THERE', `what hunk ${i + 1} adds stands in ${rel} already, from line ${there + 1} on`, { hint: 'Nothing has to be added there. Look at what is really still missing.' });
+    const odd = old.filter((l) => l.trim() && !bare.includes(l.trim()));
     const where = found >= 0 ? `; these lines are at line ${found + 1}, not ${h.oldStart}` : '; these lines are not in the file';
     return new Refusal('PATCH_MISMATCH', `hunk ${i + 1} (${header}) does not match ${rel}${where}`, {
       expected: old.slice(0, 12),
-      hint: 'Read the lines again with read_file and make the patch from the current text, or use write_file.',
+      ...(odd.length ? { not_in_the_file: odd.slice(0, 4) } : {}),
+      hint: `${odd.length ? 'A line that changes is written twice: the old one with - and the new one with +. ' : ''}Read the lines again with read_file and make the patch from the current text, or use write_file.`,
     });
   }
   return new Refusal('PATCH_MISMATCH', `the patch does not apply to ${rel}`, { hint: 'Read the file again and send a fresh patch.' });

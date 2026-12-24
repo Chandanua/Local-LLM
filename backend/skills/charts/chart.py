@@ -43,7 +43,7 @@ def main():
     p.add_argument('--sum', action='store_true')
     p.add_argument('--top', type=int)
     a = p.parse_args()
-    say.need(a.data, ('.csv', '.tsv', '.txt', '.xlsx', '.json'), USE)
+    a.data = say.need(a.data, ('.csv', '.tsv', '.txt', '.xlsx', '.json'), USE, guess=True)
     say.out(a.out, ('.png', '.jpg', '.jpeg', '.pdf', '.svg'), USE, a.data)
     say.refuse(a.title, where='the title')
     if a.data.lower().endswith('.xlsx'):

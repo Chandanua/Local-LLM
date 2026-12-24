@@ -170,7 +170,7 @@ def make(src, out, color='1F4E78'):
 
 
 def read(src):
-    say.need(src, ('.pptx',), USE['read'])
+    src = say.need(src, ('.pptx',), USE['read'], guess=True)
     for n, s in enumerate(Presentation(src).slides, 1):
         print(f'## Slide {n}')
         for shape in s.shapes:

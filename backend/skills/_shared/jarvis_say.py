@@ -52,11 +52,32 @@ def there(kinds):
     return got[:8]
 
 
-def need(path, kinds, use, listed=None):
-    """The file that is read must be there and of the right kind. listed: the kinds to name when it is not there."""
+def meant(path):
+    """A small brain names the right file from the wrong folder. The file it means, or None when that is not certain."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the work folder: .skills lies in it
+    if os.path.isabs(path) or '..' in path.replace('\\', '/').split('/'):
+        return None
+    at = os.path.join(root, path)
+    if not os.path.isfile(at):
+        if os.path.dirname(path):
+            return None
+        hits = {os.path.realpath(p) for folder in {root, os.getcwd()} for d in os.listdir(folder) if d not in SKIP and not d.startswith('.')
+                for p in [os.path.join(folder, d, path)] if os.path.isfile(p)}
+        if len(hits) != 1:
+            return None
+        at = hits.pop()
+    return os.path.relpath(at).replace(os.sep, '/')
+
+
+def need(path, kinds, use, listed=None, guess=False):
+    """The file that is read must be there and of the right kind. listed: the kinds to name when it is not there.
+    guess: the caller goes on with the path that comes back, so a file named from the wrong folder may be found."""
     what = ' or '.join(kinds) if kinds else ''
     if os.path.isdir(path):
         stop(f'{path} is a folder, not a file. Use: {use}')
+    if guess and not os.path.isfile(path) and meant(path):
+        path, given = meant(path), path
+        print(f'(There is no {given} in this folder; this is {path}.)')
     if not os.path.isfile(path):
         got = there(listed or kinds)
         what = ' or '.join(listed or kinds)
@@ -73,6 +94,8 @@ def need(path, kinds, use, listed=None):
 
 def text(path, use, making='', listed=('.md', '.txt')):
     """A text file the script turns into something else. making: what the caller turns it into."""
+    if not os.path.isfile(path):
+        path = need(path, (), use, listed, guess=True)
     ext = os.path.splitext(path)[1].lower()
     if os.path.isfile(path):
         with open(path, 'rb') as f:
@@ -81,7 +104,7 @@ def text(path, use, making='', listed=('.md', '.txt')):
             kind = {'.pdf': 'a PDF', '.docx': 'a Word file', '.xlsx': 'an Excel file', '.pptx': 'a PowerPoint file'}.get(ext, 'not a text file')
             reader = {'.pdf': 'pdf.py', '.docx': 'word.py', '.xlsx': 'excel.py', '.pptx': 'slides.py'}.get(ext)
             stop(f'{making or me() + " takes a text file"}, and {path} is {kind}' + (' already. To read it: python .skills/' + reader + f' read "{path}"' if reader else f'. Use: {use}'))
-    need(path, (), use, listed)
+    path = need(path, (), use, listed)
     raw = open(path, 'rb').read()
     if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
         return raw.decode('utf-16', errors='replace')

@@ -6,6 +6,7 @@ maybe: seminar
 not: in python, with python, using python, python script for, python program for, script that, script to, program that, program to, tool that, tool to
 files: .pptx
 scripts: slides.py, ../_shared/jarvis_say.py
+first: slides.py read
 ---
 Do not write python-pptx code yourself.
 1. write_file `slides.md`:

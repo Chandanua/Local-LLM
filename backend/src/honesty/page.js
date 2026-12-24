@@ -140,6 +140,13 @@ export function pageFaults(file, { root = path.dirname(file), before = null } = 
     }
   }
 
+  // ---- he asked for a switch, and the page has the other look before anybody has touched it
+  if (before !== null) {
+    const looks = new Set([...code.matchAll(/classList\.toggle\(\s*['"`]([\w-]+)['"`]/g)].map((m) => m[1]).filter((c) => LOOK.test(c)));
+    const onIt = (page, name) => ['body', 'html'].find((tag) => (attrsOf(new RegExp(`<${tag}(?=[\\s>])([^<>]*)>`, 'i').exec(page)?.[1] ?? '').class ?? '').split(/\s+/).includes(name));
+    for (const name of looks) { const tag = onIt(noNotes, name); if (tag && !onIt(before, name)) say(`the page starts with the look “${name}”, before he has clicked anything`, `take class="${name}" out of <${tag}>: the button switches it on`); }
+  }
+
   // ---- a look that is switched on and does not exist
   if (/classList\.toggle\(\s*[^"'`\s)][^,)]*[=!]==?/.test(code)) say('the switch for the look has no name, so nothing changes', 'classList.toggle needs the name of the class first: classList.toggle("dark", saved === "dark")');
   if (!outsideStyle) {

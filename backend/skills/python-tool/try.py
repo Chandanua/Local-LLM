@@ -16,7 +16,7 @@ def imports(tree):
 def main():
     if len(sys.argv) < 2:
         say.stop(f'It needs the program; use: {USE}', 2)
-    f, args, bad = say.need(sys.argv[1], ('.py', '.pyw'), USE), sys.argv[2:], []
+    f, args, bad = say.need(sys.argv[1], ('.py', '.pyw'), USE, guess=True), sys.argv[2:], []
     src = say.text(f, USE)
     try:
         tree = ast.parse(src)
