@@ -50,6 +50,11 @@ PLAIN = set("""a an the to of and for at in on by from with re dear respected si
 MONTHS = 'january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec'.split()
 
 
+def pieces(line):
+    """The sentences of a line; "Mr. Rao" and "No. 5" are no end of one."""
+    return re.split(r'(?<=[.!?])(?<!\bMr\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bSt\.)(?<!\bMrs\.)(?<!\bNo\.)(?<!\bRs\.)(?<!\bProf\.)\s+(?=\W*[A-Z])', line)
+
+
 def is_gap(m):
     return bool(KEYS.search(m.group(1))) or (m.group(1)[0].islower() and ' ' in m.group(1).strip())
 
@@ -96,11 +101,69 @@ def cut_out(line, said):
     return LONG.sub(lambda m: m.group(0) if m.group(0).strip(' ,').lower() in said.lower() or re.search(r'(?i)\b(two|three|four|five|six|seven|eight|nine|ten|\d+|yesterday|last \w+)\b', m.group(0)) and re.search(r'(?i)\b(two|three|four|five|six|seven|eight|nine|ten|\d+|yesterday|last \w+)\b', m.group(0)).group(0).lower() in said.lower() else '', line)
 
 
+BUSINESS = re.compile(r'(?im)^#\s.*\b(quotation|quote|estimate|offer|invoice|bill|receipt|notice|order|agreement|contract)\b')
+COUNTS = r'(?:\d+|one|two|three|four|five|six|seven|ten|fourteen|fifteen|thirty|sixty|ninety)'
+TERM = re.compile(rf'(?i)\b({COUNTS})(?:\s*\(\d+\))?[- ](?:(?:working|business|calendar)[- ])?(day|week|month|year|hour)s?\b|\b(\d{{1,2}})(?::\d\d)?\s?([ap])\.?m\b')
+REACH = re.compile(r'(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)|\S+@\S+\.\w+|\b(?:https?://|www\.)\S+|\b(?:Mr|Mrs|Ms|Dr|Prof)\. ?[A-Z]\w+')
+DATED = re.compile(rf'(?i)\b{DAY}')
+NOTHING = re.compile(r'(?i)^\W*(?:n/?a|none given|not (?:given|provided|known|available|specified|mentioned)|(?:no )?[\w ]{0,30}(?:information|details?)(?: (?:was|were|is|are))? ?(?:not )?(?:given|provided|available|specified|known)?)\W*$')
+
+
+def terms(piece, said):
+    """What binds him and what he never said: a time to pay, a day until which a price holds, a phone number, a person to ask. Sums and rates are counted out and stay."""
+    out, low = [], said.lower()
+    for m in TERM.finditer(piece):
+        n, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4) + r'\.?m')
+        if not re.search(rf'(?i)\b{n}(?::\d\d)?[- ]?(?:\w+[- ])?{unit}', low):
+            out.append(m.group(0))
+    for m in DATED.finditer(piece):
+        d, mon = re.search(r'\d{1,2}', m.group(0)).group(0), next(x for x in re.findall(r'[a-z]+', m.group(0).lower()) if x in MONTHS)[:3]
+        if not (re.search(rf'(?<!\d)0?{d}(?!\d)', low) and re.search(rf'\b{mon}', low)):
+            out.append(m.group(0))
+    return out + [m.group(0) for m in REACH.finditer(piece) if m.group(0).lower().rstrip('.,') not in low]
+
+
+def paper(lines, said):
+    """A quotation, a bill or a notice: no terms he never gave, and a part without anything in it becomes a line to write on. -> (lines, what was taken out)"""
+    out, gone, i, business = [], [], 0, bool(BUSINESS.search('\n'.join(lines)))
+    while i < len(lines):
+        block = code_at(lines, i)
+        if block:
+            out += lines[i:block[1]]
+            i = block[1]
+            continue
+        line = lines[i]
+        i += 1
+        s = line.strip()
+        if business and s and not s.startswith(('#', '|', '!', '---')) and not re.match(r'(?i)\W*(?:date|dated|issued(?: on)?)\W', s) and not is_day(s):
+            keep = [p for p in pieces(line) if not terms(p, said) or gone.append(p.strip())]
+            if not re.search(r'\w', ' '.join(keep)):
+                continue
+            line = ' '.join(keep)
+        out.append(line)
+    full = []
+    for k, line in enumerate(out):  # an empty part
+        full.append(line)
+        if re.match(r'##+ ', line):
+            under = []
+            for x in out[k + 1:]:
+                if re.match(r'#+ ', x):
+                    break
+                under.append(x)
+            words = [x for x in under if x.strip()]
+            if not words and not (k + 1 < len(out) and any(re.match(r'#{3,} ', x) for x in out[k + 1:][:len(under) + 1])):
+                full.append('____________________')
+    return [('____________________' if business and NOTHING.match(x) and k and any(re.match(r'##+ ', y) for y in full[max(0, k - 2):k]) else x) for k, x in enumerate(full)], gone
+
+
 def note(before, after):
     """For the line behind a finished paper: what code has taken out must not come back in the summary ("a letter to Mr. Anderson")."""
     names = lambda t: [w for w in re.findall(r"[A-Z][a-z][\w'\u2019-]+", t) if w.lower() not in PLAIN and w.lower() not in MONTHS and not re.match(r'(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$', w)]
+    lost = beside('terms.txt')
     gone = [w for w in dict.fromkeys(names(before)) if w not in after]
     said = f' He never said {", ".join(gone[:6])}, so that was taken out: do not write it in the summary.' if gone else ''
+    if lost:
+        said += f' He never said this, so it was taken out: {short(lost, 160)} Say in the summary that he adds his own terms there.'
     return said + (' Say in the summary that his name is still to be written at the end, where [your name] stands.' if '[your name]' in after else '')
 
 
@@ -171,7 +234,7 @@ def gaps(text, where='it'):
             out.append(line)
             continue
         keep = []
-        for piece in re.split(r'(?<=[.!?])\s+(?=\W*[A-Z])', line):
+        for piece in pieces(line):
             holes = [m.group(0) for m in GAP.finditer(piece) if is_gap(m)] or (made_up(piece, said, True, names) if body else [])
             if holes:
                 bad.append((piece, holes))
@@ -184,6 +247,12 @@ def gaps(text, where='it'):
         except OSError:
             pass
         stop(f'Not made: he never said {", ".join(dict.fromkeys(h for _, holes in bad for h in holes))}, and nothing is made up in his name. Write these sentences without it in {where}, then run the same command again: ' + ' / '.join(short(p, 140) for p, _ in bad[:4]))
+    if said and not letter:
+        out, gone = paper(out, said)
+        try:
+            open(os.path.join(os.path.dirname(seen), 'terms.txt'), 'w', encoding='utf-8').write(' '.join(gone))
+        except OSError:
+            pass
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).lstrip('\n')
 
 

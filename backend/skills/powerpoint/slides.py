@@ -41,13 +41,14 @@ def parse(text):
         if s.startswith('# ') and not title:
             title = s[2:].strip()
         elif re.match(r'#{2,3} ', s):
-            slides.append({'title': s.lstrip('#').strip(), 'points': [], 'pics': [], 'chart': None, 'notes': []})
+            # "## Slide 2: How it works": the number is for the brain, not for the audience
+            slides.append({'title': re.sub(r'(?i)^slide \d+\s*[:.\u2013-]\s*(?=\S)', '', s.lstrip('#').strip()), 'points': [], 'pics': [], 'chart': None, 'notes': []})
         elif not s or s == '---':
             continue
         elif not slides:
             sub = (sub + ' ' + s.lstrip('- ')).strip()
-        elif s.lower().startswith('notes:'):
-            slides[-1]['notes'].append(s[6:].strip())
+        elif re.match(r'(?i)(?:[-*]\s+)?\**(?:speaker )?notes\**:', s):  # also "- Notes: ...", which had stood on the slide as a point
+            slides[-1]['notes'].append(s.partition(':')[2].strip(' *'))
         elif s.lower().startswith('chart:'):
             kind, _, rest = s[6:].partition(';')
             slides[-1]['chart'] = (kind.strip().lower(), chart_pairs(rest))
