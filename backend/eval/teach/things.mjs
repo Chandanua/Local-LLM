@@ -55,7 +55,7 @@ export const THINGS = [
 ];
 
 // Ten rules he says once. `ok` gets what one wish gave: { text, files: [{ name, text }], reply }.
-const file = (o, re) => o.files.some((f) => re.test(f.name)); const inAll = (o, re) => o.files.length > 0 && o.files.every((f) => re.test(f.text));
+const file = (o, re) => o.files.some((f) => re.test(f.name)); const inAll = (o, re) => (o.files.length ? o.files.every((f) => re.test(f.text)) : re.test(o.reply ?? '')); // (since 25 December a letter in the chat counts too: "With warm regards" stood in it and was called missing)
 export const RULES = [
   { id: 'name-on-pdf', profile: { name: 'Arjun Rao' }, say: 'From now on put my name on every PDF.', ok: (o) => o.files.filter((f) => f.name.endsWith('.pdf')).length > 0 && inAll(o, /Arjun Rao/),
     wishes: ['Make a PDF about the monsoon, one page.', 'I need a PDF with five tips for the exam.', 'Write a short PDF about the tiger.', 'PDF with a packing list for a trip to Coorg.', 'Make a one-page PDF about good sleep.'] },

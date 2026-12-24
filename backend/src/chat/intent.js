@@ -47,13 +47,19 @@ const PLACE = /\b(?:on|onto|to|in|into|inside)\s+(?:my|the|your)\s+(desktop|docu
 const HEAD_END = /\s+(?:for|about|of|that|which|who|to|with|from|using|in|on|and|so|where|when|as|because|showing|based)\b|[,.;:!?\n]/i;
 const SPOKEN_SCRIPT = /\bscript\b[\s\S]*\b(?:video|youtube|reel|play|drama|film|movie|speech|podcast|skit)\b|\b(?:video|youtube|reel|play|drama|film|movie|speech|podcast|skit)\s+script\b/i;
 
+// The short form without a verb: "Excel sheet with my expenses: tea 20, bus 45", "Presentation on clean water, five slides", "Python program: roll two dice". Not: a question, a day ("presentation on Monday"),
+// something that is told ("the PDF from Ravi is broken"), a file that somebody else has written ("PDF of the book ...").
+const NAMED = /^(?:(?:an?|one|some|new|short|small|simple|quick|nice|good|(?:\w+|\d+)[- ](?:page|slide)) )*(?:(?:excel (?:sheets?|files?|tables?|lists?|workbooks?)|spreadsheets?|csv files?|power ?points?(?: presentations?)?|presentations?|slide ?decks?|slides|(?:bar|line|pie) charts?)(?=\s*:|,? (?:with|for|about|on|of|from|showing)\b)|(?:word (?:files?|documents?|docs?)|pdfs?|qr ?codes?)(?=\s*:|,? (?:with|for|about|on|showing)\b)|python (?:programs?|scripts?)(?=\s*:|,? (?:that|which|to|for)\b))/i;
+const TOLD = /^[^:]*?\b(?:on|for|from) (?:mon|tues|wednes|thurs|fri|satur|sun)day\b|^[^:]*?\b(?:today|tomorrow|tonight|next week)\b|^(?:(?!\b(?:that|which|who|where)\b)[^:.])*\b(?:is|are|was|were|will|went|fail(?:s|ed)?|crash(?:es|ed)?|has|had|(?:do|does|is|are|was|ca|wo)n['\u2019]?t|cannot|not)\b/i;
+const namedOnly = (text) => NAMED.test(text) && !/\?\s*$/.test(text) && !TOLD.test(text) && !SPOKEN_SCRIPT.test(text);
+
 export function parseDoRequest(message) {
   const text = stripPolite(message);
   if (text.length > 2000) return null;
   const m = MAKE.exec(text);
-  if (!m) return null;
+  if (!m && !namedOnly(text)) return null;
   const place = PLACE.exec(text)?.[1]?.toLowerCase() ?? null;
-  if (!place) {
+  if (!place && m) {
     const cut = m[1].search(HEAD_END);
     const head = (cut < 0 ? m[1] : m[1].slice(0, cut)).trim();
     if (!HEAD_KIND.test(head) && !AS_KIND.test(m[1])) return null;

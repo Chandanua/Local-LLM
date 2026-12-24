@@ -1,5 +1,6 @@
 // TEACH 3.1b with a stand-in for the box: what comes out of a sample, and what must not
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { RULES } from '../eval/teach/things.mjs';
 import { fs, os, path } from './control/world.js';
 import { hear } from '../src/teach/hear.js';
 import { createStore } from '../src/teach/store.js';
@@ -22,4 +23,17 @@ it('his parts stay when he shows a file later; an older logo goes', async () => 
 it('no name: from the file or he is asked; a broken file and a picture say so', async () => {
   expect((await t.show({ kind: 'show', thing: null }, file('2026_rent bill_final.docx'))).skill).toBe('rent-bill'); expect((await t.show({ kind: 'show', thing: null }, file('01.docx'))).reply).toMatch(/What do you call/);
   look = null; expect((await t.show(said('Make my bills like this'), file('b.docx'))).reply).toMatch(/could not read/); expect((await t.show(said('Make my bills like this'), file('b.heic'))).reply).toMatch(/Word, PowerPoint, Excel or PDF/); expect(t.skills()).toHaveLength(1);
+});
+it('a finished paper is looked at: how it was made, a lost number, a missing part; the same file only once', async () => {
+  t.listen('My lab record is always: aim, tools, result.'); const at = path.join(base, `c${n}`); fs.mkdirSync(at, { recursive: true }); const f = path.join(at, 'a.docx'); fs.writeFileSync(f, 'x'); let text = 'Aim\nTools\nThe script .skills/word.py made this. 42\n'; const cmds = [];
+  const box = { exec: async (c) => { cmds.push(c); return { exitCode: 0, stdout: c.includes(' text ') ? JSON.stringify([{ name: 'a.docx', text }]) : JSON.stringify({ ok: true, looked: 1, problems: [] }) }; } }; const wish = 'Lab record for 42 and 77'; const look1 = t.checker({ folder: at, wish, skill: t.best(wish) });
+  const r = await look1([{ path: f }], box); expect(r.wrong).toHaveLength(3); expect(r.wrong[0]).toMatch(/speaks of "\.skills"/); expect(r.wrong[1]).toMatch(/"Result" is missing/); expect(r.wrong[2]).toMatch(/does not hold 77/); const times = cmds.length; await look1([{ path: f }], box); expect(cmds).toHaveLength(times);
+  text = 'Aim\nTools\nResult\n42 77'; fs.writeFileSync(f, 'xy'); expect((await look1([{ path: f }], box)).wrong).toEqual([]);
+});
+it('a rule about the page makes his letter a Word file; every other letter stays in the chat', () => {
+  expect(t.door('Write a letter to the bank about a new passbook.')).toBe(null);
+  t.listen('End every letter of mine with "With warm regards".'); expect(t.door('Write a letter to the bank about a new passbook.')).toBe(null);
+  t.listen('Always put the date at the top right of my letters.');
+  for (const w of RULES.find((r) => r.id === 'date-in-letters').wishes) { expect(t.door(w), w).toBe('do'); expect(t.forJob(w).text, w).toMatch(/Word file \(\.docx\)/); }
+  for (const w of ['What does a letter to the bank look like?', 'Write a letter to the bank here in the chat.', 'Write an e-mail to the bank.', 'Make the letter shorter.', 'How do I write a letter?', 'Write a poem about rain.', 'What is the first letter of the Greek alphabet?', 'Write the word letter in Kannada.']) expect(t.door(w), w).toBe(null);
 });

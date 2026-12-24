@@ -23,11 +23,11 @@ Subject: <what the letter is about>
 
 <greeting to the receiver>,
 
-<two or three sentences: who writes this (class, post, number) and what is asked, with the dates>
+<two or three sentences: who writes this and what it is about, with the facts and dates he gave>
 
-<three or four sentences: the reason, and why the sender has to be there>
+<three or four sentences: the reason, what happened or why it matters>
 
-<two or three sentences: how the missed work is made up, when the sender is back, thanks>
+<one or two sentences: what the receiver is asked to do, and thanks>
 
 Yours <faithfully or sincerely>,
 <name of the sender>
@@ -35,7 +35,7 @@ Yours <faithfully or sincerely>,
 2. `python .skills/word.py make text.md "<name of the document>.docx"`
 3. Its line says what is in the file. Save it.
 
-Replace everything in <...>, in full sentences: a letter has 150 to 250 words, and everything he told you stands in it. Keep `<today>` as it is: the script writes today's date. Dates are written with the year. What you do not know stays in [brackets], and you say so in the summary. Never invent a name, a date or a mark.
+Replace everything in <...>, in full sentences: a letter has 150 to 250 words, and everything he told you stands in it. Keep `<today>` as it is: the script writes today's date. Dates are written with the year. What he did not say is left out: no [brackets], and never an invented name, date or mark. When you do not know his name, the last line is `[your name]` and you say so in the summary. A leave letter also says class or post, how the missed work is made up and when he is back.
 
 Other documents: `# <title of the document>`, `## <heading of a part>`, plain paragraphs, `- <one short point>`, tables with `|`, `---` for a new page. No `##` headings inside a letter.
 

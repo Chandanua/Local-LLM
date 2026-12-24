@@ -34,6 +34,57 @@ def placeholders(*texts):
     return found
 
 
+GAP = re.compile(r"\[([A-Za-z][A-Za-z'\u2019 /,&-]{2,60})\](?!\()")
+KEYS = re.compile(r"(?i)\b(names?|date|address|phone|mobile|number|e-?mail|your|insert|company|firm|city|signature|reason|class|office|recipient|receiver|sender|school|college|department|position|amount|time|details?)\b")
+HIS_NAME = re.compile(r"(?i)\[(?:(?:your|my)(?: full)? name|(?:the )?sender(?:['\u2019]s)?(?: full)? name|(?:full )?name of (?:the )?sender|(?:your )?signature|name)\]")
+ROLE = re.compile(r"(?i)\b(teacher|principal|manager|warden|professor|landlord|uncle|aunt|friend|editor|doctor)\b")
+
+
+def is_gap(m):
+    return bool(KEYS.search(m.group(1))) or (m.group(1)[0].islower() and ' ' in m.group(1).strip())
+
+
+def gaps(text, where='it'):
+    """What he did not say is left out, it never stands in his letter as [date of return]. His name is put in when it is known (me.txt); a line that is only a gap goes;
+    a sentence with a gap is sent back once, and is left out the second time, so that this always comes to an end."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        me_ = open(os.path.join(here, 'me.txt'), encoding='utf-8').read().strip()
+    except OSError:
+        me_ = ''
+    seen = os.path.join(here, 'gaps.txt')
+    lines, out, bad, i = text.replace('\r\n', '\n').split('\n'), [], [], 0
+    while i < len(lines):
+        block = code_at(lines, i)
+        if block:
+            out += lines[i:block[1]]
+            i = block[1]
+            continue
+        line = HIS_NAME.sub(lambda m: me_ or '[your name]', lines[i])
+        i += 1
+        hello = re.match(r'(?i)\s*(dear|respected)\s+\[([^\]]+)\]', line)
+        if hello:
+            role = ROLE.search(hello.group(2))
+            line = f'{hello.group(1)} {role.group(1).capitalize() if role else "Sir or Madam"}{line[hello.end():]}'
+        found = [m for m in GAP.finditer(line) if is_gap(m)]
+        if not found or line.strip() == '[your name]':
+            out.append(line)
+            continue
+        rest = GAP.sub('', line)
+        if '|' not in line and (not re.search(r'\w', rest) or re.fullmatch(r'\s*[^:]{1,30}:[\s,.;]*', rest)):
+            continue  # "[address of sender]", "Phone: [your number]"
+        parts = re.split(r'(?<=[.!?])\s+', line)
+        bad += [p for p in parts if any(is_gap(m) for m in GAP.finditer(p))]
+        out.append(' '.join(p for p in parts if not any(is_gap(m) for m in GAP.finditer(p))))
+    if bad and not os.path.exists(seen):
+        try:
+            open(seen, 'w').write('1')
+        except OSError:
+            pass
+        stop(f'Not made: he did not say what belongs into {", ".join(dict.fromkeys(m.group(0) for p in bad for m in GAP.finditer(p) if is_gap(m)))}, and nothing is made up. Write these sentences without it in {where}, then run the same command again: ' + ' / '.join(short(p, 120) for p in bad[:4]))
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out))
+
+
 def refuse(*texts, where='it'):
     found = placeholders(*(prose(t) for t in texts))
     if found:

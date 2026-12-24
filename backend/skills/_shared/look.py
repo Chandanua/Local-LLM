@@ -484,7 +484,7 @@ def logo_of_pdf(path, look):
 
 
 # ---------- Checking a finished page before he gets it: nothing cut, nothing on top of something else, readable, nothing left over
-LEFT = re.compile(r'(?i)lorem ipsum|\bx{3,}\b|\[(?:insert|your|name|date|add)\b[^\]]{0,40}\]|\bTODO\b|\bTBD\b|click to add|<[a-z]+(?: [a-z]+){1,6}>|: <[a-z]{2,20}>$')
+LEFT = re.compile(r'(?i)lorem ipsum|\bx{3,}\b|\[(?!your name\]\s*$)(?:insert|your|name|date|add)\b[^\]]{0,40}\]|\bTODO\b|\bTBD\b|click to add|<[a-z]+(?: [a-z]+){1,6}>|: <[a-z]{2,20}>$')
 MARKS = re.compile(r'(^|\s)#{1,4} \S|\*\*\S|^\|.*\|$|^```')
 BROKEN = re.compile(r'#(?:REF|DIV/0|VALUE|NAME|N/A|NUM|NULL)[!?]?|#{4,}')
 
