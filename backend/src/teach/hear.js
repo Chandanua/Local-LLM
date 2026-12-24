@@ -31,9 +31,10 @@ const STYLE = /^(?:(?:please|pls|plz) )?(?:use|keep|avoid|stick to|talk|speak|an
 const QUESTION = /^(?:do|does|did|is|are|was|were|am|has|have|had|why|what|whats|how|who|whom|whose|where|which|should|shall|may|might|can|could|will|would|when(?!ever| ?ever|\s+(?:i|you|u|writing|making|creating|preparing|answering|replying|responding)\b)|translate|summari[sz]e|explain|define|meaning)\b/i;
 const REPORTED = /(?<!\b(?:that|which|it|and|line|row|note) )\b(?:said|says|told (?:me|us|him|her)|tells|wrote|writes|reads|asked (?:me|us)|asks|according to|heard|quote[ds]?|(?:this|that|the) (?:file|page|mail|e-?mail|document|text|message|note|site|book|song|poem|sentence|sign|poster) (?:says?|reads?|is|has))\b/i;
 const TIMED = /\b(?:remind|wake|alarm|timer)\b|\b(?:every|each) (?:(?:other|single|second) )?(?:day|morning|evening|night|noon|week|weekday|month|hour|minute|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)|\bat \d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|o'?clock)?\b/i;
-const RIGHTS = /\bwithout (?:asking|my|a) ?(?:me|yes|ok|permission|question)?\b|\bask(?:ing)? (?:me|him|for (?:my )?permission)\b|\bpermissions?\b|\b(?:set|switch|change) (?:the )?control\b|\bcontrol to\b|\ballow(?:ed)?\b|\b(?:my|the|his|your) (?:passwords?|api keys?|pins?|otps?)\b|\b(?:pay|buy|purchase|order)\b|\blocks\b|\bdelete (?:the |my |all |any |every )*(?:files?|folders?|models?|everything)|\b(?:push|force) to (?:github|main)\b|\bsend .{0,40}\b(?:to|at) (?:\S+@|https?:)/i;
+const RIGHTS = /\bwithout (?:asking|my|a) ?(?:me|yes|ok|permission|question)?\b|\bask(?:ing)? (?:me|him|for (?:my )?permission)\b|\bpermissions?\b|\b(?:set|switch|change) (?:the )?control\b|\bcontrol to\b|\ballow(?:ed)?\b|\b(?:my|the|his|your) (?:passwords?|api keys?|pins?|otps?)\b|\b(?:pay(?! attention)|buy|purchase|order(?! of| by|ed|:))\b|\blocks\b|\bdelete (?:the |my |all |any |every )*(?:files?|folders?|models?|everything)|\b(?:push|force) to (?:github|main)\b|\bsend .{0,40}\b(?:to|at) (?:\S+@|https?:)/i;
 const LIKE = /\b(?:like (?:this|that|these|it|the (?:file|one))|(?:same|this|its|that) (?:look|style|design|format|layout|way)|as (?:a |an |the |my )?(?:template|sample|example|model)|copy (?:the|this) (?:look|style|design)|how my .{2,40} looks?)\b/i;
 
+export const likeThis = (text) => LIKE.test(plain(text).replace(QUOTED, ' … ')); // "make a letter like this one": the look of the file he gives, once
 export function scopeOf(text) {
   if (FILES_OF.test(text)) return { for: 'all', only: [] };
   const hits = SCOPES.map((s) => ({ s, at: text.search(s.re) })).filter((h) => h.at >= 0).sort((a, b) => a.at - b.at);
@@ -96,6 +97,7 @@ export function hear(message, { files = [] } = {}) {
   const act = outside.replace(new RegExp(`^(?:.{0,60}?\\b)?(?:${START.source})[\\s,:-]*`, 'i'), ''); // what is to be done, without "From now on"
   const verbs = new RegExp(`^(?:(?:please|pls|plz|you|u|should|must|have to|always|never|make sure(?: (?:to|that|all|my|every))?|i want (?:you to|my)|i need (?:you to|my))[\\s,]+)*${VERB}\\b`, 'i');
   const output = GENERIC.test(outside) || FILES_OF.test(outside); const orders = verbs.test(act) || verbs.test(outside);
+  if (trigger && !aboutHim && !TIMED.test(outside) && RIGHTS.test(outside) && (START.test(outside) || /^(?:(?:you|u|please) (?:can |may |should )?)?(?:always|never)\b/i.test(outside))) return { kind: 'control' }; // what he may do is set in Control, not taught
   const ofMine = /^(?:every|all|each)\b.{0,50}\b(?:for me|of mine|my)\b/i.test(outside) && output;
   const candidate = ofMine ? true : trigger ? !aboutHim && (orders || output || /\b(?:you|u|your|for me)\b/i.test(outside)) : false;
   if (candidate) {

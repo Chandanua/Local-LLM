@@ -83,5 +83,7 @@ export function createSkills({ dir, own, state, log = () => {} }) {
     if (typeof on === 'boolean') change(name, { off: !on });
     return view(s);
   }
-  return { list: () => [...all.values()].map(view), match, give, set };
+  // a script that came with Jarvis, for a skill that he taught
+  const script = (file) => [...all.values()].flatMap((s) => s.scripts).find((f) => f.name === file)?.text ?? null;
+  return { list: () => [...all.values()].map(view), match, give, set, script, names: () => [...all.keys()] };
 }

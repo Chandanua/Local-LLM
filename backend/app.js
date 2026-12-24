@@ -115,6 +115,9 @@ import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
 import { createSkills } from './src/skills/skills.js';
+import { createStore as createTeachStore } from './src/teach/store.js';
+import { createTeacher } from './src/teach/teacher.js';
+import { createOffice } from './src/windows/office.js';
 import { createAppTools } from './src/tools/apps.js';
 import { createRename } from './src/tools/rename.js';
 import { createTidy } from './src/tools/tidy.js';
@@ -435,6 +438,12 @@ export function createApp(config, deps = {}) {
   const findPlace = createFinder({ knownFolders, drives: deps.drives ?? (() => (deps.knownFolders || process.env.NODE_ENV === 'test' || Object.values(FOLDER_ENV).some((k) => process.env[k]) ? [] : drivesHere())) /* a test or an exam with made-up folders never looks through his real drives */, recents: () => hisFolders.list().map((f) => f.path), lock: lockPath });
   const apps = createAppTools({ lock: lockPath, port: PORT, ...(deps.hands ? { hands: deps.hands } : config.hostActions ? {} : { platform: 'none' }) }); // use an open app like a person
   const skills = createSkills({ dir: fileURLToPath(new URL('./skills', import.meta.url)), own: path.join(DATA_DIR, 'skills'), state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, log: (m) => console.warn(m) }); // MASTER I 3.7
+  // TEACH 3 (I3B): what he taught himself, in the data folder beside his texts for the skills that came with Jarvis
+  const teachStore = createTeachStore({ dir: path.join(DATA_DIR, 'skills'), log: (m) => console.log(m) }); teachStore.clean();
+  const teacher = createTeacher({
+    store: teachStore, state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, script: (f) => skills.script(f), reserved: skills.names(), name: () => { const n = profileStore.get().name; return n && n !== 'the user' ? n : null; },
+    office: deps.office === undefined ? (config.hostActions ? createOffice() : null) : deps.office, log: (m) => console.warn(m),
+  });
   // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
   const homeTown = () => {
     for (const f of db.all("SELECT predicate, object, quote FROM facts WHERE status = 'confirmed' ORDER BY created_at DESC LIMIT 500")) {
@@ -473,7 +482,7 @@ export function createApp(config, deps = {}) {
   const recipes = createRecipes({ store: db, name: async (wish) => readThing(await laptopSays(thingPrompt(wish), { format: THING_FORMAT, temperature: 0, penalty: 0 })), log: (m) => console.warn(m) });
   const runs = createRunService({
     apps,
-    skills,
+    skills, teacher,
     store: db,
     foreground,
     mcp,
@@ -2123,6 +2132,19 @@ export function createApp(config, deps = {}) {
       return undefined;
     }
 
+    // TEACH 3.1: he teaches something. Only his own message in this chat can do it; what is kept can be taken back with one word.
+    if (turn && !order && !again && chatWorkspace === null) {
+      const taught = teacher.listen(asked, { files: attached });
+      if (taught?.reply) { await answerByCode('jarvis', async () => ({ reply: taught.reply, meta: { private: true, ...(taught.undo ? { taught: { undo: taught.undo } } : {}) } })); return undefined; }
+      if (taught?.kind === 'forget') {
+        await answerByCode('jarvis', async ({ onEvent }) => {
+          if (!await questions.ask({ text: `Forget how you want ${taught.skill.title.toLowerCase()}?`, signal: stopped.signal, tell: onEvent })) return { reply: 'Okay, I keep it.' };
+          const out = teacher.forget(taught.skill.name); return { reply: out?.reply ?? 'It is gone already.', meta: { private: true, ...(out ? { taught: { undo: out.undo } } : {}) } };
+        });
+        return undefined;
+      }
+    }
+
     if (turn && !again && !attached.length && chatWorkspace === null) {
       const big = bigWish(asked);
       if (big) { await answerByCode('jarvis', ({ phase, onEvent }) => big({ chosen: chosenFolder, chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
@@ -2147,6 +2169,8 @@ export function createApp(config, deps = {}) {
       const unread = attached.every((f) => !indexedFiles.some((x) => x.fileId === f.fileId));
       door = attached.some((f) => given.get(chatId, f.fileId)) && (unread || (door === 'do' && wantsFile(asked))) ? 'do' : door === 'do' && parseOpenApp(asked) ? 'do' : 'answer';
     }
+    // TEACH 3: something he taught. A paper is made, a text is answered.
+    if (turn && !again && !withThings && ['do', 'answer'].includes(door)) door = teacher.door(asked, { file: wantsFile(asked) }) ?? door;
     // MASTER I 3.5: a question about a file or folder of his that is really there is a job: somebody has to look ("what does my notes.txt say?")
     if (door === 'answer' && turn && !again && !withThings && asksAboutPlace(asked)) { const at = await placesFor(asked).catch(() => null); if (at?.takes?.length || (!at?.reply && namesIn(asked).known)) door = 'do'; }
     if (stoppedNow()) return undefined;
@@ -2177,6 +2201,9 @@ export function createApp(config, deps = {}) {
       await answerByCode('jarvis', async () => {
         const word = asked.toLowerCase();
         if (/\bundo\b/.test(word)) {
+          const before = (chatStore.load(chatId)?.messages ?? []).filter((m) => m.role === 'assistant'); const back = new Set(before.map((m) => m.meta?.taughtBack).filter(Boolean));
+          const last = before.findLast((m) => m.meta?.job || (m.meta?.taught && !back.has(m.meta.taught.undo)));
+          if (last?.meta.taught) return { reply: teacher.undo(last.meta.taught.undo) ? 'Undone. Everything I was taught is as it was before.' : 'That one is too old to take back here. The Skills page has the older versions.', meta: { private: true, taughtBack: last.meta.taught.undo } };
           if (liveJobs.of(chatId).length) return { reply: 'A job is still running. Say “stop” first, or wait until it is done.' };
           const mine = undo.all().find((u) => u.chatId === chatId && u.state === 'done' && !u.undoneAt /* one file had to stay: that job is not picked again and again */);
           return { reply: mine ? undoReply(await undoJob(mine.id)) : 'There is nothing in this chat that I can undo.', meta: { private: true, ...(mine ? { undone: mine.id } : {}) } };
@@ -2384,6 +2411,7 @@ export function createApp(config, deps = {}) {
     // is something of his in this answer? Then the pair is private from now on
     const staysHome = () => !bigBrain && (ownThings || danger || secretHere || hideSecrets(asked).text !== asked || mayHoldSecret(asked) || showsMemory(reply, memoryBlock.used, asked)
       || (privateBits.last && (leansOn(asked) || showsMemory(reply, [{ text: chatSoFar.findLast((m) => m.role === 'assistant')?.content ?? '' }], asked))));
+    const taught = turn && !chatWorkspace ? teacher.forChat(asked) : null;
     const messagesForOllama = []; // what the brain got (the remark behind the answer goes on from it)
 
     try {
@@ -2404,6 +2432,7 @@ export function createApp(config, deps = {}) {
         if (contextSystemMessage) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage, home: true });
         }
+        if (taught?.text) messagesForOllama.push({ role: 'system', content: taught.text }); // TEACH 3: his rules, and how he wants this kind of text
         messagesForOllama.push({ role: 'user', content: question });
         proofs.texts = [memoryBlock.text, contextText, ...messagesForOllama.filter((m) => m.role === 'user' && m.content.length > 300).map((m) => m.content)].filter(Boolean); // what these say he may tell again (a short wish is no source)
 
@@ -2482,7 +2511,8 @@ export function createApp(config, deps = {}) {
       }
 
       const labelled = onlyRealLabels(reply, `${contextText ?? ''}\n${question}`);
-      if (labelled !== reply) { reply = labelled; sse.send('replace', { text: reply }); }
+      const his = taught?.rules.length ? taught.fix(labelled) : labelled; // what code can keep of his rules, it keeps
+      if (his !== reply) { reply = his; sse.send('replace', { text: reply }); }
       const honest = honestReply(reply, proofs);
       if (honest.changed) {
         // rewritten once by the laptop brain (same start of the prompt, so it is quick), else the honest sentence; what was said aloud is already corrected
@@ -2799,6 +2829,7 @@ export function createApp(config, deps = {}) {
   app.locals.locks = locks;
   app.locals.memory = memory;
   app.locals.memoryService = memoryService;
+  app.locals.teacher = teacher;
   app.locals.homework = homework;
   app.locals.recipes = recipes;
   app.locals.scores = scores;

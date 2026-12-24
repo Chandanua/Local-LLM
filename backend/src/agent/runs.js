@@ -15,6 +15,7 @@ import { runAgent, takeImages, toolPhase } from './loop.js';
 import { PROJECT } from '../files/kinds.js';
 import { firstLook } from './first.js';
 import { createSlot } from '../lib/slot.js';
+import { likeThis } from '../teach/hear.js';
 import { doneMeans, openPoints, resultsIn, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
 import { pagesWork } from '../honesty/page.js';
 import { checkReply } from '../honesty/check.js';
@@ -126,7 +127,7 @@ export function runNotes(store, runId) {
 // I1 (B5): jobsRoot = the folder for jobs without a project (<AGENT_WS_WINDOWS>\jobs; unset: such a run fails at once);
 // folders: tools/folders.js (MASTER I 3.5), the private copies of his folders a job works on.
 // onPhase(runId, { text, since }) is called on every change of a run's phase (optional; it runs inside the run, so keep it quick).
-export function createRunService({ store, registry, llmFor, model, promptVersion, budget, help = [], profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, skills = null, patienceMs = 60000 }) {
+export function createRunService({ store, registry, llmFor, model, promptVersion, budget, help = [], profile, policy, sandboxFor, cloneFor, lessonsFor, onFinished, onResult, foreground, mcp, blockedDomains = [], control, locks, jobsRoot, onPhase, offline = () => false, recipeFor, folders = null, apps = null, skills = null, teacher = null, patienceMs = 60000 }) {
   const emitters = new Map();
   const controllers = new Map();
   const practising = new Set(); // 1B.8: practice jobs that are queued or running; any job of his ends them
@@ -415,7 +416,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     return Object.assign(decide, { askShow, afterwards, free, heard: marks.heard, noted: marks.noted, given: marks.given });
   }
 
-  const notRight = (run) => { try { const list = run.notRight?.() ?? []; return list.length ? { notRight: list } : {}; } catch { return {}; } };
+  const notRight = (run) => { try { const list = [...(run.notRight?.() ?? []), ...(run.pagesWrong ?? []).slice(0, 2)]; return list.length ? { notRight: list } : {}; } catch { return {}; } };
   function traceFor(run) {
     let lastStep = 0;
     const countTokens = (reply) => store.run('UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE id = ?',
@@ -587,7 +588,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         }
         let llm = null;
         try {
-          let sandbox = null; let fits = []; let skillText = '';
+          let sandbox = null; let fits = []; let skillText = ''; let hisCheck = null; let checks = 0;
           if (run.jobFolder) {
             // I1 (MASTER I 3.3): a job without a project starts at once in a new empty folder that the box also sees
             // (/home/agent/ws/jobs/...). No clone, so no git, no npm ci, no hand-off and nothing to deliver.
@@ -612,8 +613,16 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               asGiven.push({ name, size: s.size, mtimeMs: s.mtimeMs }); uploads.set(name, f.path);
             }
             // MASTER I 3.7: how this kind of work is done well, with its scripts. Without them the job goes on as before.
-            try { fits = run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
+            const own = run.wish ? teacher?.forJob(run.wish, { counts: !practice }) ?? null : null;
+            try { fits = own?.skill ? [{ name: own.skill.name, title: own.skill.title, first: null, files: [] }] : run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length && !own?.skill ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
+            // TEACH 3: what he taught comes before what came with Jarvis: his skill, his rules, his look
+            if (own) try { own.put(run.workspace); skillText = [skillText, own.text].filter(Boolean).join('\n\n'); } catch (err) { console.warn('[teach]', err.message); }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
+            if (own) {
+              const sample = !own.skill && asGiven.length && likeThis(run.wish) ? asGiven.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f.name)) : null; // "like this one": his file is the look, once
+              if (sample) await sandbox?.exec(`python .skills/look.py learn '${sample.name.replace(/'/g, "'\\''")}' .skills`, { timeoutSec: 40, signal: controller.signal }).catch(() => null);
+              hisCheck = teacher.checker({ folder: run.workspace, wish: run.wish, skill: own.skill, rules: own.rules, signal: controller.signal });
+            }
             insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
@@ -755,7 +764,12 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
                 if (folders) { run.changedHis = await folders.changed(run.workspace); run.goneHis = run.changedHis ? [] : await folders.gone(run.workspace); }
                 const left = openPoints(points, { said: softIn === tries ? null : said /* what is missing in the words is said once in each try */, workspace: run.workspace, did: run.changedHis ? [...did, 'change_file'] : did /* a change in his copy goes back at the end */, given: asHeGave() });
                 if (left.some((p) => p.soft)) softIn = tries;
-                return left.map((p) => p.why);
+                const open = left.map((p) => p.why); if (!hisCheck || open.length || said === undefined || run.onlyWords) return open;
+                // his rules and his parts, and how the pages look. The look is worth two more tries; then he gets the file and is told what is not nice.
+                setPhase(id, 'Looking at the pages'); checks += 1;
+                const his = await hisCheck(resultsIn(run.workspace, asHeGave()), sandbox).catch((err) => { console.warn('[teach]', err.message); return null; }); if (!his) return open;
+                const looks = his.files.flatMap((f) => f.problems.map((p) => `${f.name}: ${p}`)); run.pagesWrong = looks;
+                return checks > 2 ? his.wrong.filter((w) => !looks.includes(w)) : his.wrong;
               },
               // he only wants to read the answer: a file on his Desktop that nobody asked for is no help (3.9). What he says while it runs may change that.
               notWanted: async (call, { tries = 0 } = {}) => {
