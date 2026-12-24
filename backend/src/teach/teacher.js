@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { mayHoldSecret } from '../brain/outgoing.js';
 import { hear, scopeOf } from './hear.js';
 import { appliesTo, asLine, brokenRules, effectsOf, forMakers, inAnswer, rulesText, withRule } from './rules.js';
-import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, partsOf, readSkill, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
+import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, rowsIn, partsOf, readSkill, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
 
 // What a job needs no step for: the ready scripts are not studied (on 25 December the laptop brain read them for 30 seconds in every second job), and its notes are no result for him.
 const MAKES = { docx: ['Word file', 'text.md', 'word.py'], pdf: ['PDF', 'text.md', 'pdf.py'], pptx: ['PowerPoint file', 'slides.md', 'slides.py'], xlsx: ['Excel file', 'data.json', 'excel.py'] };
@@ -127,7 +127,8 @@ export function createTeacher({ store, state, script = () => null, reserved = []
     const s = best(wish); const made = s?.makes && s.makes !== 'text' ? [`.${s.makes}`] : [...new Set([/\bpdfs?\b/i.test(wish) && '.pdf', /\b(?:excel|xlsx|spreadsheet)\b/i.test(wish) && '.xlsx', /\b(?:word|docx|letter)\b/i.test(wish) && '.docx', /\b(?:slides?|presentation|power ?point|pptx?)\b/i.test(wish) && '.pptx', /\bpython\b/i.test(wish) && '.py'].filter(Boolean))];
     const rules = rulesFor(wish, { made: made.length ? made : ['.docx'], skill: s?.name }).filter((r) => r.for !== 'answers'); const named = lookIn(wish);
     const how = s?.makes === 'pptx' && !s.parts.length ? s.text.replace(/(```\n)[\s\S]*?(\n```)/, (_, a, b) => `${a}${shapeOf({ thing: s.title, makes: 'pptx', slides: slidesIn(wish), by: name() })}${b}`) : s?.text; // as many slides as he wants stand there to be filled in
-    const text = [s ? `He taught you how he wants this: ${s.title}. The scripts named below are ready in .skills and tested: do not read them, do not write your own, begin with step 1. What he asks for now comes first.\n\n${how}` : '', rulesText(rules, { name: name() }), !s && needsPage(wish) && !/\bpdfs?\b/i.test(wish) ? 'Make it as a Word file (.docx): his rule is about the page. Then save it for him.' : ''].filter(Boolean).join('\n\n');
+    const rows = made.includes('.xlsx') ? rowsIn(wish)?.say : '';
+    const text = [s ? `He taught you how he wants this: ${s.title}. The scripts named below are ready in .skills and tested: do not read them, do not write your own, begin with step 1. What he asks for now comes first.\n\n${how}` : '', rulesText(rules, { name: name() }), !s && needsPage(wish) && !/\bpdfs?\b/i.test(wish) ? 'Make it as a Word file (.docx): his rule is about the page. Then save it for him.' : '', rows].filter(Boolean).join('\n\n');
     // told: all he gave is his own words (no files, where names and days may stand): then the makers let nothing through that he never said
     function put(folder, { told = false } = {}) {
       const to = path.join(folder, '.skills'); fs.mkdirSync(to, { recursive: true });

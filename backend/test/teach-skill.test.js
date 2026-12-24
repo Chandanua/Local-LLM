@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { THINGS } from '../eval/teach/things.mjs';
 import { hear } from '../src/teach/hear.js';
-import { fitsWish, isText, lacks, numbersLost, partsOf, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill } from '../src/teach/skill.js';
+import { fitsWish, isText, lacks, numbersLost, partsOf, rowsIn, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill } from '../src/teach/skill.js';
 import { tokensOf } from '../src/skills/skills.js';
 const say = (id) => THINGS.find((t) => t.id === id).say; const heard = (id) => { const h = hear(say(id)); return { ...h, ...partsOf(h.text, h.thing) }; };
 const store = (files) => ({ read: (n, f) => files[f] ?? null }); const built = (id, more = {}) => { const h = heard(id); const files = writeSkill({ ...h, says: h.text, makes: isText(h.thing) ? 'text' : 'docx', ...more }); return { files, s: readSkill(store(files), h.name) }; };
@@ -43,4 +43,12 @@ describe('what he gives has to be in it', () => {
 it('one point in two parts is told, in a report and not in a lab record', () => {
   const report = { parts: ['Done', 'Problems', 'Next week'], must: [], count: null }; expect(lacks(report, 'Done\nFinished the login page\nThe tests are slow\nProblems\n- The tests are slow\nNext week\nDo the search', 'a.docx')).toEqual([expect.stringMatching(/"the tests are slow" stands twice in a\.docx/)]);
   expect(lacks(report, 'Done\nFinished the login page\nProblems\nThe tests are slow\nNext week\nNo problems\nNo problems')).toEqual([]); expect(lacks({ ...report, parts: ['Code', 'Result'] }, 'Code\nreturn a * b\nreturn a * b\nResult\nx')).toEqual([]);
+});
+describe('numbers for each name: as many columns', () => {
+  it.each([
+    ['I need a marks sheet for three tests: Tara 18 19 17, Imran 12 15 16.', 3, '"Test 1", "Test 2", "Test 3"'], ['Marks sheet for Asha 78 82 91, Ravi 65 70 58, Meena 88 90 79 in Maths, Physics, Chemistry.', 3, 'Asha: 78, 82, 91; Ravi: 65, 70, 58'],
+    ['Marks sheet please: John 70 80 90 60, Sita 85 75 65 95 in four subjects.', 4, '"Subject 4"'], ['A marks sheet for class 7: Anu 34 40 38, Varun 29 33 41 in Science, Maths, Social.', 3, 'Anu: 34, 40, 38'], ['Marks: Anu: 34, 40 and 38, Varun: 29, 33 and 41', 3, 'Varun: 29, 33, 41'],
+  ])('%s', (wish, many, part) => { const r = rowsIn(wish); expect(r.many).toBe(many); expect(r.say).toContain(part); });
+  it.each(['Sheet of sales: Mon 4, Tue 5, Wed 9', 'Marks for Tara 18 19 17', 'Asha 78 82, Ravi 65 70 58', 'Bill for 3 pens at 10 rupees and 2 books at 90'])('no such rows: %s', (wish) => expect(rowsIn(wish)).toBe(null));
+  it('a mark that is lost is said with the columns', () => { const out = numbersLost('marks sheet for three tests: Tara 18 19 17, Imran 12 15 16', 'Tara 18 19 37 Imran 12 15 27', 'a.xlsx'); expect(out[0]).toMatch(/^a\.xlsx does not hold 17, 16, .*exactly 3 columns/); });
 });

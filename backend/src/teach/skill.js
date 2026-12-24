@@ -122,10 +122,17 @@ export const slidesIn = (wish) => { const m = /\b(\d{1,2}|two|three|four|five|si
 // Every number he gives belongs into the paper: "Asha 78 82 91" and no 91 in the sheet is a wrong sheet. How many slides or pages he wants is no such number.
 const N = /(?<![\d.,])(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d+)?/g; const COUNTED = /^[ -]*(?:slides?|pages?|words?|columns?|rows?|lines?|parts?|times|subjects?|tests?|points?|sections?|questions?|copies|sheets?|st\b|nd\b|rd\b|th\b)/i;
 const numbers = (t) => [...String(t).matchAll(N)].map((m) => ({ show: m[0], n: Number(m[0].replace(/,/g, '')), at: m.index, end: m.index + m[0].length }));
+// "Tara 18 19 17, Imran 12 15 16": as many columns as numbers. The brain had taken the two subjects of the sample and left the third mark out (25 December)
+export function rowsIn(wish) {
+  const rows = [...String(wish).matchAll(/(\p{Lu}\p{L}+(?: \p{Lu}\p{L}+)*):? ((?:\d+(?:\.\d+)?(?:, ?| and | |\/)){1,14}\d+(?:\.\d+)?)(?![\d%])/gu)].map((m) => ({ name: m[1], n: m[2].split(/, ?| and | |\//) }));
+  const many = rows[0]?.n.length; if (rows.length < 2 || rows.some((r) => r.n.length !== many)) return null;
+  const unit = /\b(test|subject|round|week|month|day|quarter|exam|game|match|unit)(?:e?s)?\b/i.exec(wish)?.[1] ?? 'subject'; const call = Array.from({ length: many }, (_, i) => `"${unit[0].toUpperCase()}${unit.slice(1).toLowerCase()} ${i + 1}"`).join(', ');
+  return { many, rows, say: `He gave ${many} numbers for each name (${rows.slice(0, 3).map((r) => `${r.name}: ${r.n.join(', ')}`).join('; ')}), so there are exactly ${many} columns for them after the name, however many the sample had. Their heads are the names he gave; if he gave none: ${call}.` };
+}
 export function numbersLost(wish, text, where = 'it') {
   const w = String(wish).replace(/https?:\S+|\b[\w-]+\.[a-z]{2,4}\b/gi, ' '); const has = new Set(numbers(text).map((x) => x.n));
   const lost = [...new Set(numbers(w).filter((x) => !COUNTED.test(w.slice(x.end)) && !/\b(?:top|first|last|next|about|around|class|at (?:least|most)|word|office|python) $/i.test(w.slice(0, x.at)) && !/[\p{L}_]/u.test((w[x.at - 1] ?? ' ') + (w[x.end] ?? ' ').replace(/[a-z]/i, (c) => (/^(?:am|pm|kg|km|cm|mm|g|l|m|rs|%)\b/i.test(w.slice(x.end)) ? ' ' : c)))).filter((x) => !has.has(x.n) && !has.has(x.n / 100)).map((x) => x.show))];
-  return lost.length ? [`${where} does not hold ${lost.slice(0, 12).join(', ')}, and he gave you ${lost.length > 1 ? 'these numbers' : 'this number'}: put each where it belongs`] : [];
+  return lost.length ? [`${where} does not hold ${lost.slice(0, 12).join(', ')}, and he gave you ${lost.length > 1 ? 'these numbers' : 'this number'}: put each where it belongs${rowsIn(wish) ? `. ${rowsIn(wish).say}` : ''}`] : [];
 }
 
 // ---- is everything there? files: [{ name, text }] -> what is missing, for the brain
