@@ -105,6 +105,14 @@ function inWords(wish) {
   return points.slice(0, 3);
 }
 
+// He wanted to read an answer and got a hint at a file he cannot see: what stands in that file is the answer. files: what the job wrote, [{ path, read() }].
+// -> its text, or null when the answer is complete or no file has more of it
+export function wordsFromFile(wish, said, files) {
+  const points = inWords(String(wish ?? '')); const open = (text) => points.filter((p) => p.check({ said: text, files })).length; const now = open(String(said ?? '')); if (!now) return null;
+  const texts = files.filter((f) => /\.(?:md|txt)$/i.test(f.path)).map((f) => { try { return f.read().toString('utf8').trim(); } catch { return ''; } }).filter((t) => t.length >= 20 && t.length <= 8000).map((text) => ({ text, left: open(text) }));
+  const best = texts.sort((a, b) => a.left - b.left)[0]; return best && best.left < now ? best.text : null;
+}
+
 // ---- a text he asked for: what he told stands in it, and it is about as long as he said
 const unXml = (s) => s.replace(/<[^>]+>/g, '').replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&(lt|gt|quot|apos|nbsp|amp);/g, (_, x) => ({ lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', amp: '&' })[x]);
 const PARTS = { '.docx': /^word\/document\.xml$/, '.pptx': /^ppt\/slides\/slide\d+\.xml$/, '.xlsx': /^xl\/(?:sharedStrings|worksheets\/[^/]+)\.xml$/ };
@@ -208,6 +216,12 @@ function pointsOf(wish, place) {
       return !all.length || all.some((f) => inside(f).some((x) => /^(?:ppt|xl|word)\/(?:charts\/chart|media\/)/.test(x))) ? '' : `no chart and no picture in ${path.basename(all[0].path)}`;
     } });
   }
+  // "with one chart" is one, not two ("with a chart" leaves it open)
+  const charts = NUMBER[/\bwith (?:exactly |only |just )?(one|two|three|four)\s(?:\w+ )?(?:charts?|graphs?)\b/i.exec(said)?.[1]?.toLowerCase()];
+  if (charts && kind.id !== 'html') points.push({ soft: true, text: `it has ${charts} chart${charts === 1 ? '' : 's'}`, check: ({ files }) => {
+    const all = good(files).map((f) => ({ f, n: inside(f).filter((x) => /^(?:ppt|xl|word)\/charts\/chart\d*\.xml$/.test(x)).length })).filter((x) => x.n);
+    return !all.length || all.some((x) => x.n === charts) ? '' : `${path.basename(all[0].f.path)} has ${all[0].n} charts, he asked for ${charts === 1 ? 'one' : charts}`;
+  } });
   // a total that is typed in is wrong as soon as he changes a number
   if (kind.id === 'xlsx' && /\b(?:sub)?totals?\b|\bsums?\b|\baverages?\b|\bsum(?:med)? up\b/i.test(said)) {
     points.push({ soft: true, text: 'its totals are formulas', check: ({ files }) => {
@@ -216,7 +230,7 @@ function pointsOf(wish, place) {
         : `the totals in ${path.basename(all[0].path)} are typed in as numbers. Write them as formulas (=SUM, =SUMIF), so that they stay right when he changes a number`;
     } });
   }
-  return points.slice(0, 3);
+  return points.slice(0, 4);
 }
 
 // He wants his own files to be different afterwards (MASTER I 3.5).

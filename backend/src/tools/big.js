@@ -1,4 +1,4 @@
-// MASTER I 2.2: two of the big things: deleting an AI model of this laptop, and pushing a project of his. Code finds out what would happen (facts), that is what stands on
+// MASTER I 2.2: three of the big things: deleting an AI model of this laptop, thinking with another one, and pushing a project of his. Code finds out what would happen (facts), that is what stands on
 // the card, and his yes counts for exactly that. No Undo: a model can be loaded again, a push is public the moment it is out.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const checked = (find) => {
 };
 
 // models: llm/models.js. mayEdit(path): folders he opened for editing. mayRun(): is running code allowed at all? offline(): did he choose Offline. ownCode: Jarvis's own source. runs, push: a test puts its own here.
-export function createBigTools({ models, lock = () => null, mayEdit = () => false, mayRun = () => true, offline = () => false, ownCode = [], runs = runProgram, push = doPush }) {
+export function createBigTools({ models, replace = null, lock = () => null, mayEdit = () => false, mayRun = () => true, offline = () => false, ownCode = [], runs = runProgram, push = doPush }) {
   const isOwn = (top) => ownCode.some((d) => { const rel = path.relative(d.toLowerCase(), top.toLowerCase()); return !rel.startsWith('..') && !path.isAbsolute(rel); });
 
   const deleteModel = defineTool({
@@ -31,6 +31,20 @@ export function createBigTools({ models, lock = () => null, mayEdit = () => fals
       const f = ctx.facts ?? {}; if (f.problem || !f.model) return errorResult(f.problem?.code ?? 'NOT_FOUND', f.problem?.message ?? 'there is no such model');
       const { gone } = await models.remove(f.model, { signal: ctx.signal });
       return gone ? { deleted: f.name, size: f.size, ...(f.shared ? { shared: true } : {}) } : errorResult('NOT_DELETED', `The model server did not delete ${f.name}.`);
+    },
+  });
+
+  // Only code calls it, from his own words (chat/big-wish.js). f: what stood on the card.
+  const replaceModel = defineTool({
+    name: 'replace_model',
+    description: 'Think with another AI model on this laptop from the next start on.',
+    inputSchema: z.object({ to: z.string().min(2).max(130) }).strict(),
+    readOnly: false, risk: 'high', online: true, factsOnline: false, byCode: true, // (offline by choice: its facts ask nobody outside, see llm/replace.js)
+    ...checked(async ({ to }, ctx) => { try { return await replace.facts(to, { signal: ctx?.signal }); } catch (err) { if (ctx?.signal?.aborted) throw err; return { problem: { code: 'NOT_REACHED', message: 'I cannot reach the model server right now, so I do not know which models there are.' } }; } }),
+    execute: async (_args, ctx) => {
+      const f = ctx.facts ?? {}; if (f.problem || !f.to) return errorResult(f.problem?.code ?? 'NOT_FOUND', f.problem?.message ?? 'there is no such model');
+      const r = await replace.run(f, { signal: ctx.signal, phase: ctx.phase });
+      return r.ok ? { thinksWith: f.to, instead: f.from, size: f.size, speed: r.speed, ...(f.installed ? {} : { downloaded: true }) } : { ...errorResult('NOT_TAKEN', r.why), to: f.to, from: f.from, ...(f.installed ? {} : { downloaded: true }) };
     },
   });
 
@@ -74,5 +88,5 @@ export function createBigTools({ models, lock = () => null, mayEdit = () => fals
       return { ...r, ...(f.tests?.program ? { tested: f.tests.run } : {}), ...(f.left ? { stays: f.left } : {}), ...(f.hooks?.length ? { hooksNotRun: f.hooks } : {}) };
     },
   });
-  return [deleteModel, pushProject];
+  return [deleteModel, ...(replace ? [replaceModel] : []), pushProject];
 }

@@ -37,10 +37,10 @@ describe('do', () => {
     const { goal } = w.app.locals.runs.get(r.done.runId);
     expect(goal).toContain('Check which table'); expect(goal).toMatch(/blocked/);
   });
-  it('files that came out unasked are named with their place, not put on his Desktop', async () => {
-    w.stub.state.agentScript.push(step(['write_file', { path: 'list.txt', content: 'a\n' }]), step(['list_dir', { path: '.' }]), step(finish('There are 3 of them.', { changed_files: ['list.txt'] })));
-    const r = await say('Check the tables in the database');
-    expect(r.reply).toMatch(/^There are 3 of them\. list\.txt is in my work folder: .+/); expect(fs.readdirSync(desktop)).toEqual([]);
+  it('files that came out unasked are not put on his Desktop; they are named with their place when the answer speaks of them', async () => {
+    const job = (...said) => w.stub.state.agentScript.push(step(['write_file', { path: 'list.txt', content: 'a\n' }]), step(['list_dir', { path: '.' }]), ...said.map((s) => step(finish(s, { changed_files: ['list.txt'] }))));
+    job('There are 3 of them.'); expect((await say('Check the tables in the database')).reply).toBe('There are 3 of them.');
+    const see = 'There are 3 of them, all in list.txt.'; job(see, see); /* (once it is asked to say it in the answer) */ expect((await say('Check the tables in the database again')).reply).toMatch(/^There are 3 of them, all in list\.txt\. list\.txt is in my work folder: .+/); expect(fs.readdirSync(desktop)).toEqual([]);
   });
   it('what cannot be done is said, not acted', async () => {
     w.stub.state.agentScript.push(step(finish('I have no tool that can lock the door.', { status: 'blocked' })));

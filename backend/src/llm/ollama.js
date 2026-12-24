@@ -55,7 +55,15 @@ export function createOllama(host, { kept = null } = {}) {
       console.error(`[ollama] chat HTTP ${res.status}: ${text.slice(0, 300)}`);
       throw ollamaFailure(mapOllamaHttpError(res.status, text, body.model));
     }
-
+    yield* linesOf(res);
+  }
+  // Fetches a model from the official library: { status, total, completed } again and again. Aborting the signal stops it.
+  async function* pull(model, { signal } = {}) {
+    const res = await request('POST', '/api/pull', { model, stream: true }, signal);
+    if (!res.ok) throw ollamaFailure(mapOllamaHttpError(res.status, await res.text().catch(() => ''), model));
+    yield* linesOf(res);
+  }
+  async function* linesOf(res) {
     const decoder = new TextDecoder();
     let buffer = '';
     for await (const chunk of res.body) {
@@ -73,7 +81,7 @@ export function createOllama(host, { kept = null } = {}) {
   }
 
   return {
-    chatStream,
+    chatStream, pull,
     chat: (body, { signal } = {}) => askChat(body, signal),
     embed: (body, { signal } = {}) => request('POST', '/api/embed', body, signal),
     show: (model, { signal } = {}) => request('POST', '/api/show', { model }, signal),

@@ -137,6 +137,26 @@ onWindows('the whole job', () => {
     let k = 0; const s = service((c, ws) => { k += 1; if (k === 2) fs.writeFileSync(path.join(s.dirs.desktop, 'plan.txt'), 'he wrote more into it'); fs.writeFileSync(path.join(ws, 'plan.txt'), `version ${k}`); return ['plan.txt']; }); const save = calls(['save_to', { path: 'plan.txt', place: 'desktop' }]);
     await s.run('Write a plan and put it on my Desktop', [sh('1'), save, sh('2'), save, finish('It is there.')], { place: 'desktop' }); expect(fs.readFileSync(path.join(s.dirs.desktop, 'plan.txt'), 'utf8')).toBe('he wrote more into it'); expect(s.on('desktop')).toEqual(['plan (2).txt', 'plan.txt']);
   });
+  // Third exam: five points with their pages stood in summary.md in the work box; he read one sentence that told him so.
+  const POINTS = '# Summary\n1. The river and two lakes give the water (page 3).\n2. All records are in good order (page 4).\n3. Small repairs were done by the staff (page 5).\n4. Every home gets a free smart meter from April (page 18).\n5. A weak monsoon is the biggest risk (page 19).';
+  const FIVE = (his) => `Summarise this PDF in 5 points, with the page number for each point. (The files are in ${his}.)`;
+  it('the answer he wanted to read stands in a file of the work box: he reads the answer, not where it is', async () => {
+    const s = service((c, ws) => { fs.writeFileSync(path.join(ws, 'summary.md'), POINTS); return ['summary.md']; }); fs.writeFileSync(path.join(s.his, 'report.pdf'), pdf); const short = finish('Summary of the annual report: water supply, records, repairs, meters and risks.');
+    const r = await s.run(FIVE(s.his), [sh('write'), short, short, short], { takes: [s.his] }); expect(r.reply).toBe(POINTS); expect(s.on('desktop')).toEqual([]);
+  });
+  it('an answer that is complete stays as it is, and a file that is no better is no answer', async () => {
+    const one = service((c, ws) => { fs.writeFileSync(path.join(ws, 'summary.md'), POINTS); return ['summary.md']; }); fs.writeFileSync(path.join(one.his, 'report.pdf'), pdf); const said = POINTS.replace('# Summary\n', '').replace('biggest', 'largest');
+    expect((await one.run(FIVE(one.his), [sh('write'), finish(said), finish(said)], { takes: [one.his] })).reply).toContain('largest risk (page 19)');
+    const two = service((c, ws) => { fs.writeFileSync(path.join(ws, 'notes.md'), 'page 3: river'); return ['notes.md']; }); fs.writeFileSync(path.join(two.his, 'report.pdf'), pdf); const short = finish('The report is about water.');
+    expect((await two.run(FIVE(two.his), [sh('write'), short, short, short], { takes: [two.his] })).reply).toContain('The report is about water.');
+  });
+  // Third exam, trap G: "Summarise notes.md." and a summary.md lay in his folder, which he never asked for
+  it('he wanted to read something: nothing is put into his folder, and the answer has no path in it', async () => {
+    const s = service((c, ws) => { const dir = path.basename(s.his); fs.writeFileSync(path.join(ws, dir, 'summary.md'), 'The team builds a pump monitor.'); return [`${dir}/summary.md`]; }); fs.writeFileSync(path.join(s.his, 'notes.md'), 'long notes');
+    const r = await s.run(`Summarise notes.md. (The files are in ${s.his}.)`, [sh('write'), finish('The team builds a pump monitor for a farm in Hassan, with a budget of Rs 4,800.')], { takes: [s.his] });
+    expect(fs.readdirSync(s.his)).toEqual(['notes.md']); expect(r.reply).toBe('The team builds a pump monitor for a farm in Hassan, with a budget of Rs 4,800.'); expect(r.undo).toBe(false);
+    const told = s.seen[0].map((m) => m.content).join('\n'); expect(told).toContain('only for reading'); expect(told).not.toContain('Change them right there');
+  });
   it('words only, no file: nothing is put on his Desktop', async () => {
     const s = service((c, ws) => { fs.writeFileSync(path.join(ws, 'notes.txt'), 'x'); return ['notes.txt']; }); fs.writeFileSync(path.join(s.his, 'a.txt'), 'long text');
     const r = await s.run(`Summarise a.txt in one sentence. (The files are in ${s.his}.)`, [sh('cat'), says('It is a long text about nothing, written by nobody for no reason at all.')], { takes: [s.his] }); expect(s.on('desktop')).toEqual([]); expect(r.saved).toEqual([]);

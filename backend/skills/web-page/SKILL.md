@@ -17,5 +17,6 @@ Replace everything in <...>.
 - `max-width: 720px; margin: auto; padding: 20px`, text at least 16px, dark words on light ground or `color-scheme: light dark`.
 - Buttons are `<button>`, fields have a `<label>`, pictures have `alt`.
 - Each button does something. Try the sum or the rule of it with two examples in your head before you save.
+- Dark mode: a style `body.dark { background: #111; color: #eee; }` and a button with `document.body.classList.toggle('dark')`. A class without a style changes nothing.
 - Things to remember on the page: `localStorage`.
 - Text he types goes into the page with `textContent`, never `innerHTML`.

@@ -136,11 +136,18 @@ export async function startStubOllama() {
         return send({ message: { role: 'assistant', content: state.remark }, ...FINAL });
       }
       requests.push(entry);
+      if (req.url === '/api/chat' && state.trial && json.model !== 'test-model' && json.messages.length) { const m = state.trial(json); return m.error ? send(m, 400) : send({ message: { role: 'assistant', content: '', ...m }, done: true, eval_count: 20, eval_duration: m.ns ?? 5e8 }); }
       if (req.url === '/api/chat') return chat(json, entry, res, send, state);
       // Every text gets the same vector, except text with "OFFTOPIC", which points the other way (cosine 0).
       if (req.url === '/api/embed') {
         if (state.embedFails) { res.statusCode = 500; return res.end('{"error":"stub: no embeddings"}'); }
         return send({ embeddings: json.input.map((t) => (String(t).includes('OFFTOPIC') ? [0, 1, 0] : [1, 0, 0])) });
+      }
+      // state.trial(body) -> a message: how a new model does in the small test of llm/replace.js
+      if (req.url === '/api/pull') {
+        const parts = state.pull?.(json.model) ?? [{ status: 'pulling manifest' }, { status: 'pulling abc', total: 100, completed: 40 }, { status: 'pulling abc', total: 100, completed: 100 }, { status: 'success' }];
+        if (parts.at(-1).status === 'success') state.models.push({ name: json.model, size: 4.3e9, digest: `new-${json.model}` });
+        for (const x of parts) res.write(`${JSON.stringify(x)}\n`); return res.end();
       }
       if (req.url === '/api/tags') return send({ models: state.models });
       if (req.url === '/api/delete') { // like the real one: 404 when there is no such model

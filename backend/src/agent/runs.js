@@ -679,7 +679,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             if (here) notesOnFiles.push(`- ${from} is here as ${files?.length === 1 && files[0] === here ? `the file ${here}` : `the folder ${here} (${copied} files: ${files.slice(0, 25).join(', ')}${copied > 25 ? ', ...' : ''})`}.${notCopied ? ` Not copied: ${notCopied}.` : ''}${tooBig ? ` Too big to copy: ${tooBig.join(', ')}.` : ''}${notReadable ? ` There, but not readable now (open in another program?): ${notReadable.join(', ')}. Tell him; do not make them new.` : ''}`);
           }
           if (notesOnFiles.length) {
-            run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n${run.place && !wantsChange(run.wish) ? `- They are only for reading. What you make out of them is a new file in your work folder, beside them: save that one with save_to, place "${run.place}".` : '- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.'}`;
+            run.goal = `${run.goal}\n\nHis files, as a private copy in your work folder:\n${notesOnFiles.join('\n')}\n${run.onlyWords ? '- They are only for reading: he wants to know something, so nothing goes back to his folder. The whole answer stands in the summary of finish.' : run.place && !wantsChange(run.wish) ? `- They are only for reading. What you make out of them is a new file in your work folder, beside them: save that one with save_to, place "${run.place}".` : '- Change them right there. When you call finish with status "done", what you changed goes back to his folder by itself, and he can undo it. Do not use save_to for them.\n- Put your own test files outside that folder.'}`;
             if (wantsChange(run.wish)) points.push({ text: 'something in his files is really changed', check: ({ did }) => (run.changedHis || did.some((t) => ['delete_files', 'tidy_folder', 'rename_files'].includes(t)) ? '' : run.goneHis?.length ? `nothing is deleted by taking it out of the copy: use delete_files with the full path (${run.goneHis.slice(0, 5).join(', ')}${run.goneHis.length > 5 ? ', ...' : ''})` : 'nothing in the copy of his files has changed yet') });
           }
           if (asGiven.length) {
@@ -702,7 +702,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               return [...back, ...lost.map((f) => f.name)];
             } catch (err) { console.warn(`[run ${id}] no other try: ${err.message}`); return null; }
           };
-          const handBack = async (step) => { let n = 0; for (const c of await folders.toBringBack(run.workspace)) { n += 1; await byCode(c.name, c.args, step, n); if (controller.signal.aborted) return; } };
+          const handBack = async (step) => { if (run.onlyWords && !saidMore) return; /* "Summarise notes.md": what it wrote for itself has no place in his folder */ let n = 0; for (const c of await folders.toBringBack(run.workspace)) { n += 1; await byCode(c.name, c.args, step, n); if (controller.signal.aborted) return; } };
           if (run.jobFolder && run.wish && !practice) {
             handOvers.set(id, gate);
             if (handOvers.size > 20) handOvers.delete(handOvers.keys().next().value);
@@ -776,7 +776,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     // asked: true (I1): his own message asked for exactly this call, so the screen and the clipboard may be used for it;
     // only code that read the message passes it, never a model or a request. Control still decides, as for every call.
     // -> { runId, ok, decision, result, images }
-    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent, asked = false, offlineOk = false }) {
+    async runTool({ goal, name, args = {}, chatId = null, mode = 'act', signal, onEvent, phase = null, asked = false, offlineOk = false }) {
       const id = randomUUID();
       store.run(`INSERT INTO runs (id, session_id, goal, mode, tier, model, prompt_version, policy_version, status, started_at)
         VALUES (?, ?, ?, ?, 'local', ?, ?, ?, 'running', ?)`, id, chatId, String(goal).slice(0, 4000), mode, model, promptVersion, policy.get().version, now());
@@ -797,7 +797,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
         if (gate.allowed) {
           setPhase(id, toolPhase(name, args));
           const started = Date.now();
-          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id, chatId, wish: goal, facts: gate.facts });
+          outcome = await registry.call(name, args, { workspace: '', signal: sig, runId: id, chatId, wish: goal, facts: gate.facts, phase: (text) => { setPhase(id, text); phase?.(text); } }); // (a download takes minutes: he sees how far it is)
           gate.executed?.(outcome, Date.now() - started);
         } else {
           outcome = { ok: false, args, result: gate.result };

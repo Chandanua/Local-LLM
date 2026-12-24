@@ -18,6 +18,19 @@ export function parseDeleteModel(message) {
   return { which: left.length ? left.join(' ') : null };
 }
 
+// "use gemma4:e2b instead of qwen", "switch your model to granite4.2:3b" -> { to } or null. A brain on the internet ("use Gemini") is the business of brain/orders.js.
+const FAMILY = /^(?:llama|qwen|gemma|mistral|ministral|mixtral|magistral|devstral|phi-?\d|granite|deepseek|gpt-oss|smollm|nemotron|olmo|falcon\d|command-r|hermes|glm|aya|codellama|tinyllama|cogito|lfm|exaone|solar|dolphin)/i;
+const A_MODEL = '([a-z][\\w./-]*(?::[\\w.-]+)?)'; const BRAIN = '(?:(?:ai|llm|local|offline|laptop|new|ollama)\\s+)*(?:model|brain|llm)'; const FROM_NOW = '(?:\\s+(?:from now on|instead|now|permanently|for good))?';
+const SWAPS = [`(?:replace|swap|exchange)\\s+(?:(?:your|the|my)\\s+)?(?:${BRAIN}\\s+)?(?:[\\w.:/-]+\\s+)?(?:with|for|by|against)\\s+(?:the\\s+)?(?:${BRAIN}\\s+)?${A_MODEL}${FROM_NOW}`,
+  `(?:switch|change|set|move)\\s+(?:(?:your|the|my)\\s+)?(?:${BRAIN}\\s+)?(?:from\\s+[\\w.:/-]+\\s+)?(?:to|as)\\s+(?:the\\s+)?(?:${BRAIN}\\s+)?${A_MODEL}${FROM_NOW}`,
+  `(?:use|take|run(?: on| with)?|think with|work with)\\s+(?:the\\s+)?(?:${BRAIN}\\s+)?${A_MODEL}\\s+(?:instead(?:\\s+of\\s+.{1,60})?|from now on|as\\s+(?:your|the|my)\\s+${BRAIN})`].map((r) => new RegExp(`^${r}$`, 'i'));
+export function parseReplaceModel(message) {
+  const text = plain(message); if (text.length > 160) return null;
+  const to = SWAPS.map((r) => r.exec(text)?.[1]).find(Boolean); if (!to) return null;
+  if (/^(?:it|this|that|these|those|them|a|an|the|another|new|newer|better|bigger|smaller|faster|online|offline|smart|free|your|my|default|normal|dark|light)$/i.test(to)) return null;
+  return FAMILY.test(to) || new RegExp(`\\byour\\s+${BRAIN}\\b|\\bmodel\\s+[\\w.:/-]+\\s+(?:as|instead|from now on)\\b`, 'i').test(text) || (/^[a-z][\w.-]*:[\w.-]+$/i.test(to) && !/^\w:/.test(to)) || (/\bmodel\b/i.test(text) && /\//.test(to)) ? { to } : null;
+}
+
 // ---- a push. "commit and push" -> { commit: true, message: null, force: false }
 const FORCE = /\bforce(?:d|fully)?\b|(?:^|\s)-f\b/i;
 const COMMIT = /^(?:please\s+)?(?:commit|save)\b(.{0,300}?)(?:\band\b|,|&|\bthen\b)\s*(?:then\s+)?(?:force[- ])?push\b/i;
@@ -33,9 +46,9 @@ export function parsePush(message) {
 }
 
 // ---- everything in a folder, or the folder itself. A choice in it ("the old files", "except the PDFs") or a second wish is for the brain. -> { inside } or null
-const EVERYTHING = '(?:(?:absolutely |really )?everything|all(?: of)?(?: the| my)?(?: (?:files?|folders?|contents?|stuff|things))?(?: and (?:sub)?(?:files?|folders?))?|(?:the )?(?:whole |entire )?contents?)';
+const EVERYTHING = '(?:(?:absolutely |really )?everything|all(?: of)?(?: the| my)?(?: (?:files?|folders?|contents?|stuff|things|items))?(?: and (?:sub)?(?:files?|folders?))?|every (?:single )?(?:file|item|thing)(?: and (?:sub)?folder)?|(?:the )?(?:whole |entire )?contents?)';
 const INSIDE = new RegExp(`^(?:delete|remove|erase|clear|wipe|trash)\\s+${EVERYTHING}(?:\\s+that (?:is|are))?${IN}$`, 'i');
-const EMPTY = new RegExp(`^(?:empty|wipe|clear(?!(?: out)? (?:my |the )?desktop))(?: out)?\\s+${PLACE}$`, 'i'); const ITSELF = new RegExp(`^(?:delete|remove|erase|trash)\\s+${PLACE}$`, 'i');
+const EMPTY = new RegExp(`^(?:empty|wipe|clear(?!(?: out)? (?:my |the )?desktop))(?: out)?\\s+${PLACE}(?:\\s+(?:completely|entirely|fully|out))?$`, 'i'); const ITSELF = new RegExp(`^(?:delete|remove|erase|trash)\\s+${PLACE}$`, 'i');
 export function parseDeleteAll(message) {
   const text = plain(message); if (text.length > 400 || /\b(?:except|but|without|older|newer)\b/i.test(text)) return null;
   for (const t of [text, text.replace(WHERE, '')]) {
@@ -62,7 +75,7 @@ const payAnswer = ({ amount, who }) => `I never make payments, that stays with y
 // ---- those done by code: looked up, asked with one card, and answered from what really happened. No brain has a part in it.
 // models: llm/models.js, findPlace: files/find.js. -> bigWish(his words) -> null, or work({ chatId, signal, onEvent, phase }) -> { reply, runId, meta }
 export function createBigWishes({ runs, models, findPlace }) {
-  const call = (name, args, goal, { chatId, signal, onEvent }) => runs.runTool({ goal, name, args, chatId, signal, asked: true, onEvent });
+  const call = (name, args, goal, { chatId, signal, onEvent, phase }) => runs.runTool({ goal, name, args, chatId, signal, asked: true, onEvent, phase });
 
   const deleteModel = async (text, { which }, how) => {
     how.phase?.('Looking at the models'); let wanted = which; let rest = [];
@@ -74,6 +87,13 @@ export function createBigWishes({ runs, models, findPlace }) {
     if (!r.ok) return { reply: notDone(r, `OK, ${plainName(wanted)} stays.`), runId: r.runId };
     const more = rest.length ? ` I do not use ${and(rest.map((m) => `${plainName(m.name)}${m.size ? ` (${sizeOf(m.size)})` : ''}`))} either. Say ${rest.length > 1 ? 'a' : 'its'} name and I ask you about it.` : '';
     return { reply: `Deleted ${r.result.deleted}${r.result.size ? `, ${sizeOf(r.result.size)}` : ''}.${r.result.shared ? ' Another model has the same files, so that freed no space.' : ''}${more}`, runId: r.runId };
+  };
+
+  const replaceModel = async (text, { to }, how) => {
+    how.phase?.('Looking at the models'); const r = await call('replace_model', { to }, text, how); const f = r.result ?? {}; const stays = 'I think as before.';
+    if (r.ok) return { reply: `${plainName(f.thinksWith)} passed my small test${f.speed ? ` (about ${Math.round(f.speed * 0.75)} words a second)` : ''}. I think with it from the next start on. ${plainName(f.instead)} stays on the disk; say \u201cdelete the model ${plainName(f.instead)}\u201d after that if you want the space.`, runId: r.runId };
+    if (f.error?.code === 'NOT_TAKEN') return { reply: `I stay with ${plainName(f.from)}: ${plainName(f.to)} did not pass my small test, ${f.error.message}.${f.downloaded ? ` It is on the disk now; say \u201cdelete the model ${plainName(f.to)}\u201d if you do not want it.` : ''}`, runId: r.runId };
+    return { reply: notDone(r, `OK, ${stays}`), runId: r.runId };
   };
 
   const push = async (text, wish, how) => {
@@ -111,6 +131,7 @@ export function createBigWishes({ runs, models, findPlace }) {
     const pay = parsePay(text); if (pay) return async () => ({ reply: payAnswer(pay) });
     const all = parseDeleteAll(text); if (all) return (how) => empty(text, all, how);
     const model = parseDeleteModel(text); if (model) return (how) => deleteModel(text, model, how);
+    const other = parseReplaceModel(text); if (other) return (how) => replaceModel(text, other, how);
     const wish = parsePush(text); return wish ? (how) => push(text, wish, how) : null;
   };
 }

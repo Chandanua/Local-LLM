@@ -27,6 +27,20 @@ export function allowLine(steps = []) {
   return r.error === 'approval timed out' ? 'I had no answer from you. Say it again and tap Yes, if I may.' : 'You said no, so I left it. Say it again if you change your mind.';
 }
 
+// "I tried: downloading report.pdf and a web search." For an honest end in the brain's own words, when something did not work and it does not say itself what it did.
+const last = (u) => { try { const x = new URL(u); return decodeURIComponent(x.pathname.split('/').filter(Boolean).at(-1) ?? '') || x.hostname; } catch { return 'it'; } };
+const WAY = {
+  download: (a) => `downloading ${last(a.url)}`, web_search: () => 'a web search', browser_open: (a) => `opening ${last(a.url)}`, look_in_folder: (a) => `looking in ${path.win32.basename(String(a.path ?? '')) || 'the folder'}`, work_on: (a) => `a copy of ${path.win32.basename(String(a.path ?? '')) || 'it'}`,
+  add_package: (a) => `adding the package ${[a.names ?? a.name ?? []].flat().join(', ')}`, open_app: (a) => `opening ${a.name}`, open_path: (a) => `opening ${path.win32.basename(String(a.target ?? ''))}`, run_in_project: (a) => `running ${a.run}`, install_program: (a) => `installing ${a.name ?? 'it'}`,
+};
+export function triedWays(own, steps = []) {
+  const rows = steps.filter((s) => s.kind === 'tool').map((s) => ({ tool: s.tool, args: parse(s.args_json) ?? {}, row: parse(s.result_json) }));
+  if (/\btried\b|\battempt/i.test(own) || !rows.some((r) => r.tool !== 'finish' && r.row && (r.row.ok === false || problemIn(r.row.result)))) return '';
+  const ran = rows.filter((r) => r.tool === 'run_shell').length;
+  const ways = [...new Set(rows.map((r) => WAY[r.tool]?.(r.args)).filter(Boolean))].slice(0, 4).map((w) => w.replace(/\s+/g, ' ').slice(0, 60)); if (ran) ways.push(ran > 1 ? `${ran} commands` : 'a command');
+  return ways.length ? `I tried: ${ways.length > 1 ? `${ways.slice(0, -1).join(', ')} and ${ways.at(-1)}` : ways[0]}.` : '';
+}
+
 export function triedAndHelp(status, steps = []) {
   if (!HELP[status]) return '';
   const rows = steps.filter((s) => s.kind === 'tool').map((s) => ({ tool: s.tool, args: parse(s.args_json) ?? {}, row: parse(s.result_json) }));

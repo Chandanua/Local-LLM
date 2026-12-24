@@ -101,14 +101,28 @@ describe('the copies of files that Linux keeps', () => {
     expect(await createVm({ box: () => null }).look()).toBeNull(); expect(await createVm({ box: () => ({ exec: async () => ({ exitCode: 1, stdout: '' }) }) }).look()).toBeNull();
     expect(await createVm({ box: () => ({ exec: async () => { throw new Error('gone'); } }) }).look()).toBeNull();
   });
+  // Third exam: the server kept 2.4 GB of old talks, Linux still had 1.7 GB, and Windows went down to 297 MB. He looked at Linux only.
+  it('room is what both have left: Linux kills the model when it is full, Windows only gets slow, so a little less is enough there', async () => {
+    const m = made(); m.set(3000); expect(await m.vm.room()).toBe(3700); m.set(4500); expect(await m.vm.room()).toBe(4200); m.set(600); expect(await m.vm.room()).toBe(1300);
+    expect(await createVm({ box: () => null }).room()).toBeNull();
+    const kept = createKept({ left: () => m.vm.room() }); run(kept, 'a', 31); m.set(1400); expect(await kept.tight('m')).toBe(true); m.set(1600); expect(await kept.tight('m')).toBe(false);
+  });
+  it('Windows has nearly nothing left: at once, also while somebody waits', async () => {
+    const fg = createForeground({ settleMs: 0 }); const m = made({ foreground: fg }); const release = fg.enter(); m.set(500); expect(await m.vm.give()).toEqual({ files: 3218, before: 500 }); release();
+  });
   it('are given back when Windows is short of memory, and not again at once', async () => {
     const m = made(); expect(await m.vm.give()).toEqual({ files: 3218, before: 700 }); expect(m.ran).toHaveLength(1); expect(m.said[0]).toContain('3218 MB');
     expect(await m.vm.give()).toBeNull(); expect(m.ran).toHaveLength(1); m.later(91_000); expect(await m.vm.give()).not.toBeNull();
   });
+  // Third exam: the model was loaded again 40 seconds after the last time, and 3 GB stayed there for minutes, because nobody asked a second time.
+  it('asked too soon after the last time: it comes back by itself', async () => {
+    const m = made({ restMs: 60 }); await m.vm.give(); expect(await m.vm.give()).toBeNull(); expect(m.ran).toHaveLength(1); m.later(61); await new Promise((r) => setTimeout(r, 90)); expect(m.ran).toHaveLength(2);
+    expect(await m.vm.give()).toBeNull(); m.vm.close(); m.later(61); await new Promise((r) => setTimeout(r, 90)); expect(m.ran).toHaveLength(2);
+  });
   it('with memory enough nothing is started at all', async () => { const m = made(); m.set(5200); expect(await m.vm.give()).toBeNull(); expect(m.ran).toEqual([]); });
   it('never while somebody waits, and it steps aside when somebody comes', async () => {
-    const fg = createForeground({ settleMs: 0 }); const m = made({ foreground: fg }); const release = fg.enter(); const p = m.vm.give(); await new Promise((r) => setTimeout(r, 20)); expect(m.ran).toEqual([]); release(); expect(await p).not.toBeNull();
-    const slow = createVm({ box: () => ({ exec: (c, { signal }) => new Promise((resolve) => { signal.addEventListener('abort', () => resolve({ exitCode: 143, stdout: '' })); }) }), windowsFree: () => 700, foreground: fg });
+    const fg = createForeground({ settleMs: 0 }); const m = made({ foreground: fg }); m.set(2000); const release = fg.enter(); const p = m.vm.give(); await new Promise((r) => setTimeout(r, 20)); expect(m.ran).toEqual([]); release(); expect(await p).not.toBeNull();
+    const slow = createVm({ box: () => ({ exec: (c, { signal }) => new Promise((resolve) => { signal.addEventListener('abort', () => resolve({ exitCode: 143, stdout: '' })); }) }), windowsFree: () => 2000, foreground: fg });
     const q = slow.give(); await new Promise((r) => setTimeout(r, 20)); const busy = fg.enter(); expect(await q).toBeNull(); busy();
   });
   it('the little program stops while there is still room for everybody, goes first, and is text a shell takes as it is', async () => {

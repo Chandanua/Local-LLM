@@ -8,6 +8,8 @@ import os from 'node:os';
 
 const MB = 1048576;
 export const LOW_MB = 4000; // Windows has less free than this: worth it
+const NONE_MB = 1000; // nearly nothing left: every program waits then, he too, so it is done at once
+const SOFT_MB = 700; // Linux ends the model when its memory is full, Windows only gets slow: so much less room is enough there
 const FEW_FILES_MB = 1200; // fewer copies than this are worth nothing
 const LEAVE_MB = 900; // so much stays free for everybody in there while he asks
 
@@ -20,8 +22,8 @@ while b>${FEW_FILES_MB} and m('MemAvailable')>${LEAVE_MB}+128 and m('Cached','Bu
 print(b-m('Cached','Buffers'))`;
 
 // box: () -> { exec(command, { timeoutSec, signal }) } | null
-export function createVm({ box, windowsFree = () => os.freemem() / MB, foreground = null, lowMb = LOW_MB, restMs = 90_000, now = () => Date.now(), log = () => {} }) {
-  let last = -Infinity; let giving = null;
+export function createVm({ box, windowsFree = () => os.freemem() / MB, foreground = null, lowMb = LOW_MB, restMs = 30_000, now = () => Date.now(), log = () => {} }) {
+  let last = -Infinity; let giving = null; let again = null;
   const run = async (command, opts) => { const r = await box()?.exec(command, opts); return r?.exitCode === 0 ? r.stdout : null; };
   // -> { left, files } in MB, or null when nobody can say
   async function look({ signal } = {}) {
@@ -30,19 +32,25 @@ export function createVm({ box, windowsFree = () => os.freemem() / MB, foregroun
     const left = of('MemAvailable');
     return left === null ? null : { left: Math.round(left), files: Math.round((of('Cached') ?? 0) + (of('Buffers') ?? 0)) };
   }
+  // MB that a long job may still take before it hurts one of the two, or null when nobody can say
+  async function room(opts) { const at = await look(opts); return at ? Math.min(at.left, Math.round(windowsFree()) + SOFT_MB) : null; }
   async function give() {
     const before = windowsFree();
-    if (before >= lowMb || now() - last < restMs) return null;
+    if (before >= lowMb) return null;
+    const rest = restMs - (now() - last); // a load right after the last time: nobody would ask again, so he comes back by himself
+    if (rest > 0) { again ??= setTimeout(() => { again = null; api.give(); }, rest); again.unref?.(); return null; }
     last = now();
     const work = (signal) => run(`/usr/bin/python3 -I -c "${SCRIPT.replace(/(["$`\\])/g, '\\$1')}"`, { timeoutSec: 20, signal });
-    const files = Number(await (foreground ? foreground.background('memory', work, { maxYields: 1 }) : work()));
+    const files = Number(await (foreground && before >= NONE_MB ? foreground.background('memory', work, { maxYields: 1 }) : work()));
     if (!(files > 0)) return null;
     log(`[memory] ${files} MB of file copies given back to Windows (it had ${Math.round(before)} MB free)`);
     return { files, before: Math.round(before) };
   }
-  return {
-    look,
-    // cheap to call at any time: it does something only when Windows is short of memory, at most every 90 seconds, and never while somebody waits
+  const api = {
+    look, room,
+    // cheap to call at any time: it does something only when Windows is short of memory, at most every 30 seconds, and never while somebody waits (or he has nearly nothing left)
     give: () => { giving ??= give().catch((err) => { if (err?.name !== 'Yielded') log(`[memory] ${err?.message ?? err}`); else last = -Infinity; return null; }).finally(() => { giving = null; }); return giving; },
+    close: () => { clearTimeout(again); again = null; },
   };
+  return api;
 }

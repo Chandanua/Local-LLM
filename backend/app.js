@@ -34,6 +34,7 @@ import { createOllama } from './src/llm/ollama.js';
 import { createKept } from './src/llm/kept.js';
 import { createVm } from './src/llm/vm.js';
 import { createModels } from './src/llm/models.js';
+import { chosenModel, createReplace } from './src/llm/replace.js';
 import { openSse } from './src/lib/sse.js';
 import {
   PROMPT_VERSION, buildSystemPrompt, temperatureFor,
@@ -127,6 +128,7 @@ import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createBigWishes } from './src/chat/big-wish.js';
+import { closedFile } from './src/chat/by-code.js';
 import { createFolderWishes } from './src/chat/folder-wish.js';
 import { createDoJob } from './src/chat/do-job.js';
 import { createLiveJobs } from './src/chat/live-jobs.js';
@@ -201,7 +203,6 @@ export function createApp(config, deps = {}) {
     port: PORT,
     apiToken: API_TOKEN,
     ollamaHost: OLLAMA_HOST,
-    chatModel: CHAT_MODEL,
     embedModel: EMBED_MODEL,
     dataDir: DATA_DIR,
     numCtx: NUM_CTX,
@@ -216,10 +217,14 @@ export function createApp(config, deps = {}) {
     ragDebug: RAG_DEBUG,
     ragMinConfidence: RAG_MIN_CONFIDENCE,
   } = config;
+  // P3.1: SQLite for agent runs, steps, audit and approvals. P4.1: chats and messages live here too.
+  const db = openDb(DATA_DIR);
+  const brainSetting = (key, fallback) => { try { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
+  const CHAT_MODEL = chosenModel(brainSetting('laptop_model', null), config.chatModel); // the one of the settings, or the one he chose since (2.2)
   const API_TOKEN_BUF = Buffer.from(API_TOKEN);
   const ALLOWED_ORIGINS = new Set(config.allowedOrigins);
   const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]);
-  const kept = createKept({ max: config.modelKeepsMb, left: async () => (await vm?.look())?.left ?? null }); // what the model server keeps of old talks
+  const kept = createKept({ max: config.modelKeepsMb, left: async () => (await vm?.room()) ?? null }); // what the model server keeps of old talks
   let vm = null; // the Linux machine it runs in (the work box is made further down)
   const ollama = createOllama(OLLAMA_HOST, { kept });
   const EMBEDDING_MODEL = EMBED_MODEL;
@@ -304,8 +309,6 @@ export function createApp(config, deps = {}) {
   const CHATS_ROOT = path.join(DATA_DIR, 'chats');
   const INDEX_ROOT = path.join(DATA_DIR, 'index');
 
-  // P3.1: SQLite for agent runs, steps, audit and approvals. P4.1: chats and messages live here too.
-  const db = openDb(DATA_DIR);
   // P4.1: old JSON chats are imported once and moved to chats\imported (kept). Safe at every start.
   const imported = importJsonChats(db, CHATS_ROOT);
   if (imported.imported || imported.tombstones || imported.failed.length) {
@@ -340,7 +343,7 @@ export function createApp(config, deps = {}) {
   });
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees
   // come from the same file.
-  const AGENT_MODEL = config.agentModel;
+  const AGENT_MODEL = config.agentModel === config.chatModel ? CHAT_MODEL : config.agentModel;
   // MASTER I 1B: three layers of brains behind one socket, four modes (1B.2). The switch "Think with a big brain on the internet" in Control (I2) decides:
   // Off = false, every mode is Offline. Free = his one yes (brain_cloud: true, or null = never asked, and then nothing leaves the laptop). Ask = always null:
   // a question for every job, and a yes counts for that job only.
@@ -348,7 +351,6 @@ export function createApp(config, deps = {}) {
   const perJob = () => control.level('cloud') === 1;
   let bigYes = 0; // Ask: his yes on the card after an answer is for the very next "ask the big one for this"
   const takeYes = () => { const ok = perJob() && Date.now() < bigYes; bigYes = 0; return ok; };
-  const brainSetting = (key, fallback) => { try { const r = db.get('SELECT value FROM app_settings WHERE key = ?', key); return r ? JSON.parse(r.value) : fallback; } catch { return fallback; } };
   // I2: Control. A saved setting that cannot be read must never look like "never set" (that would be Free): it is handed on as broken, and then everything is asked.
   const control = deps.control ?? createControl({
     get: () => { const r = db.get("SELECT value FROM app_settings WHERE key = 'control'"); if (!r) return undefined; try { return JSON.parse(r.value) ?? 'broken'; } catch { return 'broken'; } },
@@ -432,14 +434,15 @@ export function createApp(config, deps = {}) {
     }
     return null;
   };
-  const models = createModels({ ollama, inUse: () => [AGENT_MODEL, CHAT_MODEL, EMBED_MODEL] }); // MASTER I 2.2: the one he thinks with comes first
+  const models = createModels({ ollama, inUse: () => [AGENT_MODEL, CHAT_MODEL, EMBED_MODEL, brainSetting('laptop_model', null)?.model].filter(Boolean) }); // MASTER I 2.2: the one he thinks with comes first
+  const replace = createReplace({ ollama, models, now: () => AGENT_MODEL, numCtx: NUM_CTX, offline: () => isOffline(), save: (model) => setSetting('laptop_model', { model, instead: config.chatModel }), ...deps.replace });
   const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
   const isOffline = () => brainSettings().mode === 'offline'; // he chose it himself; "no big brains" in Control is something else
   const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), planLookup, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
-  ...createBigTools({ models, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  ...createBigTools({ models, replace, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),
@@ -568,7 +571,7 @@ export function createApp(config, deps = {}) {
   // A plan with the weather in it, and nobody knows his town yet
   const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
   // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
-  const byCode = [createBigWishes({ runs, models, findPlace }), createFolderWishes({ runs, findPlace })];
+  const byCode = [closedFile, createBigWishes({ runs, models, findPlace }), createFolderWishes({ runs, findPlace })];
   const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
@@ -2787,7 +2790,7 @@ export function createApp(config, deps = {}) {
   app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
     ready.close();
-    kept.close();
+    kept.close(); vm?.close?.();
     watcher.stopAll();
     homework.stop();
     await jobs.stop(); // running jobs are put back as queued and run again at the next start

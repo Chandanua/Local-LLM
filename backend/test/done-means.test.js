@@ -26,7 +26,7 @@ const words = (wish, place = 'desktop') => doneMeans(wish, place).map((p) => p.t
 
 describe('what "done" means, from his words', () => {
   it.each([
-    ['Make a 6-slide PowerPoint about solar energy with one chart.', ['a PowerPoint file that opens', 'it has 6 slides', 'there is a chart in it']],
+    ['Make a 6-slide PowerPoint about solar energy with one chart.', ['a PowerPoint file that opens', 'it has 6 slides', 'there is a chart in it', 'it has 1 chart']],
     ['Create an Excel sheet from this list and save it in my Documents', ['an Excel file that opens']],
     ['Write a one-page leave letter to the principal in Word', ['a Word file that opens', 'it fills one page: 150 to 300 words']], ['Make a QR code maker in Python and put it on my Desktop.', ['a Python program']],
     ['Write a Python script that prints a one', ['a Python program']], ['Make a PDF reader', ['a finished file that is not empty']],
@@ -39,12 +39,14 @@ describe('what "done" means, from his words', () => {
 });
 
 describe('the points against the world', () => {
-  const open = (wish, files, place = 'desktop', did = ['list_dir']) => openPoints(doneMeans(wish, place), { workspace: folder(files), did }).map((p) => p.why);
+  const open = (wish, files, place = 'desktop', did = ['list_dir'], said = undefined) => openPoints(doneMeans(wish, place), { workspace: folder(files), did, said }).map((p) => p.why);
   it('a real file passes, a wrong, empty or broken one does not', () => {
     const w = 'Make a 3-slide PowerPoint with a chart';
     expect(open(w, { 'a.pptx': slides(3, ['ppt/charts/chart1.xml']) })).toEqual([]);
     expect(open(w, { 'a.pptx': slides(3, ['ppt/media/image1.png']) })).toEqual([]); // a chart as a picture is one too
     expect(open(w, { 'a.pptx': slides(2) })).toEqual(['a.pptx has 2 slides, not 3', 'no chart and no picture in a.pptx']);
+    const two = slides(3, ['ppt/charts/chart1.xml', 'ppt/charts/chart2.xml']); expect(open(w, { 'a.pptx': two })).toEqual([]); // "a chart" may be two, "one chart" is one
+    expect(open('Make a 3-slide PowerPoint with one chart', { 'a.pptx': two }, 'desktop', ['list_dir'], 'x')).toEqual(['a.pptx has 2 charts, he asked for one']); expect(open('Make a 3-slide PowerPoint with two charts', { 'a.pptx': two }, 'desktop', ['list_dir'], 'x')).toEqual([]);
     expect(open(w, { 'a.pptx': 'I am not a presentation' })).toEqual(['a.pptx cannot be opened as a PowerPoint file']);
     expect(open(w, { 'make.py': 'print(1)' })).toEqual(['there is no PowerPoint file (.pptx) in the work folder']); expect(open(w, { 'a.pptx': '' })).toEqual(['there is no PowerPoint file (.pptx) in the work folder']);
   });

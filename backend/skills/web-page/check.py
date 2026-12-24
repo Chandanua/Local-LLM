@@ -33,6 +33,15 @@ def main():
     code = '\n'.join(e.get_text() for e in s.find_all('script'))
     made = set(re.findall(r'id\s*=\s*\\?["\']([\w-]+)', code))
     bad += [f'the script looks for id "{i}", which is not in the page' for i in sorted(set(re.findall(r'getElementById\(\s*["\']([\w-]+)["\']', code)) - set(ids) - made)]
+    def beside(tag, key):  # the text of the files the page brings along
+        at = [os.path.join(os.path.dirname(f) or '.', (e.get(key) or '').split('?')[0]) for e in s.find_all(tag) if e.get(key)]
+        return ''.join('\n' + open(p, encoding='utf-8', errors='replace').read() for p in at if os.path.isfile(p) and p.endswith(('.css', '.js')))
+    style, code = '\n'.join(e.get_text() for e in s.find_all('style')) + beside('link', 'href'), code + beside('script', 'src')
+    for c in sorted(set(re.findall(r'classList\.(?:add|toggle)\(\s*["\']([\w-]+)["\']', code))):
+        if not re.search(r'\.' + re.escape(c) + r'(?![\w-])', style + re.sub(r'classList\.\w+\([^)]*\)', '', code)):
+            bad.append(f'the script switches the class "{c}" on, but no style has .{c}, so nothing changes: add one, like body.{c} {{ background: #111; color: #eee; }}')
+    if re.search(r'classList\.toggle\(\s*[^"\'`\s)][^,)]*[=!]==?', code):
+        bad.append('classList.toggle needs the name of the class first: classList.toggle("dark", saved === "dark")')
     bad += [f'picture without alt words: {(e.get("src") or "")[:50]}' for e in s.find_all('img') if e.get('alt') is None]
     if re.search(r'lorem ipsum|TODO|\bfoo\b', text, re.I):
         bad.append('filler text is left in it')

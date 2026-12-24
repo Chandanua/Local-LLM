@@ -52,6 +52,27 @@ describe('the words of an answer', () => {
     expect(savedLine(saved)).toBe('qr.py is on your Desktop.');
     expect(savedLine([...saved, { name: 'b.png', place: 'desktop' }, { name: 'c.pdf', place: 'downloads' }])).toBe('qr.py and b.png are on your Desktop. c.pdf is in your Downloads.');
   });
+  // Third Offline exam: "merged.pdf is on your Desktop. Merged the three PDFs into one with numbered pages and saved it to your Desktop."
+  // Third Offline exam, trap F: he said that it failed, but not what he had tried
+  it('an honest end says what was tried, in plain words', () => {
+    const step = (tool, args, ok, more = {}) => ({ kind: 'tool', tool, args_json: JSON.stringify(args), result_json: JSON.stringify({ ok, result: ok ? { results: [] } : { error: { code: 'X', message: 'no' } }, ...more }) });
+    const end = (summary, steps, more = {}) => jobReply({ status: 'blocked', final: { summary, finishStatus: 'blocked', ...more }, proofs: { opened: [], files: [], changed: [], saved: [], sources: [] }, saved: [], open: true, steps });
+    const list = [step('download', { url: 'https://nowhere.example.com/a/report.pdf' }, false), step('web_search', { query: 'report' }, true), step('download', { url: 'https://nowhere.example.com/a/report.pdf' }, false), step('run_shell', { command: 'ls' }, true), step('run_shell', { command: 'python x.py' }, false)];
+    expect(end('I cannot download it: the website does not answer.', list)).toBe('I cannot download it: the website does not answer. I tried: downloading report.pdf, a web search and 2 commands.');
+    expect(end('I tried to download it twice, and the website does not answer.', list)).toBe('I tried to download it twice, and the website does not answer.');
+    expect(end('I have no tool for that.', [])).toBe('I have no tool for that.'); expect(end('There is nothing about it.', [step('web_search', { query: 'x' }, true)])).toBe('There is nothing about it.');
+  });
+  it('says once where it is', () => {
+    const r = (summary, name = 'x.pdf', place = 'desktop') => { const s = [{ name, path: `C:/D/${name}`, place }]; return jobReply({ status: 'finished', final: { summary, finishStatus: 'done' }, proofs: { opened: [], files: [`C:/D/${name}`], changed: [], saved: s, downloaded: ['x'] }, saved: s }); };
+    expect(r('Merged the three PDFs into one with numbered pages and saved it to your Desktop.')).toBe('x.pdf is on your Desktop. Merged the three PDFs into one with numbered pages.');
+    expect(r('Created a one-page leave letter for Arjun Rao in Word format, saved to desktop.', 'x.docx')).toBe('x.docx is on your Desktop. Created a one-page leave letter for Arjun Rao in Word format.');
+    expect(r('Downloaded the PDF from arxiv to Downloads folder.', 'x.pdf', 'downloads')).toBe('x.pdf is in your Downloads. Downloaded the PDF from arxiv.');
+    expect(r('Saved it on your Desktop. It has 3 pages.')).toBe('x.pdf is on your Desktop. It has 3 pages.'); expect(r('The merged file was saved to your Desktop.')).toBe('x.pdf is on your Desktop.');
+    expect(r('Created the letter and placed it on the Desktop. Print it on both sides.')).toBe('x.pdf is on your Desktop. Created the letter. Print it on both sides.');
+    // other places, and words that are no news about where it is, stay
+    for (const t of ['It lists what lies on your Desktop.', 'Drag it to your Desktop.', 'Created a list of the files on your Desktop.']) expect(r(t)).toBe(`x.pdf is on your Desktop. ${t}`);
+    expect(r('I saved x.pdf to your Desktop. Run it with a text.')).toBe('I saved x.pdf to your Desktop. Run it with a text.');
+  });
   it('uses the summary only when every claim in it is proven', () => {
     const r = (summary, more = {}) => jobReply({ status: 'finished', final: { summary, finishStatus: 'done' }, proofs, saved, ...more });
     expect(r('I saved qr.py to your Desktop. Run it with a text.')).toBe('I saved qr.py to your Desktop. Run it with a text.');

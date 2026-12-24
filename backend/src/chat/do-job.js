@@ -6,10 +6,10 @@ import path from 'node:path';
 import { kindOf } from '../brain/kinds.js';
 import { checkReply } from '../honesty/check.js';
 import { sentenceSpans } from '../honesty/claims.js';
-import { comesOut, wantsFile } from '../honesty/done-means.js';
+import { comesOut, wantsFile, wantsWords, wordsFromFile } from '../honesty/done-means.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, TELL_ME } from '../tools/ask.js';
-import { allowLine, triedAndHelp } from '../honesty/tried.js';
+import { allowLine, triedAndHelp, triedWays } from '../honesty/tried.js';
 import { saveNewFile } from '../tools/deliver.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
@@ -108,10 +108,24 @@ export function forHim(summary, { saved = false } = {}) {
   return text || (saved ? '' : src);
 }
 
+// Where it is stands in our own line already: "Merged them and saved it to your Desktop." -> "Merged them."
+const AT = '(?:to|on|onto|in|into) (?:your |the )?(?:desktop|documents|downloads)(?: folder)?(?= *(?:[.!]|$))';
+const SAVED_THERE = new RegExp(`(?:,? and|,|;)? *(?:then )?\\b(?:saved|placed|put|stored)(?: (?:it|them|the (?:\\w+ )?(?:file|result|document|picture)s?))? ${AT}`, 'i'); const ONLY_THAT = new RegExp(`^(?:(?:i )?(?:have )?(?:saved|placed|put|stored)|(?:the |your )?(?:[\\w-]+ ){0,3}(?:file|document|letter|picture|page|chart|result)s? (?:is|are|was|were)(?: now)?(?: saved| placed| stored)?)(?: (?:it|them|the (?:\\w+ )?files?))? ${AT}[.!]*$`, 'i');
+const MADE_THERE = new RegExp(`^((?:i )?(?:created|made|built|downloaded|wrote|merged|converted|exported)\\b(?:(?!\\b(?:files|folders|lies|list of)\\b).)*?) ${AT}`, 'i');
+export function onlyOnce(summary) {
+  let text = summary;
+  for (const s of sentenceSpans(summary).reverse()) {
+    const t = s.text.trim(); if (ONLY_THAT.test(t)) { text = text.slice(0, s.start) + text.slice(s.end).trimStart(); continue; }
+    const short = t.replace(SAVED_THERE, '').replace(MADE_THERE, '$1'); if (short !== t) text = text.slice(0, s.start) + short + text.slice(s.end);
+  }
+  return text.trim();
+}
+
 // The answer, written from what is really there. proofs: proofsOfRun(run); saved: the files that reached his folders.
 // kept: { names, place, why, folder }: files that are finished and were not saved, because of him.
 // open: he asked for no file, so the summary is the answer; files that came out anyway are named with their folder.
-export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false, steps = [] }) {
+// wish: his words, to see whether the answer is the one he asked for
+export function jobReply({ status: ended, final, proofs, saved, kept = null, open = false, steps = [], wish = '' }) {
   const status = ended === 'finished' && final.finishStatus === 'partial' ? 'partial' : ended;
   const summary = forHim(final.summary, { saved: saved.length > 0 });
   const back = backLine(proofs.back ?? [], final.workspace);
@@ -126,8 +140,10 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
       return `${and(kept.names)} ${many ? 'are' : 'is'} finished, but not ${kept.place === 'desktop' ? 'on' : 'in'} your ${PLACE_NAMES[kept.place]}: ${WHY_NOT[kept.why]}. ${many ? 'They are' : 'It is'} in my work folder: ${kept.folder}`;
     }
     if (open && !saved.length) {
+      const written = wordsFromFile(wish, summary, proofs.changed.map((f) => ({ path: f, read: () => fs.readFileSync(path.resolve(final.workspace ?? '', f)) })));
+      if (written && checkReply(written, { ...proofs, done: true }).ok) return written;
       if (!summary || !checkReply(summary, { ...proofs, done: true }).ok) return 'I worked on it, but I cannot show that it is done. Look at the steps, or tell me a bit more and I will try again.';
-      const names = results(proofs.changed.map((f) => path.basename(f))).slice(0, MAX_AUTO_FILES);
+      const names = results(proofs.changed.map((f) => path.basename(f))).filter((n) => !wantsWords(wish) || summary.includes(n)).slice(0, MAX_AUTO_FILES); // (he wanted to read something: only a file his answer speaks of)
       return names.length && final.workspace ? `${summary} ${and(names)} ${names.length > 1 ? 'are' : 'is'} in my work folder: ${final.workspace}` : summary;
     }
     if (!saved.length) {
@@ -138,7 +154,7 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
     const check = checkReply(summary, { ...proofs, files: [...proofs.files, ...saved.map((s) => s.path)], saved, done: true });
     if (!summary || !check.ok) return line;
     // its own words are enough only when they name every file and where it is
-    return saved.every((s) => summary.includes(s.name) && summary.toLowerCase().includes(PLACE_NAMES[s.place].toLowerCase())) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${summary}`;
+    return saved.every((s) => summary.includes(s.name) && summary.toLowerCase().includes(PLACE_NAMES[s.place].toLowerCase())) && check.claims.some((c) => c.kind === 'file') ? summary : `${line} ${onlyOnce(summary)}`.trim();
   }
   if (status !== 'cancelled' && steps.some((s) => s.tool === ASK && s.kind === 'tool' && /"tell_me":true/.test(s.result_json ?? ''))) return `${line ? `${line} ` : ''}${TELL_ME}`; // two Noes (3.9)
   if (status === 'cancelled') return line ? `Stopped. ${line}` : 'Stopped. Nothing was saved.';
@@ -151,7 +167,8 @@ export function jobReply({ status: ended, final, proofs, saved, kept = null, ope
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
   const allow = final.refused && !/\bControl\b|you said no/i.test(own ?? '') ? allowLine(steps) : ''; // a rule or his No: one line, what would allow it
-  const tried = (own ? ` ${allow}` : ` ${triedAndHelp(status, steps)}${allow && ` ${allow}`}`).trimEnd(); // what was tried, and what would help
+  const ways = own && !allow ? triedWays(own, steps) : '';
+  const tried = (own ? ` ${allow || ways}` : ` ${triedAndHelp(status, steps)}${allow && ` ${allow}`}`).trimEnd(); // what was tried, and what would help
   if (line) return `${line} But it is not fully checked. ${why}${tried}`;
   return `${why}${own || open ? '' : ' Nothing was saved.'}${tried}`;
 }
@@ -213,6 +230,6 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
     // one Undo for the whole job: also the new files go away again
     if (undo && saved.length) await undo.noteNew({ id: runId, chatId, title: message, files: saved.map((s) => s.path) }).catch((err) => console.warn(`[do-job ${runId}] no undo for the new files: ${err.message}`));
     const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
-    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length + given.length > 0, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps }) };
+    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length + given.length > 0, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps, wish: message }) };
   };
 }
