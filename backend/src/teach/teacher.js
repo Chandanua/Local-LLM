@@ -9,7 +9,10 @@ import { appliesTo, asLine, brokenRules, effectsOf, forMakers, inAnswer, rulesTe
 import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, partsOf, readSkill, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
 
 // What a job needs no step for: the ready scripts are not studied (on 25 December the laptop brain read them for 30 seconds in every second job), and its notes are no result for him.
-export function needless(call, { has = [], wish = '', held = false } = {}) {
+const MAKES = { docx: ['Word file', 'text.md', 'word.py'], pdf: ['PDF', 'text.md', 'pdf.py'], pptx: ['PowerPoint file', 'slides.md', 'slides.py'], xlsx: ['Excel file', 'data.json', 'excel.py'] };
+// "text.md" and the program were saved, and the lab record itself was never made (25 December)
+const notMade = (makes, wish) => { const m = makes === 'docx' && /\bpdfs?\b/i.test(wish) ? 'pdf' : makes; const [what, from, by] = MAKES[m] ?? []; return what ? `the ${what} is not made yet: when ${from} is written, run python .skills/${by} make ${from} "<name>.${m}"` : null; };
+export function needless(call, { has = [], wish = '', held = false, makes = null } = {}) {
   const a = call.args ?? {}; const at = String(a.path ?? a.file ?? '').replace(/\\/g, '/');
   if ((['read_file', 'work_on', 'look_in_folder', 'search_files'].includes(call.name) && /(?:^|\/)\.skills(?:\/|$)/.test(at)) || (call.name === 'run_shell' && /^\s*(?:cat|head|tail|sed -n|less|more|nl)\b[^|;&]*\.skills\//.test(String(a.command ?? '')))) return { error: 'the scripts in .skills are ready and tested, there is nothing to read in them', hint: 'Do step 1 of the way you were given now: write the text, then run the one command.' };
   const cmd = call.name === 'run_shell' ? String(a.command ?? '') : ''; const done = has.find((f) => /\.docx$/i.test(f));
@@ -17,6 +20,7 @@ export function needless(call, { has = [], wish = '', held = false } = {}) {
   if (done && cmd && !/\.skills\//.test(cmd) && /\bdocx\b|\bpypdf\b|\breportlab\b|\.pdf\b/i.test(cmd) && !/\bpdfs?\b/i.test(wish)) return { error: `${done} is finished, and its line said what stands in it`, hint: `Nothing else is wanted. Call save_to for ${done} now, then finish.` };
   const name = at.split('/').at(-1); const paper = has.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f));
   if (call.name === 'save_to' && SOURCE.test(name) && paper && !String(wish).toLowerCase().includes(name.toLowerCase())) return { error: `${name} is only your notes, he wants the finished file`, hint: `Save ${paper} in its place.` };
+  if (call.name === 'save_to' && SOURCE.test(name) && !paper && MAKES[makes] && !String(wish).toLowerCase().includes(name.toLowerCase())) return { error: `${name} is only your notes, he wants the finished file`, hint: `${notMade(makes, wish)}. Then save that file.` };
   if (call.name === 'ask_him' && held) return { error: 'he was not asked: his wish says it already', hint: 'Put right what is still open, then save the file.' };
   return null;
 }
@@ -115,7 +119,8 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   // "the date at the top right of my letters", "my letters in Georgia": such a rule needs a page, so that letter is a Word file and no text in the chat
   const LETTER = /\b(?:write|make|draft|prepare|create|type|need|want|give me)\b[^.?!:]{0,30}(?<!\b(?:word|first|last|capital|next) )\bletters?\b(?! (?:shorter|longer|again))|^(?:please )?(?:an? )?(?:\w+ )?letter (?:to|for|asking)\b/i; const IN_CHAT = /\b(?:in|as|into) (?:the |this |an? )?(?:chat|text|message|e-?mail)\b|\bthe letter\b|\bcover letter tips\b/i;
   const needsPage = (asked) => LETTER.test(asked) && !ASKS.test(asked) && !IN_CHAT.test(asked) && rulesFor(asked, { made: ['.docx'] }).some((r) => { const e = effectsOf(r.text); return (r.only ?? []).includes('letter') && (e.dateRight || (e.look && Object.keys(e.look).length > 0)); });
-  const door = (asked, { file = false } = {}) => { const s = best(asked); return !s ? (needsPage(asked) ? 'do' : null) : s.makes && s.makes !== 'text' ? 'do' : s.makes === 'text' && !file ? 'answer' : null; };
+  const AS_A_FILE = /\b(?:pdfs?|word|docx?|excel|xlsx|power ?point|pptx?|files?|documents?|desktop|downloads|png|jpe?g|csv|txt)\b/i; // "Make a shop message" makes no file
+  const door = (asked, { file = false } = {}) => { const s = best(asked); return !s ? (needsPage(asked) ? 'do' : null) : s.makes && s.makes !== 'text' ? 'do' : s.makes === 'text' && !(file && AS_A_FILE.test(asked)) ? 'answer' : null; };
 
   // ---- a job. -> { text, skill, put(folder) }: put() lays the scripts, the look and his rules beside each other in <folder>/.skills
   function forJob(wish, { counts = true } = {}) {
@@ -154,13 +159,14 @@ export function createTeacher({ store, state, script = () => null, reserved = []
         seen.set(`${f.path}|${f.size}|${f.mtimeMs}`, { name: path.basename(f.path), kind, problems, looked, pages, text: t?.text ?? null, last: t?.last, right: t?.right });
       }));
     }
-    return async (results, sandbox, { pages = true } = {}) => { // pages: false = only what stands in it, which takes a moment
+    return Object.assign(async (results, sandbox, { pages = true } = {}) => { // pages: false = only what stands in it, which takes a moment
       const stat = results.map((f) => { try { const s = fs.statSync(f.path); return { path: f.path, size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; } }).filter(Boolean); const good = stat.filter((f) => PAPER.has(path.extname(f.path).toLowerCase())); const texts = stat.filter((f) => TEXT.has(path.extname(f.path).toLowerCase()) && !SOURCE.test(path.basename(f.path)));
+      if (!good.length && MAKES[skill?.makes]) return { wrong: [notMade(skill.makes, wish)], files: [] };
       const files = [...good, ...(good.length ? texts.filter((f) => f.path.endsWith('.py') && !/^\.|check/.test(path.basename(f.path))).filter(() => /\bpython|script|program\b/i.test(wish)) : texts)].slice(0, 6); if (!files.length || !sandbox) return { wrong: [], files: [] };
       await look(files, sandbox, pages); const got = files.map((f) => seen.get(`${f.path}|${f.size}|${f.mtimeMs}`)).filter(Boolean);
       const wrong = [...got.flatMap((g) => g.problems.slice(0, 4).map((p) => `${g.name}: ${p}`)), ...got.filter((g) => PAPER.has(g.kind)).flatMap((g) => { const own = HOW_MADE.exec(g.text ?? '')?.[0]; return own ? [`${g.name} speaks of "${own.trim()}": that is how you made it and nothing for him, take that sentence out`] : []; }), ...brokenRules(rules, got, { name: name(), wish, now: now() }), ...(skill ? got.filter((g) => g.text !== null && (PAPER.has(g.kind) || !good.length)).slice(0, 1).flatMap((g) => lacks(skill, g.text, g.name)) : []), ...got.filter((g) => g.text !== null && (g.kind === '.xlsx' || (skill && ['.docx', '.pdf'].includes(g.kind)))).slice(0, 1).flatMap((g) => numbersLost(wish, g.text, g.name))];
       return { wrong: [...new Set(wrong)], files: got };
-    };
+    }, { makes: skill?.makes ?? null });
   }
 
   // ---- the Skills page

@@ -225,6 +225,9 @@ def gaps(text, where='it'):
         if field and (found or (said and not own and (made_up(field.group(2), said) or STREET.search(field.group(2))) and not is_day(field.group(2)))) and field.group(2).strip() != me_:
             out.append(field.group(1) + '____________________')
             continue
+        if said and not letter and FIELD.match(line + ' x') and re.fullmatch(r'\W*[\w ]{1,20}:\W*', line):
+            out.append(line.rstrip() + ' ____________________')  # "To:" with nothing behind it
+            continue
         if found and plain != '[your name]':
             rest = GAP.sub('', line)
             if '|' not in line and (not re.search(r'\w', rest) or re.fullmatch(r'\s*[^:]{1,30}:[\s,.;]*', rest)):

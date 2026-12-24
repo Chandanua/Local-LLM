@@ -41,3 +41,9 @@ it('his own words lie beside the makers, and only when he gave no files', () => 
   t.listen('Weekly report always has done, problems, next week.'); const wish = 'Write my weekly report: I finished the login page'; const at = (o) => { const f = path.join(base, `s${n += 1}`); fs.mkdirSync(f, { recursive: true }); t.forJob(wish).put(f, o); return path.join(f, '.skills', 'said.txt'); };
   expect(fs.readFileSync(at({ told: true }), 'utf8')).toMatch(/^Write my weekly report: I finished the login page\n[\s\S]*Problems/); expect(fs.existsSync(at())).toBe(false);
 });
+it('a kind of text he taught stays an answer, also with "make"; a file only when he names one; a paper that is not made is told', async () => {
+  t.listen('A shop message is always four lines: the offer, the price in rupees with the sign \u20b9, "Till" with the last date, and "See you at the shop!".'); t.listen('My lab record is always: aim, tools, result.');
+  expect(t.door('Make a shop message: two pens for 15 rupees, till 12 February.', { file: true })).toBe('answer'); expect(t.door('Make a shop message as a PDF: two pens for 15 rupees.', { file: true })).toBe(null); expect(t.door('Can you do the lab record for adding two matrices?')).toBe('do');
+  const at = path.join(base, `m${n += 1}`); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'add.py'), 'x'); const wish = 'lab record for adding'; const check = t.checker({ folder: at, wish, skill: t.best(wish) }); expect(check.makes).toBe('docx');
+  expect(await check([{ path: path.join(at, 'add.py') }], { exec: async () => { throw new Error('no'); } })).toEqual({ wrong: [expect.stringMatching(/^the Word file is not made yet: .*word\.py make text\.md/)], files: [] });
+});
