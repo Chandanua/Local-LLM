@@ -27,6 +27,8 @@ const HEAD = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Syst
 export const TEMPLATES = Object.freeze({
   open_path: [HEAD, 'Start-Process -FilePath $env:JARVIS_TARGET', "@{ opened = $true } | ConvertTo-Json -Compress"].join('\n'),
   open_app: [HEAD, 'Start-Process -FilePath $env:JARVIS_EXE', "@{ opened = $true } | ConvertTo-Json -Compress"].join('\n'),
+  copy_files: [HEAD, '$f = ConvertFrom-Json $env:JARVIS_FILES', 'Set-Clipboard -LiteralPath $f', '@{ copied = @($f).Count } | ConvertTo-Json -Compress'].join('\n'),
+  mail_program: [HEAD, '$id = (Get-ItemProperty "HKCU:\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\mailto\\UserChoice" -ErrorAction SilentlyContinue).ProgId', '@{ with = [string]$id } | ConvertTo-Json -Compress'].join('\n'),
   list_windows: [
     HEAD,
     '$w = @(Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object -First 60 | ForEach-Object { @{ app = $_.ProcessName; title = $_.MainWindowTitle } })',
@@ -223,6 +225,16 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
       await run(TEMPLATES.open_path, { JARVIS_TARGET: t.kind === 'url' ? t.href : t.path }, opts);
       return { opened: t.kind === 'url' ? t.href : t.path, kind: t.kind };
     },
+    // A finished mail (tools/mail.js makes the link itself, from checked addresses). mailProgram: the kind of program Windows has for mail links, like "ChromeHTML"
+    async openMail({ url }, opts) {
+      winOnly();
+      if (!/^(?:mailto:[^\s]+|https:\/\/(?:mail\.google\.com|outlook\.live\.com)\/mail\/\S+)$/.test(String(url))) throw new HostError('BAD_TARGET', 'that is no mail');
+      await run(TEMPLATES.open_path, { JARVIS_TARGET: String(url) }, opts);
+      return { opened: true };
+    },
+    // files on the clipboard, as Ctrl+C in a folder does it. paths: checked by the caller
+    async copyFiles({ paths }, opts) { winOnly(); return run(TEMPLATES.copy_files, { JARVIS_FILES: JSON.stringify(paths) }, opts); },
+    async mailProgram(opts) { winOnly(); return String((await run(TEMPLATES.mail_program, {}, opts)).with ?? ''); },
     // -> { opened: true, name, title, ms, already? }, and only after a window of the app was seen (I1 B3). Errors: NOT_FOUND and AMBIGUOUS
     // (with candidates), NO_WINDOW (started, but no window within 8 s). Without a Start menu list: the old list, { opened: true, name }.
     async openApp({ name }, opts) {

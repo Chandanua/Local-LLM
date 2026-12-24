@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { stripPolite } from '../chat/intent.js';
-import { route, toSomebody } from '../chat/router.js';
+import { byMail, route, toSomebody } from '../chat/router.js';
 
 // One text out of a zip, or null
 export function zipText(buf, name) {
@@ -188,6 +188,7 @@ export function doneMeans(wish, place) {
 function pointsOf(wish, place) {
   const said = String(wish ?? '');
   if (!place) {
+    if (byMail(said)) return [{ text: 'the mail was sent, or it stands finished in his mail program', check: ({ did }) => (did.some((t) => /^(?:send_mail|use_app)$/.test(t)) ? '' : 'no mail was written yet: call send_mail with the address, the subject and the whole text. Without an address ask him for it (ask_him), or finish with status "blocked"') }];
     if (toSomebody(said)) return [{ text: 'the message was sent', check: ({ did }) => (did.some((t) => /^(?:send_message|send_mail|use_app)$/.test(t)) ? '' : 'nothing was sent yet: call send_message with the name and the words, or finish with status "blocked"') }];
     if (CHANGES.test(stripPolite(said)) && !onlyWords(stripPolite(said))) return [{ text: 'a tool really did it (looking around does not count)', check: ({ did }) => (did.some((t) => !ONLY_LOOKS.test(t)) ? '' : 'no tool that can do this has run; if you have none, finish with status "blocked"') }];
     return route(said).door === 'do' ? [{ text: 'a tool really did or found something', check: ({ did }) => (did.some((t) => !OWN_NOTES.test(t)) ? '' : 'no tool did or found anything yet') }] : [];

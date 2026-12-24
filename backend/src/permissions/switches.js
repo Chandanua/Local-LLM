@@ -61,7 +61,7 @@ function clickLine(element) {
   return sends ? 'form' : 'click';
 }
 
-const box = (id) => (_args, run) => (run?.jobFolder ? 'cmd' : id); // a job in a folder of its own touches nothing of his: that is work in the box
+const ownFolder = (id) => (_args, run) => (run?.jobFolder ? null : id); // writing in the job's own work folder touches nothing of his and runs nothing; running it is asked (cmd)
 const page = (url) => (ACTS_WHEN_OPENED.test(String(url ?? '')) ? 'form' : 'web');
 const address = (args) => (/^\s*https?:/i.test(String(args?.target ?? '')) ? page(args.target) : 'apps');
 const inHis = (args, _run, facts) => (args?.try === true || facts?.plan?.length === 0 ? (facts?.chosen ? null : 'pc') : facts?.chosen ? 'edit' : 'any'); // files that are moved or renamed where they are
@@ -69,7 +69,7 @@ const inHis = (args, _run, facts) => (args?.try === true || facts?.plan?.length 
 const TOOLS = Object.freeze({
   read_file: null, list_dir: null, grep: null, search_workspace: null, fs_read_text_file: null, fs_list_directory: null, fs_get_file_info: null, memory_search: null,
   finish: null, todo: null, notify: null, media_key: null,
-  write_file: box('edit'), apply_patch: box('edit'), save_to: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
+  write_file: ownFolder('edit'), apply_patch: ownFolder('edit'), save_to: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
   tidy_folder: inHis, rename_files: inHis,
   look_in_folder: (_a, _run, facts) => (facts?.chosen || facts?.own ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen || facts?.own ? null : 'pc'), // (own: a place in the job's work folder)
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg', ask_him: null /* a question about the job; a yes there allows nothing */,

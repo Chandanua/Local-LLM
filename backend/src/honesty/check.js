@@ -117,10 +117,39 @@ function proven(claim, proofs) {
   }
 }
 
+// "The next meeting is scheduled for Monday": the notes say so, he only tells it again. Such a sentence speaks neither of himself nor of "your" things, names no file, and stands almost word by word, with every
+// number, in one place of a text he was given or has read (proofs.texts; what he wrote himself is no such text). A deed must stand there as done, in one sentence and with the same word: "send the report to Meghana" or "it
+// must be sent" does not make "the report was sent to Meghana" true. Only a date may stand there without a word for it ("Next meeting: Monday"). A reminder is always his own.
+const OWN = /\b(?:i|i'm|i've|i'll|me|my|we|we've|our|you|your|yours|jarvis|reminders?|alarms?|timers?|notifications?|routines?)\b/i;
+const NOT_DONE = /\b(?:to|will|must|should|shall|can|cannot|could|may|might|would|not|never|needs?|please|if|unless|until|before|once|when|yet)\b|n['’]t\b/;
+const ENDS = /[.!?](?=\s)(?<!\b(?:prof|dr|mr|mrs|ms|rs|no|vs)\.)|\n\s*(?:\n|(?:[-*•#]|\d+[.)])\s)/g;
+const stems = (s) => (String(s).toLowerCase().match(/\p{L}{4,}|\d+/gu) ?? []).map((x) => (/\d/.test(x) ? x : x.slice(0, 5)));
+function retold(claim, texts) {
+  if (claim.names?.length || ['done', 'look', 'memory'].includes(claim.kind) || OWN.test(claim.sentence)) return false;
+  const verb = String(claim.verb).toLowerCase(); const said = new Set(stems(verb));
+  const words = [...new Set(stems(claim.sentence))].filter((x) => !said.has(x) && !SMALL.has(x)); if (words.length < 3) return false;
+  const date = claim.kind === 'schedule'; const reach = claim.sentence.length + 60; const key = date ? words.reduce((a, b) => (b.length > a.length ? b : a)) : verb;
+  return texts.some((t) => {
+    const low = String(t).toLowerCase();
+    for (let at = low.indexOf(key), n = 0; at >= 0 && n < 300; at = low.indexOf(key, at + 1), n += 1) {
+      let before = low.slice(Math.max(0, at - reach), at); let after = low.slice(at, at + key.length + reach);
+      if (!date) { // one sentence, and there it is done
+        const last = [...before.matchAll(ENDS)].at(-1); if (last) before = before.slice(last.index + last[0].length);
+        const first = after.search(ENDS); if (first >= 0) after = after.slice(0, first);
+        if (NOT_DONE.test(before) || /[\p{L}]/u.test(before.at(-1) ?? '') || /^\p{L}/u.test(after.slice(key.length))) continue;
+      }
+      const near = new Set(stems(before + after)); const there = words.filter((x) => near.has(x));
+      if (there.length >= Math.ceil(words.length * 0.75) && words.every((x) => !/\d/.test(x) || near.has(x))) return true;
+    }
+    return false;
+  });
+}
+
 // -> { ok, claims: [{ kind, verb, sentence, start, end, names, proven }] }
 export function checkReply(text, proofs = {}) {
   const p = proofs ?? {};
-  const claims = findClaims(text).map((c) => ({ ...c, proven: c.kind === 'done' ? false : proven(c, p), ...(c.kind === 'schedule' && count(p.scheduled) ? { planned: true } : {}) }));
+  const texts = list(p.texts);
+  const claims = findClaims(text).filter((c) => !texts.length || !retold(c, texts)).map((c) => ({ ...c, proven: c.kind === 'done' ? false : proven(c, p), ...(c.kind === 'schedule' && count(p.scheduled) ? { planned: true } : {}) }));
   // "Done!" alone needs proofs.done. When the caller does not say, it stands only on other claims that are all proven.
   const others = claims.filter((c) => c.kind !== 'done');
   const done = p.done === undefined ? others.length > 0 && others.every((c) => c.proven) : p.done === true;

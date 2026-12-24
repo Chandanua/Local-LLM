@@ -75,6 +75,9 @@ const COND_START = /^(?:if|unless|in case|provided|whether|should you|(?:once|wh
 const PROMISE_COND = /\b(?:if|unless|once you|when you|whenever you|after you|as soon as you|in case|should you|would you like|do you want|want me to)\b/;
 const BOUND = /[,;()]|:(?!\d)|\s[-–—]\s|\b(?:but|so|and|then|while|whereas|because|although|though|however|since)\b/g;
 const HISTORY = /\b(?:in|since|around|by|from|during)\s+(?:the\s+)?(?:early\s+|late\s+|mid-?)?(?:1[0-9]{3}|20[0-9]{2})s?\b|\bcentur(?:y|ies)\b|\b(?:years|decades|centuries|ages) ago\b|\bancient\b|\bhistor(?:y|ical)\b/;
+// "the station was opened in August": a report about the past, not a deed of his (unless it is about his own things)
+const IN_A_MONTH = /\b(?:in|since|during|last)\s+(?:early\s+|late\s+|mid-?)?(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|week|month|year)\b/;
+const longAgo = (l) => { const was = l.search(/\b(?:was|were)\b/); return was >= 0 && IN_A_MONTH.test(l.slice(was)) && !/\b(?:you|yours?|i|i'm|i've|i'll|we)\b/.test(l); };
 const GENERIC = /\b(?:by default|usually|normally|typically|generally|in general|automatically|always|often|sometimes|every time|whenever|each time|commonly|mostly)\b/;
 const SKIP_AT = /^(?:made sure|made (?:a mistake|an error|progress|sense|a point|my day|friends?)|started (?:by|with|to|working|looking|on|off|from|thinking|reading|out)|starting (?:to|with|by|from|off|out)|turned (?:to|out|into a|\d)|put together|put (?:simply|differently|another way)|opened up|opened (?:my|your|our) (?:eyes|mind|heart)|saved by the bell|saved (?:(?:you|yourself|us|me|him|her|them)\s+)?(?:(?:some|a lot of|a bit of|lots of|much|the|a|so much)\s+)?(?:time|trouble|effort|money|hassle|headache|day|best|life|lives|world|steps|trip)\b|paid (?:attention|off|a visit|a compliment|my respects)|noted that (?:the|it|this|there|a)\b|added (?:bonus|benefit)|launched into|moved (?:on|forward|ahead|by)|sent (?:shivers|chills)|built (?:on|upon)|set (?:the scene|the stage|the tone|in)|changed (?:my|your|our) (?:mind|life|lives))/;
 const IDIOM = /^(?:made it (?:to|through|clear|easier|simpler|work|happen|big|in time|up)|put it (?:simply|this way|that way|another way|differently|bluntly|mildly)|set it up|turned it (?:into|around))/;
@@ -153,6 +156,11 @@ function maskText(src) {
 }
 
 const END = /[.!?…]+["'”’)\]*_~]*(?=\s|$)/g;
+const TITLES = new Set('prof dr mr mrs ms smt shri sri vs fig approx dept'.split(' ')); const BEFORE_NUMBER = new Set('no rs p pp vol ch'.split(' ')); // "Prof. Nayak", "Rs. 500": no sentence ends there
+function shortForm(line, dot) {
+  const w = /[a-z]+$/i.exec(line.slice(Math.max(0, dot - 8), dot))?.[0];
+  return Boolean(w) && (TITLES.has(w.toLowerCase()) || (BEFORE_NUMBER.has(w.toLowerCase()) && /^\.\s+\d/.test(line.slice(dot, dot + 6))));
+}
 const LIST_MARK = /^\s*(?:(?:[-*+•]|\d{1,3}[.)]|#{1,6}|\[[ xX]\])\s+)*/;
 
 // -> [{ start, end, text, clean }]: every sentence with its exact place; `clean` is what the finder reads (no marks, no code)
@@ -171,7 +179,7 @@ export function sentenceSpans(text) {
     for (let m = END.exec(line); m; m = END.exec(line)) {
       const stop = m.index + m[0].length;
       const next = /^\s+(\S)/.exec(line.slice(stop));
-      if (m[0][0] === '.' && next && /[a-z]/.test(next[1])) continue; // "e.g. this", "approx. 5"
+      if (m[0][0] === '.' && next && (/[a-z]/.test(next[1]) || shortForm(line, m.index))) continue; // "e.g. this", "Prof. Nayak"
       cuts.push(stop);
     }
     cuts.push(line.length);
@@ -236,6 +244,10 @@ function refine(verb, l, c, vi, ve, names, hasCode, subjectIsThing = false) {
   return null;
 }
 
+// A long rule is tried only where one of its first words stands at all (the check has to be done before he notices it).
+const ME = /\b(?:i|we|jarvis)\b/; const HAS = /\b(?:has|have|had|was|were|it's|that's|they've|everything's)\b/; const IS = /\b(?:is|are|it's|that's|they're|everything's)\b/;
+const each = (l, re, first) => (first.test(l) ? l.matchAll(re) : []);
+
 function claimsIn(c, names, hasCode) {
   const l = c.replace(/[A-Z]+/g, (s) => s.toLowerCase()); // same length as c, so positions match
   if (!l || /\?["')\]]*$/.test(l) || /^done means\b/.test(l) || COND_START.test(l)) return [];
@@ -247,13 +259,13 @@ function claimsIn(c, names, hasCode) {
     const s = l.slice(clauseStart(l, from), to);
     return !NEG.test(s) && (modal || !HYPO.test(s));
   };
-  const history = HISTORY.test(l);
+  const history = HISTORY.test(l) || longAgo(l);
   const byOther = (ve) => BY_OTHER.test(c.slice(ve));
   const heads = [];
 
   // 1. Jarvis did it: "I opened", "I've saved", "we sent", "I'm opening"
   for (const re of [ACTIVE, PROGRESSIVE]) {
-    for (const m of l.matchAll(re)) {
+    for (const m of each(l, re, ME)) {
       const ve = m.index + m[0].length;
       const vi = ve - m[1].length;
       if (!free(m.index, ve)) continue;
@@ -263,7 +275,7 @@ function claimsIn(c, names, hasCode) {
     }
   }
   // ("I looked it up and saved it to your notes": the first verb is no claim, the second one is)
-  for (const m of l.matchAll(ANY_DEED)) if (free(m.index, m.index + m[0].length)) heads.push({ from: m.index, end: m.index + m[0].length });
+  for (const m of each(l, ANY_DEED, ME)) if (free(m.index, m.index + m[0].length)) heads.push({ from: m.index, end: m.index + m[0].length });
   // 2. nobody named, as in lists and short spoken replies: "Opened WhatsApp", "Sure, opening Calculator", "File saved to your Desktop"
   const lead = LEAD.exec(l);
   if (lead) {
@@ -296,7 +308,7 @@ function claimsIn(c, names, hasCode) {
     }
   }
   // 4. the thing itself: "WhatsApp has been opened", "the file was saved", "your reminder is set"
-  for (const m of l.matchAll(PASSIVE_EVENT)) {
+  for (const m of each(l, PASSIVE_EVENT, HAS)) {
     const v = m[1] ?? m[2];
     const ve = m.index + m[0].length;
     const vi = ve - v.length;
@@ -304,7 +316,7 @@ function claimsIn(c, names, hasCode) {
     const verb = norm(v);
     add(refine(verb, l, c, vi, ve, names, hasCode, true), verb);
   }
-  for (const m of l.matchAll(PASSIVE_STATE)) {
+  for (const m of each(l, PASSIVE_STATE, IS)) {
     const ve = m.index + m[0].length;
     const vi = ve - m[2].length;
     const verb = norm(m[2]);
@@ -316,11 +328,11 @@ function claimsIn(c, names, hasCode) {
   }
   // 5. states and places: "WhatsApp is now open", "it is on your Desktop", "it should now be on your Desktop"
   if (!GENERIC.test(l)) {
-    for (const m of l.matchAll(OPEN_STATE)) {
+    for (const m of each(l, OPEN_STATE, IS)) {
       const subj = l.slice(clauseStart(l, m.index), m.index);
       if (!PLACE_NOUN.test(subj) && free(m.index, m.index + m[0].length) && specific(l, c, m.index, m[1], true, names)) add('open', 'open');
     }
-    for (const m of l.matchAll(PLACE)) {
+    for (const m of each(l, PLACE, IS)) {
       if (free(m.index, m.index + m[0].length) && specific(l, c, m.index, m[1], true, names)) add('file', 'is on your');
     }
   }

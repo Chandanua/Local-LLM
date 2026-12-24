@@ -122,6 +122,8 @@ import { townIn } from './src/lookup/town.js';
 import { createWindowsTools } from './src/tools/windows.js';
 import { createBigTools } from './src/tools/big.js';
 import { createMessageTool } from './src/tools/message.js';
+import { createMailTool } from './src/tools/mail.js';
+import { createSignInTool } from './src/tools/sign-in.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
 import { createDeliverTools } from './src/tools/deliver.js';
@@ -130,6 +132,7 @@ import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createBigWishes } from './src/chat/big-wish.js';
 import { createMessageWishes } from './src/chat/message-wish.js';
+import { createMailWishes } from './src/chat/mail-wish.js';
 import { closedFile } from './src/chat/by-code.js';
 import { createFolderWishes } from './src/chat/folder-wish.js';
 import { createDoJob } from './src/chat/do-job.js';
@@ -440,11 +443,14 @@ export function createApp(config, deps = {}) {
   const replace = createReplace({ ollama, models, now: () => AGENT_MODEL, numCtx: NUM_CTX, offline: () => isOffline(), save: (model) => setSetting('laptop_model', { model, instead: config.chatModel }), ...deps.replace });
   const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
   const isOffline = () => brainSettings().mode === 'offline'; // he chose it himself; "no big brains" in Control is something else
+  const copyFiles = (paths, signal) => (control.level('clip') > 0 ? host.copyFiles({ paths }, { signal }) : Promise.reject(new Error('“Read and write my clipboard” is switched off in Control, so no file can go along')));
   const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), planLookup, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
-  ...(apps.hands ? [createMessageTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, open: host ? (name, signal) => (control.level('apps') > 0 ? host.openApp({ name }, { signal }) : Promise.reject(new Error('“Open my apps” is switched off in Control'))) : null, ...deps.message })] : []),
+  ...(apps.hands ? [createMessageTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, open: host ? (name, signal) => (control.level('apps') > 0 ? host.openApp({ name }, { signal }) : Promise.reject(new Error('“Open my apps” is switched off in Control'))) : null, lock: lockPath, copy: host ? copyFiles : null, ...deps.message })] : []),
+  ...(host ? [createMailTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, mayPress: () => control.level('hand') > 0, open: (url, signal) => host.openMail({ url }, { signal }), program: async () => host.mailProgram?.() ?? '', lock: lockPath, copy: copyFiles, ...deps.mail }),
+    createSignInTool({ open: (url, signal) => host.openPath({ target: url }, { signal }), checkUrl: (url) => host.checkTarget(url) })] : []),
   ...createBigTools({ models, replace, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? [ownSource], ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? [ownSource], copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
@@ -574,7 +580,7 @@ export function createApp(config, deps = {}) {
   // A plan with the weather in it, and nobody knows his town yet
   const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
   // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
-  const byCode = [closedFile, createBigWishes({ runs, models, findPlace }), ...(registry.has('send_message') ? [createMessageWishes({ runs })] : []), createFolderWishes({ runs, findPlace })];
+  const byCode = [closedFile, createBigWishes({ runs, models, findPlace }), createMailWishes({ runs, has: (name) => registry.has(name) }), ...(registry.has('send_message') ? [createMessageWishes({ runs })] : []), createFolderWishes({ runs, findPlace })];
   const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
@@ -2394,6 +2400,7 @@ export function createApp(config, deps = {}) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage, home: true });
         }
         messagesForOllama.push({ role: 'user', content: question });
+        proofs.texts = [memoryBlock.text, contextText, ...messagesForOllama.filter((m) => m.role === 'user' && m.content.length > 300).map((m) => m.content)].filter(Boolean); // what these say he may tell again (a short wish is no source)
 
         // -> true when a brain outside answered; false: it is the laptop's turn (nobody free, or a secret in it)
         const askOutside = async (up = 0) => {

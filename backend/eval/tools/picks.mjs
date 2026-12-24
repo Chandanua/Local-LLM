@@ -11,7 +11,7 @@ import { parseDoRequest } from '../../src/chat/intent.js';
 // every tool a job can have on his PC
 export const ALL = `ask_him add_package apply_patch change_windows clipboard_read clipboard_write delete_files delete_model download finish grep install_program list_dir list_windows
 look_at_windows look_in_folder media_key memory_remember memory_search notify open_app open_path power push_project read_file remove_program run_in_project run_shell save_to screenshot
-search_workspace send_message set_level tidy_folder rename_files to_pdf use_app web_search work_on write_file browser_navigate browser_navigate_back browser_snapshot browser_find browser_click browser_type
+search_workspace send_mail send_message sign_in set_level tidy_folder rename_files to_pdf use_app web_search work_on write_file browser_navigate browser_navigate_back browser_snapshot browser_find browser_click browser_type
 browser_press_key browser_select_option browser_fill_form browser_hover browser_wait_for browser_tabs browser_close browser_take_screenshot`.split(/\s+/);
 
 // -> { ok, of, missed: [{ wish, missing, show }] }

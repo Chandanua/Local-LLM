@@ -1,5 +1,8 @@
 // MASTER I 2.2 and 3.6: a message that is really sent, tried on a made-up chat app (never on his real one): who gets it, what the card says, and when nothing may be sent.
-import { beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { askAbout } from '../src/permissions/question.js';
 import { linesOf } from '../src/permissions/switches.js';
 import { createMessageTool, peopleIn, titleIs, whoIs } from '../src/tools/message.js';
@@ -56,5 +59,24 @@ describe('the tool, on a made-up chat app', () => {
   it('Esc or the mouse: he took over, and no app is touched again in this job', async () => {
     make(); app.stop = (op, a) => op === 'type' && a.name === 'Type a message'; const { r } = await go({ to: 'amma', text: 'hello' }); expect(r.error.code).toBe('STOPPED_BY_HIM'); expect(Object.values(app.chats).flat()).toEqual([]); app.stop = null; expect((await tool.facts({ to: 'Appa', text: 'x' }, { workspace: 'w' })).code).toBe('STOPPED_BY_HIM');
   });
+  it('"the family group" is called Family there; a group that really has that name is taken first', async () => {
+    make({ people: ['Family', 'Amma'], open: 'Amma' }); let r = await go({ to: 'family group', text: 'Good morning' }); expect(r.f).toMatchObject({ person: 'Family', by: 'family' }); expect(r.r).toMatchObject({ sent: true, seen: true, to: 'Family' }); expect(app.chats.Family).toEqual(['Good morning']);
+    make({ people: ['Family', 'Family group'], open: null }); r = await go({ to: 'family group', text: 'x' }); expect(r.f.person).toBe('Family group'); make({ people: ['Amma'], open: null }); expect((await go({ to: 'family group', text: 'x' })).f.problem).toBe('I do not see “family group” in WhatsApp. Say the name as it stands there.');
+  });
   it('nothing to say, nobody named', async () => { expect((await tool.facts({ to: '?', text: 'x' }, {})).code).toBe('BAD_ARGS'); expect((await tool.facts({ to: 'Amma', text: '  ' }, {})).code).toBe('BAD_ARGS'); });
+});
+
+describe.runIf(process.platform === 'win32')('a file goes along', () => {
+  let dir; let file; const app = () => chatApp({ people: ['Meghana', 'Rohan'] }); const tool = (a, more = {}) => createMessageTool({ hands: a.hands, pause: quick, port: 3001, copy: async (list) => { a.clip = list; }, ...more });
+  const go = async (t, args) => { const f = await t.facts(args, { workspace: 'w' }); return f.problem ? f : t.execute(args, { workspace: 'w', facts: f }); };
+  beforeAll(() => { dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-msg-'))); file = path.join(dir, 'Lab report 3.pdf'); fs.writeFileSync(file, 'x'); }); afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  it('the words first, then the file, each seen in the chat; the card names both', async () => {
+    const a = app(); const args = { to: 'Meghana', text: 'Here is the report', files: [file] }; expect(await go(tool(a), args)).toEqual({ sent: true, seen: true, files: ['Lab report 3.pdf'], to: 'Meghana', app: 'WhatsApp' }); expect(a.chats).toEqual({ Meghana: ['Here is the report', 'Lab report 3.pdf'], Rohan: [] });
+    const card = askAbout('msg', { name: 'send_message', args }, { facts: { person: 'Meghana', app: 'WhatsApp' } }); expect(card.question).toMatch(/Lab report 3\.pdf/); expect(card.details).toContain('Lab report 3.pdf');
+  });
+  it('only the file; it does not arrive, or nothing can be copied: nothing is called sent', async () => {
+    let a = app(); expect(await go(tool(a), { to: 'Meghana', files: [file] })).toMatchObject({ sent: true, seen: true }); expect(a.chats.Meghana).toEqual(['Lab report 3.pdf']);
+    a = app(); a.noPaste = true; expect((await go(tool(a), { to: 'Meghana', files: [file] })).error.code).toBe('NO_FILE'); expect(a.chats.Meghana).toEqual([]);
+    a = app(); expect(await go(tool(a, { copy: null }), { to: 'Meghana', files: [file] })).toMatchObject({ code: 'NO_FILES' }); expect(await go(tool(a, { lock: () => ({ reason: 'Passwords and keys stay closed.' }) }), { to: 'Meghana', files: [file] })).toHaveProperty('problem'); expect(a.log.filter(([op]) => op !== 'end')).toEqual([]);
+  });
 });

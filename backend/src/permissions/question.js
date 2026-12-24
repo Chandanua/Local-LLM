@@ -94,7 +94,7 @@ const ABOUT = {
     const who = (t) => `${t(all[0], 2) || 'them'}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`;
     const list = (label, v) => { const l = [v ?? []].flat().map(clean).filter(Boolean); return l.length ? `${label}: ${l.join(', ')}\n` : ''; };
     return {
-      say: (t) => (name === 'send_mail' ? `send the mail “${t(args.subject, 4) || 'without a subject'}” to ${who(t)}` : name === 'send_message' ? `send “${t(args.text, 7) || '…'}” to ${t(facts?.person, 3) || who(t)}` : 'send this message'),
+      say: (t) => (name === 'send_mail' ? `send the mail “${t(args.subject, 4) || 'without a subject'}”${files.length ? ` with ${files.length > 1 ? many(files.length, 'file') : t(base(files[0]), 3)}` : ''} to ${who(t)}` : name === 'send_message' ? `send ${[args.text || !files.length ? `“${t(args.text, 7) || '…'}”` : '', files.length ? (files.length > 1 ? many(files.length, 'file') : t(base(files[0]), 4)) : ''].filter(Boolean).join(' and ')} to ${t(facts?.person, 3) || who(t)}` : 'send this message'),
       brief: 'send a message', verb: 'send', scope: same(facts?.person ? [args, facts.person] : args), open: true,
       details: name === 'run_shell' ? args.command : `${facts?.person ? `To: ${clean(facts.person)} (${clean(facts.app)})\n` : list('To', args.to) || 'To:\n'}${list('Cc', args.cc)}${list('Bcc', args.bcc)}${list('Files', files)}${args.subject ? `Subject: ${clean(args.subject)}\n` : ''}\n${args.text ?? ''}`,
     };

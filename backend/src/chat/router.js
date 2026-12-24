@@ -60,7 +60,13 @@ const FAMILY = 'mom|mum|mummy|mother|amma|dad|daddy|father|appa|sister|brother|a
 const AFTER = '\\s+(?:if|whether|that|to|about|know|what|when|where|how|why|a|an|all|happy|good|s?he|they|we|i|i\'m|i\'ll|it|the|not)\\b';
 const TO_FAMILY = new RegExp(`^(?:tell|ask|inform|wish|reply to|let|text|message|whats ?app|ping)\\s+(?:my\\s+)?(?:${FAMILY})${AFTER}`, 'i');
 const TO_NAME = new RegExp(`^(?:[Tt]ell|[Aa]sk|[Ii]nform|[Ww]ish|[Rr]eply to|[Ll]et|[Tt]ext|[Mm]essage|[Pp]ing)\\s+(?!(?:Jarvis|Python|Java|Google|Bing|ChatGPT|GPT|Gemini|Claude|Groq|Ollama|Qwen|Wikipedia|Siri|Alexa|Cortana|Copilot|Me|Us|You|The|An?|My|This|That|It)\\b)\\p{Lu}[\\p{L}\\p{M}.]*(?:\\s+\\p{Lu}[\\p{L}\\p{M}.]*){0,3}${AFTER}`, 'u');
-export const toSomebody = (message) => { const t = plain(String(message ?? '')); return (CHAT_APP.test(t) && /^(?:tell|ask|inform|remind|wish|write|send|say|text|message|reply|answer|let|drop|invite|thank|congratulate)\b/i.test(t)) || TO_FAMILY.test(t) || TO_NAME.test(t); };
+// "WhatsApp Rohan to bring ...", "Telegram Neha the PDF"; "tell the cricket group that ..."; "message "See you" to Tanmay"
+const APP_AS_VERB = new RegExp(`^(?:whats ?app|telegram|dm|ping)\\s+(?!(?:is|has|says?|does|web|bots?|api|desktop|app|not|channels?|chats?|calls?|status|messages?|backup|business|links?)\\b)(?:(?:my|the|our)\\s+)?[\\p{L}][\\p{L}\\p{M}.]*(?:\\s+[\\p{L}\\p{M}\\p{N}.]+){0,3}?(?:\\s*[:"]|${AFTER}|\\s+my\\b)`, 'iu');
+const TO_A_GROUP = new RegExp(`^(?:tell|ask|inform|message|msg|text|ping|let|remind)\\s+(?:my|the|our)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}(?:group|team|class|batch|family|friends?|guys|gang|room ?mates?|ta|prof(?:essor)?|teacher|sir|ma'?am|hod|principal|warden|mentor|guide|partner|coach|neighbou?rs?|class ?mates?|team ?mates?|driver|doctor|client|manager|boss)(?:\\s*:|${AFTER})`, 'iu');
+const QUOTED_TO = /^(?:send|message|msg|text|whats ?app|telegram|ping|dm)\s+"[^"]{1,2000}"\s+to\s+(?!(?:me|myself|a|the (?:file|console|clipboard|screen|terminal|desktop|printer|log))\b)(?!\S+\.[a-z]{2,4}\b)[\p{L}\p{N}]/iu;
+export const toSomebody = (message) => { const t = plain(String(message ?? '')); return APP_AS_VERB.test(t) || TO_A_GROUP.test(t) || QUOTED_TO.test(t.replace(/[\u201c\u201d]/g, '"')) || (CHAT_APP.test(t) && /^(?:tell|ask|inform|remind|wish|write|send|say|text|message|reply|answer|let|drop|invite|thank|congratulate)\b/i.test(t)) || TO_FAMILY.test(t) || TO_NAME.test(t); };
+// a mail that goes out ("write a mail" only wants the words)
+export const byMail = (message) => { const t = plain(String(message ?? '')); return /^(?:send|shoot|drop|forward|e-?mail|mail)\b/i.test(t) && (/\S@[\w-]+\.\w/.test(t) || /^(?:e-?mail|mail)\s+(?!(?:merge|server|client|app|address|templates?|formats?|etiquette|id|marketing|is|not)\b)\S+\s+\S/i.test(t) || /^\w+\s+(?:\S+\s+){0,4}?(?:e-?mail|mail)\b/i.test(t)); };
 
 // -> { door, sure, why }
 export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
@@ -81,7 +87,7 @@ export function route(message, { now = Date.now(), tz = 'UTC' } = {}) {
 
   if (isScreenQuestion(raw) || SCREEN.test(text)) return said('look', 'his screen');
 
-  if (toSomebody(raw)) return said('do', 'a message to somebody');
+  if (toSomebody(raw) || byMail(raw)) return said('do', 'a message to somebody');
   if (/^(?:start|let's|keep|stop) \w+ing\b/i.test(text)) return said('answer', 'something to do together');
   if (/\b(?:in|on|from) (?:the|this|that|my) (?:image|photo|picture|pic)\b/i.test(text) && QUESTION.test(text)) return said('answer', 'about a picture');
   if (OPINION.test(text) || (ON_TEXT.test(text) && !/\b(?:files?|folders?|projects?|repo(?:sitory)?)\b/i.test(text.slice(0, 200)))) return said('answer', 'about words that stand in the message');

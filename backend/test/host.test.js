@@ -33,12 +33,12 @@ function recorder(over = {}) {
 
 describe('the fixed templates', () => {
   it('are constants, use only JARVIS_* variables, and hold nothing that runs text or downloads', () => {
-    expect(Object.keys(TEMPLATES).sort()).toEqual(['clipboard_read', 'clipboard_write', 'list_windows', 'media_key', 'open_app', 'open_path']);
+    expect(Object.keys(TEMPLATES).sort()).toEqual(['clipboard_read', 'clipboard_write', 'copy_files', 'list_windows', 'mail_program', 'media_key', 'open_app', 'open_path']);
     expect(Object.isFrozen(TEMPLATES)).toBe(true);
     for (const [name, script] of Object.entries(TEMPLATES)) {
       expect(typeof script, name).toBe('string');
       const vars = [...script.matchAll(/\$env:([A-Za-z_]+)/g)].map((m) => m[1]);
-      for (const v of vars) expect(v, `${name} uses ${v}`).toMatch(/^JARVIS_(TARGET|EXE|TEXT|VK|OUT|FULL|MONITOR|MAXW)$/);
+      for (const v of vars) expect(v, `${name} uses ${v}`).toMatch(/^JARVIS_(TARGET|EXE|TEXT|VK|OUT|FULL|MONITOR|MAXW|FILES)$/);
       expect(script, name).not.toMatch(/Invoke-Expression|\biex\b|Invoke-WebRequest|Invoke-RestMethod|DownloadFile|DownloadString|-EncodedCommand|Start-BitStreamsTransfer|New-ScheduledTask|Set-ItemProperty|New-Service|SendKeys|mouse_event|SetCursorPos/i);
       expect(script, name).not.toMatch(/\$\(|`/); // no sub-expressions or backtick escapes that would mix text into code
     }
@@ -54,7 +54,7 @@ describe('the fixed templates', () => {
       '$t = Get-Content -Raw -LiteralPath $env:JARVIS_FILE | ConvertFrom-Json; foreach ($p in $t.PSObject.Properties) { $e = $null; $tok = $null; [void][System.Management.Automation.Language.Parser]::ParseInput([string]$p.Value, [ref]$tok, [ref]$e); "$($p.Name):$($e.Count)" }'],
     { env: { ...process.env, JARVIS_FILE: file }, encoding: 'utf8', windowsHide: true });
     const lines = out.trim().split(/\r?\n/);
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(8);
     for (const l of lines) expect(l).toMatch(/:0$/);
   });
 
@@ -76,6 +76,20 @@ describe('the fixed templates', () => {
     expect(r.calls[3].env.JARVIS_TEXT).toBe(hostile[3]);
     expect(r.calls.at(-3).env.JARVIS_TARGET).toBe(fs.realpathSync.native(file));
     expect(r.calls.at(-1).env.JARVIS_VK).toBe(String(MEDIA_KEYS.mute));
+  });
+});
+
+describe('a mail and files for it', () => {
+  const host = (over) => { const r = recorder(over); return { ...r, h: createHost({ run: r.run, platform: () => true }) }; };
+  it('only a finished mail opens: a mail link or the two pages for a new mail', async () => {
+    const { h, calls } = host(); const good = ['mailto:a@b.co?subject=Hi&body=x', 'https://mail.google.com/mail/?view=cm&fs=1&to=a%40b.co', 'https://outlook.live.com/mail/0/deeplink/compose?to=a%40b.co']; for (const url of good) expect(await h.openMail({ url })).toEqual({ opened: true });
+    expect(calls.map((c) => [c.script === TEMPLATES.open_path, c.env.JARVIS_TARGET])).toEqual(good.map((u) => [true, u]));
+    for (const url of ['https://mail.google.com.evil.example/mail/x', 'https://evil.example/mail/x', 'mailto:a@b.co /c calc', 'file:///C:/x.exe', 'C:\\Windows\\notepad.exe', 'http://mail.google.com/mail/x', '', undefined]) await expect(h.openMail({ url })).rejects.toMatchObject({ code: 'BAD_TARGET' }); expect(calls).toHaveLength(3);
+  });
+  it('the kind of mail program is read, files travel as data; on another system nothing runs', async () => {
+    const { h, calls } = host({ answer: (script) => (script === TEMPLATES.mail_program ? { with: 'ChromeHTML' } : { copied: 2 }) }); expect(await h.mailProgram()).toBe('ChromeHTML');
+    const paths = ["C:\\x\\it's $(calc).pdf", 'C:\\x\\b.pdf']; await h.copyFiles({ paths }); expect(calls[1].script).toBe(TEMPLATES.copy_files); expect(JSON.parse(calls[1].env.JARVIS_FILES)).toEqual(paths);
+    const other = createHost({ run: async () => { throw new Error('ran'); }, platform: () => false }); for (const f of [() => other.mailProgram(), () => other.copyFiles({ paths }), () => other.openMail({ url: 'mailto:a@b.co' })]) await expect(f()).rejects.toMatchObject({ code: expect.not.stringMatching('ran') });
   });
 });
 

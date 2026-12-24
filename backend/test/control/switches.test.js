@@ -54,7 +54,7 @@ const TOOLS = [
   ['read_file', { path: 'a.js' }, PROJECT, []], ['list_dir', { path: '.' }, PROJECT, []], ['grep', { pattern: 'x' }, JOB, []], ['search_workspace', { query: 'login' }, PROJECT, []],
   ['finish', {}, JOB, []], ['todo', {}, PROJECT, []], ['notify', { body: 'x' }, JOB, []], ['media_key', { key: 'play' }, JOB, []], ['memory_search', { query: 'exam' }, JOB, []],
   ['write_file', { path: 'a.js' }, PROJECT, ['edit']], ['apply_patch', { path: 'a.js' }, PROJECT, ['edit']],
-  ['write_file', { path: 'a.py' }, JOB, ['cmd']], ['apply_patch', { path: 'a.py' }, JOB, ['cmd']], // his files are not touched: it is work inside the box
+  ['write_file', { path: 'a.py' }, JOB, []], ['apply_patch', { path: 'a.py' }, JOB, []], // the job's own folder: his files are not touched and nothing runs
   ['save_to', { path: 'a.py', place: 'desktop' }, JOB, ['desk']],
   ['open_app', { name: 'WhatsApp' }, JOB, ['apps']], ['open_path', { target: 'E:\\Notes\\a.pdf' }, JOB, ['apps']], ['open_path', { target: 'https://example.com' }, JOB, ['web']],
   ['list_windows', {}, JOB, ['scr']], ['screenshot', {}, JOB, ['scr']], ['clipboard_read', {}, JOB, ['clip']], ['clipboard_write', { text: 'x' }, JOB, ['clip']],

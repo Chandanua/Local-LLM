@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { windowMatches } from '../sandbox/start-apps.js';
 import { closedApp, kindOfApp } from '../windows/app-rules.js';
+import { attached, checkFiles, namesOf } from './enclose.js';
 import { defineTool, errorResult } from './registry.js';
 
 export class MessageError extends Error { constructor(code, message, more = {}) { super(message); this.code = code; this.more = more; } }
@@ -48,8 +49,8 @@ export function titleIs(all, search, write, person, frame) {
 const inChat = (all, write, text) => { const want = plain(text).slice(0, 60); return want ? all.filter((e) => e !== write && e.box && !FIELDS.has(e.role) && midX(e) >= write.box[0] - 250 && e.box[1] < write.box[1] && plain(e.name).includes(want)).length : 0; };
 const bare = (t) => String(t ?? '').replace(/[\u200b-\u200d\u2060\ufeff]/g, '').replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim();
 
-// open(name, signal): opens an app and says when its window was seen (sandbox/host.js openApp). stopped(ws): he pressed Esc in this job.
-export function createMessageTool({ hands, open = null, stopped = () => false, onStopped = () => {}, port, pause = wait, startMs = 25000, usual = 'WhatsApp' } = {}) {
+// copy(paths): puts files on the clipboard (a file is pasted into the chat). open(name, signal): opens an app and says when its window was seen (sandbox/host.js openApp). stopped(ws): he pressed Esc in this job.
+export function createMessageTool({ hands, open = null, stopped = () => false, onStopped = () => {}, port, pause = wait, startMs = 25000, usual = 'WhatsApp', copy = null, lock = () => null } = {}) {
   const known = new Map(); // what the card said: asked once, not looked up again after the yes (the chat itself is checked again)
   const windowOf = async (app) => { const all = (await hands.ask('windows')).filter((w) => kindOfApp(w) === 'talk' && windowMatches({ app: w.app, title: w.title }, app)); return all.find((w) => w.front) ?? all[0] ?? null; };
   const look = async (win) => { const s = await hands.ask('look', { hwnd: win.hwnd, max: 700 }); return { all: s.elements, frame: s.box ?? [0, 0, 1200, 800] }; };
@@ -86,22 +87,25 @@ export function createMessageTool({ hands, open = null, stopped = () => false, o
       : no('NOT_FOUND', `I do not see “${oneLine(to, 40)}” in ${app}. Say the name as it stands there.`));
 
   const appOf = (args) => oneLine(args.app, 40) || usual; const keyOf = (args, ctx) => JSON.stringify([ctx?.workspace ?? '', appOf(args), args.to]);
-  const seen = (args, { person, app }) => ({ person, app, asSaid: plain(person) === plain(args.to) }); // "Amma ❤" is Amma, "Amma Office" is not
+  const seen = (args, { person, app, by }) => ({ person, app, ...(by === args.to ? {} : { by }), asSaid: plain(person) === plain(args.to) }); // "Amma ❤" is Amma, "Amma Office" is not
   const facts = async (args, ctx) => {
-    if (!String(args.text ?? '').trim() || !plain(args.to)) return { problem: 'Say who gets it and the words.', code: 'BAD_ARGS' };
+    if ((!String(args.text ?? '').trim() && !args.files?.length) || !plain(args.to)) return { problem: 'Say who gets it and the words.', code: 'BAD_ARGS' };
+    const enclosed = checkFiles(args.files, { lock, may: Boolean(copy), max: 100 * 1024 * 1024 }); if (enclosed.problem) return enclosed;
     if (stopped(ctx?.workspace ?? '')) return { problem: 'He pressed Esc or moved the mouse: he took over. Do not touch any app again in this job.', code: 'STOPPED_BY_HIM' };
     const key = keyOf(args, ctx); const old = known.get(key); if (old && Date.now() - old.at < 24 * 3600_000) return seen(args, old);
     const app = appOf(args);
     try {
-      await hands.ask('end'); const { win, search, who } = await find(app, args.to, ctx?.signal); await clear(win, search).catch(() => {}); // (his search field is left as it was, whatever he answers)
+      await hands.ask('end'); let by = args.to; let { win, search, who } = await find(app, by, ctx?.signal);
+      if (!who.one && !who.twins && !who.several && /\S\s+(?:group|chat)$/i.test(by)) { by = by.replace(/\s+(?:group|chat)$/i, ''); ({ win, search, who } = await find(app, by, ctx?.signal)); } // "the family group" is called Family
+      await clear(win, search).catch(() => {}); // (his search field is left as it was, whatever he answers)
       if (!who.one) told(app, args.to, who);
-      known.set(key, { person: who.one.name, app, at: Date.now() }); if (known.size > 50) known.delete(known.keys().next().value);
-      return seen(args, { person: who.one.name, app });
+      known.set(key, { person: who.one.name, app, by, at: Date.now() }); if (known.size > 50) known.delete(known.keys().next().value);
+      return seen(args, { person: who.one.name, app, by });
     } catch (err) { if (err.code === 'STOPPED_BY_HIM') onStopped(ctx?.workspace ?? ''); return { problem: err.message, code: err.code ?? 'FAILED', ...(err.more ?? {}) }; } finally { await hands.ask('end').catch(() => {}); }
   };
 
-  async function send(args, { person, app }, { signal, phase = () => {} }) {
-    phase(`Opening the chat with ${oneLine(person, 30)}`); const found = await find(app, args.to, signal); const { win } = found;
+  async function send(args, { person, app, by = args.to }, { signal, phase = () => {} }) {
+    phase(`Opening the chat with ${oneLine(person, 30)}`); const found = await find(app, by, signal); const { win } = found;
     if (plain(found.who.one?.name) !== plain(person)) no('CHANGED', `${app} shows another name now, so nothing was sent.`);
     await act('click', win, found.who.one.row);
     let s; let write; let search;
@@ -110,6 +114,11 @@ export function createMessageTool({ hands, open = null, stopped = () => false, o
       if (n >= 6) no(write ? 'NOT_THAT_CHAT' : 'NO_FIELD', write ? `I could not see that the open chat is the one with ${oneLine(person, 40)}, so nothing was typed.` : `I see no field to write in for ${oneLine(person, 40)}, so nothing was sent.`);
     }
     if (bare(write.value) && plain(write.value) !== plain(write.name)) no('HIS_DRAFT', `There is something in this chat you have not sent yet (“${oneLine(write.value, 60)}”). I left it alone and sent nothing.`);
+    if (String(args.text ?? '').trim()) { const r = await words(args, { win, write, person, s }, { signal, phase }); if (!args.files?.length || !r.seen) return r; s = await look(win); write = writeField(s.all) ?? write; }
+    return files(args, { win, write, person, s }, { signal, phase });
+  }
+  // the words: typed, compared, sent
+  async function words(args, { win, write, person, s }, { signal, phase }) {
     phase('Writing it'); const before = inChat(s.all, write, args.text); const got = await act('type', win, write, { text: args.text, keys: true, soft: true });
     s = await look(win); const now = s.all.find((e) => field(e) && e.role === write.role && Math.abs(midX(e) - midX(write)) < 200 && !SEARCH.test(label(e)) && bare(e.value)) ?? writeField(s.all);
     const there = bare(got ?? now?.value); const cut = bare(now?.value); // (a long text is cut in what is seen, not in what the field says)
@@ -124,14 +133,25 @@ export function createMessageTool({ hands, open = null, stopped = () => false, o
     }
     return { sent: true, seen: false };
   }
+  // the files: copied, pasted into this chat, and sent only when their names stand there
+  async function files(args, { win, write, person, s }, { signal, phase }) {
+    const list = checkFiles(args.files, { lock, may: Boolean(copy), max: 100 * 1024 * 1024 }).files ?? []; const names = namesOf(list); if (!list.length || !write || !titleIs(s.all, searchField(s.all), write, person, s.frame)) no('NOT_THAT_CHAT', 'Another chat came up, so the file was not sent.');
+    const count = (all) => all.filter((e) => names.some((f) => plain(e.name).includes(plain(f)))).length; const before = count(s.all); phase('Putting the file in'); await copy(list, signal); await act('click', win, write); await hands.ask('key', { hwnd: win.hwnd, key: 'ctrl+v' });
+    const sending = (all) => all.filter((e) => e.role === 'Button' && !e.off && /^send\b/i.test(e.name)).sort((a, b) => b.box[1] - a.box[1])[0]; let button = null;
+    for (let n = 0; n < 30 && !button; n += 1) { await pause(700); if (signal?.aborted) no('CANCELLED', 'stopped'); s = await look(win); if (count(s.all) > before && attached(s.all, list)) button = sending(s.all); }
+    if (!button) no('NO_FILE', `I did not see ${names.join(', ')} in the chat with ${oneLine(person, 40)}, so nothing was sent. It may still stand there: look before you press Send.`);
+    await act('click', win, button);
+    for (let n = 0; n < 20; n += 1) { await pause(700); s = await look(win).catch(() => null); if (s && !sending(s.all) && count(s.all) > before) return { sent: true, seen: true, files: names }; }
+    return { sent: true, seen: false, files: names };
+  }
 
   return defineTool({
     name: 'send_message',
-    description: 'Send a message to one person or group in his chat app (WhatsApp unless he names another). to: the name as it stands in the app. text: the exact words, written to that person ("I will be late", not "he will be late"). He sees the name and the words and says yes or no.',
-    inputSchema: z.object({ to: z.string().min(1).max(80), text: z.string().min(1).max(4000), app: z.string().max(40).nullish() }).strict(),
+    description: 'Send a message to one person or group in his chat app (WhatsApp unless he names another). to: the name as it stands in the app. text: the exact words, written to that person ("I will be late", not "he will be late"). files: full paths of files on his PC that go along. He sees the name and the words and says yes or no.',
+    inputSchema: z.object({ to: z.string().min(1).max(80), text: z.string().max(4000).nullish(), files: z.array(z.string().min(3).max(400)).max(5).nullish(), app: z.string().max(40).nullish() }).strict(),
     readOnly: false, risk: 'high', facts, factsNeed: 'hand', // (finding the person types into his app)
     precheck: async (args, ctx) => { const f = await facts(args, ctx); return f.problem ? errorResult(f.code, f.problem) : null; },
-    preview: (args, ctx) => `To: ${ctx?.facts?.person ?? args.to}\n\n${args.text}`,
+    preview: (args, ctx) => `To: ${ctx?.facts?.person ?? args.to}${args.files?.length ? `\nFiles: ${args.files.join(', ')}` : ''}\n\n${args.text ?? ''}`,
     execute: async (args, ctx) => {
       const f = ctx.facts?.person || ctx.facts?.problem ? ctx.facts : await facts(args, ctx); if (f.problem) return errorResult(f.code ?? 'FAILED', f.problem);
       const off = () => { hands.ask('end').catch(() => {}); }; ctx.signal?.addEventListener('abort', off, { once: true });

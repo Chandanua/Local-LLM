@@ -42,6 +42,7 @@ export function closedStep({ win, element, action, text, key }, { lock = () => n
     if (action === 'open' || (action === 'key' && /^enter$/i.test(String(key))) || (action === 'click' && /^(?:open(?! (?:in )?new)|run|edit|print|install|extract|mount)\b/i.test(name))) return 'Opening from here could start a program. Use open_path for a file, look_in_folder for a folder.';
     if (action === 'type' && /address|path/i.test(name)) return 'What is typed here can become a command. Use look_in_folder.';
   }
+  if (action === 'key' && /ctrl\s*\+\s*v$/i.test(String(key ?? '').trim())) return 'What lies on his clipboard is not pasted. Use action type with the words.'; // (it could be anything, a password too)
   if (goes && /\b(?:confirm save as|replace or skip|confirm file replace)\b/i.test(title) && /^(?:yes|replace|ok)\b/i.test(name)) return 'A file that is there is never replaced. Choose another name.';
   if (goes && /\b(?:enable (?:content|macros|editing)|macros?|visual basic|trust (?:this|center)|run anyway|more info|always allow|turn off (?:protection|firewall))\b/i.test(name)) return 'This would open a guard of Windows or Office. Only he does that.';
   if (action === 'type') {
