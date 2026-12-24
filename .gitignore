@@ -29,3 +29,7 @@ backend/eval/results/*.tmp
 
 # P5.1: copied from node_modules by scripts/copy-vad.mjs
 frontend/public/vad/
+
+# temporary runs of a test, never a result
+backend/eval/results/zz-*
+backend/zz-*
