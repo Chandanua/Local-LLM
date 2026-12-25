@@ -124,6 +124,7 @@ def make(src, out, look=None):
     text = say.text(src, USE['make'], 'make turns a text into a Word file')
     say.out(out, ('.docx',), USE['make'], src)
     text = re.sub(r'(?i)<today>', say.today(), text).replace('\r\n', '\n')
+    text = say.unsaid(text)
     say.refuse(text, where=src)
     raw, text = text, say.one_date(say.sums(say.gaps(text, where=src), where=src))
     lacks = missing_in_letter(text.split('\n'))

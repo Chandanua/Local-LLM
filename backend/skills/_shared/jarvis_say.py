@@ -340,12 +340,36 @@ def total(rows, a, head):
     return sum(worth(r[a], head) or 0 for _, r in rows if a < len(r) and not r[a].startswith('=') and not re.match(r'(?i)\W*(?:grand |sub[- ]?)?total\b', r[0]))
 
 
-RITUAL = re.compile(r'(?i)\b(?:call(?:ed)? to order|unanimous(?:ly)?|(?:no|general) (?:objections?|consent|absentees?)|adjourned|quorum|(?:read|taken) and approved|minutes (?:were|was)? ?(?:read|approved)|(?:moved|proposed|seconded|approved|chaired|recorded|submitted|certified|witnessed|verified) by|respectfully)\b')
+RITUAL = re.compile(r'(?i)\b(?:call(?:ed)? to order|unanimous(?:ly)?|(?:no|general) (?:objections?|consent|absentees?)|adjourned|quorum|(?:opening|closing) remarks|(?:read|taken) and approved|minutes (?:were|was)? ?(?:read|approved)|(?:moved|proposed|seconded|approved|chaired|recorded|submitted|certified|witnessed|verified) by|respectfully)\b')
 COMMON = set("""the and was were for with from that this will have has had been are not but all any our their his her its they them who what when where which into onto over under about after before then than each every date time place name names people person persons
  members member attendees attendee present absent absentees team group item items task tasks action actions decision decisions decided discussion discussed agenda topic topics next meeting held details list summary note notes following motion passed proposed status part responsible person owner deadline due""".split())
 
 
 VOTES = re.compile(r'(?i)\b(?:for|against|yes|no|abstain\w*)\s*[:=]?\s*\d+\s*(?:,|;|/|and|votes?\b)|\b\d+\s*(?:for|against|in favou?r|votes?)\b')
+
+
+# what stands there when nobody knew it: in a record it is simply left out
+EMPTY = re.compile(r'(?i)\b(?:tb[dca]|n/?a|unknown|unspecified|to be (?:decided|determined|announced|confirmed|added)|(?:(?:was|were|is|are) )?not (?:yet )?(?:specified|recorded|provided|stated|mentioned|given|known|available|applicable|set|noted|listed|told|named|scheduled))\b')
+KEYED = re.compile(r'^(\W*([^:|\n]{2,40})(?<!\d):\W*)(\S.*)?$')  # ("adjourned at 12:00" is no name of a line)
+MONTH3 = ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec')
+A_DAY = re.compile(rf'(?i)\b(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?((?:{"|".join(MONTH3)})[a-z]*)|((?:{"|".join(MONTH3)})[a-z]*)\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?)\b(?:,?\s+(\d{{4}}))?')
+
+
+def unsaid(text):
+    """A record with a place nobody filled in ("Signature: <signature>"): what he did not tell is not there, and that needs no second try."""
+    return re.sub(r'<(?!/?(?:br|b|i|u|sub|sup)\b|https?:)[^<>\n]{2,120}>', '', text) if beside('record.txt') else text
+
+
+def first_day(wish, whole):
+    """The day his record is about: the first one he names, as "3 February". None: he names none, or it stands in the paper already ("we meet again on 12 January")."""
+    m = A_DAY.search(wish)
+    if not m:
+        return None
+    d, mon, year = int(m.group(1) or m.group(4)), (m.group(2) or m.group(3)).lower(), m.group(5)
+    if re.search(rf'(?i)\b0?{d}(?:st|nd|rd|th)?\s+(?:of\s+)?{mon[:3]}|\b{mon[:3]}[a-z]*\.?\s+0?{d}\b|\b\d{{4}}-0?{MONTH3.index(mon[:3]) + 1}-0?{d}\b', whole):
+        return None
+    full = next(x for x in MONTHS if x.startswith(mon[:3]))
+    return f'{d} {full.capitalize()}' + (f' {year}' if year else '')
 
 
 def told_day(value, low):
@@ -356,7 +380,7 @@ def told_day(value, low):
         return True
     d0 = datetime.datetime.strptime(today(), '%d %B %Y').date()
     near = [d0 + datetime.timedelta(days=k) for k in range(8)]
-    month = next((k for k, w in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1) if re.search(rf'\b{w}', value.lower())), int(m.group(2)) if m else d0.month)
+    month = next((k for k, w in enumerate(MONTH3, 1) if re.search(rf'\b{w}', value.lower())), int(m.group(2)) if m else d0.month)
     return any(d.day == n and d.month == month and (d.strftime('%A').lower() in low or (k == 1 and 'tomorrow' in low) or (k == 0 and 'today' in low)) for k, d in enumerate(near))
 
 
@@ -397,6 +421,21 @@ def told(lines, wish, title=''):
 
     def from_him(t):
         return not ritual(t) and (any(w[:4] in his for w in re.findall(r'[^\W\d_]{3,}', t.lower()) if w not in COMMON) or any(str(int(n)) in nums for n in re.findall(r'\d+', t)))
+
+    def his_part(t):
+        """"Mr Rao asks for prices - motion moved, outcome TBD" keeps its first clause, "9 people (no absentees)" loses its bracket."""
+        t = re.sub(r'\s*\(([^()]*)\)', lambda b: '' if ritual(b.group(1)) or EMPTY.search(b.group(1)) else b.group(0), t)
+        bits, kept = re.split(r'(\s+[-\u2013\u2014]\s+|;\s+)', t), []
+        for k in range(0, len(bits), 2):
+            c = ', '.join(x for x in re.split(r',\s+', bits[k]) if not EMPTY.search(x)) if EMPTY.search(bits[k]) else bits[k]
+            if c.strip() and (len(bits) == 1 or from_him(c)):
+                kept.append((bits[k - 1] if kept else '') + c)
+            if c != bits[k] or not c.strip() or len(bits) > 1 and not from_him(c):
+                gone.append(bits[k].strip())
+        return re.sub(r'[\s,;:\u2013\u2014-]+$', '', ''.join(kept))
+    date_line = lambda x: bool(re.match(r'(?i)\W*(?:(?:date|day)(?: and time| & time)?(?: of (?:the )?\w+)?|dated|held on|(?:meeting|issue) date)\W*$', x)) and 'birth' not in x.lower()
+    top = next((k for k, x in enumerate(lines) if x.startswith('##')), len(lines))
+    first = first_day(wish, '\n'.join(x for k, x in enumerate(lines) if not (k < top and (m := KEYED.match(x)) and date_line(m.group(2)))))
     out, i, part, head = [], 0, False, []
     while i < len(lines):
         block = code_at(lines, i)
@@ -413,6 +452,11 @@ def told(lines, wish, title=''):
         part = part or s.startswith('##')
         if not s.startswith('|'):
             head = []
+        m = KEYED.match(line)
+        if m and not part and date_line(m.group(2)):  # the day it took place, and never the day it was typed, when he says one
+            value = his_part(m.group(3) or '')
+            out.append(m.group(1).rstrip() + ' ' + (first if first and not (value and told_day(value, low) and is_day(value)) else value if value and is_day(value) and (told_day(value, low) or value == today() or today() in value) else today()))
+            continue
         if not s or s.startswith(('#', '!', '---', '___')) or is_day(s) and (not part or ':' not in s and told_day(s, low + ' today')):
             out.append(line)
             continue
@@ -427,9 +471,11 @@ def told(lines, wish, title=''):
                 out.append('| ' + ' | '.join(now) + ' |')
             gone += [c for c, n in zip(row, now) if c and not n]
             continue
-        m = re.match(r'^(\W*([^:|\n]{2,40})(?<!\d):\W*)(\S.*)?$', line)  # ("adjourned at 12:00" is no name of a line)
         if m and not re.search(r'[.!?]\s', m.group(2)) and len(m.group(2).split()) < 5:
-            value = m.group(3) or ''
+            value = his_part(m.group(3) or '')
+            if re.search(r'(?i)\bsign(?:ed|ature)?\b', m.group(2)) and not re.search(r'\bsign', low):  # nobody signs in another one's name
+                out.append(m.group(1).rstrip() + ' ____________________')
+                continue
             if part and is_day(value) and not told_day(value, low):  # "we meet again on Thursday" is no 15 January
                 named = next((d for d in days if d in value.lower()), None)
                 if named:
@@ -439,15 +485,15 @@ def told(lines, wish, title=''):
                 continue
             where = re.search(r'(?i)\b(?:location|venue|place|where|room)\b', m.group(2))  # "Club meeting room": he named a club and no room
             fine = from_him(value) and not ritual(m.group(2) + ' ') and not (where and any(w[:4] not in his for w in re.findall(r'[^\W\d_]{3,}', value.lower()) if w not in ('the', 'and'))) or (re.match(r'(?i)\W*(?:date|dated)\W*$', m.group(2)) and is_day(value) and not made_up(value, wish + ' ' + today()))
-            if fine:
-                out.append(line)
+            if fine and value:
+                out.append(m.group(1) + value)
             elif not part:
                 out.append(m.group(1).rstrip() + ' ____________________')
             else:
                 gone.append(s)
             continue
         lead = re.match(r'\s*(?:[-*]|\d+[.)])\s+|\s*', line).group(0)
-        keep = [p for p in pieces(line[len(lead):]) if from_him(p) or gone.append(p.strip())]
+        keep = [q for p in pieces(line[len(lead):]) for q in [his_part(p)] if re.search(r'\w', q) and from_him(q) or gone.append(p.strip())]
         if keep:
             out.append(lead + ' '.join(keep))
     out, full = tight(out), []

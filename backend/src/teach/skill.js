@@ -53,8 +53,9 @@ export const scriptsFor = (makes) => [...(MAKER[makes] ?? []), 'jarvis_say.py', 
 const FACT = /^(?:serves|time|date|day|place|venue|price|cost|level|class|section|roll no\.?|name|title|author|by|duration|budget|difficulty|cooking time|prep(?:aration)? time|deadline|status|grade|marks|subject|teacher|contact|phone|address|amount|total|quantity|size)$/i; // one line is enough
 // what belongs under a heading of his: "the tests are slow" is a problem and nothing that is done
 const MEANS = [[/^(?:done|finished|completed|achievements?|what (?:i|we) did|this week)$/i, 'what is finished'], [/^(?:problems?|issues?|blockers?|challenges?|difficult(?:y|ies)|risks?)$/i, 'what is slow, broken, late, closed or missing'], [/^(?:next(?: week| month| steps?)?|plans?|to[- ]?do|upcoming)$/i, 'what comes next'],
-  [/^(?:decisions?|decided)$/i, 'what was decided'], [/^(?:attendees|present|people|participants|who (?:came|was there))$/i, 'who was there'], [/^(?:tasks?|action items?|who does what)$/i, 'who does what, until when']];
-const meansOf = (name) => MEANS.find(([re]) => re.test(name))?.[1] ?? null;
+  [/^(?:(?:key|main|final) )?(?:decisions?|decided)(?: made| taken)?$/i, 'what was decided'], [/^(?:list of )?(?:attendees?|attendance|present|people|participants|who (?:came|was there))(?: list| present)?$/i, 'who was there'], [/^(?:tasks?|(?:action|follow-?up) (?:items?|points?)|actions?|who does what)$/i, 'who does what, until when'],
+  [/^(?:(?:main|key) )?(?:agenda|discussions?|topics?)(?: (?:items?|points?|topics?|discussed))?$/i, 'what was talked about'], [/^(?:next|following) meeting(?: details| date)?$/i, 'when they meet again']];
+export const meansOf = (name) => MEANS.find(([re]) => re.test(name))?.[1] ?? null;
 // real heads where the name says them: the small brain had put "Fresh mango | Yogurt" there
 const HEADS = [[/^ingredients?$/i, 'Item | Amount', '<one ingredient> | <how much of it>'], [/^(?:items?|things to buy|price list)$/i, 'Item | Quantity | Price | Total', '<one thing> | <how many> | <price of one> | <price of all>']];
 const tableOf = (name) => { const h = HEADS.find(([re]) => re.test(name)); return h && `| ${h[1]} |\n|${h[1].split('|').map(() => '---').join('|')}|\n| ${h[2]} |`; };

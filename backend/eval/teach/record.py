@@ -47,6 +47,29 @@ T2 = '# Meeting Minutes\n\nDate: <TODAY>\n\n## Decisions\n- The roof was fixed\n
 W3 = 'Make the minutes of our shop meeting: Imran and Tara decided to open one hour earlier.'
 T3 = '# Meeting Minutes\n\nDate: <TODAY>\n\n## Decisions\n- The shop opens one hour earlier\n\nMoved by: Imran\nSeconded by: Tara\n\n## Next Meeting\nDate: Monday, 11 January 2027\n'
 
+W4 = 'Minutes for the flat owners meeting of 3 February: 9 people, the lift is repaired first, Mr Rao asks for prices, next meeting 3 March.'
+T4 = """# Meeting Minutes
+
+Date: <TODAY>
+Time: TBD
+Secretary: Not specified
+
+## Attendees
+- 9 people present (no absentees)
+
+## Main Agenda Items
+- Lift repaired first - decision made
+- Mr Rao asks for prices - motion moved, outcome TBD
+
+## Next Meeting
+1. 3 March 2027 - time and location not specified
+
+## Signature
+Signature: <signature>
+"""
+W5 = 'Write the minutes of our meeting today: Asha and Kiran came, we paint the hall, we meet again on 12 January.'
+T5 = '# Meeting Minutes\n\nDate: <TODAY>\n\n## Attendees\n- Asha and Kiran\n\n## Decisions\n- We paint the hall\n\n## Next Meeting\nDate: 12 January 2027\n'
+
 
 def ok(name, good, more=''):
     global bad, n
@@ -77,4 +100,10 @@ for kind in ('docx', 'pdf'):
     t, said = paper('family', W2, T2, kind); ok(f'{kind}: a weekday stays a weekday', 'Thursday' in t and '21' not in t and 'Home' not in t, t or said)
     t, said = paper('shop', W3, T3, kind); ok(f'{kind}: a day nobody named goes with its heading', bool(t) and '11 January' not in t and 'Next Meeting' not in t and 'one hour earlier' in t, t or said)
     ok('  names that lost their line: the brain is told', 'Imran and Tara stood only in such a line' in said.replace('\n', ' '), said)
+    t, said = paper('flats', W4, T4, kind); low = t.lower(); top = next((x for x in t.splitlines() if x.strip().startswith('Date')), '')
+    ok(f'{kind}: the date is the day he named, not today', '3 February' in top, t or said)
+    ok('  no TBD, nothing unspecified, no motion, no dash left over', bool(t) and not any(x in low for x in ('tbd', 'not specified', 'motion', 'absentee', 'location')) and not any(x.rstrip().endswith(('-', '\u2013')) for x in t.splitlines()), t)
+    ok('  what he told is there, and a line to sign on', all(x in t for x in ('9 people', 'Mr Rao asks for prices', '3 March', 'Signature')), t)
+    t, said = paper('today', W5, T5, kind); d = datetime.date.today(); top = next((x for x in t.splitlines() if x.strip().startswith('Date')), '')
+    ok(f'{kind}: a meeting of today keeps the date of today', f'{d.day} {d:%B}' in top and '12 January' in t, t or said)
 print(f'{n - bad} of {n} right:', 'FAIL' if bad else 'PASS')

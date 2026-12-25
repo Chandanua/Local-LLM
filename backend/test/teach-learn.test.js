@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { bestPart, createFindOut, KNOWN, knownPage, official, pageLines, topicWords } from '../src/teach/find-out.js';
 import { careFor, createLearner } from '../src/teach/learn.js';
-import { bestNotes, isGoods, isRecord, joined, mustOf, readNotes, shapeOfNotes, sideBySide, sumOf, withGoods, withPlace, without } from '../src/teach/notes.js';
+import { asRecord, bestNotes, isGoods, isRecord, joined, mustOf, readNotes, shapeOfNotes, sideBySide, sumOf, withGoods, withPlace } from '../src/teach/notes.js';
 import { goodsWishes, readWishes, wishesPrompt } from '../src/teach/practise.js';
 import { lacks, readSkill, sumsIn, writeSkill } from '../src/teach/skill.js';
 import { createStore } from '../src/teach/store.js';
@@ -81,11 +81,19 @@ describe('what he makes of it', () => {
     const n = { heading: 'Notes', lines: [], steps: ['Write keywords in the left column', 'Write the main ideas in the right column'], parts: [{ name: 'Main ideas', how: 'text', holds: 'ideas' }, { name: 'Keywords', how: 'bullets', holds: 'words' }, { name: 'Summary', how: 'text', holds: 'all' }] };
     expect(sideBySide(n).parts.map((p) => p.columns ?? p.name)).toEqual([['Keywords', 'Main ideas'], 'Summary']); expect(sideBySide({ ...n, steps: [] })).toMatchObject({ parts: n.parts });
   });
-  it('a record holds what he told; its parts may be missing, in their order all the same', () => {
-    const n = { heading: 'Meeting Minutes', lines: ['Date'], steps: [], parts: [{ name: 'Attendees', how: 'bullets', holds: 'who came' }, { name: 'Decisions', how: 'bullets', holds: 'what was decided' }] }; expect(isRecord(n, 'minutes of a meeting')).toBe(true); expect(isRecord({ heading: 'Cornell notes' }, 'Cornell notes')).toBe(false); expect(isRecord({ heading: 'X' }, 'x', '{"from":"told"}')).toBe(true);
-    const more = joined(n, { parts: [{ name: 'Next meeting', how: 'text', holds: 'day and place of the next one' }, { name: 'People', how: 'text', holds: 'attendees who came' }] }); expect(more.parts.map((p) => p.name)).toEqual(['Attendees', 'Decisions', 'Next meeting']);
-    expect(withPlace(n, '{"name":"What comes next","holds":"the next day"}').parts.at(-1).name).toBe('What comes next'); expect(withPlace(n, '{"name":"Decisions","holds":"x"}')).toBe(null); expect(without(more, ['Next meeting']).parts).toHaveLength(2);
-    const f = writeSkill({ name: 'minutes', thing: 'minutes of a meeting', makes: 'docx', shape: shapeOfNotes(more), parts: more.parts, record: true, maybe: ['Next meeting'] }); const s = readSkill({ read: (_, x) => f[x] }, 'minutes'); expect(s).toMatchObject({ record: true, maybe: ['Next meeting'] });
+  it('a record: both drafts together, no votes and motions, who came first, the day he names, a line to sign on', () => { // 25 December: "passed by unanimous consent, seconded by Ravi" stood in minutes, and nobody had told that
+    const a = { heading: 'Meeting Minutes', lines: ['Secretary'], steps: ['Record every motion, even if it failed', 'Sign it at the end', 'Short sentences', 'Write the date at the top'], parts: [{ name: 'Meeting Details', how: 'text', holds: 'date, time, location' }, { name: 'Decisions Made', how: 'bullets', holds: 'formal motions and who moved them' }, { name: 'Voting Results', how: 'table', columns: ['Motion', 'For'] }, { name: 'Next Meeting', how: 'text', holds: 'date and place' }] };
+    const b = { ...a, parts: [{ name: 'Attendees', how: 'bullets', holds: 'names' }, { name: 'Agenda Approval', how: 'text', holds: 'x' }, { name: 'Key Decisions', how: 'text', holds: 'y' }, { name: 'Action Items', how: 'table', columns: ['Task', 'Who'] }, { name: 'Signature', how: 'text', holds: 'z' }] };
+    expect(isRecord(a, 'minutes of a meeting')).toBe(true); expect(isRecord({ heading: 'Cornell notes' }, 'Cornell notes')).toBe(false); expect(isRecord({ heading: 'X' }, 'x', '{"from":"told"}')).toBe(true); expect(isRecord({ heading: 'X' }, 'x', 'no json')).toBe(false);
+    const n = asRecord(a, b, 'write the minutes of a meeting'); expect(n.parts.map((p) => p.name)).toEqual(['Attendees', 'Decisions Made', 'Action Items', 'Next Meeting', 'Signature']); expect(n.lines).toEqual(['Secretary', 'Date', 'Time', 'Place']);
+    const t = shapeOfNotes(n); expect(t).toContain('Date: <the day it took place>'); expect(t).toContain('- <what was decided>'); expect(t).not.toMatch(/motion|vot/i); expect(n.steps.join(' ')).not.toMatch(/motion|Sign it|at the top/); expect(n.steps).toContain('Short sentences');
+    expect(asRecord(a, null, 'minutes with voting results').parts.map((p) => p.name)).toContain('Voting Results'); // he asked for them by name
+    expect(joined({ ...a, parts: [{ name: 'Payment details' }] }, { parts: [{ name: 'Payment breakdown' }, { name: 'Tenant' }, { name: 'Header information' }] }).parts.map((p) => p.name)).toEqual(['Payment details', 'Tenant']);
+  });
+  it('a part of a record may be missing, in their order all the same; a fact without a place gets one', () => {
+    const n = { heading: 'Meeting Minutes', lines: ['Date'], steps: [], record: true, parts: [{ name: 'Attendees', how: 'bullets', holds: 'who came' }, { name: 'Decisions', how: 'bullets', holds: 'what was decided' }, { name: 'Next meeting', how: 'text', holds: 'the day' }] };
+    expect(withPlace(n, '{"name":"What it costs","holds":"the sum"}').parts.at(-1).name).toBe('What it costs'); expect(withPlace(n, '{"name":"Decisions","holds":"x"}')).toBe(null);
+    const f = writeSkill({ name: 'minutes', thing: 'minutes of a meeting', makes: 'docx', shape: shapeOfNotes(n), parts: n.parts, record: true, maybe: ['Next meeting'] }); const s = readSkill({ read: (_, x) => f[x] }, 'minutes'); expect(s).toMatchObject({ record: true, maybe: ['Next meeting'] });
     expect(lacks(s, 'Attendees\nAsha\nDecisions\nWe go')).toEqual([]); expect(lacks(s, 'Attendees\nAsha')[0]).toMatch(/"Decisions" is missing/); expect(lacks(s, 'Next meeting\nsoon\nAttendees\nAsha\nDecisions\nWe go').length).toBeGreaterThan(0);
   });
 });
@@ -121,5 +129,7 @@ describe('he learns, practises and asks once', () => {
   it('what went wrong is said without anything of the made-up wishes', () => { expect(careFor(['a.docx does not hold 4711, and he gave you this number', '"asha was there" stands twice in a.docx']).join(' ')).not.toMatch(/4711|asha/i); });
   it('wishes: only those that this skill is for, never too few', () => {
     const skill = { title: 'Reading notes', when: ['reading notes'], parts: ['Ideas'], text: '' }; const w = readWishes(JSON.stringify({ wishes: ['Make reading notes about the monsoon for Asha.', 'Tell me a joke about cats please.', 'Make reading notes about [topic].', 'Make reading notes about the monsoon for Asha.'] }), skill); expect(w).toHaveLength(3); expect(w[0]).toContain('monsoon'); expect(w.join()).not.toMatch(/joke|\[/); expect(wishesPrompt({ ...skill, record: true })).toContain('a record of what happened');
+    const receipt = { title: 'Rent receipt', when: ['rent receipt'], parts: ['Payment details'], text: '', record: true }; const r = readWishes('{"wishes":["Make a rent receipt","rent receipt for Asha please"]}', receipt); expect(r).toHaveLength(3); expect(r.every((x) => /rupees/.test(x))).toBe(true); expect(wishesPrompt(receipt)).toContain('the sum in rupees'); // an empty wish proves nothing
+    expect(readWishes('{}', { title: 'Minutes of a meeting', when: ['minutes of a meeting'], parts: [], text: '', record: true })[0]).toMatch(/^Make minutes of a meeting\. The school library, 12 March/);
   });
 });

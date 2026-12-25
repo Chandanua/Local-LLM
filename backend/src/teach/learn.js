@@ -1,7 +1,7 @@
 // TEACH 3.1c: "Learn how to make a GST bill". He reads (his link or file, else Wikipedia and official pages), a brain fills in what such a paper holds, code makes a skill of it, he
 // practises three wishes and repairs, and then there is one card: "3 of 3 good. Keep it?" Before that Yes nothing is kept.
 import { goneLine } from './outside.js';
-import { NOTES_FORMAT, isGoods, isRecord, joined, mustOf, placeAsk, recordAsk, sureRecord, notesPrompt, points, readNotes, shapeOfNotes, sideBySide, taxAsk, withGoods, withPlace, without } from './notes.js';
+import { NOTES_FORMAT, asRecord, isGoods, isRecord, mustOf, notesPrompt, placeAsk, points, readNotes, recordAsk, shapeOfNotes, sideBySide, sureRecord, taxAsk, withGoods, withPlace } from './notes.js';
 import { readSkill, writeSkill } from './skill.js';
 
 const ROUNDS = 3; const NO_NEW_ROUND_AFTER = 6 * 60000; // the first one and up to two repairs; what came until then counts
@@ -32,13 +32,12 @@ export function createLearner({ store, reserved = [], findOut, think, practice, 
     return { reply: `${skill.title}: ${best.right} of ${best.tried} came out right.${undo ? ` I changed what I do: before it was ${first.right} of ${first.tried}. Say \u201cundo\u201d to go back.` : ''}${wrong.length ? ` Still open: ${wrong.join('; ')}.` : ''}`, undo, right: best.right, tried: best.tried, picture: png };
   }
 
-  // What to change after a round, or null when nothing is left to do: parts nobody fills go, a fact without a place gets one, what went wrong is said to him, else the other draft.
+  // What to change after a round, or null when nothing is left to do: a fact without a place gets one, what went wrong is said to him, else the other draft.
   async function better({ n, care, r, second, signal }) {
-    const texts = r.results.map((x) => (x.text ?? '').toLowerCase()).filter(Boolean); const empty = n.record && texts.length > 1 ? n.parts.map((p) => p.name).filter((p) => !texts.some((t) => t.split('\n').some((l) => l.trim() === p.toLowerCase()))) : []; const slim = without(n, empty);
-    const bad = r.results.filter((x) => !x.ok); if (!bad.length) return slim === n ? null : { n: slim, care };
+    const bad = r.results.filter((x) => !x.ok); if (!bad.length) return null;
     const lost = bad.map((x) => ({ x, facts: x.wrong.flatMap((w) => /does not (?:hold|say) (.+?), and he/.exec(w)?.[1].split(', ') ?? []) })).find((l) => l.facts.length);
-    if (lost && !n.goods) { const q = placeAsk(slim, lost.x.wish, lost.facts); const m = withPlace(slim, await think(q.prompt, { format: q.format, temperature: 0, most: 120, signal })); if (m) return { n: m, care }; }
-    const more = careFor(bad.flatMap((x) => x.wrong)).filter((c) => !care.includes(c)); if (more.length) return { n: slim, care: [...care, ...more].slice(0, 5) }; return slim !== n ? { n: slim, care } : second ? { n: second, care } : null;
+    if (lost && !n.goods) { const q = placeAsk(n, lost.x.wish, lost.facts); const m = withPlace(n, await think(q.prompt, { format: q.format, temperature: 0, most: 120, signal })); if (m) return { n: m, care }; }
+    const more = careFor(bad.flatMap((x) => x.wrong)).filter((c) => !care.includes(c)); if (more.length) return { n, care: [...care, ...more].slice(0, 5) }; return second ? { n: second, care } : null;
   }
 
   // h: { topic, thing, name, links } from hear.js; texts: [{ title, text }] from files he gave with it
@@ -55,14 +54,14 @@ export function createLearner({ store, reserved = [], findOut, think, practice, 
       if (!isGoods(n, h.thing)) { drafts.push(sideBySide(n, sources)); continue; } if (taxes === null) { const q = taxAsk(n, h.thing); taxes = await think(q.prompt, { format: q.format, temperature: 0, most: 120, signal }); }
       drafts.push(withGoods(n, taxes, sources)); break; // the same for every draft
     }
-    if (drafts.length && !drafts[0].goods) { const q = recordAsk(drafts[0], h.thing); const raw = sureRecord(drafts[0], h.thing) ? null : await think(q.prompt, { format: q.format, temperature: 0, most: 30, signal }); if (isRecord(drafts[0], h.thing, raw)) drafts.splice(0, 2, { ...joined(drafts[0], drafts[1]), record: true }); }
+    if (drafts.length && !drafts[0].goods) { const q = recordAsk(drafts[0], h.thing); const raw = sureRecord(drafts[0], h.thing) ? null : await think(q.prompt, { format: q.format, temperature: 0, most: 30, signal }); if (isRecord(drafts[0], h.thing, raw)) drafts.splice(0, 2, asRecord(drafts[0], drafts[1], h.topic)); }
     if (!drafts.length) return { reply: `I did not find out what belongs in ${h.thing}. Give me a link, a PDF or one you like, then I learn it from that.` };
     const links = sources.map((s) => s.url).filter(Boolean); let best = null; let wishes = null; let rounds = 0;
     let next = { n: drafts[0], care: [] };
     for (let i = 0; i < ROUNDS && next; i += 1) {
       if (i > 0 && clock() - since > NO_NEW_ROUND_AFTER) break; const { n } = next; const maybe = n.parts.map((p) => p.name); const files = build(n, h, { name, links, care: next.care, maybe }); const skill = asSkill(files, name); wishes ??= await practice.wishesFor(skill, { signal });
       const r = await practice.round(skill, wishes, { signal, phase, label: i ? `, round ${i + 1}` : '' }); rounds += 1;
-      if (!best || r.right > best.right || (r.right === best.right && n.parts.length < best.n.parts.length)) best = { ...r, files, skill, n, care: next.care }; // a change that scores lower is not kept
+      if (!best || r.right > best.right) best = { ...r, files, skill, n, care: next.care }; // a change that scores lower is not kept
       next = await better({ n, care: next.care, r, wishes, second: i === 1 ? drafts[1] : null, signal });
     }
     // a record: the parts that stood in every good paper have to be there from now on, the others only when he tells something for them
