@@ -345,6 +345,45 @@ COMMON = set("""the and was were for with from that this will have has had been 
  members member attendees attendee present absent absentees team group item items task tasks action actions decision decisions decided discussion discussed agenda topic topics next meeting held details list summary note notes following motion passed proposed status part responsible person owner deadline due""".split())
 
 
+VOTES = re.compile(r'(?i)\b(?:for|against|yes|no|abstain\w*)\s*[:=]?\s*\d+\s*(?:,|;|/|and|votes?\b)|\b\d+\s*(?:for|against|in favou?r|votes?)\b')
+
+
+def told_day(value, low):
+    """Is this day one he told: its number, "tomorrow", or the coming one of a weekday he named?"""
+    m = re.search(r'\b(\d{4})-(\d\d)-(\d\d)\b', value)
+    n = int(m.group(3)) if m else next((int(x) for x in re.findall(r'\b(\d{1,2})(?:st|nd|rd|th)?\b(?!:)', value)), None)
+    if n is None or re.search(rf'\b0?{n}(?:st|nd|rd|th)?\b', low):
+        return True
+    d0 = datetime.datetime.strptime(today(), '%d %B %Y').date()
+    near = [d0 + datetime.timedelta(days=k) for k in range(8)]
+    month = next((k for k, w in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1) if re.search(rf'\b{w}', value.lower())), int(m.group(2)) if m else d0.month)
+    return any(d.day == n and d.month == month and (d.strftime('%A').lower() in low or (k == 1 and 'tomorrow' in low) or (k == 0 and 'today' in low)) for k, d in enumerate(near))
+
+
+def tight(lines):
+    """A column nobody told anything for ("Voting result") is no column; one column alone is a list."""
+    out, i = [], 0
+    while i < len(lines):
+        if not lines[i].strip().startswith('|'):
+            out.append(lines[i])
+            i += 1
+            continue
+        rows = []
+        while i < len(lines) and lines[i].strip().startswith('|'):
+            rows.append([c.strip() for c in lines[i].strip().strip('|').split('|')])
+            i += 1
+        body = [r for r in rows[1:] if not re.fullmatch(r'[\s:|-]*', '|'.join(r))]
+        used = [k for k in range(len(rows[0])) if any(k < len(r) and r[k] for r in body)]
+        if not used:
+            continue
+        if len(used) == 1:
+            out += [f'- {r[used[0]]}' for r in body if used[0] < len(r) and r[used[0]]]
+        else:
+            row = lambda r: '| ' + ' | '.join(r[k] if k < len(r) else '' for k in used) + ' |'
+            out += [row(rows[0]), '|' + '---|' * len(used)] + [row(r) for r in body]
+    return out
+
+
 def told(lines, wish, title=''):
     """The minutes of a meeting, a receipt, a certificate: they say what happened, so only what he told stands in them. record.txt: his wish. A sentence without one word of his goes,
     a line at the top that he said nothing for becomes a line to write on, a part with nothing left goes with its heading. -> (lines, what went)"""
@@ -352,7 +391,9 @@ def told(lines, wish, title=''):
     own = {w[:5] for w in re.findall(r'[^\W\d_]{3,}', f'{title} {next((x for x in lines if x.startswith("# ")), "")}'.lower())}
     his = {w[:4] for w in re.findall(r'[^\W\d_]{3,}', low) if w not in COMMON and w[:5] not in own}
     nums = {str(int(n)) for n in re.findall(r'\d+', low)}
-    ritual = lambda t: [m.group(0) for m in RITUAL.finditer(t) if m.group(0).lower().split()[0][:5] not in low]
+    days = [w for w in re.findall(r'\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b', low)]
+    voted = re.search(r'\bvot(?:e|ed|es|ing)\b|\bagainst\b', low)
+    ritual = lambda t: [m.group(0) for m in RITUAL.finditer(t) if m.group(0).lower().split()[0][:5] not in low] or ([] if voted else VOTES.findall(t))
 
     def from_him(t):
         return not ritual(t) and (any(w[:4] in his for w in re.findall(r'[^\W\d_]{3,}', t.lower()) if w not in COMMON) or any(str(int(n)) in nums for n in re.findall(r'\d+', t)))
@@ -363,12 +404,16 @@ def told(lines, wish, title=''):
             out += lines[i:block[1]]
             i = block[1]
             continue
-        line, s = lines[i], lines[i].strip()
+        line = re.sub(r'\[(?!your name\])[^\]\n]{2,60}\](?!\()', '', lines[i])
+        line = line if line == lines[i] else re.sub(r'^[ ,;]+(?=\w)|(?<=\w)[ ,;]+$', '', line)
+        s = line.strip()
         i += 1
+        if lines[i - 1].strip() and not re.search(r'\w', s) and not s.startswith(('|', '---', '___')):
+            continue
         part = part or s.startswith('##')
         if not s.startswith('|'):
             head = []
-        if not s or s.startswith(('#', '!', '---', '___')) or is_day(s):
+        if not s or s.startswith(('#', '!', '---', '___')) or is_day(s) and (not part or ':' not in s and told_day(s, low + ' today')):
             out.append(line)
             continue
         if s.startswith('|'):
@@ -385,6 +430,13 @@ def told(lines, wish, title=''):
         m = re.match(r'^(\W*([^:|\n]{2,40})(?<!\d):\W*)(\S.*)?$', line)  # ("adjourned at 12:00" is no name of a line)
         if m and not re.search(r'[.!?]\s', m.group(2)) and len(m.group(2).split()) < 5:
             value = m.group(3) or ''
+            if part and is_day(value) and not told_day(value, low):  # "we meet again on Thursday" is no 15 January
+                named = next((d for d in days if d in value.lower()), None)
+                if named:
+                    out.append(m.group(1) + named.capitalize())
+                else:
+                    gone.append(s)
+                continue
             where = re.search(r'(?i)\b(?:location|venue|place|where|room)\b', m.group(2))  # "Club meeting room": he named a club and no room
             fine = from_him(value) and not ritual(m.group(2) + ' ') and not (where and any(w[:4] not in his for w in re.findall(r'[^\W\d_]{3,}', value.lower()) if w not in ('the', 'and'))) or (re.match(r'(?i)\W*(?:date|dated)\W*$', m.group(2)) and is_day(value) and not made_up(value, wish + ' ' + today()))
             if fine:
@@ -398,7 +450,7 @@ def told(lines, wish, title=''):
         keep = [p for p in pieces(line[len(lead):]) if from_him(p) or gone.append(p.strip())]
         if keep:
             out.append(lead + ' '.join(keep))
-    full = []
+    out, full = tight(out), []
     for k, line in enumerate(out):  # a heading with nothing under it
         if re.match(r'##+ ', line):
             under = next((x for x in out[k + 1:] if x.strip()), None)
@@ -414,7 +466,12 @@ def note(before, after):
     lost = beside('terms.txt')
     gone = [w for w in dict.fromkeys(names(before)) if w not in after]
     said = f' He never said {", ".join(gone[:6])}, so that was taken out: do not write it in the summary.' if gone else ''
-    if lost:
+    if lost and beside('record.txt'):
+        wish = beside('record.txt').split('\n@')[0]
+        his = [w for w in dict.fromkeys(names(wish)) if w in lost and w not in after]
+        said = f' It holds only what he told; this was taken out: {short(lost, 160)} Do not write it in the summary.'
+        said += f' {" and ".join(his)} stood only in such a line: write in text.md where he told of them (who was there, who decided or does what), then make the file again.' if his else ''
+    elif lost:
         said += f' He never said this, so it was taken out: {short(lost, 160)} Say in the summary that he adds his own terms there.'
     return said + (' Say in the summary that his name is still to be written at the end, where [your name] stands.' if '[your name]' in after else '')
 
@@ -517,13 +574,13 @@ def gaps(text, where='it'):
             else:
                 keep.append(piece)
         out.append(' '.join(keep))
-    if bad and not os.path.exists(seen):
+    record = beside('record.txt')
+    if bad and not record and not os.path.exists(seen):
         try:
             open(seen, 'w').write('1')
         except OSError:
             pass
         stop(f'Not made: he never said {", ".join(dict.fromkeys(h for _, holes in bad for h in holes))}, and nothing is made up in his name. Write these sentences without it in {where}, then run the same command again: ' + ' / '.join(short(p, 140) for p, _ in bad[:4]))
-    record = beside('record.txt')
     if said and not letter:
         out, gone = told(out, *record.split('\n@', 1)) if record else paper(out, said)
         try:

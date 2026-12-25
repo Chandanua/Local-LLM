@@ -44,7 +44,7 @@ export async function startTestBackend({ port = 3002, dataDir, env = {}, secrets
   if (netLog) fs.writeFileSync(netLog, '');
   const child = spawn(process.execPath, [...(netLog ? ['--import', new URL('./net-log.mjs', import.meta.url).href] : []), 'server.js'], { cwd: BACKEND_DIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let log = '';
-  const out = logFile ? fs.createWriteStream(logFile) : null;
+  const out = logFile ? fs.createWriteStream(logFile, { flags: 'a' /* a restart in the same run keeps what stood there */ }) : null;
   const hidden = [token, ...secrets.filter((s) => String(s ?? '').length > 3)];
   const add = (d) => { const s = hidden.reduce((t, h) => t.split(h).join('[hidden]'), String(d)); log += s; out?.write(s); if (log.length > 2e6) log = log.slice(-1e6); };
   child.stdout.on('data', add);

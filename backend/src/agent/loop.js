@@ -610,6 +610,7 @@ export async function runAgent(run, deps) {
               sendBack({ error: 'this is not done yet', still_open: left, hint: 'Do what is still open, then call finish again. If it cannot be done, call finish with status "partial" or "blocked" and say why.' });
               continue;
             }
+            if (deps.sayRight) call.args.summary = deps.sayRight(call.args.summary);
             const unproven = claimsSentBack ? [] : deps.unproven?.(call.args.summary, [...written]) ?? [];
             if (unproven.length) {
               claimsSentBack = true;

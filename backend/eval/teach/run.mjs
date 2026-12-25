@@ -1,5 +1,5 @@
 // TEACH 3.8: things and rules, taught in the chat like he does it, then wished for in new chats, with the laptop brain alone. The gates stand in things.mjs.
-//   node eval/teach/run.mjs --label X --only lab-record,no-emoji [--wishes 5 | 1,3] [--restart] [--continue] [--max-minutes 8] [--out <folder>]
+//   node eval/teach/run.mjs --label X --only lab-record,no-emoji [--wishes 5 | 1,3] [--restart] [--continue [--keep]] [--max-minutes 8] [--out <folder>]
 // All of --only are taught first (together, as in real life), then with --restart the backend starts anew, then come the wishes. Test backend on 3002, data in %TEMP%, made-up folders.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,10 +15,10 @@ import { RULES, THINGS } from './things.mjs';
 // No hand on the PC: on 25 December a wish here ("Write a shop message") opened his real WhatsApp. So no app, no window, no message and no mail in this run; only Office, hidden, for the page check.
 const SAFE = { HOST_ACTIONS: 'false', OFFICE_CHECK: 'true', MCP: 'false' /* the browser helper is of no use Offline, and memory is short */ };
 
-const { values: o } = parseArgs({ options: { label: { type: 'string' }, only: { type: 'string' }, wishes: { type: 'string', default: '1,2,3,4,5' }, restart: { type: 'boolean', default: false }, continue: { type: 'boolean', default: false }, 'max-minutes': { type: 'string', default: '8' }, mode: { type: 'string', default: 'offline' } } });
+const { values: o } = parseArgs({ options: { label: { type: 'string' }, only: { type: 'string' }, wishes: { type: 'string', default: '1,2,3,4,5' }, restart: { type: 'boolean', default: false }, continue: { type: 'boolean', default: false }, keep: { type: 'boolean', default: false }, 'max-minutes': { type: 'string', default: '8' }, mode: { type: 'string', default: 'offline' } } });
 const all = [...THINGS.map((t) => ({ ...t, is: 'thing' })), ...RULES.map((r) => ({ ...r, is: 'rule' }))]; const items = o.only.split(',').map((id) => { const x = all.find((t) => t.id === id); if (!x) throw new Error(`no ${id}`); return x; }); const nr = o.wishes.split(',').map((n) => Number(n) - 1);
 const paths = examPaths(o.label); const file = path.join(RESULTS_DIR, `${o.label}.json`); const was = o.continue && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { label: o.label, mode: o.mode, taught: {}, wishes: [] };
-for (const d of [paths.temp, paths.box]) freshDir(d);
+if (!o.keep) { was.taught = {}; for (const d of [paths.temp, paths.box]) freshDir(d); } // --keep: his data folder stays, what the last piece taught is not taught again
 const helpers = path.join(paths.box, 'look'); fs.mkdirSync(helpers, { recursive: true }); fs.copyFileSync(new URL('../../skills/_shared/look.py', import.meta.url), path.join(helpers, 'look.py'));
 const samples = path.join(AGENT_WS, 'jobs', 'teach-samples', 'out');
 const look = (...args) => { const r = spawnSync('wsl.exe', ['-d', 'LocalLLM-Agent', '--user', 'agent', '--cd', `${AGENT_WS_LINUX}/exam/${o.label}/look`, '--exec', 'bash', '-c', '"$HOME/.jarvis/py/bin/python" -I look.py "$@"', 'look', ...args], { encoding: 'utf8', env: { ...process.env, MSYS_NO_PATHCONV: '1' }, timeout: 60000 }); try { return JSON.parse(r.stdout); } catch { return null; } };
@@ -27,6 +27,7 @@ const kinds = /\.(?:docx|pdf|pptx|xlsx|py|txt|md|html|csv)$/i; const places = [p
 const reply = (t) => t.events.filter((e) => e.event === 'replace').at(-1)?.data.text ?? t.reply; const save = () => fs.writeFileSync(file, `${JSON.stringify(was, null, 1)}\n`);
 try {
   for (const x of items) {
+    if (o.keep && /^(?:Learned|Changed|Kept)/.test(was.taught[x.id]?.reply ?? '')) continue;
     if (x.profile) await door.client.call('/api/profile', { method: 'PATCH', body: x.profile });
     const chatId = await door.client.newChat(); let files = [];
     const asked = []; const steps = []; const began = Date.now();

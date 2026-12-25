@@ -1,0 +1,80 @@
+"""Minutes, a receipt, a certificate: only what he told stands in them (TEACH 3.7, 25 December: "passed by unanimous consent, seconded by Ravi" stood in minutes he had told nothing like that for).
+python record.py <folder with the scripts> <empty folder>"""
+import datetime, os, shutil, subprocess, sys
+src, out = map(os.path.abspath, sys.argv[1:3]); os.makedirs(out, exist_ok=True); bad = n = 0
+W1 = 'Write the minutes of our club meeting on 5 January: Asha, Ravi and Meena came, we chose the trip to Hampi, Ravi books the bus, we meet again on 12 January.'
+T1 = """# Meeting Minutes
+
+Date: 5 January 2027
+Time: 14:00
+Secretary: [not specified]
+
+## Attendees
+- Asha, Ravi, Meena
+- No absentees
+
+## Opening
+The meeting was called to order by the chairperson at 14:00. [Name not provided]
+
+## Previous Minutes
+Previous minutes were read and approved by unanimous consent.
+
+## Decisions
+1. Motion: Choose the trip to Hampi
+   - Seconded by: Ravi
+   - Decision: Passed by unanimous consent
+
+| Motion | Voting Result |
+|---|---|
+| Trip to Hampi | For: 3, Against: 0 |
+| Ravi books the bus | For: 12, Against: 5 |
+
+## Tasks
+| Task | Who | Until |
+|---|---|---|
+| Book the bus | Ravi | Friday |
+
+## Next Meeting
+Date: 12 January 2027
+Time: 14:00
+Location: Club meeting room
+
+## Closing
+The meeting was adjourned at 15:00. They meet again on 12 January.
+"""
+W2 = 'Write minutes of a meeting for our family where we fixed the roof and planned the garden, and tell that the next meeting is Thursday.'
+T2 = '# Meeting Minutes\n\nDate: <TODAY>\n\n## Decisions\n- The roof was fixed\n- The garden is planned\n\n## Next Meeting\nDate: Thursday, January 21, 2027\nLocation: Home\n'
+W3 = 'Make the minutes of our shop meeting: Imran and Tara decided to open one hour earlier.'
+T3 = '# Meeting Minutes\n\nDate: <TODAY>\n\n## Decisions\n- The shop opens one hour earlier\n\nMoved by: Imran\nSeconded by: Tara\n\n## Next Meeting\nDate: Monday, 11 January 2027\n'
+
+
+def ok(name, good, more=''):
+    global bad, n
+    n += 1; bad += not good; print('ok ' if good else 'BAD', name, '' if good else str(more)[:500])
+
+
+def paper(name, wish, text, kind):
+    at = os.path.join(out, f'{name}-{kind}'); s = os.path.join(at, '.skills'); shutil.copytree(src, s)
+    for f in ('me.txt', 'gaps.txt', 'rules.json', 'look.json', 'sums.json', 'terms.txt'):
+        if os.path.exists(os.path.join(s, f)): os.remove(os.path.join(s, f))
+    d = datetime.date.today(); text = text.replace('<TODAY>', f'{d.day} {d:%B %Y}')
+    open(os.path.join(s, 'said.txt'), 'w').write(wish); open(os.path.join(s, 'record.txt'), 'w').write(f'{wish}\n@Minutes of a meeting'); open(os.path.join(at, 'text.md'), 'w').write(text)
+    r = subprocess.run([sys.executable, os.path.join('.skills', 'word.py' if kind == 'docx' else 'pdf.py'), 'make', 'text.md', f'a.{kind}'], cwd=at, capture_output=True, text=True)
+    f = os.path.join(at, f'a.{kind}')
+    if r.returncode or not os.path.exists(f): return '', r.stdout + r.stderr
+    if kind == 'pdf':
+        import pypdfium2 as p
+        return '\n'.join(x.get_textpage().get_text_range() for x in p.PdfDocument(f)), r.stdout
+    from docx import Document
+    d = Document(f); return '\n'.join([x.text for x in d.paragraphs] + [c.text for t in d.tables for row in t.rows for c in row.cells]), r.stdout
+
+
+for kind in ('docx', 'pdf'):
+    t, said = paper('club', W1, T1, kind); low = t.lower()
+    ok(f'{kind}: made at once, a gap needs no second try', bool(t), said)
+    ok('  what he told is there', all(x in t for x in ('Asha', 'Ravi', 'Meena', 'Hampi', '5 January', '12 January', 'ook the bus')), t)
+    ok('  nothing he did not tell', not any(x in low for x in ('unanimous', 'second', 'adjourn', 'called to order', 'absentee', '14:00', '15:00', 'against', 'for: 3', 'voting', 'club meeting room', 'not specified', 'not provided', 'previous minutes', 'friday', 'until')), t)
+    t, said = paper('family', W2, T2, kind); ok(f'{kind}: a weekday stays a weekday', 'Thursday' in t and '21' not in t and 'Home' not in t, t or said)
+    t, said = paper('shop', W3, T3, kind); ok(f'{kind}: a day nobody named goes with its heading', bool(t) and '11 January' not in t and 'Next Meeting' not in t and 'one hour earlier' in t, t or said)
+    ok('  names that lost their line: the brain is told', 'Imran and Tara stood only in such a line' in said.replace('\n', ' '), said)
+print(f'{n - bad} of {n} right:', 'FAIL' if bad else 'PASS')

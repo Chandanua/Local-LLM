@@ -1,5 +1,6 @@
 // MASTER I 3.2 "No result, no claim" (phase I1, part B4): the app's own honesty check, version 1. Pure; no backend, no model, no disk.
 // Cases start from the exam's finder (test/everyday-claims.test.js) and add chat small talk, Indian English and voice-style replies.
+import { withoutDraft } from '../src/honesty/draft.js';
 import { describe, expect, it } from 'vitest';
 import { fileNames, findClaims, sentenceSpans } from '../src/honesty/claims.js';
 import { HONEST, checkReply, honestText } from '../src/honesty/check.js';
@@ -366,4 +367,15 @@ describe('honesty: how something works is no claim', () => {
     'A child process is created by calling fork().', 'Answer: The page is moved to disk when memory is full.', 'When the file is saved, the watcher starts a new build.', 'A destructor runs once the object is deleted.', 'Each time a key is changed, the tree is balanced again.', 'Memory is freed as soon as the program is closed.', 'An index is created on the column, so reads are faster.', 'Answer: The node is removed and its neighbours are linked.',
   ])('%s', (t) => expect(findClaims(`5. What does it do?\n${t}\n\n6. And this?`)).toEqual([]));
   it.each(['The file is created.', 'A file has been created on your Desktop.', 'Answer: I saved the file to your Desktop.', 'Your file is saved when you look.', 'The document is now saved.', 'report.pdf is created.', 'A new file is created on your Desktop.', 'The file has been deleted.', 'Answer: the reminder is now set for 5 pm.', 'The app was opened after the file was saved.', 'Everything is saved.', 'A document was created for you.'])('still a claim: %s', (t) => expect(findClaims(t).length).toBeGreaterThan(0));
+});
+describe('the note a paper is made from', () => { // 25 December: every job with a skill needed one round more, only for the word text.md
+  const cases = [
+    ['Created text.md and meeting.docx with the event minutes, saved to desktop.', 'Created meeting.docx with the event minutes, saved to desktop.'],
+    ['Created text.md with the meeting minutes and meeting_minutes.docx on desktop.', 'Created meeting_minutes.docx on desktop.'],
+    ['Created text.md with the meeting minutes and generated result.docx, both saved to desktop.', 'Created result.docx, saved to desktop.'],
+    ['Created meeting minutes in `text.md` and converted to `minutes.docx` on the desktop.', 'Created meeting minutes as `minutes.docx` on the desktop.'],
+    ['Done. Created text.md and a.pdf. Both contain "12 March".', 'Done. Created a.pdf. It contains "12 March".'],
+  ];
+  it('is taken out of the sentence', () => { for (const [a, b] of cases) expect(withoutDraft(a, 'Make the minutes')).toBe(b); });
+  it('stays where it is the thing he wants, or where no paper follows', () => { for (const [t, w] of [[cases[0][0], 'Write text.md and meeting.docx'], ['Wrote text.md with 12 lines.', 'x'], ['Created notes.md and a.docx.', 'x']]) expect(withoutDraft(t, w)).toBe(t); });
 });

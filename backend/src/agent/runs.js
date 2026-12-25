@@ -20,6 +20,7 @@ import { needless } from '../teach/teacher.js';
 import { doneMeans, openPoints, resultsIn, wantsChange, wantsFile, wantsNames, wantsWords } from '../honesty/done-means.js';
 import { pagesWork } from '../honesty/page.js';
 import { checkReply } from '../honesty/check.js';
+import { withoutDraft } from '../honesty/draft.js';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, createQuestions, readAnswer } from '../tools/ask.js';
 import { errorQuery } from '../tools/web-search.js';
@@ -800,6 +801,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
                 return { error: 'not saved yet, it is not what he asked for', still_open: [...new Set([...left.map((p) => p.why), ...(hisCheck ? await hisWrong(true, false) : [])])], hint: 'Put that right in your work folder, then call save_to again. If it has to be like this, call save_to again as it is.' };
               },
               ...(folders ? { handBack } : {}),
+              sayRight: (summary) => withoutDraft(summary, run.wish ?? goal),
               unproven: (summary, written) => {
                 const proofs = proofsOfRun({ steps: store.all('SELECT * FROM steps WHERE run_id = ? ORDER BY id', id) });
                 const files = written.map((f) => path.resolve(run.workspace, f));
