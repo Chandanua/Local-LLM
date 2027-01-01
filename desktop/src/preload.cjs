@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     if (!n || typeof n !== 'object') return;
     ipcRenderer.send('desktop:notify', { title: n.title, body: n.body, chatId: n.chatId });
   },
+  // the colours of the page's top row { back, ink }, for the three window buttons that Windows draws there
+  titleColours: (c) => { ipcRenderer.send('desktop:title-colours', { back: String(c?.back ?? ''), ink: String(c?.ink ?? '') }); },
+  // is his start script for Docker there? and: open it, right after a real click -> { ok: true } | { ok: false, error }
+  canStartBrain: () => ipcRenderer.invoke('desktop:can-start-brain'),
+  startBrain: () => ipcRenderer.invoke('desktop:start-brain'),
   // brings the main window to the front on its Settings tab
   openSettings: () => { ipcRenderer.send('desktop:open-settings'); },
   // opens the key window for a service { provider, address?, name? } -> { ok: true, id } | { ok: false, error } | { ok: false, closed: true }. The key itself never comes here.

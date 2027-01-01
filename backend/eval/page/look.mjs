@@ -22,7 +22,9 @@ const shut = async () => { for (let i = 0; i < 4; i++) { await page.keyboard.pre
 try {
   await page.goto(w.url); await wait(1200);
   const ask = page.getByPlaceholder(/./).last();
+  const wanted = (...names) => !only || only.some((o) => names.some((x) => x.includes(o) || o.includes(x)));
   for (const s of ['graphite', 'paper', 'midnight']) {
+    if (!wanted(s, 'home', 'set-', ...PAGES)) break;
     await skin(s); await shot(`${s}-home`);
     for (const p of PAGES) { await nav(p); await shot(`${s}-${p}`); }
     for (const t of TABS) { await settings(t); await shot(`${s}-set-${t}`); await shut(); }
@@ -32,5 +34,15 @@ try {
   w.script(['write_file', { path: 'one.txt', content: 'x' }], ['save_to', { path: 'one.txt', place: 'desktop' }], ['finish', w.FINISH]);
   await ask.fill('Make a text file one.txt and put it on my Desktop'); await ask.press('Enter'); await wait(3500); await shot('chat-question');
   const yes = page.getByRole('button', { name: /^Yes/ }).first(); if (await yes.count()) { await yes.click(); await wait(2500); } await shot('chat-job-done');
+  // the states one sees only for a moment
+  w.script(['write_file', { path: 'two.txt', content: 'x' }], ['read_file', { path: 'two.txt' }]); w.stub.state.agentScript.push('HANG'); await ask.fill('Make a text file two.txt and put it on my Desktop'); await ask.press('Enter'); await wait(2500); await shot('now-working'); await page.keyboard.press('Escape'); await wait(300);
+  await page.evaluate(() => window.dispatchEvent(new window.CustomEvent('jarvis:go', { detail: 'home' }))); await page.reload(); await wait(700);
+  await page.addInitScript(() => { window.desktop = { notify() {}, openSettings() {}, titleColours() {}, canStartBrain: async () => true, startBrain: async () => ({ ok: true }) }; });
+  let sick = true; await page.route('**/api/health', (r) => (sick ? r.fulfill({ json: { ok: false, ollama: { reachable: false }, db: { ok: true } } }) : r.continue()));
+  await page.reload(); await wait(900); await shot('now-brain-off');
+  await page.getByRole('button', { name: 'Start my brain' }).click(); await wait(400); await shot('now-brain-starting');
+  sick = false; await page.evaluate(() => window.dispatchEvent(new window.Event('focus'))); await wait(700); await shot('now-brain-back');
+  await settings('customise'); await page.getByRole('button', { name: 'Start editing' }).click(); await wait(300); await page.locator('[data-ed="hi"]').click(); await wait(300); await shot('now-edit'); await shut();
+  await page.request.put(`${w.url}/api/settings/look`, { data: { size: 1.3 } }); await page.setViewportSize({ width: 640, height: 480 }); await page.goto(`${w.url}/?quick=1`); await wait(700); await shot('now-quick');
   log(`problems: ${w.problems.length}`); for (const p of [...new Set(w.problems)]) log(`  ${p}`);
 } catch (e) { log(`stopped: ${e.message.slice(0, 600)}`); await shot('zz-stopped'); for (const p of [...new Set(w.problems)]) log(`  ${p}`); } finally { await w.close(); }

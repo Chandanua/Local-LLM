@@ -12,6 +12,7 @@
 import { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, net, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,7 @@ import { createKeyDoor } from './lib/keydoor.mjs';
 import { createKeyStore } from './lib/keys.mjs';
 import { cleanNotification, createRateLimiter, hashFor } from './lib/notify.mjs';
 import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './lib/proxy.mjs';
-import { allowPermission, isOwnUrl, safeExternalUrl, validHotkey } from './lib/security.mjs';
+import { allowPermission, isOwnUrl, safeExternalUrl, titleColours, validHotkey } from './lib/security.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
 import { createSseParser } from './lib/sse.mjs';
 import { DESKTOP_HEADER, cleanRequest, fitPng, orderDisplays, physicalSize, sourceFor } from './lib/capture.mjs';
@@ -130,13 +131,15 @@ async function serveStatic(pathname) {
 }
 
 // --- windows
+const TITLE_HEIGHT = 55; // the page's top row is 56 with its line
 function makeWindow(options) {
   const w = new BrowserWindow({ icon: ICON, backgroundColor: '#000000', show: false, autoHideMenuBar: true, ...options, webPreferences: WEB_PREFS });
   return w;
 }
 
 function createMainWindow() {
-  win = makeWindow({ width: 1280, height: 860, minWidth: 720, minHeight: 520, title: 'Jarvis' });
+  // no bar of Windows' own: the page's top row moves the window, Windows draws its three buttons (with the snap choices) in the colours of the page
+  win = makeWindow({ width: 1280, height: 860, minWidth: 720, minHeight: 520, title: 'Jarvis', titleBarStyle: 'hidden', titleBarOverlay: { color: '#151618', symbolColor: '#ececea', height: TITLE_HEIGHT } });
   win.once('ready-to-show', () => win.show());
   win.webContents.on('input-event', (_event, input) => clicks.input(input));
   win.webContents.on('did-finish-load', () => {
@@ -490,6 +493,19 @@ function installSecurity() {
   const oneFolder = async (dir) => { if (asking) return { ok: false }; asking = true; try { return await addFolder(dir); } finally { asking = false; } };
   ipcMain.handle('desktop:choose-folder', (event) => (ourFrame(event) && clicks.take() ? oneFolder(null) : { ok: false, error: 'Only your own click opens this. Try again.' }));
   ipcMain.handle('desktop:drop-folder', (event, dir) => (ourFrame(event) && typeof dir === 'string' && dir.length < 1000 ? oneFolder(dir) : { ok: false }));
+  // MASTER I 4.11: his own start script for Docker, only after his own click. It never runs by itself, and nothing from the page goes into the command.
+  const startScript = path.join(os.homedir(), 'tools', 'start-docker-safe.ps1');
+  ipcMain.handle('desktop:can-start-brain', (event) => fromOurPage(event) && fs.existsSync(startScript));
+  ipcMain.handle('desktop:start-brain', (event) => {
+    if (!ourFrame(event) || !clicks.take()) return { ok: false, error: 'Only your own click starts this. Try again.' };
+    if (!fs.existsSync(startScript)) return { ok: false, error: 'The start script for Docker is not there any more. Start Docker Desktop yourself.' };
+    return new Promise((resolve) => {
+      const child = spawn('powershell.exe', ['-NoProfile', '-File', startScript], { detached: true, stdio: 'ignore' });
+      child.once('error', () => resolve({ ok: false, error: 'The start script did not open. Start Docker Desktop yourself.' }));
+      child.once('spawn', () => { log('start script opened by his click'); child.unref(); resolve({ ok: true }); });
+    });
+  });
+  ipcMain.on('desktop:title-colours', (event, wish) => { const c = ourFrame(event) ? titleColours(wish) : null; if (c) win.setTitleBarOverlay({ ...c, height: TITLE_HEIGHT }); });
   ipcMain.handle('desktop:remove-brain', (event, id) => (fromOurPage(event) && connector ? connector.remove(String(id)) : notNow));
   const fromKeyWindow = (event) => Boolean(keyWin) && event.sender === keyWin.webContents && String(event.senderFrame?.url).startsWith(KEY_PAGE);
   ipcMain.handle('keys:info', (event) => (fromKeyWindow(event) ? connector.info() : null));

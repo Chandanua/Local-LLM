@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseEnv, readBackendSettings } from '../../desktop/src/lib/env.mjs';
 import { mimeOf, resolveStatic } from '../../desktop/src/lib/files.mjs';
 import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from '../../desktop/src/lib/proxy.mjs';
-import { allowPermission, isOwnUrl, safeExternalUrl, validHotkey } from '../../desktop/src/lib/security.mjs';
+import { allowPermission, isOwnUrl, safeExternalUrl, titleColours, validHotkey } from '../../desktop/src/lib/security.mjs';
 import { cleanNotification, createRateLimiter, hashFor } from '../../desktop/src/lib/notify.mjs';
 import { createSseParser } from '../../desktop/src/lib/sse.mjs';
 import { loadSettings, sanitizeSettings } from '../../desktop/src/lib/settings.mjs';
@@ -82,6 +82,8 @@ describe('security decisions', () => {
   });
   it('lets only web addresses open in the browser', () => {
     expect(safeExternalUrl('https://example.com/a?b=1')).toBe('https://example.com/a?b=1');
+    expect(titleColours({ back: '#151618', ink: '#F5f6f7' })).toEqual({ color: '#151618', symbolColor: '#F5f6f7' });
+    for (const bad of [null, {}, { back: '#151618' }, { back: 'red', ink: '#ffffff' }, { back: '#15161', ink: '#ffffff' }, { back: ['#151618'], ink: '#ffffff' }]) expect(titleColours(bad)).toBeNull();
     for (const bad of ['file:///C:/Windows/x.exe', 'javascript:alert(1)', 'ms-msdt:/x', 'app://jarvis/', 'https://user:pw@example.com/', 'x'.repeat(3000), 5, null]) expect(safeExternalUrl(bad)).toBeNull();
   });
   it('allows the microphone for our pages and nothing else', () => {

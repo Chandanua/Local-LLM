@@ -1,6 +1,7 @@
 // P5.4: the page side of the desktop shell: how the address hash set by the shell is read (frontend/src/lib/desktop.js).
 import { describe, expect, it } from 'vitest';
 import { isQuick, parseHash } from '../../frontend/src/lib/desktop.js';
+import { brainWords, describeHealth } from '../../frontend/src/lib/health.js';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
 describe('parseHash', () => {
@@ -19,5 +20,24 @@ describe('parseHash', () => {
     expect(isQuick('?x=1&quick')).toBe(true);
     expect(isQuick('')).toBe(false);
     expect(isQuick('?quickly=1')).toBe(false);
+  });
+});
+
+// MASTER I 4.11: what the strip on top says, in plain words, one thing at a time, the worst first.
+describe('what is wrong right now', () => {
+  const well = { ok: true, ollama: { reachable: true }, db: { ok: true }, chatModel: { name: 'qwen3.5:4b', present: true }, embedModel: { name: 'embeddinggemma', present: true } };
+  it('says nothing when all is well', () => expect(describeHealth(well)).toBeNull());
+  it('names the worst thing first', () => {
+    expect(describeHealth(null).kind).toBe('backend');
+    expect(describeHealth({ ...well, ollama: { reachable: false }, db: { ok: false } })).toMatchObject({ kind: 'brain', message: 'My brain is off.' });
+    expect(describeHealth({ ...well, db: { ok: false } }).kind).toBe('disk');
+    expect(describeHealth({ ...well, chatModel: { name: 'x:1', present: false } })).toMatchObject({ kind: 'model', code: 'docker exec ollama-local ollama pull x:1' });
+    expect(describeHealth({ ...well, embedModel: { name: 'e', present: false } })).toMatchObject({ kind: 'files', severity: 'warning' });
+  });
+  it('tells him what to do when there is no button', () => {
+    expect(brainWords('off', true)).toBe('My brain is off.');
+    expect(brainWords('off', false)).toMatch(/Start Docker Desktop/);
+    expect(brainWords('starting', true)).toMatch(/by myself/);
+    expect(brainWords('late', true)).toMatch(/restart the PC/);
   });
 });

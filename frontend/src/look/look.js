@@ -19,6 +19,7 @@ export function paint() {
   for (const [k, v] of Object.entries({ '--round': round, '--size': size, '--width': `${width}px`, '--side-w': `${side}px` })) s.setProperty(k, v);
   s.removeProperty('--acc'); s.removeProperty('--on');
   if (own) { const c = readable(own, token('--main')); s.setProperty('--acc', c); s.setProperty('--on', inkOn(c)); }
+  window.desktop?.titleColours?.({ back: token('--main'), ink: token('--ink') }); // Windows' own three buttons follow the page
   window.dispatchEvent(new Event('jarvis:painted'));
 }
 function take(next) { look = { ...LOOK, ...next }; try { localStorage.setItem(KEPT, JSON.stringify(look)); } catch { /* a full store only costs the instant paint */ } paint(); for (const f of heard) f(); }

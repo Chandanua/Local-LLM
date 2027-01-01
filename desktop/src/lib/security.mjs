@@ -35,6 +35,12 @@ export function allowPermission(permission, details, devOrigin = null) {
   return Array.isArray(types) ? types.length > 0 && types.every((t) => t === 'audio') : true;
 }
 
+// The colours for Windows' own buttons in the title row: two plain #rrggbb or nothing.
+export function titleColours(wish) {
+  const hex = (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
+  return hex(wish?.back) && hex(wish?.ink) ? { color: wish.back, symbolColor: wish.ink } : null;
+}
+
 // Hotkey text Electron accepts, kept strict because it comes from a settings file.
 export const validHotkey = (text) => typeof text === 'string'
   && /^(?:(?:Ctrl|Control|Alt|Shift|Super|CommandOrControl|CmdOrCtrl)\+){1,3}(?:[A-Za-z0-9]|F(?:[1-9]|1\d|2[0-4])|Space|Tab|Enter|Backspace|Up|Down|Left|Right|Home|End|PageUp|PageDown)$/.test(text);

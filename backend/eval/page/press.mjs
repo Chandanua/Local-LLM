@@ -39,7 +39,7 @@ await page.exposeFunction('standIn', async (what, x) => {
 await page.addInitScript(() => {
   window.happened = []; const say = (x) => window.happened.push(x);
   const ask = (what) => (x) => { say(`app:${what}`); return window.standIn(what, x); };
-  window.desktop = { notify() { say('app:notify'); }, openSettings() { say('app:settings'); }, connectBrain: ask('connectBrain'), changeControl: ask('changeControl'), chooseFolder: ask('chooseFolder'), dropFolder: ask('dropFolder'), removeBrain: ask('removeBrain') };
+  window.desktop = { notify() { say('app:notify'); }, openSettings() { say('app:settings'); }, connectBrain: ask('connectBrain'), changeControl: ask('changeControl'), chooseFolder: ask('chooseFolder'), dropFolder: ask('dropFolder'), removeBrain: ask('removeBrain'), titleColours() {}, canStartBrain: async () => true, startBrain: ask('startBrain') };
   const real = window.fetch; window.fetch = (...a) => { const m = a[1]?.method ?? 'GET'; const u = String(a[0]?.url ?? a[0]); if (m !== 'GET' || !/health|notifications|pending|runs\?|presence/.test(u)) say(`${m} ${u}`); return real(...a); };
   const put = window.navigator.clipboard?.writeText; if (put) window.navigator.clipboard.writeText = async () => { say('copied'); };
   const open = window.open; window.open = (...a) => { say('opened a window'); return a.length > 9 ? open(...a) : null; };
