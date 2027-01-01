@@ -100,7 +100,7 @@ function plainPart(p) {
 export function asRecord(a, b = null, topic = '', { his = false } = {}) { // a, b: the two drafts
   const only = (x) => { // nothing of the ritual, and a block of head data as lines at the top ("Meeting details: date, time, location")
     if (!x) return null; const mine = x.parts.filter((p) => !RITUAL.test(p.name) || RITUAL.test(topic)); const heads = mine.filter((p) => HEAD_PART.test(p.name)).map((p) => `${p.name} ${p.holds ?? ''}`).join(' ');
-    const more = x.lines.length > 1 ? [] : TOP.filter(([l, re]) => re.test(heads) && !x.lines.some((y) => re.test(y))).map(([l]) => l); return { ...x, lines: [...x.lines, ...more], parts: mine.filter((p) => !HEAD_PART.test(p.name)) };
+    const more = x.lines.length > 1 ? [] : TOP.filter(([, re]) => re.test(heads) && !x.lines.some((y) => re.test(y))).map(([l]) => l); return { ...x, lines: [...x.lines, ...more], parts: mine.filter((p) => !HEAD_PART.test(p.name)) };
   };
   if (his) return { ...a, record: true, steps: [...TOLD, ...a.steps.slice(0, 2)] };
   const both = joined(only(a), only(b)); const n = both.parts.length >= 2 ? both : joined(a, b); const signed = [a, b].filter(Boolean).flatMap(every).some((w) => /\bsign(?:ed|ature)|\bsubmitted\b/i.test(w));

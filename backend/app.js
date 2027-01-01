@@ -97,6 +97,7 @@ import { createGiveAway } from './src/brain/give-away.js';
 import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
 import { bare, createBrain } from './src/brain/socket.js';
 import { isThin, takesItBack } from './src/brain/thin.js';
+import { createTwice, meansBy, meant } from './src/teach/twice.js';
 import { AGENT_PROMPT_VERSION, runSystem } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
@@ -447,6 +448,7 @@ export function createApp(config, deps = {}) {
     store: teachStore, state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, script: (f) => skills.script(f), reserved: skills.names(), name: () => { const n = profileStore.get().name; return n && n !== 'the user' ? n : null; },
     office: deps.office === undefined ? (config.officeCheck ? createOffice() : null) : deps.office, boxFor: (...a) => boxFor(...a), jobsRoot: path.join(config.agentWsWindows, 'jobs'), log: (m) => console.warn(m),
   });
+  const twice = createTwice({ get: () => brainSetting('meant_twice', []), set: (v) => setSetting('meant_twice', v) }); // FINISH 2b: the same "no, I meant ..." twice
   // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
   const homeTown = () => {
     for (const f of db.all("SELECT predicate, object, quote FROM facts WHERE status = 'confirmed' ORDER BY created_at DESC LIMIT 500")) {
@@ -559,6 +561,16 @@ export function createApp(config, deps = {}) {
     return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
   };
   // MASTER I 3.10: "weather in Mysuru?", "latest version of ffmpeg?", "euro rate", "news about ISRO": looked up by code, with the link, without waiting for a model
+  // "weather tomorrow" for the town he meant twice
+  const withTown = (question) => {
+    const f = question && lookup.fact(question); if (f?.kind !== 'weather' || f.place) return question;
+    return inTown(question, teacher.rulesFor(question).map(meansBy).findLast(Boolean)) ?? question;
+  };
+  const inTown = (question, town) => { // the same question for another town, or null
+    const f = town && question ? lookup.fact(question) : null; if (f?.kind !== 'weather') return null;
+    const there = town.replace(/^in /i, ''); const full = f.place && question.includes(f.place) ? question.replace(f.place, there) : `${question.replace(/[\s?.!]+$/, '')} in ${there}`;
+    const place = lookup.fact(full)?.place; return place && place !== f.place ? full : null;
+  };
   const factAnswer = async (question, { chatId, signal, onEvent, phase = () => {}, online }) => {
     phase('Looking it up'); const left = online === false && isOffline(); // a plan: he said No to looking it up while he is offline
     const r = left ? { ok: false, decision: 'rejected', result: { note: 'offline' }, runId: null } : await runs.runTool({ goal: question, name: 'web_search', args: { query: question }, chatId, signal, asked: true, onEvent, offlineOk: online === true });
@@ -2013,6 +2025,16 @@ export function createApp(config, deps = {}) {
       if (was?.brain?.id) scores.against({ ref: was.job?.runId ?? before[at].id, kind: jobKind(before[at - 1].content), brain: was.brain.id, source: 'meant' });
     }
 
+    // FINISH 2b: the same "no, I meant ..." after two different wishes is a rule from now on. It is kept first, so this answer follows it already;
+    // the line about it comes behind the answer, with Undo.
+    let newRule = null; let wishBefore = null;
+    if (turn && chatWorkspace === null && !liveJobs.of(chatId).length && meant(message)) {
+      const wish = (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'user' && m.id !== turn.messageId && !meant(m.content) && !takesItBack(m.content)); wishBefore = wish?.content ?? null;
+      const got = wish && twice.heard(message, { wish: wish.content, id: wish.id });
+      const out = got && !teacher.badRule(got.text) ? teacher.keepRule(got.text, { from: 'twice', scope: got.scope }) : null;
+      if (out?.undo) newRule = { undo: out.undo, line: `You said that twice, so I keep it: “${got.text}” Say “undo” to take it back.` };
+    }
+
     // Stop button or closed tab: stop the model. This listens on res, not req: req 'close' fires as soon as
     // the request body has been read, which says nothing about the client.
     const stopped = new AbortController();
@@ -2069,8 +2091,9 @@ export function createApp(config, deps = {}) {
     };
     // The answer written from what really happened, saved in the chat. -> { text, joke, saved, done: the done event }
     const writeDown = (out) => {
-      const { text, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
-      const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(joke ? { joke } : {}) });
+      const { text: told, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
+      const text = newRule ? `${told}\n\n${newRule.line}` : told;
+      const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(newRule ? { taught: { undo: newRule.undo } } : {}), ...(joke ? { joke } : {}) });
       return { text, plain: out.reply, joke, saved, done: { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.job?.undo ? { undo: true } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) } };
     };
     const failedText = (err) => `That did not work: ${String(err?.message ?? err).slice(0, 160)}`;
@@ -2207,7 +2230,7 @@ export function createApp(config, deps = {}) {
 
     if (turn && !again && !attached.length && chatWorkspace === null && !marks.localOnly) {
       const before = (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant')?.meta?.fact;
-      const question = lookup.fact(asked) ? asked : lookup.followUp(asked, before);
+      const question = withTown(lookup.fact(asked) ? asked : inTown(before?.kind === 'weather' && wishBefore, meant(asked)) ?? lookup.followUp(asked, before)); // "no, I meant Chennai" is the same question for Chennai
       if (question) { await answerByCode('lookup', ({ phase, onEvent }) => factAnswer(question, { chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
       const both = togetherWish(asked);
       if (both) { await answerByCode('jarvis', ({ phase, onEvent }) => both({ chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
@@ -2595,6 +2618,8 @@ export function createApp(config, deps = {}) {
         speaker?.punch(joke);
       }
 
+      if (newRule) { reply += `\n\n${newRule.line}`; sse.send('token', { t: `\n\n${newRule.line}` }); }
+
       const usage = final ? usageOf(final, ttftMs) : null;
       let messageId = null;
       const thinker = { ...(bigBrain ?? { id: LOCAL, name: CHAT_MODEL, layer: 1 }), ...(paid > 0 ? { cost: Math.round(paid * 10000) / 10000 } : {}) };
@@ -2603,6 +2628,7 @@ export function createApp(config, deps = {}) {
           prompt_version: PROMPT_VERSION,
           ...(voiceReply ? { voiceMode: true } : {}),
           ...(joke ? { joke } : {}),
+          ...(newRule ? { taught: { undo: newRule.undo } } : {}),
           // P2.7: citations are stored with the answer so the Sources panel survives a reload (audit L8).
           ...(sources.length ? { sources } : {}),
           rag: { decision, topCosine: ragResult?.topCosine ?? null },

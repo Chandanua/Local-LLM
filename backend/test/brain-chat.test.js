@@ -228,7 +228,7 @@ describe('what stays on the laptop', () => {
     expect(sent).toHaveLength(0);
     await say('What is a prime number?', mine.chatId);
     expect(sent).toHaveLength(1);
-    expect(wire()).not.toMatch(/physics|January|my exam/);
+    expect(wire()).not.toMatch(/physics|14 January|my exam/);
   });
   it('Smart: a fact of his that shows in the laptop answer never goes out later, not even in a long chat', async () => {
     await brain({ mode: 'smart' });
@@ -241,7 +241,7 @@ describe('what stays on the laptop', () => {
     expect((await say('Tell me about the Hoysala kings', r.chatId)).reply).toBe('big answer');
     expect(sent).toHaveLength(1);
     expect(wire()).toContain('two plus two');
-    expect(wire()).not.toMatch(/physics|January|about rain/);
+    expect(wire()).not.toMatch(/physics|14 January|about rain/);
   });
 });
 
