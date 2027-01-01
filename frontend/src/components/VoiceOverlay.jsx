@@ -11,9 +11,9 @@ const LABEL = {
   speaking: 'Speaking... talk to interrupt me',
 };
 const RING = {
-  listening: 'border-[#22d3ee] shadow-[0_0_40px_#22d3ee55]',
-  thinking: 'animate-pulse border-[#a78bfa] shadow-[0_0_40px_#a78bfa55]',
-  speaking: 'animate-pulse border-[#34d399] shadow-[0_0_48px_#34d39966]',
+  listening: 'border-acc shadow-cyan',
+  thinking: 'animate-pulse border-mind shadow-cyan',
+  speaking: 'animate-pulse border-good/40 shadow-cyan',
 };
 
 export default function VoiceOverlay({ state, heard, spoken, code, notice, error, pending, onStop, onLeave }) {
@@ -25,24 +25,24 @@ export default function VoiceOverlay({ state, heard, spoken, code, notice, error
 
   const first = pending[0];
   return createPortal(
-    <div role="dialog" aria-label="Voice mode" data-testid="voice-overlay" data-state={state} className="fixed inset-0 z-50 flex flex-col items-center gap-5 overflow-auto bg-black/95 px-6 py-8 text-[#f3f4f6]">
-      <div className={`mt-4 h-24 w-24 flex-shrink-0 rounded-full border-4 bg-[#0a0e14] transition-all duration-300 ${RING[state] ?? RING.listening}`} aria-hidden="true" />
+    <div role="dialog" aria-label="Voice mode" data-testid="voice-overlay" data-state={state} className="fixed inset-0 z-50 flex flex-col items-center gap-5 overflow-auto bg-main/95 px-6 py-8 text-ink">
+      <div className={`mt-4 h-24 w-24 flex-shrink-0 rounded-full border-4 bg-raise transition-all duration-300 ${RING[state] ?? RING.listening}`} aria-hidden="true" />
       <p data-testid="voice-overlay-state" aria-live="polite" className="text-lg font-semibold">{LABEL[state] ?? LABEL.listening}</p>
 
       <div className="flex w-full max-w-2xl flex-col gap-3 text-center">
-        {heard && <p data-testid="voice-heard" className="text-2xl leading-snug text-[#e5e7eb]">{heard}</p>}
-        {spoken && <p data-testid="voice-spoken" className="text-base leading-relaxed text-[#67e8f9]">{spoken}</p>}
-        {notice && <p data-testid="voice-notice" className="text-sm text-[#fcd34d]">{notice}</p>}
-        {error && <p role="alert" className="text-sm text-[#fca5a5]">{error}</p>}
+        {heard && <p data-testid="voice-heard" className="text-2xl leading-snug text-ink">{heard}</p>}
+        {spoken && <p data-testid="voice-spoken" className="text-base leading-relaxed text-acc">{spoken}</p>}
+        {notice && <p data-testid="voice-notice" className="text-sm text-warn">{notice}</p>}
+        {error && <p role="alert" className="text-sm text-alert">{error}</p>}
       </div>
 
       {code && (
-        <pre data-testid="voice-code" className="max-h-64 w-full max-w-2xl overflow-auto rounded-lg border border-[#1f2933] bg-[#05080c] p-3 text-left text-xs text-[#d1d5db]">{code}</pre>
+        <pre data-testid="voice-code" className="max-h-64 w-full max-w-2xl overflow-auto rounded-lg border border-line bg-raise p-3 text-left text-xs text-ink">{code}</pre>
       )}
 
       {first && (
         <div className="w-full max-w-2xl" data-testid="voice-approval">
-          <p className="mb-2 text-center text-xs text-[#9ca3af]">Say &quot;yes&quot; or &quot;no&quot;, or click a button.</p>
+          <p className="mb-2 text-center text-xs text-soft">Say &quot;yes&quot; or &quot;no&quot;, or click a button.</p>
           {first.answer
             ? <YesNo key={first.approvalId} text={first.question} onAnswer={(yes) => first.answer(yes, { spoken: true })} />
             : <ApprovalCard key={first.approvalId} runId={first.runId} approval={first} />}
@@ -50,10 +50,10 @@ export default function VoiceOverlay({ state, heard, spoken, code, notice, error
       )}
 
       <div className="mt-auto flex flex-wrap items-center justify-center gap-3">
-        <button type="button" onClick={onStop} className="rounded-full border border-[#374151] px-4 py-2 text-sm text-[#e5e7eb] hover:border-[#22d3ee]">Stop (or say &quot;stop&quot; or &quot;stop everything&quot;)</button>
-        <button type="button" onClick={onLeave} className="rounded-full border border-[#374151] px-4 py-2 text-sm text-[#e5e7eb] hover:border-[#f87171]">Leave voice mode (Esc)</button>
+        <button type="button" onClick={onStop} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:border-acc">Stop (or say &quot;stop&quot; or &quot;stop everything&quot;)</button>
+        <button type="button" onClick={onLeave} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:border-alert/60">Leave voice mode (Esc)</button>
       </div>
-      <p className="max-w-md text-center text-xs text-[#6b7280]">Use a headset: without one the speaker can be heard by the microphone and interrupt the answer.</p>
+      <p className="max-w-md text-center text-xs text-soft">Use a headset: without one the speaker can be heard by the microphone and interrupt the answer.</p>
     </div>,
     document.body,
   );

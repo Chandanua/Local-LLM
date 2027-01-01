@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { isQuick } from '../lib/desktop.js';
 
-const ROW = 'flex w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-[#22d3ee]/10';
+const ROW = 'flex w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-acc/10';
 const MAY = { read: 'only read', edit: 'read and edit' };
 
 export default function FolderPicker({ chosen, onChoose, onError }) {
@@ -19,19 +19,19 @@ export default function FolderPicker({ chosen, onChoose, onError }) {
     if (out?.ok) onChoose(out.folder); else if (out?.error) onError(out.error);
   };
   return (
-    <div role="group" aria-label="Work in a folder" className="mt-1 border-t border-[#374151]/60 pt-1">
-      <p className="px-4 py-1 text-[11px] text-[#9ca3af]">Work in a folder</p>
+    <div role="group" aria-label="Work in a folder" className="mt-1 border-t border-line pt-1">
+      <p className="px-4 py-1 text-xs text-soft">Work in a folder</p>
       {folders.filter((f) => f.there).slice(0, 6).map((f) => (
         <div key={f.path} className="flex items-center pr-2">
           <button type="button" role="menuitemradio" aria-checked={chosen === f.path} title={f.path} className={`${ROW} min-w-0`} onClick={() => onChoose(chosen === f.path ? '' : f.path)}>
             <span aria-hidden="true" className="w-4">{chosen === f.path ? '✓' : ''}</span>
-            <span className="min-w-0"><span className="block truncate font-medium">{f.name}</span>{f.may && <span className="block text-[11px] text-[#9ca3af]">{MAY[f.may]}</span>}</span>
+            <span className="min-w-0"><span className="block truncate font-medium">{f.name}</span>{f.may && <span className="block text-xs text-soft">{MAY[f.may]}</span>}</span>
           </button>
-          <button type="button" aria-pressed={f.pinned} aria-label={f.pinned ? `Unpin ${f.name}` : `Pin ${f.name}`} title={f.pinned ? 'Unpin' : 'Pin'} onClick={() => change({ path: f.path, pinned: !f.pinned })} className={`h-7 w-7 flex-shrink-0 rounded ${f.pinned ? 'text-[#22d3ee]' : 'text-[#6b7280]'} hover:text-[#22d3ee]`}>{f.pinned ? '★' : '☆'}</button>
+          <button type="button" aria-pressed={f.pinned} aria-label={f.pinned ? `Unpin ${f.name}` : `Pin ${f.name}`} title={f.pinned ? 'Unpin' : 'Pin'} onClick={() => change({ path: f.path, pinned: !f.pinned })} className={`h-7 w-7 flex-shrink-0 rounded ${f.pinned ? 'text-acc' : 'text-soft'} hover:text-acc`}>{f.pinned ? '★' : '☆'}</button>
         </div>
       ))}
       {canAdd ? <button type="button" className={ROW} onClick={add}><span aria-hidden="true" className="w-4">+</span><span className="font-medium">Choose a folder…</span></button>
-        : folders.length === 0 && <p className="px-4 py-1.5 text-[11px] text-[#9ca3af]">Just name it in your message, like “in my StayNet folder”.</p>}
+        : folders.length === 0 && <p className="px-4 py-1.5 text-xs text-soft">Just name it in your message, like “in my StayNet folder”.</p>}
     </div>
   );
 }

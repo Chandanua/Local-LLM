@@ -4,5 +4,5 @@ import YesNo from './YesNo.jsx';
 
 // the card goes away when the server says that the question is answered
 export default function MoneyCard({ question }) {
-  return <YesNo label="Question about money" text={question.text} colour="rgba(255,200,87,.5)" onAnswer={(yes) => answerMoney(question.id, yes)} />;
+  return <YesNo label="Question about money" text={question.text} colour="var(--layer3)" onAnswer={(yes) => answerMoney(question.id, yes)} />;
 }

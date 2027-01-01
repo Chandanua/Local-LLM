@@ -13,6 +13,9 @@
     "format": "prettier --write ."
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^6.0.2",
+    "@fontsource-variable/geist-mono": "^6.0.2",
+    "@fontsource-variable/sora": "^6.0.2",
     "@ricky0123/vad-web": "0.0.31",
     "highlight.js": "11.11.2",
     "onnxruntime-web": "1.22.0",

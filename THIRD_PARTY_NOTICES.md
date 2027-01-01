@@ -48,6 +48,9 @@ Installed packages directly listed in `backend/package.json` and `frontend/packa
 | @anthropic-ai/sdk   | 1.22.0        | Apache-2.0 | backend (runtime), loaded only when he has connected Claude with his own key (MASTER I 1B.9). Brings json-schema-to-ts, ts-algebra, standardwebhooks, @stablelib/base64, @babel/runtime (MIT) and fast-sha256 (Unlicense) |
 | react               | 18.3.1        | MIT      | frontend (runtime) |
 | react-dom           | 18.3.1        | MIT      | frontend (runtime) |
+| @fontsource-variable/geist | 6.0.2 | OFL-1.1 | frontend (runtime) |
+| @fontsource-variable/geist-mono | 6.0.2 | OFL-1.1 | frontend (runtime) |
+| @fontsource-variable/sora | 6.0.2 | OFL-1.1 | frontend (runtime) |
 | @vitejs/plugin-react-swc | 3.11.0 | MIT      | frontend (dev) |
 | autoprefixer        | 10.4.24       | MIT      | frontend (dev) |
 | postcss             | 8.5.6         | MIT      | frontend (dev) |

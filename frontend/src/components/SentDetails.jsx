@@ -14,14 +14,14 @@ export default function SentDetails({ refId }) {
     } catch (err) { setProblem(`Could not be read: ${err.message}`); }
   };
   return (
-    <details onToggle={load} className="min-w-0 text-[11px] text-[#6b7280]">
-      <summary className="cursor-pointer list-none px-1.5 py-0.5 hover:text-[#22d3ee]">What was sent</summary>
-      {problem && <p role="alert" className="text-[#fca5a5]">{problem}</p>}
+    <details onToggle={load} className="min-w-0 text-xs text-soft">
+      <summary className="cursor-pointer list-none px-1.5 py-0.5 hover:text-acc">What was sent</summary>
+      {problem && <p role="alert" className="text-alert">{problem}</p>}
       {sent?.length === 0 && <p className="px-1.5 py-1">Nothing. This was thought on your laptop.</p>}
       {sent?.map((s, i) => (
-        <div key={i} className="mt-1 rounded-lg border border-[#1f2933] bg-black p-2">
+        <div key={i} className="mt-1 rounded-lg border border-line bg-main p-2">
           <p className="mb-1">To {s.name}{s.calls > 1 ? `, ${s.calls} times` : ''}. Hidden: {s.hidden}, replaced: {s.replaced}.</p>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-[#d1d5db]">
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-ink">
             {s.messages.map((m) => `${m.role}${m.tool ? ` (${m.tool})` : ''}: ${m.content ?? ''}${m.calls ? ` ${JSON.stringify(m.calls)}` : ''}${m.pictures ? ` [${m.pictures} picture]` : ''}`).join('\n\n')}
           </pre>
         </div>

@@ -28,18 +28,18 @@ function CodeBlock({ children }) {
   };
 
   return (
-    <div className="not-prose my-3 min-w-0 overflow-hidden rounded-lg border border-[#374151] bg-[#0d1117]">
-      <div className="flex items-center justify-between border-b border-[#374151] bg-[#161b22] px-3 py-1 text-[11px] text-[#9ca3af]">
+    <div className="not-prose my-3 min-w-0 overflow-hidden rounded-lg border border-line bg-raise">
+      <div className="flex items-center justify-between border-b border-line bg-hover px-3 py-1 text-xs text-soft">
         <span data-testid="code-language">{language}</span>
         <button
           type="button"
           onClick={copy}
-          className="rounded border border-[#374151] px-2 py-0.5 text-[#e5e7eb] transition-colors hover:border-[#22d3ee]"
+          className="rounded border border-line px-2 py-0.5 text-ink transition-colors hover:border-acc"
         >
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre ref={preRef} className="min-w-0 overflow-x-auto whitespace-pre text-[13px] leading-6 [&>code]:block [&>code]:p-3">
+      <pre ref={preRef} className="min-w-0 overflow-x-auto whitespace-pre text-xs leading-6 [&>code]:block [&>code]:p-3">
         {children}
       </pre>
     </div>
@@ -56,7 +56,7 @@ const COMPONENTS = {
   // Never fetched: a picture address written by the model (or by a document it read) could carry chat text to
   // another server without a click.
   img: ({ src, alt }) => (
-    <span className="text-[#9ca3af]">
+    <span className="text-soft">
       [image not loaded{alt ? `: ${alt}` : ''} - {src}]
     </span>
   ),

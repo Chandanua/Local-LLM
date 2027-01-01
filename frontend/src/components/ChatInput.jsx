@@ -367,7 +367,6 @@ export default function ChatInput({
     }
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      const track = stream.getVideoTracks()[0];
       const video = document.createElement('video');
       video.srcObject = stream;
       await video.play();
@@ -435,7 +434,7 @@ export default function ChatInput({
       )}
       <div className="w-full max-w-2xl flex flex-col gap-1">
         {(voice.state !== 'idle' || voice.error || speech.error) && (
-          <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-[11px] ${voice.error || (speech.error && voice.state === 'idle') ? 'text-[#fca5a5]' : 'text-[#67e8f9]'}`}>
+          <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-xs ${voice.error || (speech.error && voice.state === 'idle') ? 'text-alert' : 'text-acc'}`}>
             {voice.error
               ? voice.error
               : voice.state === 'idle' ? `Spoken replies: ${speech.error}`
@@ -444,7 +443,7 @@ export default function ChatInput({
           </p>
         )}
         {attachments.length > 0 && (
-          <div className="flex flex-wrap gap-2 text-[11px] text-[#e5e7eb] animate-fadeIn">
+          <div className="flex flex-wrap gap-2 text-xs text-ink animate-fadeIn">
             {attachments.map((att) => {
               const isBad = att.status && !READY.has(att.status);
               return (
@@ -456,75 +455,75 @@ export default function ChatInput({
                     setUploadError('');
                   }}
                   title={att.warning || 'Remove'}
-                  className={`flex items-center gap-1.5 rounded-3xl border bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-3 py-1 hover:border-[#22d3ee] hover:shadow-cyan transition-all duration-300 transform hover:scale-105 ${
-                    isBad ? 'border-[#dc2626]' : 'border-[#374151]'
+                  className={`bg-raise flex items-center gap-1.5 rounded-3xl border px-3 py-1 hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105 ${
+                    isBad ? 'border-alert/60' : 'border-line'
                   }`}
                 >
-                  <span className="text-[9px] font-bold uppercase text-[#22d3ee]">
+                  <span className="text-xs font-bold uppercase text-acc">
                     {att.kind === 'screenshot' ? 'SC' : 'FILE'}
                   </span>
                   <span className="max-w-[140px] truncate">{att.name}</span>
                   {(att.status || isUploading) && (
-                    <span className={`text-[9px] font-bold uppercase ${isBad ? 'text-[#f87171]' : 'text-[#9ca3af]'}`}>
+                    <span className={`text-xs font-bold uppercase ${isBad ? 'text-alert' : 'text-soft'}`}>
                       {att.status ? FILE_STATUS[att.status] : 'reading…'}
                     </span>
                   )}
-                  <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
+                  <span className="text-soft text-xs font-bold">×</span>
                 </button>
               );
             })}
           </div>
         )}
         {askFiles && (
-          <div className="flex text-[11px]">
+          <div className="flex text-xs">
             <button
               type="button"
               onClick={() => setAskFiles(false)}
               title="Turn off: questions go to the model normally"
-              className="flex items-center gap-1.5 rounded-3xl border border-[#22d3ee] bg-[#0a0e14] px-3 py-1 text-[#22d3ee] hover:shadow-cyan transition-all duration-300"
+              className="flex items-center gap-1.5 rounded-3xl border border-acc bg-raise px-3 py-1 text-acc hover:shadow-cyan transition-all duration-300"
             >
-              <span className="font-bold uppercase text-[9px]">On</span>
+              <span className="font-bold uppercase text-xs">On</span>
               <span>Asking your files</span>
-              <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
+              <span className="text-soft text-xs font-bold">×</span>
             </button>
           </div>
         )}
         {chosenWorkspace && (
-          <div className="flex text-[11px]">
+          <div className="flex text-xs">
             <button
               type="button"
               onClick={() => chooseWorkspace('')}
               title="Turn off: the project folder is not searched"
-              className="flex items-center gap-1.5 rounded-3xl border border-[#22d3ee] bg-[#0a0e14] px-3 py-1 text-[#22d3ee] hover:shadow-cyan transition-all duration-300"
+              className="flex items-center gap-1.5 rounded-3xl border border-acc bg-raise px-3 py-1 text-acc hover:shadow-cyan transition-all duration-300"
               data-testid="workspace-chip"
             >
-              <span className="font-bold uppercase text-[9px]">On</span>
+              <span className="font-bold uppercase text-xs">On</span>
               <span>Searching project {folderName(chosenWorkspace)}</span>
-              <span className="text-[#9ca3af] text-[12px] font-bold">×</span>
+              <span className="text-soft text-xs font-bold">×</span>
             </button>
           </div>
         )}
         {folder && (
-          <div className="flex text-[11px]">
-            <button type="button" onClick={() => setFolder('')} title={`${folder}. Click to take it away`} className="flex items-center gap-1.5 rounded-3xl border border-[#22d3ee] bg-[#0a0e14] px-3 py-1 text-[#22d3ee]" data-testid="folder-chip">
+          <div className="flex text-xs">
+            <button type="button" onClick={() => setFolder('')} title={`${folder}. Click to take it away`} className="flex items-center gap-1.5 rounded-3xl border border-acc bg-raise px-3 py-1 text-acc" data-testid="folder-chip">
               <span>Working in {folderName(folder)}</span>
-              <span aria-hidden="true" className="text-[12px] font-bold text-[#9ca3af]">×</span>
+              <span aria-hidden="true" className="text-xs font-bold text-soft">×</span>
             </button>
           </div>
         )}
         {uploadError && (
-          <div role="alert" className="rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-[11px] text-[#fecaca]">
+          <div role="alert" className="rounded-xl border border-alert/40 bg-alert/10 px-3 py-1.5 text-xs text-alert">
             {uploadError}
           </div>
         )}
 
-        <div onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }} onDrop={handleDrop} className="flex w-full items-center gap-3 rounded-3xl border border-[#374151] bg-gradient-to-r from-[#0a0e14] via-[#0f1419] to-[#0a0e14] px-3 py-2 shadow-lg focus-within:border-[#22d3ee] focus-within:shadow-cyan transition-all duration-300">
+        <div onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }} onDrop={handleDrop} className="bg-raise flex w-full items-center gap-3 rounded-3xl border border-line px-3 py-2 shadow-lg focus-within:border-acc focus-within:shadow-cyan transition-all duration-300">
           <MindDot busy={isGenerating} layer={layer} />
           <div className="relative">
             <button
               type="button"
-              className={`inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-[#374151] bg-gradient-to-br from-[#1a1f27] via-[#0a0e14] to-[#0f1419] text-lg font-bold text-[#22d3ee] shadow-cyan transition-all duration-300 hover:scale-110 hover:shadow-[0_0_30px_rgba(34,211,238,0.7)] active:scale-95 ${isMenuOpen
-                ? 'rotate-45 text-[#22d3ee] shadow-[0_0_30px_rgba(34,211,238,0.9)] scale-110'
+              className={`bg-raise inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-line text-lg font-bold text-acc shadow-cyan transition-all duration-300 hover:scale-110 hover:shadow-cyan active:scale-95 ${isMenuOpen
+                ? 'rotate-45 text-acc shadow-cyan scale-110'
                 : ''
                 }`}
               disabled={disabled}
@@ -533,37 +532,37 @@ export default function ChatInput({
               <span className="mt-[-2px]">+</span>
             </button>
             {isMenuOpen && !disabled && (
-              <div className="absolute left-0 bottom-full mb-2 z-20 w-56 rounded-3xl border border-[#374151]/90 glass-effect-strong py-2 text-xs text-[#e5e7eb] shadow-elevated backdrop-blur-xl animate-scaleIn">
-                <div className="pointer-events-none absolute left-4 -bottom-1.5 h-3 w-3 rotate-45 border-l border-b border-[#374151]/80 glass-effect" />
+              <div className="absolute left-0 bottom-full mb-2 z-20 w-56 rounded-3xl border border-line glass-effect-strong py-2 text-xs text-ink shadow-elevated backdrop-blur-xl animate-scaleIn">
+                <div className="pointer-events-none absolute left-4 -bottom-1.5 h-3 w-3 rotate-45 border-l border-b border-line glass-effect" />
                 <button
                   type="button"
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gradient-to-r hover:from-[#22d3ee]/10 hover:to-transparent transition-all duration-300"
+                  className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
                   onClick={() => {
                     if (fileInputRef.current) fileInputRef.current.click();
                   }}
                 >
-                  <span className="text-[16px]">📎</span>
+                  <span className="text-base">📎</span>
                   <span className="font-medium">Add media (file/image)</span>
                 </button>
                 <button
                   type="button"
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gradient-to-r hover:from-[#22d3ee]/10 hover:to-transparent transition-all duration-300"
+                  className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
                   onClick={handleTakeScreenshot}
                 >
-                  <span className="text-[16px]">📸</span>
+                  <span className="text-base">📸</span>
                   <span className="font-medium">Take screenshot</span>
                 </button>
                 <button
                   type="button"
                   role="menuitemcheckbox"
                   aria-checked={askFiles}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gradient-to-r hover:from-[#22d3ee]/10 hover:to-transparent transition-all duration-300"
+                  className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
                   onClick={() => {
                     setAskFiles((prev) => !prev);
                     setIsMenuOpen(false);
                   }}
                 >
-                  <span className="text-[16px]">{askFiles ? '☑' : '☐'}</span>
+                  <span className="text-base">{askFiles ? '☑' : '☐'}</span>
                   <span className="font-medium">Ask my files</span>
                 </button>
                 {workspaces.map((w) => (
@@ -572,14 +571,14 @@ export default function ChatInput({
                     type="button"
                     role="menuitemcheckbox"
                     aria-checked={chosenWorkspace === w.workspace}
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gradient-to-r hover:from-[#22d3ee]/10 hover:to-transparent transition-all duration-300"
+                    className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
                     onClick={() => {
                       chooseWorkspace(chosenWorkspace === w.workspace ? '' : w.workspace);
                       setIsMenuOpen(false);
                     }}
                     title={w.workspace}
                   >
-                    <span className="text-[16px]">{chosenWorkspace === w.workspace ? '☑' : '☐'}</span>
+                    <span className="text-base">{chosenWorkspace === w.workspace ? '☑' : '☐'}</span>
                     <span className="font-medium">Search project: {folderName(w.workspace)}</span>
                   </button>
                 ))}
@@ -596,7 +595,7 @@ export default function ChatInput({
           </div>
           <textarea
             ref={textareaRef}
-            className="flex-1 resize-none bg-transparent px-1 py-1 text-sm text-[#f3f4f6] placeholder:text-[#6b7280] focus:outline-none overflow-y-auto"
+            className="flex-1 resize-none bg-transparent px-1 py-1 text-sm text-ink placeholder:text-soft focus:outline-none overflow-y-auto"
             rows={1}
             placeholder={isGenerating ? 'Writing the answer… you can already type' : disabled ? 'Select a chat to start messaging' : 'Ask anything'}
             value={value}
@@ -612,9 +611,9 @@ export default function ChatInput({
               onClick={onStop}
               aria-label="Stop generating"
               title="Stop generating"
-              className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-[#f87171] bg-[#1f0a0a] transition-all duration-300 hover:scale-110 hover:bg-[#7f1d1d] active:scale-90"
+              className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-alert/60 bg-alert/10 transition-all duration-300 hover:scale-110 hover:bg-alert/20 active:scale-90"
             >
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#fecaca]" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-alert/10" />
             </button>
           ) : (
           <>
@@ -625,7 +624,7 @@ export default function ChatInput({
               disabled={disabled || isLocked}
               aria-label="Send message"
               title="Send (Enter)"
-              className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-sm font-medium text-white shadow-cyan transition-all duration-300 hover:scale-110 active:scale-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="bg-acc text-on inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium shadow-cyan transition-all duration-300 hover:scale-110 active:scale-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               ➤
             </button>
@@ -636,7 +635,7 @@ export default function ChatInput({
             aria-pressed={speech.on}
             aria-label={speech.speaking ? 'Stop speaking' : 'Read replies aloud'}
             title={speech.speaking ? 'Stop speaking' : speech.on ? 'Replies are read aloud. Click to turn off.' : 'Read replies aloud (a voice that runs on this laptop)'}
-            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${speech.speaking ? 'animate-pulse border-[#22d3ee] bg-[#164e63] text-white' : speech.on ? 'border-[#22d3ee] bg-[#164e63] text-white' : 'border-[#374151] text-[#9ca3af] hover:text-white'}`}
+            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${speech.speaking ? 'animate-pulse border-acc bg-acc/15 text-ink' : speech.on ? 'border-acc bg-acc/15 text-ink' : 'border-line text-soft hover:text-ink'}`}
           >
             {speech.speaking ? '■' : speech.on ? '🔊' : '🔈'}
           </button>
@@ -646,7 +645,7 @@ export default function ChatInput({
             aria-pressed={voice.handsFree}
             aria-label="Hands-free voice"
             title={voice.handsFree ? 'Hands-free is on: it sends each sentence. Click to turn off.' : 'Hands-free: talk without holding a button (use a headset)'}
-            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${voice.handsFree ? 'border-[#22d3ee] bg-[#164e63] text-white' : 'border-[#374151] text-[#9ca3af] hover:text-white'}`}
+            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${voice.handsFree ? 'border-acc bg-acc/15 text-ink' : 'border-line text-soft hover:text-ink'}`}
           >
             ∞
           </button>
@@ -659,10 +658,10 @@ export default function ChatInput({
             disabled={disabled || isLocked || voice.handsFree}
             aria-label="Hold to talk"
             title="Hold to talk (or hold Space)"
-            className={`inline-flex h-8 w-8 flex-shrink-0 touch-none select-none items-center justify-center rounded-full bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-sm font-medium text-white shadow-cyan transition-all duration-300 hover:shadow-cyan hover:scale-110 active:scale-90 ${voice.state === 'listening' && !voice.handsFree
-              ? 'bg-gradient-to-br from-[#dc2626] to-[#b91c1c] shadow-[0_0_20px_rgba(220,38,38,0.8)] animate-pulse scale-110'
-              : 'disabled:opacity-50 disabled:cursor-not-allowed'
-              }`}
+            className={`bg-acc text-on inline-flex h-8 w-8 flex-shrink-0 touch-none select-none items-center justify-center rounded-full text-sm font-medium shadow-cyan transition-all duration-300 hover:shadow-cyan hover:scale-110 active:scale-90 bg-alert text-on ${voice.state === 'listening' && !voice.handsFree
+ ? ' shadow-cyan animate-pulse scale-110'
+ : 'disabled:opacity-50 disabled:cursor-not-allowed'
+ }`}
           >
             🎤
           </button>

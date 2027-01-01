@@ -2,10 +2,10 @@
 
 // The four kinds of time, always in this order and colour (checked for colour-blind readers on this background).
 export const PARTS = [
-  { key: 'model', label: 'Model', color: '#338ced' },
-  { key: 'tool', label: 'Tools', color: '#e76624' },
-  { key: 'checks', label: 'Sandbox and checks', color: '#00a888' },
-  { key: 'waiting', label: 'Waiting for you', color: '#d28e05' },
+  { key: 'model', label: 'Model', color: 'var(--part-model)' },
+  { key: 'tool', label: 'Tools', color: 'var(--part-tool)' },
+  { key: 'checks', label: 'Sandbox and checks', color: 'var(--part-checks)' },
+  { key: 'waiting', label: 'Waiting for you', color: 'var(--part-waiting)' },
 ];
 
 const STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];

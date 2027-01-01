@@ -1,12 +1,12 @@
 // MASTER I 3.7: Skills. What he does especially well, each with a switch, how often it was used, and its text to read and change. I4 gives the page its final look.
 import { useCallback, useEffect, useState } from 'react';
 
-const BTN = 'rounded-lg border border-[#374151] px-3 py-1.5 text-xs hover:bg-[#1f2937] disabled:opacity-50';
+const BTN = 'rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-hover disabled:opacity-50';
 const times = (n) => (n === 0 ? 'not used yet' : n === 1 ? 'used once' : `used ${n} times`);
 
 const Switch = ({ on, labelledBy, onClick }) => (
-  <button type="button" role="switch" aria-checked={on} aria-labelledby={labelledBy} onClick={onClick} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-[#0891b2]' : 'bg-[#374151]'}`}>
-    <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : ''}`} />
+  <button type="button" role="switch" aria-checked={on} aria-labelledby={labelledBy} onClick={onClick} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-acc' : 'bg-pick'}`}>
+    <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-knob transition-transform ${on ? 'translate-x-5' : ''}`} />
   </button>
 );
 
@@ -22,29 +22,29 @@ function Skill({ skill, onSave }) {
   };
   const id = `skill-${skill.name}`;
   return (
-    <li className="border-b border-[#1f2933] py-3">
+    <li className="border-b border-line py-3">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div id={id} className="font-medium">{skill.title}</div>
-          <div className="text-xs text-[#9ca3af]">{skill.about}</div>
-          <div className="mt-0.5 text-xs text-[#6b7280]">{times(skill.used)}{skill.edited ? ', with your changes' : ''}</div>
+          <div className="text-xs text-soft">{skill.about}</div>
+          <div className="mt-0.5 text-xs text-soft">{times(skill.used)}{skill.edited ? ', with your changes' : ''}</div>
         </div>
         <button type="button" className={BTN} aria-expanded={open} aria-controls={`${id}-text`} onClick={() => { setOpen(!open); setSaved(false); }}>{open ? 'Close' : 'View and edit'}</button>
         <Switch on={skill.on} labelledBy={id} onClick={() => save({ on: !skill.on })} />
       </div>
       {open && (
         <div id={`${id}-text`} className="mt-3">
-          <p className="mb-2 text-xs text-[#9ca3af]">This is what Jarvis reads before such a job. A big brain that helps him reads it too, so write nothing private here.</p>
+          <p className="mb-2 text-xs text-soft">This is what Jarvis reads before such a job. A big brain that helps him reads it too, so write nothing private here.</p>
           <textarea aria-label={`Text of ${skill.title}`} value={text} onChange={(e) => { setText(e.target.value); setSaved(false); }} spellCheck={false} rows={14}
-            className="w-full rounded-lg border border-[#374151] bg-[#0b1120] p-3 font-mono text-xs leading-relaxed text-[#e5e7eb]" />
+            className="w-full rounded-lg border border-line bg-raise p-3 font-mono text-xs leading-relaxed text-ink" />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className={BTN} disabled={text === skill.text} onClick={() => save({ text })}>Save</button>
             {skill.edited && <button type="button" className={BTN} onClick={() => save({ text: null })}>Back to the original</button>}
-            {saved && <span role="status" className="text-xs text-[#86efac]">Saved</span>}
+            {saved && <span role="status" className="text-xs text-good">Saved</span>}
           </div>
         </div>
       )}
-      {problem && <p role="alert" className="mt-2 text-xs text-[#fca5a5]">{problem}</p>}
+      {problem && <p role="alert" className="mt-2 text-xs text-alert">{problem}</p>}
     </li>
   );
 }
@@ -60,7 +60,7 @@ function Rule({ rule, act }) {
     return (
       <li className="py-1.5">
         <form className="flex flex-wrap items-center gap-2" onSubmit={save}>
-          <input autoFocus aria-label="Your rule" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[#374151] bg-[#0b1120] px-3 py-1.5 text-sm text-[#e5e7eb]" />
+          <input autoFocus aria-label="Your rule" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-line bg-raise px-3 py-1.5 text-sm text-ink" />
           <button type="submit" className={BTN} disabled={!text.trim() || text === rule.text}>Save</button>
           <button type="button" className={BTN} onClick={() => setText(null)}>Cancel</button>
         </form>
@@ -81,12 +81,12 @@ function Taught({ skill, practising, act }) {
   const [sure, setSure] = useState(false);
   const id = `taught-${skill.name}`; const at = `/api/taught/${skill.name}`; const mine = practising?.name === skill.name ? practising : null;
   return (
-    <li className="border-b border-[#1f2933] py-3">
+    <li className="border-b border-line py-3">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div id={id} className="font-medium">{skill.title}</div>
-          <div className="text-xs text-[#9ca3af]">{skill.about}</div>
-          <div className="mt-0.5 text-xs text-[#6b7280]">{times(skill.used)}{skill.tried ? `, ${skill.right} of ${skill.tried} right in practice` : ''}</div>
+          <div className="text-xs text-soft">{skill.about}</div>
+          <div className="mt-0.5 text-xs text-soft">{times(skill.used)}{skill.tried ? `, ${skill.right} of ${skill.tried} right in practice` : ''}</div>
         </div>
         <button type="button" className={BTN} aria-expanded={open} aria-controls={`${id}-more`} onClick={() => { setOpen(!open); setSure(false); }}>{open ? 'Close' : 'View'}</button>
         <Switch on={skill.on} labelledBy={id} onClick={() => act('PUT', at, { on: !skill.on })} />
@@ -94,21 +94,21 @@ function Taught({ skill, practising, act }) {
       {open && (
         <div id={`${id}-more`} className="mt-3 space-y-4">
           <section>
-            <h3 className="text-xs font-semibold text-[#9ca3af]">Where he learned it</h3>
+            <h3 className="text-xs font-semibold text-soft">Where he learned it</h3>
             <p>{WHERE[skill.from] ?? 'You taught him'}{skill.at ? `, ${day(skill.at)}` : ''}</p>
-            {(skill.links ?? []).filter((l) => /^https?:/.test(l.url ?? l)).map((l) => <a key={l.url ?? l} href={l.url ?? l} target="_blank" rel="noreferrer" className="block truncate text-[#67e8f9] underline">{l.title ?? l.url ?? l}</a>)}
+            {(skill.links ?? []).filter((l) => /^https?:/.test(l.url ?? l)).map((l) => <a key={l.url ?? l} href={l.url ?? l} target="_blank" rel="noreferrer" className="block truncate text-acc underline">{l.title ?? l.url ?? l}</a>)}
           </section>
           <section>
-            <h3 className="text-xs font-semibold text-[#9ca3af]">What he does</h3>
-            <p className="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1f2933] p-3 text-xs leading-relaxed">{skill.text}</p>
+            <h3 className="text-xs font-semibold text-soft">What he does</h3>
+            <p className="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line p-3 text-xs leading-relaxed">{skill.text}</p>
           </section>
           <section>
-            <h3 className="text-xs font-semibold text-[#9ca3af]">Your rules for it</h3>
-            {skill.rules.length ? <ul>{skill.rules.map((r) => <Rule key={r.id} rule={r} act={act} />)}</ul> : <p className="text-[#9ca3af]">None yet. Tell him in the chat, for example “my {skill.title.toLowerCase()} should always be one page”.</p>}
+            <h3 className="text-xs font-semibold text-soft">Your rules for it</h3>
+            {skill.rules.length ? <ul>{skill.rules.map((r) => <Rule key={r.id} rule={r} act={act} />)}</ul> : <p className="text-soft">None yet. Tell him in the chat, for example “my {skill.title.toLowerCase()} should always be one page”.</p>}
           </section>
           {skill.versions.length > 0 && (
             <section>
-              <h3 className="text-xs font-semibold text-[#9ca3af]">Older versions</h3>
+              <h3 className="text-xs font-semibold text-soft">Older versions</h3>
               <ul>{skill.versions.map((v) => (
                 <li key={v.id} className="flex items-center gap-2 py-1.5"><span className="min-w-0 flex-1">{day(v.at)}, before: {v.why}</span><button type="button" className={BTN} onClick={() => act('POST', `${at}/back`, { version: v.id })}>Back to this one</button></li>
               ))}</ul>
@@ -122,7 +122,7 @@ function Taught({ skill, practising, act }) {
                 <button type="button" className={BTN} onClick={() => act('POST', `${at}/forget`)}>Yes, forget it</button><button type="button" className={BTN} onClick={() => setSure(false)}>Keep it</button></>
             ) : <button type="button" className={BTN} onClick={() => setSure(true)}>Forget</button>}
           </div>
-          {mine && <p role="status" className="text-xs text-[#9ca3af]">{mine.running ? `${mine.phase}. You can go on working.` : mine.reply.replace(/ Say .undo. to go back\./, '')}
+          {mine && <p role="status" className="text-xs text-soft">{mine.running ? `${mine.phase}. You can go on working.` : mine.reply.replace(/ Say .undo. to go back\./, '')}
             {!mine.running && mine.undo && <button type="button" className={`${BTN} ml-2`} onClick={() => act('POST', '/api/taught/undo', { undo: mine.undo })}>Undo</button>}</p>}
         </div>
       )}
@@ -159,19 +159,19 @@ export default function SkillsPanel({ visible }) {
     } catch { return { error: 'The backend did not answer.' }; }
   };
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 text-sm text-[#e5e7eb]">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 text-sm text-ink">
       <div className="mx-auto max-w-3xl">
         <h1 className="text-xl font-semibold">Skills</h1>
-        <p className="mt-1 text-[#9ca3af]">What Jarvis does especially well. He takes a skill by himself when a job fits. Switch off what you do not want.</p>
-        {problem && <p role="alert" className="mt-2 text-xs text-[#fca5a5]">{problem}</p>}
-        {!skills && !problem && <p className="mt-4 text-[#9ca3af]">One moment…</p>}
-        {undo && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-[#86efac]">Done.<button type="button" className={BTN} onClick={() => act('POST', '/api/taught/undo', { undo })}>Undo</button></p>}
+        <p className="mt-1 text-soft">What Jarvis does especially well. He takes a skill by himself when a job fits. Switch off what you do not want.</p>
+        {problem && <p role="alert" className="mt-2 text-xs text-alert">{problem}</p>}
+        {!skills && !problem && <p className="mt-4 text-soft">One moment…</p>}
+        {undo && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-good">Done.<button type="button" className={BTN} onClick={() => act('POST', '/api/taught/undo', { undo })}>Undo</button></p>}
         {skills && (
           <>
             <h2 className="mt-6 font-semibold">You taught me</h2>
-            {!mine.taught.length && !mine.rules.length && <p className="mt-1 text-[#9ca3af]">Nothing yet. Tell him in the chat, for example “my lab record is always: aim, tools, steps, code, result” or “from now on put my name on every PDF”.</p>}
+            {!mine.taught.length && !mine.rules.length && <p className="mt-1 text-soft">Nothing yet. Tell him in the chat, for example “my lab record is always: aim, tools, steps, code, result” or “from now on put my name on every PDF”.</p>}
             <ul>{mine.taught.map((s) => <Taught key={s.name} skill={s} practising={mine.practising} act={act} />)}</ul>
-            {mine.rules.length > 0 && <><h3 className="mt-4 text-xs font-semibold text-[#9ca3af]">Your rules for everything else</h3><ul>{mine.rules.map((r) => <Rule key={r.id} rule={r} act={act} />)}</ul></>}
+            {mine.rules.length > 0 && <><h3 className="mt-4 text-xs font-semibold text-soft">Your rules for everything else</h3><ul>{mine.rules.map((r) => <Rule key={r.id} rule={r} act={act} />)}</ul></>}
             <h2 className="mt-8 font-semibold">Came with me</h2>
           </>
         )}

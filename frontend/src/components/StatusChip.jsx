@@ -2,17 +2,17 @@
 import { isActive, statusLabel, statusTone } from '../lib/runs.js';
 
 const TONES = {
-  active: 'border-[#155e75] bg-[#083344] text-[#67e8f9]',
-  good: 'border-[#166534] bg-[#052e16] text-[#86efac]',
-  warn: 'border-[#92400e] bg-[#451a03] text-[#fcd34d]',
-  bad: 'border-[#991b1b] bg-[#450a0a] text-[#fca5a5]',
-  muted: 'border-[#374151] bg-[#111827] text-[#9ca3af]',
+  active: 'border-acc/30 bg-acc/15 text-acc',
+  good: 'border-good/40 bg-good/10 text-good',
+  warn: 'border-warn/40 bg-warn/10 text-warn',
+  bad: 'border-alert/60 bg-alert/10 text-alert',
+  muted: 'border-line bg-hover text-soft',
 };
 
 export default function StatusChip({ status, small = false }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border font-medium ${TONES[statusTone(status)]} ${small ? 'px-2 py-0 text-[10px]' : 'px-2.5 py-0.5 text-xs'}`}
+      className={`inline-flex items-center gap-1 rounded-full border font-medium ${TONES[statusTone(status)]} ${small ? 'px-2 py-0 text-xs' : 'px-2.5 py-0.5 text-xs'}`}
     >
       {isActive(status) ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" aria-hidden="true" /> : null}
       {statusLabel(status)}

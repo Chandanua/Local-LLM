@@ -6,10 +6,10 @@ import { desktopBridge } from '../lib/desktop.js';
 import { rupees } from '../lib/brainView.js';
 
 const KIND = { talk: 'talk', files: 'files', code: 'code', documents: 'documents', research: 'research', pictures: 'pictures', windows: 'Windows', study: 'study' };
-const FIELD = 'rounded-lg border border-[#374151] bg-[#0b1120] px-2 py-1 text-sm disabled:opacity-50';
-const BUTTON = 'rounded-lg border border-[#374151] px-3 py-1 text-sm hover:bg-[#1f2937] disabled:opacity-50';
-const MAIN = 'rounded-lg bg-[#0891b2] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#0e7490] disabled:opacity-50';
-const small = 'text-xs text-[#9ca3af]';
+const FIELD = 'rounded-lg border border-line bg-raise px-2 py-1 text-sm disabled:opacity-50';
+const BUTTON = 'rounded-lg border border-line px-3 py-1 text-sm hover:bg-hover disabled:opacity-50';
+const MAIN = 'rounded-lg bg-acc px-3 py-1.5 text-sm font-medium text-on hover:bg-acc/85 disabled:opacity-50';
+const small = 'text-xs text-soft';
 
 function Money({ money }) {
   const [own, setOwn] = useState('');
@@ -17,7 +17,7 @@ function Money({ money }) {
   return (
     <div className="mt-4">
       <fieldset>
-        <legend className="mb-1 text-sm text-[#e5e7eb]">Money limit for a month</legend>
+        <legend className="mb-1 text-sm text-ink">Money limit for a month</legend>
         <div className="flex flex-wrap items-center gap-4 text-sm">
           {[0, 200, 500].map((n) => (
             <label key={n} className="flex items-center gap-1.5"><input type="radio" name="money-limit" checked={money.limit === n} onChange={() => saveBrain({ limit: n })} /> ₹{n}</label>
@@ -49,8 +49,8 @@ function Price({ s }) {
     return (
       <p className={small}>
         {s.price ? `$${s.price.in} for a million tokens read, $${s.price.out} written, without tax${s.price.his ? ' (your numbers)' : ''}. ` : 'The price of this model is not known. '}
-        <button type="button" className="text-[#22d3ee] hover:underline" onClick={() => setEdit({ in: s.price?.in ?? '', out: s.price?.out ?? '' })}>{s.price ? 'Correct it' : 'Type it in'}</button>
-        {s.price?.his && <>{' '}<button type="button" className="text-[#22d3ee] hover:underline" onClick={() => patchService(s.id, { price: null })}>Use the list again</button></>}
+        <button type="button" className="text-acc hover:underline" onClick={() => setEdit({ in: s.price?.in ?? '', out: s.price?.out ?? '' })}>{s.price ? 'Correct it' : 'Type it in'}</button>
+        {s.price?.his && <>{' '}<button type="button" className="text-acc hover:underline" onClick={() => patchService(s.id, { price: null })}>Use the list again</button></>}
       </p>
     );
   }
@@ -78,7 +78,7 @@ function Service({ s, kinds }) {
   const all = s.for === 'all';
   const toggle = (kind) => { const next = all ? kinds.filter((k) => k !== kind) : s.for.includes(kind) ? s.for.filter((k) => k !== kind) : [...s.for, kind]; return patchService(s.id, { for: !next.length || next.length === kinds.length ? 'all' : next }); };
   return (
-    <li className="rounded-xl border border-[#374151] p-3">
+    <li className="rounded-xl border border-line p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={s.on} onChange={() => patchService(s.id, { on: !s.on })} /> {s.name}</label>
         <span className={small}>{s.host}{s.last4 ? `, key ends in ${s.last4}` : ''}</span>
@@ -87,8 +87,8 @@ function Service({ s, kinds }) {
           <button type="button" className={BUTTON} disabled={busy !== '' || !desktopBridge()?.removeBrain} title={s.last4 ? 'Forgets the key at once' : undefined} onClick={() => during('remove', async () => { const r = await desktopBridge().removeBrain(s.id); if (!r.ok) throw new Error(r.error); await loadBrain(); })}>Remove</button>
         </span>
       </div>
-      {s.on && s.problem && <p className="mt-1 text-xs text-[#fbbf24]">{s.problem}</p>}
-      {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-1 text-xs ${note.ok ? 'text-[#86efac]' : 'text-[#fca5a5]'}`}>{note.text}</p>}
+      {s.on && s.problem && <p className="mt-1 text-xs text-warn">{s.problem}</p>}
+      {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-1 text-xs ${note.ok ? 'text-good' : 'text-alert'}`}>{note.text}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
         <label htmlFor={`model-${s.id}`}>Model</label>
         <select id={`model-${s.id}`} value={s.model ?? ''} onChange={(e) => pick(e.target.value)} disabled={!list.length} className={`${FIELD} max-w-xs`}>
@@ -115,7 +115,7 @@ function OwnClaude({ c }) {
   const [note, setNote] = useState(null);
   const test = async () => { setBusy(true); setNote(null); setNote(await testService(c.id).catch((err) => ({ ok: false, text: err.message }))); setBusy(false); };
   return (
-    <div className="mt-3 rounded-xl border border-[#374151] p-3">
+    <div className="mt-3 rounded-xl border border-line p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={c.on} disabled={!c.installed && !c.on} onChange={() => { setNote(null); patchService(c.id, { on: !c.on }); }} /> Claude, through your own Claude Code</label>
         {c.on && (
@@ -126,8 +126,8 @@ function OwnClaude({ c }) {
         )}
       </div>
       <p className={`mt-1 ${small}`}>{c.installed ? 'No key needed. It uses up the same plan limit as your own work with Claude Code, and it gets only the tools of Jarvis.' : 'Claude Code is not installed on this laptop.'}</p>
-      {c.on && c.problem && <p className="mt-1 text-xs text-[#fbbf24]">{c.problem}</p>}
-      {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-1 text-xs ${note.ok ? 'text-[#86efac]' : 'text-[#fca5a5]'}`}>{note.text}</p>}
+      {c.on && c.problem && <p className="mt-1 text-xs text-warn">{c.problem}</p>}
+      {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-1 text-xs ${note.ok ? 'text-good' : 'text-alert'}`}>{note.text}</p>}
     </div>
   );
 }
@@ -161,7 +161,7 @@ function Connect({ providers }) {
       )}
       <button type="submit" disabled={busy || (other && !address.trim())} className={MAIN}>{busy ? 'Waiting for the key window' : 'Connect a brain'}</button>
       {other && <p className={`w-full ${small}`}>It must speak the way OpenAI does. A program on this laptop works too, like http://localhost:1234/v1</p>}
-      {note && <p role={note.ok ? 'status' : 'alert'} className={`w-full text-xs ${note.ok ? 'text-[#86efac]' : 'text-[#fca5a5]'}`}>{note.text}</p>}
+      {note && <p role={note.ok ? 'status' : 'alert'} className={`w-full text-xs ${note.ok ? 'text-good' : 'text-alert'}`}>{note.text}</p>}
     </form>
   );
 }

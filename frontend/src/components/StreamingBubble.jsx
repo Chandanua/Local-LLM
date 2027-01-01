@@ -45,31 +45,31 @@ export default function StreamingBubble({ stream, streamKey, onGrow, onStop = nu
   return (
     <div className="mx-auto mt-4 flex w-full max-w-2xl justify-start" data-testid="streaming">
       <div className="flex w-full gap-3">
-        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-[#22d3ee]/50 bg-gradient-to-br from-[#22d3ee]/30 to-[#a78bfa]/30 text-[11px] font-bold text-[#f9fafb] shadow-cyan">
+        <div className="bg-acc/15 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-acc/50 text-xs font-bold text-ink shadow-cyan">
           AI
         </div>
         {/* Plain text while it is being written; the finished message is shown as Markdown. */}
         {approval ? (
           <div className="min-w-0 flex-1" data-testid="stream-approval"><ApprovalCard key={approval.approvalId} runId={approval.runId} approval={approval} /></div>
         ) : text ? (
-          <div data-testid="streaming-text" className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-2xl border border-[#374151] bg-gradient-to-br from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[15px] leading-relaxed text-[#e5e7eb] shadow-md">
+          <div data-testid="streaming-text" className="bg-raise min-w-0 flex-1 whitespace-pre-wrap break-words rounded-2xl border border-line px-4 py-2.5 text-base leading-relaxed text-ink shadow-md">
             {text}
           </div>
         ) : phase ? (
-          <div data-testid="stream-phase" role="status" className="flex w-fit items-center gap-2 rounded-2xl border border-[#1f2933] bg-[#0a0e14] px-4 py-2.5 text-[13px] text-[#e5e7eb]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#22d3ee]" aria-hidden="true" />
+          <div data-testid="stream-phase" role="status" className="flex w-fit items-center gap-2 rounded-2xl border border-line bg-raise px-4 py-2.5 text-xs text-ink">
+            <span className="h-1.5 w-1.5 rounded-full bg-acc" aria-hidden="true" />
             <span>{phase.text}</span>
-            <span className="tabular-nums text-[#9ca3af]" aria-hidden="true">{clock(now - startedAt)}</span>
-            {onStop && <button type="button" onClick={onStop} className="ml-1 rounded-md border border-[#374151] px-2 py-0.5 text-xs text-[#e5e7eb] hover:bg-[#1f2937]">Stop</button>}
+            <span className="tabular-nums text-soft" aria-hidden="true">{clock(now - startedAt)}</span>
+            {onStop && <button type="button" onClick={onStop} className="ml-1 rounded-md border border-line px-2 py-0.5 text-xs text-ink hover:bg-hover">Stop</button>}
           </div>
         ) : (
-          <div className="w-fit rounded-2xl border border-[#1f2933] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-4 py-2.5 text-[13px] text-[#9ca3af] shadow-cyan">
+          <div className="bg-raise w-fit rounded-2xl border border-line px-4 py-2.5 text-xs text-soft shadow-cyan">
             <span className="mr-2">AI is thinking</span>
             <span className="inline-flex items-center gap-1 align-middle">
               {[0, 120, 240].map((delay) => (
                 <span
                   key={delay}
-                  className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#22d3ee]"
+                  className="h-1.5 w-1.5 animate-bounce rounded-full bg-acc"
                   style={{ animationDelay: `${delay}ms` }}
                 />
               ))}

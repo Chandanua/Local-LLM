@@ -7,7 +7,7 @@ import MessageMarkdown from './MessageMarkdown.jsx';
 import { describeErrorCode } from '../lib/apiError.js';
 import { formatTimestamp } from '../lib/time.js';
 
-const CHIP = 'rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide';
+const CHIP = 'rounded-full border px-2 py-0.5 text-xs uppercase tracking-wide';
 
 export default function MessageBubble({
   message,
@@ -55,10 +55,10 @@ export default function MessageBubble({
       >
         {isFirstInGroup ? (
           <div
-            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-bold shadow-md ${isUser
-              ? 'bg-gradient-to-br from-[#374151] to-[#1f2937] text-[#e5e7eb] border border-[#4b5563]'
-              : 'bg-gradient-to-br from-[#22d3ee]/30 to-[#a78bfa]/30 text-[#f9fafb] border border-[#22d3ee]/50 shadow-cyan'
-              }`}
+            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold shadow-md bg-raise ${isUser
+ ? ' text-ink border border-line'
+ : ' text-ink border border-acc/50 shadow-cyan'
+ }`}
           >
             {isUser ? 'U' : 'AI'}
           </div>
@@ -66,13 +66,13 @@ export default function MessageBubble({
           <div className="h-9 w-9 flex-shrink-0" />
         )}
         <div
-          className={`rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed break-words shadow-md transition-all duration-300 hover:shadow-lg animate-fadeIn ${isUser
-            ? 'w-fit max-w-[65%] whitespace-pre-wrap bg-gradient-to-br from-[#1a1f27] to-[#0f1419] text-[#f9fafb] border border-[#374151] hover:border-[#4b5563]'
-            : 'min-w-0 flex-1 bg-gradient-to-br from-[#0a0e14] to-[#0f1419] text-[#e5e7eb] border border-[#374151] hover:border-[#22d3ee]/50'
-            }`}
+          className={`rounded-2xl px-4 py-2.5 text-base leading-relaxed break-words shadow-md transition-all duration-300 hover:shadow-lg animate-fadeIn bg-raise ${isUser
+ ? 'w-fit max-w-[65%] whitespace-pre-wrap text-ink border border-line hover:border-line'
+ : 'min-w-0 flex-1 text-ink border border-line hover:border-acc/50'
+ }`}
         >
           {isUser ? message.content : <MessageMarkdown content={answer} />}
-          {joke && <p className="mt-1.5 text-sm italic text-[#9ca3af]">{joke}</p>}
+          {joke && <p className="mt-1.5 text-sm italic text-soft">{joke}</p>}
         </div>
       </div>
       {attachments.length > 0 && (
@@ -81,9 +81,9 @@ export default function MessageBubble({
             <span
               key={att.fileId}
               title={att.name}
-              className={`${CHIP} flex items-center gap-1 normal-case border-[#374151] text-[#9ca3af]`}
+              className={`${CHIP} flex items-center gap-1 normal-case border-line text-soft`}
             >
-              <span className="font-bold uppercase text-[#22d3ee]">File</span>
+              <span className="font-bold uppercase text-acc">File</span>
               <span className="max-w-[140px] truncate">{att.name}</span>
             </span>
           ))}
@@ -94,13 +94,13 @@ export default function MessageBubble({
           <button
             type="button"
             onClick={handleCopy}
-            className="rounded-md px-1.5 py-0.5 text-[11px] text-[#6b7280] transition-colors hover:text-[#22d3ee]"
+            className="rounded-md px-1.5 py-0.5 text-xs text-soft transition-colors hover:text-acc"
             title="Copy message"
           >
             {copied ? 'Copied' : 'Copy message'}
           </button>
           {message.meta?.brain?.name && (
-            <span className="px-1.5 py-0.5 text-[11px] text-[#6b7280]">{answeredBy(message.meta.brain)}</span>
+            <span className="px-1.5 py-0.5 text-xs text-soft">{answeredBy(message.meta.brain)}</span>
           )}
           {message.meta?.job?.undo && <UndoButton runId={message.meta.job.runId} />}
           {message.meta?.job?.runId && <RunDetails runId={message.meta.job.runId} />}
@@ -109,13 +109,13 @@ export default function MessageBubble({
       )}
       {failed && (
         <div role="alert" className="flex w-full justify-end pr-12 animate-fadeIn">
-          <div className="flex max-w-[65%] items-center gap-3 rounded-xl border border-[#7f1d1d] bg-[#1f0a0a] px-3 py-1.5 text-xs text-[#fecaca]">
+          <div className="flex max-w-[65%] items-center gap-3 rounded-xl border border-alert/40 bg-alert/10 px-3 py-1.5 text-xs text-alert">
             <span>Not answered: {errorText}</span>
             {onRetry && (
               <button
                 type="button"
                 onClick={() => onRetry(message)}
-                className="rounded-full border border-[#f87171] px-2.5 py-0.5 font-medium text-[#fecaca] transition-all duration-300 hover:bg-[#7f1d1d]"
+                className="rounded-full border border-alert/60 px-2.5 py-0.5 font-medium text-alert transition-all duration-300 hover:bg-alert/20"
               >
                 Retry
               </button>
@@ -125,10 +125,10 @@ export default function MessageBubble({
       )}
       {(flags.stopped || flags.cutOff || flags.truncated) && (
         <div className="flex flex-wrap items-center gap-2 pl-11">
-          {flags.stopped && <span className={`${CHIP} border-[#374151] text-[#9ca3af]`}>Stopped</span>}
-          {flags.cutOff && <span className={`${CHIP} border-[#374151] text-[#9ca3af]`}>Cut off at the length limit</span>}
+          {flags.stopped && <span className={`${CHIP} border-line text-soft`}>Stopped</span>}
+          {flags.cutOff && <span className={`${CHIP} border-line text-soft`}>Cut off at the length limit</span>}
           {flags.truncated && (
-            <span role="status" className={`${CHIP} border-[#b45309] text-[#fcd34d]`}>
+            <span role="status" className={`${CHIP} border-warn/40 text-warn`}>
               Chat too long: older parts may be missing
             </span>
           )}
@@ -136,7 +136,7 @@ export default function MessageBubble({
             <button
               type="button"
               onClick={onContinue}
-              className="rounded-full border border-[#22d3ee]/60 px-2.5 py-0.5 text-xs font-medium text-[#a5f3fc] transition-all duration-300 hover:bg-[#164e63]"
+              className="rounded-full border border-acc/60 px-2.5 py-0.5 text-xs font-medium text-acc transition-all duration-300 hover:bg-acc/20"
             >
               Continue
             </button>
@@ -144,8 +144,8 @@ export default function MessageBubble({
         </div>
       )}
       {memoryUsed.length > 0 && (
-        <details className="w-full pl-11 text-[11px] text-[#9ca3af]" data-testid="memory-used">
-          <summary className="cursor-pointer list-none text-[#67e8f9]">From memory ({memoryUsed.length})</summary>
+        <details className="w-full pl-11 text-xs text-soft" data-testid="memory-used">
+          <summary className="cursor-pointer list-none text-acc">From memory ({memoryUsed.length})</summary>
           <ul className="mt-1 list-disc pl-5">
             {memoryUsed.map((u) => <li key={u.id}>{u.kind === 'episode' ? 'earlier: ' : ''}{u.text}</li>)}
           </ul>
@@ -153,8 +153,8 @@ export default function MessageBubble({
       )}
       {hasSources && (
         <div className="w-full pl-11 animate-fadeIn">
-          <div className="mt-2 max-w-[65%] rounded-xl border border-[#374151] bg-gradient-to-br from-[#0a0e14]/90 to-[#0f1419]/90 px-3 py-2.5 text-xs text-[#9ca3af] shadow-md backdrop-blur">
-            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#22d3ee]">
+          <div className="bg-raise mt-2 max-w-[65%] rounded-xl border border-line px-3 py-2.5 text-xs text-soft shadow-md backdrop-blur">
+            <div className="mb-2 text-xs font-bold uppercase tracking-wider text-acc">
               Sources
             </div>
             <div className="space-y-1.5">
@@ -174,20 +174,20 @@ export default function MessageBubble({
                 return (
                   <details
                     key={`${fileLabel}-${index}`}
-                    className="group rounded-lg border border-transparent px-2 py-1.5 text-[11px] hover:border-[#22d3ee]/50 hover:bg-[#0a0e14]/50 cursor-pointer transition-all duration-300"
+                    className="group rounded-lg border border-transparent px-2 py-1.5 text-xs hover:border-acc/50 hover:bg-hover cursor-pointer transition-all duration-300"
                   >
-                    <summary className="flex list-none items-center justify-between gap-2 text-[11px] text-[#e5e7eb]">
+                    <summary className="flex list-none items-center justify-between gap-2 text-xs text-ink">
                       <span className="truncate font-medium">{fileLabel}</span>
-                      <span className="flex items-center gap-1 text-[10px] text-[#9ca3af]">
-                        <span className="rounded-full border border-[#374151] px-1.5 py-0.5 uppercase tracking-wide">
+                      <span className="flex items-center gap-1 text-xs text-soft">
+                        <span className="rounded-full border border-line px-1.5 py-0.5 uppercase tracking-wide">
                           {kindLabel}
                         </span>
-                        <span className="text-[#6b7280] group-open:rotate-180 transition-transform">
+                        <span className="text-soft group-open:rotate-180 transition-transform">
                           ▾
                         </span>
                       </span>
                     </summary>
-                    <div className="mt-1.5 whitespace-pre-wrap break-words text-[11px] text-[#d1d5db]">
+                    <div className="mt-1.5 whitespace-pre-wrap break-words text-xs text-ink">
                       {previewText}
                     </div>
                   </details>
@@ -199,7 +199,7 @@ export default function MessageBubble({
       )}
       {showTimestamp && timestamp && (
         <div
-          className={`text-[10px] text-[#6b7280] ${isUser ? 'pr-11 text-right' : 'pl-11 text-left'
+          className={`text-xs text-soft ${isUser ? 'pr-11 text-right' : 'pl-11 text-left'
             }`}
         >
           {timestamp}

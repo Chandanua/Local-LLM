@@ -1,4 +1,3 @@
-/* global Event */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
@@ -585,7 +584,7 @@ function App() {
   };
 
   return (
-    <div className="flex h-screen bg-black text-[#f3f4f6] text-[15px] leading-relaxed">
+    <div className="flex h-screen bg-main text-ink text-base leading-relaxed">
       {!quick && (
       <Sidebar
         chats={chats}
@@ -603,14 +602,14 @@ function App() {
         {askBrain.map((q) => <div key={q.n} className="px-3 pt-2"><BrainCard onAnswer={(yes) => handleBrainAnswer(q, yes)} /></div>)}
         {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
         {!quick && (
-        <nav className="flex items-center gap-1 border-b border-[#1f2933] px-3 py-1.5" aria-label="View">
+        <nav className="flex items-center gap-1 border-b border-line px-3 py-1.5" aria-label="View">
           {[['chat', 'Chat'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['skills', 'Skills'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
             <button
               key={value}
               type="button"
               onClick={() => setView(value)}
               aria-pressed={view === value}
-              className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${view === value ? 'bg-[#111827] text-[#22d3ee]' : 'text-[#9ca3af] hover:bg-[#0b1120] hover:text-[#e5e7eb]'}`}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${view === value ? 'bg-hover text-acc' : 'text-soft hover:bg-hover hover:text-ink'}`}
             >
               {label}
             </button>
@@ -625,7 +624,7 @@ function App() {
         <div className={view === 'jobs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           {shownRun ? (
             <>
-              <button type="button" onClick={() => setShownRun('')} className="self-start px-4 py-2 text-xs text-[#22d3ee] hover:underline">Back to all jobs</button>
+              <button type="button" onClick={() => setShownRun('')} className="self-start px-4 py-2 text-xs text-acc hover:underline">Back to all jobs</button>
               <RunTimeline key={shownRun} runId={shownRun} onChanged={() => {}} />
             </>
           ) : <JobsPanel visible={view === 'jobs'} />}

@@ -27,14 +27,14 @@ function Details({ row }) {
     ['Summary', row.summary],
   ].filter(([, v]) => v != null && v !== '');
   return (
-    <div className="space-y-2 border-l border-[#374151] py-2 pl-3 text-xs">
+    <div className="space-y-2 border-l border-line py-2 pl-3 text-xs">
       <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
-        {facts.map(([k, v]) => [<dt key={`${k}-k`} className="text-[#9ca3af]">{k}</dt>, <dd key={k} className="min-w-0 whitespace-pre-wrap break-words text-[#e5e7eb]">{v}</dd>])}
+        {facts.map(([k, v]) => [<dt key={`${k}-k`} className="text-soft">{k}</dt>, <dd key={k} className="min-w-0 whitespace-pre-wrap break-words text-ink">{v}</dd>])}
       </dl>
       {[['Arguments', row.args], ['Result', row.result]].filter(([, v]) => v).map(([name, text]) => (
         <div key={name}>
-          <p className="text-[#9ca3af]">{name}</p>
-          <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-[#1f2933] p-2 text-[11px] leading-snug text-[#d1d5db]">{pretty(text)}</pre>
+          <p className="text-soft">{name}</p>
+          <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-line p-2 text-xs leading-snug text-ink">{pretty(text)}</pre>
         </div>
       ))}
     </div>
@@ -59,8 +59,8 @@ export default function TraceView({ runId, refreshKey }) {
     return () => { stopped = true; };
   }, [runId, refreshKey]);
 
-  if (error) return <p className="text-xs text-[#f87171]">{error}</p>;
-  if (!trace) return <p className="text-xs text-[#9ca3af]">Loading...</p>;
+  if (error) return <p className="text-xs text-alert">{error}</p>;
+  if (!trace) return <p className="text-xs text-soft">Loading...</p>;
 
   const { totals } = trace;
   const { totalMs, rows } = layoutTrace(trace, { withoutWaiting });
@@ -70,27 +70,27 @@ export default function TraceView({ runId, refreshKey }) {
 
   return (
     <div>
-      <p className="mb-3 text-sm text-[#d1d5db]">
+      <p className="mb-3 text-sm text-ink">
         {formatDuration(totals.totalMs)} in all · {formatTokens(totals.tokensIn)} tokens in, {formatTokens(totals.tokensOut)} out · {totals.modelCalls} model calls
         {totals.repaired ? ` (${totals.repaired} repaired)` : ''} · {totals.toolCalls} tool calls{totals.toolsFailed ? ` (${totals.toolsFailed} failed)` : ''}
         {totals.asked ? ` · asked you ${totals.asked === 1 ? 'once' : `${totals.asked} times`}` : ''}{totals.denied ? ` · ${totals.denied} denied` : ''}
       </p>
-      <ul className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#9ca3af]" aria-label="Where the time went">
+      <ul className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-soft" aria-label="Where the time went">
         {parts.map((p) => (
           <li key={p.key} className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm border border-[#4b5563]" style={p.color ? { background: p.color, borderColor: p.color } : undefined} aria-hidden="true" />
-            {p.label} <span className="text-[#e5e7eb]">{formatDuration(totals.time[p.key])}</span> {share(totals.time[p.key])}
+            <span className="h-2.5 w-2.5 rounded-sm border border-line" style={p.color ? { background: p.color, borderColor: p.color } : undefined} aria-hidden="true" />
+            {p.label} <span className="text-ink">{formatDuration(totals.time[p.key])}</span> {share(totals.time[p.key])}
           </li>
         ))}
       </ul>
       {totals.time.waiting ? (
-        <label className="mb-3 flex w-fit items-center gap-2 text-xs text-[#d1d5db]">
+        <label className="mb-3 flex w-fit items-center gap-2 text-xs text-ink">
           <input type="checkbox" checked={withoutWaiting} onChange={(e) => setWithoutWaiting(e.target.checked)} />
           Leave out the time it waited for you
         </label>
       ) : null}
 
-      <div className={`${GRID} border-b border-[#1f2933] pb-1 text-[11px] text-[#9ca3af]`}>
+      <div className={`${GRID} border-b border-line pb-1 text-xs text-soft`}>
         <span>What</span>
         <span className="relative block h-4" aria-hidden="true">
           {ticks.map((t) => {
@@ -103,25 +103,25 @@ export default function TraceView({ runId, refreshKey }) {
       </div>
       <ol>
         {rows.map((row) => (
-          <li key={row.id} className="border-b border-[#1f2933]/60">
+          <li key={row.id} className="border-b border-line">
             <button
               type="button"
               onClick={() => setOpen((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
               aria-expanded={Boolean(open[row.id])}
               title={row.afterRun ? `${row.label}, after the run` : `${row.label}: starts at ${formatDuration(row.startMs)}${row.durationMs == null ? '' : `, takes ${formatDuration(row.durationMs)}`}`}
-              className={`${GRID} w-full py-1.5 text-left text-xs hover:bg-[#0b1120]`}
+              className={`${GRID} w-full py-1.5 text-left text-xs hover:bg-hover`}
             >
-              <span className={`truncate ${row.ok === false || row.error ? 'text-[#fca5a5]' : 'text-[#e5e7eb]'}`}>
+              <span className={`truncate ${row.ok === false || row.error ? 'text-alert' : 'text-ink'}`}>
                 {row.ok === false || row.error ? '✕ ' : ''}{row.label}
               </span>
               <span className="relative block h-3">
-                {ticks.map((t) => <span key={t} className="absolute -bottom-1.5 -top-1.5 w-px bg-[#1f2933]/60" style={{ left: `${totalMs > 0 ? (t / totalMs) * 100 : 0}%` }} aria-hidden="true" />)}
+                {ticks.map((t) => <span key={t} className="absolute -bottom-1.5 -top-1.5 w-px bg-hover" style={{ left: `${totalMs > 0 ? (t / totalMs) * 100 : 0}%` }} aria-hidden="true" />)}
                 {row.width == null ? null : (
                   <span className="absolute inset-y-0 rounded-r" style={{ left: `min(${row.left}%, 100% - 3px)`, width: `max(${row.width}%, 3px)`, background: COLOR[row.kind] }} />
                 )}
               </span>
-              <span className="text-right text-[#d1d5db]">{row.afterRun ? 'after the run' : took(row)}</span>
-              <span className="hidden text-right text-[#9ca3af] md:block">{row.tokensIn == null ? '' : `${formatTokens(row.tokensIn)} / ${formatTokens(row.tokensOut)}`}</span>
+              <span className="text-right text-ink">{row.afterRun ? 'after the run' : took(row)}</span>
+              <span className="hidden text-right text-soft md:block">{row.tokensIn == null ? '' : `${formatTokens(row.tokensIn)} / ${formatTokens(row.tokensOut)}`}</span>
             </button>
             {open[row.id] ? <Details row={row} /> : null}
           </li>

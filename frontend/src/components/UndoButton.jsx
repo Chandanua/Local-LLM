@@ -15,8 +15,8 @@ export default function UndoButton({ runId }) {
   };
   return (
     <>
-      {state !== 'done' && <button type="button" onClick={undo} disabled={state === 'busy'} title="Puts your files back as they were before this job" className="rounded-md px-1.5 py-0.5 text-[11px] text-[#22d3ee] hover:underline disabled:opacity-50">{state === 'busy' ? 'Undoing…' : 'Undo'}</button>}
-      {text && <p role="status" className="order-last basis-full px-1.5 py-1 text-xs text-[#9ca3af]">{text}</p>}
+      {state !== 'done' && <button type="button" onClick={undo} disabled={state === 'busy'} title="Puts your files back as they were before this job" className="rounded-md px-1.5 py-0.5 text-xs text-acc hover:underline disabled:opacity-50">{state === 'busy' ? 'Undoing…' : 'Undo'}</button>}
+      {text && <p role="status" className="order-last basis-full px-1.5 py-1 text-xs text-soft">{text}</p>}
     </>
   );
 }

@@ -26,27 +26,27 @@ function ToolCall({ tool, open, flash, onToggle, approval }) {
   return (
     <div
       id={`tool-${tool.toolCallId}`}
-      className={`rounded-lg border bg-[#0a0e14] transition-shadow ${flash ? 'border-[#22d3ee] shadow-cyan' : 'border-[#1f2933]'}`}
+      className={`rounded-lg border bg-raise transition-shadow ${flash ? 'border-acc shadow-cyan' : 'border-line'}`}
     >
-      {approval ? <div className="border-b border-[#1f2933] px-3 py-1"><ApprovalOutcome approval={approval} /></div> : null}
+      {approval ? <div className="border-b border-line px-3 py-1"><ApprovalOutcome approval={approval} /></div> : null}
       <button type="button" onClick={onToggle} className="flex w-full items-start gap-2 px-3 py-2 text-left" aria-expanded={open}>
-        <span className={`mt-0.5 text-xs ${failed ? 'text-[#f87171]' : tool.done ? 'text-[#4ade80]' : 'text-[#67e8f9]'}`} aria-hidden="true">
+        <span className={`mt-0.5 text-xs ${failed ? 'text-alert' : tool.done ? 'text-good' : 'text-acc'}`} aria-hidden="true">
           {failed ? '✕' : tool.done ? '✓' : '…'}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="font-mono text-xs text-[#e5e7eb]">
-            <span className="text-[#6b7280]">{tool.toolCallId}</span> {tool.tool}
-            <span className="text-[#9ca3af]">({tool.args ? JSON.stringify(tool.args) : ''})</span>
+          <span className="font-mono text-xs text-ink">
+            <span className="text-soft">{tool.toolCallId}</span> {tool.tool}
+            <span className="text-soft">({tool.args ? JSON.stringify(tool.args) : ''})</span>
           </span>
-          <span className={`block text-xs ${failed ? 'text-[#fca5a5]' : 'text-[#9ca3af]'}`}>
+          <span className={`block text-xs ${failed ? 'text-alert' : 'text-soft'}`}>
             {tool.done ? tool.summary : 'running...'}
             {tool.truncated ? ' (cut)' : ''}
           </span>
         </span>
-        <span className="text-[10px] text-[#6b7280]">{open ? 'Hide' : 'Show'}</span>
+        <span className="text-xs text-soft">{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && tool.done ? (
-        <pre className="max-h-96 overflow-auto border-t border-[#1f2933] p-3 text-[11px] leading-snug text-[#d1d5db]">
+        <pre className="max-h-96 overflow-auto border-t border-line p-3 text-xs leading-snug text-ink">
           {tool.result?.content ? prettyResult(tool.result.content) : prettyResult(tool.result)}
         </pre>
       ) : null}
@@ -58,15 +58,15 @@ function ToolCall({ tool, open, flash, onToggle, approval }) {
 function Step({ step, tools, open, flash, onToggle, finishedHere, approvalFor }) {
   return (
     <li className="relative pl-6">
-      <span className="absolute left-0 top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#374151] bg-[#0f1419] text-[9px] text-[#9ca3af]">
+      <span className="absolute left-0 top-1 flex h-4 w-4 items-center justify-center rounded-full border border-line bg-raise text-xs text-soft">
         {step.stepN}
       </span>
       {step.models.map((m) => (
-        <p key={m.seq} className="text-xs text-[#9ca3af]">
-          <span className="text-[#e5e7eb]">{m.kind === 'compact' ? 'Shortened the history' : `Step ${step.stepN}`}</span>
+        <p key={m.seq} className="text-xs text-soft">
+          <span className="text-ink">{m.kind === 'compact' ? 'Shortened the history' : `Step ${step.stepN}`}</span>
           {' · '}{m.model} · {formatTokens(m.tokensIn)} in / {formatTokens(m.tokensOut)} out · {formatDuration(m.latencyMs)}
-          {m.validCall === 0 ? <span className="ml-2 text-[#fcd34d]">tool call repaired or asked again</span> : null}
-          {m.error ? <span className="block text-[#fca5a5]">{m.error}</span> : null}
+          {m.validCall === 0 ? <span className="ml-2 text-warn">tool call repaired or asked again</span> : null}
+          {m.error ? <span className="block text-alert">{m.error}</span> : null}
         </p>
       ))}
       {step.toolIds.length ? (
@@ -78,9 +78,9 @@ function Step({ step, tools, open, flash, onToggle, finishedHere, approvalFor })
       ) : null}
       <CheckList checks={step.checks} />
       {finishedHere ? (
-        <p className="mt-1 text-xs text-[#9ca3af]">Called finish (see Result below).</p>
+        <p className="mt-1 text-xs text-soft">Called finish (see Result below).</p>
       ) : !step.toolIds.length && step.models.some((m) => m.kind !== 'compact' && !m.error) ? (
-        <p className="mt-1 text-xs italic text-[#6b7280]">Answered in text without a tool call.</p>
+        <p className="mt-1 text-xs italic text-soft">Answered in text without a tool call.</p>
       ) : null}
     </li>
   );
@@ -160,25 +160,25 @@ export default function RunTimeline({ runId, onChanged }) {
 
   return (
     <section className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-      <header className="mb-4 space-y-2 border-b border-[#1f2933] pb-4">
+      <header className="mb-4 space-y-2 border-b border-line pb-4">
         <div className="flex flex-wrap items-center gap-3">
           <StatusChip status={status} />
-          <span className="text-xs text-[#9ca3af]">
+          <span className="text-xs text-soft">
             {formatDuration(elapsed(meta, now))}
             {tokens ? ` · ${formatTokens(tokens)} tokens` : ''}
             {meta?.model ? ` · ${meta.model}` : ''}
             {meta?.mode ? ` · ${meta.mode} mode` : ''}
           </span>
           {connection.state === 'reconnecting' ? (
-            <span className="text-xs text-[#fcd34d]">Connection lost, reconnecting (try {connection.attempt})...</span>
+            <span className="text-xs text-warn">Connection lost, reconnecting (try {connection.attempt})...</span>
           ) : null}
-          {connection.state === 'failed' ? <span className="text-xs text-[#f87171]">{connection.error?.message}</span> : null}
+          {connection.state === 'failed' ? <span className="text-xs text-alert">{connection.error?.message}</span> : null}
           <span className="ml-auto flex gap-2">
             <button
               type="button"
               onClick={() => setShowAudit((v) => !v)}
               aria-pressed={showAudit}
-              className="rounded-lg border border-[#374151] px-3 py-1 text-xs font-medium text-[#d1d5db] hover:bg-[#0b1120]"
+              className="rounded-lg border border-line px-3 py-1 text-xs font-medium text-ink hover:bg-hover"
             >
               What did it do
             </button>
@@ -186,18 +186,18 @@ export default function RunTimeline({ runId, onChanged }) {
               <button
                 type="button"
                 onClick={cancel}
-                className="rounded-lg border border-[#7f1d1d] px-3 py-1 text-xs font-medium text-[#fca5a5] hover:bg-[#450a0a]"
+                className="rounded-lg border border-alert/40 px-3 py-1 text-xs font-medium text-alert hover:bg-alert/20"
               >
                 Cancel run
               </button>
             ) : null}
           </span>
         </div>
-        <h2 className="text-base font-semibold text-[#f3f4f6]">{meta ? wishOf(meta.goal) : 'Loading...'}</h2>
-        {cancelError ? <p className="text-xs text-[#f87171]">{cancelError}</p> : null}
+        <h2 className="text-base font-semibold text-ink">{meta ? wishOf(meta.goal) : 'Loading...'}</h2>
+        {cancelError ? <p className="text-xs text-alert">{cancelError}</p> : null}
         {showAudit ? (
-          <div className="rounded-xl border border-[#1f2933] bg-[#0a0e14] p-3">
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">What did it do (audit log)</h3>
+          <div className="rounded-xl border border-line bg-raise p-3">
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">What did it do (audit log)</h3>
             <AuditView runId={runId} refreshKey={`${status}-${Object.keys(state.tools).length}-${approvals.length}`} />
           </div>
         ) : null}
@@ -209,7 +209,7 @@ export default function RunTimeline({ runId, onChanged }) {
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={`rounded-lg px-3 py-1 text-xs font-medium ${tab === value ? 'bg-[#164e63] text-[#e5e7eb]' : 'text-[#9ca3af] hover:bg-[#0b1120]'}`}
+              className={`rounded-lg px-3 py-1 text-xs font-medium ${tab === value ? 'bg-acc/15 text-ink' : 'text-soft hover:bg-hover'}`}
             >
               {label}
             </button>
@@ -218,7 +218,7 @@ export default function RunTimeline({ runId, onChanged }) {
       </header>
 
       {pendingApprovals.length || state.questions.length ? (
-        <div className="sticky top-0 z-10 mb-6 space-y-3 bg-black/90 py-2 backdrop-blur">
+        <div className="sticky top-0 z-10 mb-6 space-y-3 bg-main/95 py-2 backdrop-blur">
           {state.questions.map((q) => (q.kind === 'ask_money' ? <MoneyCard key={q.id} question={q} />
             : <BrainCard key={q.id} onAnswer={(yes) => saveBrain({ cloud: yes, ask: q.id }).then((ok) => (ok ? '' : brainProblem()))} />))}
           {pendingApprovals.map((a) => <ApprovalCard key={a.approvalId} runId={runId} approval={a} />)}
@@ -231,32 +231,32 @@ export default function RunTimeline({ runId, onChanged }) {
         <>
           {state.plan ? (
             <div className="mb-6">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Plan</h3>
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">Plan</h3>
               <ul className="space-y-1">
                 {state.plan.steps.map((s) => (
-                  <li key={s.id} className="flex gap-2 text-sm text-[#d1d5db]">
-                    <span className={finished ? 'text-[#4ade80]' : 'text-[#4b5563]'} aria-hidden="true">{finished ? '☑' : '☐'}</span>
+                  <li key={s.id} className="flex gap-2 text-sm text-ink">
+                    <span className={finished ? 'text-good' : 'text-soft'} aria-hidden="true">{finished ? '☑' : '☐'}</span>
                     <span>
                       {s.action}
-                      <span className="block text-xs text-[#6b7280]">Expect: {s.expected}</span>
+                      <span className="block text-xs text-soft">Expect: {s.expected}</span>
                     </span>
                   </li>
                 ))}
               </ul>
               {state.plan.done_when?.length ? (
-                <p className="mt-2 text-xs text-[#6b7280]">Done when: {state.plan.done_when.join('; ')}</p>
+                <p className="mt-2 text-xs text-soft">Done when: {state.plan.done_when.join('; ')}</p>
               ) : null}
             </div>
           ) : status === 'planning' || status === 'queued' ? (
-            <p className="mb-6 text-sm text-[#9ca3af]">{status === 'queued' ? 'Waiting for the model to be free...' : 'Making a plan...'}</p>
+            <p className="mb-6 text-sm text-soft">{status === 'queued' ? 'Waiting for the model to be free...' : 'Making a plan...'}</p>
           ) : null}
 
           <SandboxLine prepare={state.sandbox.prepare} />
 
           {state.steps.length ? (
             <div className="mb-6">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Steps</h3>
-              <ol className="space-y-4 border-l border-[#1f2933] pl-2">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">Steps</h3>
+              <ol className="space-y-4 border-l border-line pl-2">
                 {state.steps.map((step) => (
                   <Step
                     key={step.stepN}
@@ -274,28 +274,28 @@ export default function RunTimeline({ runId, onChanged }) {
           ) : null}
 
           {state.errors.map((e) => (
-            <p key={e.seq} className="mb-4 rounded-lg border border-[#7f1d1d] bg-[#450a0a]/40 p-3 text-sm text-[#fca5a5]">{e.message}</p>
+            <p key={e.seq} className="mb-4 rounded-lg border border-alert/40 bg-alert/10 p-3 text-sm text-alert">{e.message}</p>
           ))}
 
           {final ? (
-            <div className="rounded-xl border border-[#1f2933] bg-[#0a0e14] p-4">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Result</h3>
-              {final.summary ? <p className="whitespace-pre-wrap text-sm text-[#f3f4f6]">{final.summary}</p> : null}
-              {final.error ? <p className="mt-2 text-sm text-[#fca5a5]">{final.error}</p> : null}
+            <div className="rounded-xl border border-line bg-raise p-4">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">Result</h3>
+              {final.summary ? <p className="whitespace-pre-wrap text-sm text-ink">{final.summary}</p> : null}
+              {final.error ? <p className="mt-2 text-sm text-alert">{final.error}</p> : null}
               {final.evidence?.length ? (
                 <div className="mt-3">
-                  <p className="text-xs text-[#6b7280]">Evidence</p>
+                  <p className="text-xs text-soft">Evidence</p>
                   <ul className="mt-1 space-y-1">
                     {final.evidence.map((ev, i) => {
                       const known = Boolean(state.tools[ev.tool_result_id]);
                       return (
-                        <li key={`${ev.tool_result_id}-${i}`} className="text-sm text-[#d1d5db]">
+                        <li key={`${ev.tool_result_id}-${i}`} className="text-sm text-ink">
                           {known ? (
-                            <button type="button" onClick={() => jumpTo(ev.tool_result_id)} className="mr-2 font-mono text-xs text-[#22d3ee] underline-offset-2 hover:underline">
+                            <button type="button" onClick={() => jumpTo(ev.tool_result_id)} className="mr-2 font-mono text-xs text-acc underline-offset-2 hover:underline">
                               {ev.tool_result_id}
                             </button>
                           ) : (
-                            <span className="mr-2 font-mono text-xs text-[#fcd34d]" title="No tool result has this id">{ev.tool_result_id} (not found)</span>
+                            <span className="mr-2 font-mono text-xs text-warn" title="No tool result has this id">{ev.tool_result_id} (not found)</span>
                           )}
                           {ev.claim}
                         </li>
@@ -305,18 +305,18 @@ export default function RunTimeline({ runId, onChanged }) {
                 </div>
               ) : null}
               {final.changedFiles?.length ? (
-                <p className="mt-3 text-xs text-[#9ca3af]">
-                  Changed files: <span className="font-mono text-[#e5e7eb]">{final.changedFiles.join(', ')}</span>
+                <p className="mt-3 text-xs text-soft">
+                  Changed files: <span className="font-mono text-ink">{final.changedFiles.join(', ')}</span>
                 </p>
               ) : null}
               {(final.claimedChangedFiles ?? []).filter((f) => !(final.changedFiles ?? []).includes(f)).length ? (
-                <p className="mt-1 text-xs text-[#fcd34d]">
+                <p className="mt-1 text-xs text-warn">
                   The agent also listed {final.claimedChangedFiles.filter((f) => !(final.changedFiles ?? []).includes(f)).join(', ')} as changed, but no write to it happened.
                 </p>
               ) : null}
               <VerifiedLine verified={final.verified} />
-              {final.verification ? <p className="mt-1 text-xs text-[#9ca3af]">The agent&apos;s own words on checking: {final.verification}</p> : null}
-              {final.nextSteps?.length ? <p className="mt-1 text-xs text-[#9ca3af]">Next: {final.nextSteps.join('; ')}</p> : null}
+              {final.verification ? <p className="mt-1 text-xs text-soft">The agent&apos;s own words on checking: {final.verification}</p> : null}
+              {final.nextSteps?.length ? <p className="mt-1 text-xs text-soft">Next: {final.nextSteps.join('; ')}</p> : null}
               <DeliverBox runId={runId} final={final} delivered={state.sandbox.deliver} />
             </div>
           ) : null}

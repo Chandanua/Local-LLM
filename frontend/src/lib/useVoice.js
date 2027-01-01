@@ -1,4 +1,3 @@
-/* global performance */
 // P5.1: the state of the microphone button: idle, listening, transcribing (and an error text). It never sends anything by itself:
 // onTranscript(text, { audioMs, sttMs }, { handsFree, confidence, noSpeechProb }) decides what to do with the words.
 // P5.3 (hands-free only): `conversation` = { state(): 'speaking' | 'thinking' | 'listening', playbackStartedAt(): number | null, onBarge(effects) }. When you start to speak

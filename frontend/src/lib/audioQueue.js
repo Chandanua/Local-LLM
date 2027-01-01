@@ -1,4 +1,4 @@
-/* global AudioContext, atob, performance */
+/* global AudioContext, atob */
 // P5.2: plays the `audio` events of a spoken reply. Chunks arrive in order but are decoded asynchronously, so each is held until every
 // earlier one has been scheduled; they are then placed back to back on the Web Audio clock, which is what makes the join gapless.
 // stop() silences everything at once (the Stop button now, barge-in in P5.3).

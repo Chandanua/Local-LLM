@@ -22,18 +22,18 @@ export default function ApprovalCard({ runId, approval }) {
 
 // One line for an approval that was already answered.
 const OUTCOME = {
-  allow: ['You allowed it', 'text-[#86efac]'],
-  allow_run: ['You allowed it for this run', 'text-[#86efac]'],
-  deny: ['You denied it', 'text-[#fca5a5]'],
-  timeout: ['No answer in time: denied', 'text-[#fcd34d]'],
+  allow: ['You allowed it', 'text-good'],
+  allow_run: ['You allowed it for this run', 'text-good'],
+  deny: ['You denied it', 'text-alert'],
+  timeout: ['No answer in time: denied', 'text-warn'],
 };
 export function ApprovalOutcome({ approval }) {
-  const [label, cls] = OUTCOME[approval.decision] ?? ['Answered', 'text-[#9ca3af]'];
+  const [label, cls] = OUTCOME[approval.decision] ?? ['Answered', 'text-soft'];
   const cancelled = approval.decision === 'deny' && approval.note === 'run cancelled';
   return (
-    <p className={`text-xs ${cancelled ? 'text-[#9ca3af]' : cls}`}>
+    <p className={`text-xs ${cancelled ? 'text-soft' : cls}`}>
       {cancelled ? 'Run cancelled while waiting for you' : label}
-      {approval.note && !cancelled ? <span className="text-[#9ca3af]"> · “{approval.note}”</span> : null}
+      {approval.note && !cancelled ? <span className="text-soft"> · “{approval.note}”</span> : null}
     </p>
   );
 }

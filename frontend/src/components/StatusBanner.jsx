@@ -7,10 +7,10 @@ export default function StatusBanner({ message, severity = 'error' }) {
     <div
       role={isError ? 'alert' : 'status'}
       className={`flex w-full items-center justify-center gap-2 border-b px-4 py-1.5 text-xs animate-fadeIn ${
-        isError ? 'border-[#7f1d1d] bg-[#1f0a0a] text-[#fecaca]' : 'border-[#78350f] bg-[#1c1407] text-[#fde68a]'
+        isError ? 'border-alert/40 bg-alert/10 text-alert' : 'border-warn/40 bg-warn/10 text-warn'
       }`}
     >
-      <span className={`h-2 w-2 flex-shrink-0 rounded-full ${isError ? 'bg-[#dc2626]' : 'bg-[#f59e0b]'}`} />
+      <span className={`h-2 w-2 flex-shrink-0 rounded-full ${isError ? 'bg-alert' : 'bg-warn'}`} />
       <span>{message}</span>
     </div>
   );

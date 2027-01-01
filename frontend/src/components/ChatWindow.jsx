@@ -69,19 +69,19 @@ export default function ChatWindow({
   }, [chatKey, hasMessages]);
 
   return (
-    <div className="min-h-0 flex-1 flex flex-col bg-gradient-to-br from-[#050608] via-[#0a0a0a] to-[#050608]">
-      <header className="h-14 border-b border-[#1f2933] px-4 md:px-8 flex items-center justify-between glass-effect-strong shadow-elevated animate-fadeIn">
+    <div className="bg-raise min-h-0 flex-1 flex flex-col ">
+      <header className="h-14 border-b border-line px-4 md:px-8 flex items-center justify-between glass-effect-strong shadow-elevated animate-fadeIn">
         <div className="flex-1" />
-        <div className="flex flex-1 items-center justify-end gap-2 text-xs text-[#e5e7eb]">
+        <div className="flex flex-1 items-center justify-end gap-2 text-xs text-ink">
           <button
             type="button"
-            className="rounded-full border border-[#374151] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-3 py-1.5 text-xs text-[#e5e7eb] hover:border-[#22d3ee] hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
+            className="bg-raise rounded-full border border-line px-3 py-1.5 text-xs text-ink hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
           >
             Share
           </button>
           <button
             type="button"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#374151] bg-gradient-to-br from-[#1a1f27] to-[#0f1419] text-lg text-[#e5e7eb] hover:border-[#22d3ee] hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
+            className="bg-raise inline-flex h-8 w-8 items-center justify-center rounded-full border border-line text-lg text-ink hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
             aria-label="More options"
           >
             ⋯
@@ -92,7 +92,7 @@ export default function ChatWindow({
       <main
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-6 md:px-6 md:py-8 bg-gradient-to-b from-[#050608] via-[#0a0a0a] to-[#050608]"
+        className="bg-raise flex-1 overflow-y-auto px-4 py-6 md:px-6 md:py-8 "
       >
         {chat ? (
           hasMessages ? (
@@ -103,8 +103,8 @@ export default function ChatWindow({
             </>
           ) : (
             <div className="flex h-full items-center justify-center animate-fadeIn">
-              <div className="max-w-xl text-center text-[#6b7280]">
-                <h2 className="mb-3 text-3xl font-bold text-[#e5e7eb]">
+              <div className="max-w-xl text-center text-soft">
+                <h2 className="mb-3 text-3xl font-bold text-ink">
                   {hello.hi || 'Start a new chat'}
                 </h2>
                 <p className="mb-6 min-h-5 text-sm">{hello.line}</p>
@@ -112,13 +112,13 @@ export default function ChatWindow({
             </div>
           )
         ) : (
-          <div className="h-full flex items-center justify-center text-[#6b7280] text-sm">
+          <div className="h-full flex items-center justify-center text-soft text-sm">
             Select or create a chat from the sidebar to get started.
           </div>
         )}
       </main>
 
-      <footer className="border-t border-[#1f2933] glass-effect-strong backdrop-blur px-4 py-3 md:px-6 shadow-elevated">
+      <footer className="border-t border-line glass-effect-strong backdrop-blur px-4 py-3 md:px-6 shadow-elevated">
         <ChatInput
           questions={questions}
           // stays the same when a new chat gets its server id, so attached files are not lost

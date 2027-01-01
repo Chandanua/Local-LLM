@@ -32,24 +32,24 @@ export default function Sidebar({
 
   return (
     <div
-      className={`flex flex-col border-r border-[#1f2933] bg-gradient-to-b from-[#050505] via-[#0a0a0a] to-[#050505] shadow-elevated transition-all duration-300 ease-out ${isOpen ? 'w-64' : 'w-14'
+      className={`bg-raise flex flex-col border-r border-line shadow-elevated transition-all duration-300 ease-out ${isOpen ? 'w-64' : 'w-14'
         }`}
       style={{
-        boxShadow: '4px 0 20px rgba(0, 0, 0, 0.5)',
+        boxShadow: 'var(--shade)',
       }}
     >
-      <div className="flex items-center gap-2 px-3 py-3 border-b border-[#1f2933] bg-gradient-to-r from-[#0a0e14] to-[#0f1419]">
+      <div className="bg-raise flex items-center gap-2 px-3 py-3 border-b border-line ">
         <button
           type="button"
           onClick={onToggle}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#374151] bg-gradient-to-br from-[#1a1f27] to-[#0f1419] text-xs text-[#e5e7eb] hover:bg-gradient-to-br hover:from-[#22d3ee]/20 hover:to-[#a78bfa]/20 hover:border-[#22d3ee] hover:shadow-cyan transition-all duration-300 transform hover:scale-105 active:scale-95"
+          className="bg-raise hover:bg-hover inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-xs text-ink hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105 active:scale-95"
           aria-label={isOpen ? 'Collapse sidebar' : 'Expand sidebar'}
         >
           <span className="text-lg leading-none">≡</span>
         </button>
         {isOpen && (
           <div className="flex-1 animate-fadeIn">
-            <h1 className="text-sm font-bold tracking-tight bg-gradient-to-r from-[#22d3ee] to-[#0e7490] bg-clip-text text-transparent">
+            <h1 className="bg-acc text-on text-sm font-bold tracking-tight bg-clip-text text-transparent">
               Local-LLM
             </h1>
           </div>
@@ -58,17 +58,17 @@ export default function Sidebar({
 
       {isOpen ? (
         <>
-          <div className="px-3 py-3 border-b border-[#1f2933] space-y-2 bg-gradient-to-b from-[#0a0e14] to-transparent animate-fadeIn">
+          <div className="bg-raise px-3 py-3 border-b border-line space-y-2 to-transparent animate-fadeIn">
             <button
               onClick={onNewChat}
-              className="group flex w-full items-center justify-center gap-2 rounded-3xl bg-gradient-to-r from-[#164e63] to-[#22d3ee] px-3 py-2.5 text-sm font-bold text-white shadow-cyan hover:shadow-cyan transition-all duration-300 transform hover:scale-[1.02] active:scale-95 relative overflow-hidden"
+              className="bg-acc/15 group flex w-full items-center justify-center gap-2 rounded-3xl px-3 py-2.5 text-sm font-bold text-ink shadow-cyan hover:shadow-cyan transition-all duration-300 transform hover:scale-[1.02] active:scale-95 relative overflow-hidden"
             >
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700"></div>
+              <div className="absolute inset-0 bg-hover -translate-x-full group-hover:translate-x-full transition-transform duration-700"></div>
               <span className="text-lg leading-none relative z-10">＋</span>
               <span className="relative z-10">New chat</span>
             </button>
-            <div className="flex w-full items-center gap-2 rounded-xl border border-[#374151] bg-gradient-to-r from-[#0a0e14] to-[#0f1419] px-3 py-2 text-xs text-[#e5e7eb] focus-within:border-[#22d3ee] focus-within:shadow-cyan transition-all duration-300">
-              <span className="h-5 w-5 rounded-full bg-gradient-to-br from-[#22d3ee]/20 to-[#a78bfa]/20 border border-[#374151] flex items-center justify-center text-[11px]">
+            <div className="bg-raise flex w-full items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs text-ink focus-within:border-acc focus-within:shadow-cyan transition-all duration-300">
+              <span className="bg-acc/15 h-5 w-5 rounded-full border border-line flex items-center justify-center text-xs">
                 🔍
               </span>
               <input
@@ -76,16 +76,16 @@ export default function Sidebar({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search chats"
-                className="flex-1 bg-transparent text-[11px] placeholder:text-[#6b7280] focus:outline-none"
+                className="flex-1 bg-transparent text-xs placeholder:text-soft focus:outline-none"
               />
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-2 py-3 space-y-2">
-            <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-[#6b7280]">
+            <p className="px-2 text-xs font-bold uppercase tracking-wider text-soft">
               Your chats
             </p>
-            {filteredChats.map((chat, index) => {
+            {filteredChats.map((chat) => {
               const lastMessage = lastMessageOf(chat);
               const timeLabel = formatTimestamp(lastMessage?.createdAt);
 
@@ -94,22 +94,22 @@ export default function Sidebar({
                   <button
                     onClick={() => onSelectChat(chat.id)}
                     className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${chat.id === activeChatId
-                      ? 'bg-[#111827] text-[#f9fafb]'
-                      : 'text-[#e5e7eb] hover:bg-[#0b1120]'
+                      ? 'bg-hover text-ink'
+                      : 'text-ink hover:bg-hover'
                       }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium text-[13px]">
+                      <span className="truncate font-medium text-xs">
                         {chat.title}
                       </span>
                       {timeLabel && (
-                        <span className="flex-shrink-0 text-[10px] text-[#6b7280]">
+                        <span className="flex-shrink-0 text-xs text-soft">
                           {timeLabel}
                         </span>
                       )}
                     </div>
                     {lastMessage && (
-                      <p className="mt-0.5 text-[11px] text-[#6b7280] truncate">
+                      <p className="mt-0.5 text-xs text-soft truncate">
                         {lastMessage.role === 'user' ? 'You: ' : 'AI: '}
                         {lastMessage.content}
                       </p>
@@ -119,7 +119,7 @@ export default function Sidebar({
                     <button
                       type="button"
                       onClick={() => onRenameChat && onRenameChat(chat)}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-[11px] font-bold text-black shadow-cyan hover:shadow-[0_0_20px_rgba(34,211,238,0.8)] hover:scale-110 active:scale-90 transition-all duration-300"
+                      className="bg-acc text-on inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-bold text-on shadow-cyan hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
                       aria-label="Rename chat"
                     >
                       ✎
@@ -127,7 +127,7 @@ export default function Sidebar({
                     <button
                       type="button"
                       onClick={() => onDeleteChat && onDeleteChat(chat)}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-[#1a1f27] to-[#0f1419] border border-[#374151] text-[11px] text-[#f87171] hover:bg-gradient-to-br hover:from-[#dc2626] hover:to-[#b91c1c] hover:text-white hover:shadow-[0_0_20px_rgba(248,113,113,0.8)] hover:scale-110 active:scale-90 transition-all duration-300"
+                      className="bg-raise hover:bg-hover inline-flex h-6 w-6 items-center justify-center rounded-lg border border-line text-xs text-alert hover:text-ink hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
                       aria-label="Delete chat"
                     >
                       🗑
@@ -137,7 +137,7 @@ export default function Sidebar({
               );
             })}
             {chats.length === 0 && (
-              <p className="text-xs text-[#6b7280] px-3">No chats yet. Start a new one.</p>
+              <p className="text-xs text-soft px-3">No chats yet. Start a new one.</p>
             )}
           </div>
         </>
@@ -145,7 +145,7 @@ export default function Sidebar({
         <div className="flex-1 flex flex-col items-center gap-2 px-1 py-3">
           <button
             onClick={onNewChat}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#0e7490] to-[#22d3ee] text-white text-xl font-bold leading-none shadow-cyan hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
+            className="bg-acc text-on inline-flex h-10 w-10 items-center justify-center rounded-xl text-xl font-bold leading-none shadow-cyan hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
             title="New chat"
           >
             ＋
