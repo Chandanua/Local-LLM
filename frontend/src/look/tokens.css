@@ -6,7 +6,7 @@
 [data-acc=crimson]{--acc:#ff5a68;--on:#2a0006}[data-skin=paper][data-acc=crimson],[data-skin=paper] .swatch[data-acc=crimson]{--acc:#c2253a;--on:#fff}
 [data-acc=ice]{--acc:#dfe9f2;--on:#10151a}[data-skin=paper][data-acc=ice],[data-skin=paper] .swatch[data-acc=ice]{--acc:#2c3947;--on:#fff}
 /* Kit's fur. The drawing reads these once. */
-:root{--kit-red:#ff5246;--kit-deep:#bf2a33;--kit-lite:#ff9a7c;--kit-white:#fff7f2;--kit-dark:#1a1c22;--kit-eye:#6af0ff;--kit-sock:#454c5a;--kit-paw:#5c6475;--kit-far:#2d323c}
+:root{--kit-red:#ff5246;--kit-deep:#bf2a33;--kit-lite:#ff9a7c;--kit-white:#fff7f2;--kit-dark:#1a1c22;--kit-eye:#6af0ff;--kit-sock:#454c5a;--kit-paw:#5c6475;--kit-far:#2d323c;--kit-shade:#0000003d;--kit-rim:#0000002e;--kit-pure:#fff;--kit-tip:#f1d9d2;--kit-seam:#7d141d66;--kit-joint:#a8202a;--kit-bad:#ff5c6b;--kit-mouth:#5b2226;--kit-dust:#a9aeb688;--kit-heart:#ff5c78}
 /* The four parts of a run in its details. */
 :root{--part-model:#4f9ff0;--part-tool:#e8783a;--part-checks:#1fae91;--part-waiting:#d9a021}[data-skin=paper]{--part-model:#1f6fc4;--part-tool:#b84d12;--part-checks:#067a62;--part-waiting:#8f6200}
 :root{--night:#0b0f12;--mind:var(--acc);--round:1;--spring:cubic-bezier(.2,1.25,.35,1);--out:cubic-bezier(.2,.8,.2,1);--ui:"Geist Variable","Segoe UI",system-ui,sans-serif;--show:"Sora Variable","Geist Variable","Segoe UI",sans-serif;--mono:"Geist Mono Variable",Consolas,monospace}

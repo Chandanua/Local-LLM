@@ -3,9 +3,9 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **4. Kit on the desktop** (part 2 is built, its big test waits for the model; part 3 is done) | his window, drag, throw, right-click menu | see `git log -1` | part 5, voice | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 5a27b6e, the new look; the one in `desktop\dist` is untouched) |
+| **4. Kit on the desktop** (part 2 is built, its big test waits for the model; part 3 is done) | his moves and drawing are in `frontend/src/kit/kit.js`, not used yet. Next: his window, as written in `docs/design/kit-window.md` (stopped here at the usage limit, 2 January) | see `git log -1` | part 5, voice | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 5a27b6e, the new look; the one in `desktop\dist` is untouched) |
 
-**Five things to try (new look):** (1) Settings, Appearance: the three themes. (2) Settings, Customise, "Edit the page": click any text or part and change it. (3) Ctrl+K and type a word. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
+**Five things to try (new look):** (1) Settings, Appearance: the three themes. (2) Settings, Customise, "Start editing": click any text or part and change it. (3) Ctrl+K and type a word. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
 After a reset read only: `FINISH.md`, this block, the part you are in. Everything older: `docs/status-archive/2026-12.md` (the last entry is the whole STATUS of 1 January 2027).
 
