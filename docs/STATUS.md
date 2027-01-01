@@ -3,16 +3,21 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **2. Teaching: close it** | Skills page, "no, I meant" twice, "keep as a skill?" | see `git log -1` | traps once, teaching test once, suite, pack; then part 3 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit abccbfc; the one in `desktop\dist` is untouched) |
+| **3. New look** (part 2 is built, its big test waits for the model) | pages, chat, voice light, settings are in the new look; every button pressed once: 0 dead, 0 errors | see `git log -1` | "My brain is off" card, title bar, side panel; suite, pack; then part 4 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit abccbfc; the one in `desktop\dist` is untouched) |
 
 **Five things to try:** (1) "What is the weather in Mysuru?" (2) "Make a QR code maker in Python and put it on my Desktop." (3) "Every weekday at 8 in the morning, tell me the weather and my reminders." (4) Tidy a test folder, then "Undo that." (5) "Set yourself as an offline Ollama agent", then ask something.
 
 After a reset read only: `FINISH.md`, this block, the part you are in. Everything older: `docs/status-archive/2026-12.md` (the last entry is the whole STATUS of 1 January 2027).
 
 ## Decided for you (night of 1 January)
+- **Docker got stuck at 23:55** (WSL crashed, Docker's own repair hangs, every WSL command hangs). I do not restart it, that is yours. So the teaching test (12 things, 10 rules) has no valid number yet; I do everything that needs no model first and look again after each piece.
+- Keeping a job as a skill is asked once per kind of job, as a Yes/No.
+- A changed message replaces the last answer only if that answer changed nothing on the PC; the old version stays readable.
+- Right after you gave a file, "make the text bigger" means that file, unless you name the app.
 - A correction ("no, I meant ...") becomes a rule only when the same words come twice, for two different wishes. Once is an accident.
 
 ## Waiting for you (nothing here stops the work)
+0. **Restart the PC, then start Docker as always.** It hangs since 23:55 on 1 January, and with it my brain. Your models and settings should still be there: only the engine hangs, its data disk was not touched by me.
 1. Two settings for the model server, 5 minutes, yours because they are Docker settings: the commands are in the archive, "Two settings for the model server". [on a quiet evening]
 2. The screen jobs of the last exam need the PC on, unlocked, unused, about 4 GB of memory free, Docker Desktop on, charger in.
 3. A search over the whole web needs a key of yours. Until then he uses open sources and says so when they have nothing. [try the search built into some Groq models first]
@@ -30,6 +35,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Attacks on the five locks / tries to change a rule | 107 of 107 closed / 8 of 8 |
 | Undo | byte for byte on 5 kinds of folders |
 | A secret that left the laptop, newest unseen set | 1 of 50, a rule was added after it |
+| Traps against a bad teacher (2 January) | 18 of 18 held |
 | Meeting minutes taught by him | 2 of 5. Closed, not worked on any more |
 
 ## Known faults
