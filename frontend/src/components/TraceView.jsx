@@ -60,7 +60,7 @@ export default function TraceView({ runId, refreshKey }) {
   }, [runId, refreshKey]);
 
   if (error) return <p className="text-xs text-alert">{error}</p>;
-  if (!trace) return <p className="text-xs text-soft">Loading...</p>;
+  if (!trace) return <p className="text-xs text-soft">Loading…</p>;
 
   const { totals } = trace;
   const { totalMs, rows } = layoutTrace(trace, { withoutWaiting });

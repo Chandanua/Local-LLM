@@ -106,9 +106,9 @@ export function DeliverBox({ runId, final, delivered }) {
             type="button"
             onClick={deliver}
             disabled={state.busy}
-            className="mt-2 rounded-lg bg-acc px-3 py-1.5 font-semibold text-on hover:bg-acc/85 disabled:opacity-50"
+            className="btn go mt-2"
           >
-            {state.busy ? 'Delivering...' : 'Deliver to my repository'}
+            {state.busy ? 'Delivering…' : 'Deliver to my repository'}
           </button>
           {state.error ? <p className="mt-2 text-alert">{state.error}</p> : null}
         </>

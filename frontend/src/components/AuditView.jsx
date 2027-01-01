@@ -34,7 +34,7 @@ export default function AuditView({ runId, refreshKey }) {
   }, [runId, refreshKey]);
 
   if (error) return <p className="text-xs text-alert">{error}</p>;
-  if (!rows) return <p className="text-xs text-soft">Loading...</p>;
+  if (!rows) return <p className="text-xs text-soft">Loading…</p>;
   if (!rows.length) return <p className="text-xs text-soft">No tool was used yet.</p>;
   return (
     <div className="overflow-x-auto">

@@ -15,10 +15,3 @@
   select option{background:var(--raise);color:var(--ink)}
 }
 
-@layer utilities {
-  .animate-fadeIn{animation:up .35s var(--out) both}
-  .animate-scaleIn{animation:pop .3s var(--spring) both}
-  .glass-effect{background:var(--raise);border:1px solid var(--line)}
-  .shadow-cyan{box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 14%,transparent)}
-  .shadow-elevated{box-shadow:var(--shade)}
-}

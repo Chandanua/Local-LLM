@@ -26,7 +26,7 @@ function ToolCall({ tool, open, flash, onToggle, approval }) {
   return (
     <div
       id={`tool-${tool.toolCallId}`}
-      className={`rounded-lg border bg-raise transition-shadow ${flash ? 'border-acc shadow-cyan' : 'border-line'}`}
+      className={`rounded-lg border bg-raise transition-shadow ${flash ? 'border-acc' : 'border-line'}`}
     >
       {approval ? <div className="border-b border-line px-3 py-1"><ApprovalOutcome approval={approval} /></div> : null}
       <button type="button" onClick={onToggle} className="flex w-full items-start gap-2 px-3 py-2 text-left" aria-expanded={open}>
@@ -39,7 +39,7 @@ function ToolCall({ tool, open, flash, onToggle, approval }) {
             <span className="text-soft">({tool.args ? JSON.stringify(tool.args) : ''})</span>
           </span>
           <span className={`block text-xs ${failed ? 'text-alert' : 'text-soft'}`}>
-            {tool.done ? tool.summary : 'running...'}
+            {tool.done ? tool.summary : 'Running…'}
             {tool.truncated ? ' (cut)' : ''}
           </span>
         </span>
@@ -170,7 +170,7 @@ export default function RunTimeline({ runId, onChanged }) {
             {meta?.mode ? ` · ${meta.mode} mode` : ''}
           </span>
           {connection.state === 'reconnecting' ? (
-            <span className="text-xs text-warn">Connection lost, reconnecting (try {connection.attempt})...</span>
+            <span className="text-xs text-warn">Connection lost, reconnecting (try {connection.attempt})…</span>
           ) : null}
           {connection.state === 'failed' ? <span className="text-xs text-alert">{connection.error?.message}</span> : null}
           <span className="ml-auto flex gap-2">
@@ -178,7 +178,7 @@ export default function RunTimeline({ runId, onChanged }) {
               type="button"
               onClick={() => setShowAudit((v) => !v)}
               aria-pressed={showAudit}
-              className="rounded-lg border border-line px-3 py-1 text-xs font-medium text-ink hover:bg-hover"
+              className="btn"
             >
               What did it do
             </button>
@@ -186,22 +186,22 @@ export default function RunTimeline({ runId, onChanged }) {
               <button
                 type="button"
                 onClick={cancel}
-                className="rounded-lg border border-alert/40 px-3 py-1 text-xs font-medium text-alert hover:bg-alert/20"
+                className="btn bad"
               >
-                Cancel run
+                Stop
               </button>
             ) : null}
           </span>
         </div>
-        <h2 className="text-base font-semibold text-ink">{meta ? wishOf(meta.goal) : 'Loading...'}</h2>
+        <h2 className="text-lg font-medium text-ink">{meta ? wishOf(meta.goal) : 'Loading…'}</h2>
         {cancelError ? <p className="text-xs text-alert">{cancelError}</p> : null}
         {showAudit ? (
           <div className="rounded-xl border border-line bg-raise p-3">
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">What did it do (audit log)</h3>
+            <h3 className="mb-2 text-sm font-medium text-soft">What did it do (audit log)</h3>
             <AuditView runId={runId} refreshKey={`${status}-${Object.keys(state.tools).length}-${approvals.length}`} />
           </div>
         ) : null}
-        <div role="tablist" aria-label="Run views" className="flex gap-1 pt-1">
+        <div role="tablist" aria-label="Run views" className="seg w-fit">
           {[['steps', 'Steps'], ['trace', 'Trace']].map(([value, label]) => (
             <button
               key={value}
@@ -209,7 +209,7 @@ export default function RunTimeline({ runId, onChanged }) {
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={`rounded-lg px-3 py-1 text-xs font-medium ${tab === value ? 'bg-acc/15 text-ink' : 'text-soft hover:bg-hover'}`}
+              className={tab === value ? 'on' : ''}
             >
               {label}
             </button>
@@ -231,7 +231,7 @@ export default function RunTimeline({ runId, onChanged }) {
         <>
           {state.plan ? (
             <div className="mb-6">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">Plan</h3>
+              <h3 className="mb-2 text-sm font-medium text-soft">Plan</h3>
               <ul className="space-y-1">
                 {state.plan.steps.map((s) => (
                   <li key={s.id} className="flex gap-2 text-sm text-ink">
@@ -248,14 +248,14 @@ export default function RunTimeline({ runId, onChanged }) {
               ) : null}
             </div>
           ) : status === 'planning' || status === 'queued' ? (
-            <p className="mb-6 text-sm text-soft">{status === 'queued' ? 'Waiting for the model to be free...' : 'Making a plan...'}</p>
+            <p className="mb-6 text-sm text-soft">{status === 'queued' ? 'Waiting for the model to be free…' : 'Making a plan…'}</p>
           ) : null}
 
           <SandboxLine prepare={state.sandbox.prepare} />
 
           {state.steps.length ? (
             <div className="mb-6">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">Steps</h3>
+              <h3 className="mb-2 text-sm font-medium text-soft">Steps</h3>
               <ol className="space-y-4 border-l border-line pl-2">
                 {state.steps.map((step) => (
                   <Step
@@ -279,7 +279,7 @@ export default function RunTimeline({ runId, onChanged }) {
 
           {final ? (
             <div className="rounded-xl border border-line bg-raise p-4">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soft">Result</h3>
+              <h3 className="mb-2 text-sm font-medium text-soft">Result</h3>
               {final.summary ? <p className="whitespace-pre-wrap text-sm text-ink">{final.summary}</p> : null}
               {final.error ? <p className="mt-2 text-sm text-alert">{final.error}</p> : null}
               {final.evidence?.length ? (
