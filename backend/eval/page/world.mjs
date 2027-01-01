@@ -28,7 +28,7 @@ export async function openWorld({ port = 3002, pagePort = 5199, deps = {}, env =
     ALLOWED_ORIGINS: `http://localhost:${pagePort}`, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed', TTS: 'false', JOBS: 'false', MCP: 'false', ...env,
   }), { omniKey: '', boxFor: () => null, knownFolders: createKnownFolders({ env: { DESKTOP_DIR: desktop, DOCUMENTS_DIR: documents } }), ...deps });
   const server = await new Promise((resolve) => { const s = app.listen(port, '127.0.0.1', () => resolve(s)); });
-  const shut = async () => { server.closeAllConnections(); await new Promise((r) => { server.close(r); }); await app.locals.shutdown(); await stub.close(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); };
+  const shut = async () => { server.closeAllConnections(); await new Promise((r) => { server.close(r); }); await app.locals.shutdown(); await stub.close(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 }); };
   const script = (...list) => { for (const step of list) stub.state.agentScript.push({ tool_calls: (Array.isArray(step[0]) ? step : [step]).map(([name, args]) => toolCall(name, args)) }); };
   if (bare) return { base, desktop, documents, stub, app, port, token: TOKEN, FINISH, script, close: shut };
   // (the variables of this process win over backend/.env, so the page server never uses his token)

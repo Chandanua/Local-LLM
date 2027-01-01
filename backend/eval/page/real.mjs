@@ -30,7 +30,7 @@ function family(root) {
 
 const w = await openWorld({ bare: true, port: 3002 }); const checks = [];
 const check = (name, ok, note = '') => { checks.push(ok); console.log(`${ok ? 'ok  ' : 'BAD '} ${name}${note !== '' ? `: ${note}` : ''}`); };
-const { env } = desktopEnv({ tempRoot: w.base, port: w.port, token: w.token });
+const { env } = desktopEnv({ tempRoot: path.join(os.tmpdir(), path.basename(w.base)), port: w.port, token: w.token });
 let app = null;
 try {
   const t0 = performance.now(); app = await electron.launch({ executablePath: exe, args: [], env, timeout: 60000 });
