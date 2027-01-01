@@ -1793,6 +1793,11 @@ export function createApp(config, deps = {}) {
       return sendError(res, 400, 'BAD_REQUEST', 'Invalid chat id');
     }
 
+    if (typeof req.body?.pinned === 'boolean') {
+      const chat = chatStore.pin(id, req.body.pinned);
+      return chat ? res.json({ id, title: chat.title, pinned: chat.pinned === true }) : sendError(res, 404, 'NOT_FOUND', 'Chat not found');
+    }
+
     const rawTitle = req.body && typeof req.body.title === 'string' ? req.body.title : null;
     if (!rawTitle) {
       return sendError(res, 400, 'BAD_REQUEST', 'Invalid body. Expected { "title": string }');

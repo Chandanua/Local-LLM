@@ -1,157 +1,66 @@
-import { useState } from 'react';
-import { formatTimestamp } from '../lib/time.js';
+// The sidebar of the new look: his pages, pinned folders and chats, recent chats, his name. It slides away completely; the button to bring it back stands in the title bar.
+import React, { useRef, useState } from 'react';
+import { Icon } from '../look/icons.jsx';
+import { useLook } from '../look/look.js';
+import { NAV } from '../look/options.js';
+import { Ed, Item, Menu, keyName } from '../look/parts.jsx';
 
-// A chat loaded in full has messages; one from GET /api/chats is a summary with lastMessage (P4.1, L11).
-const lastMessageOf = (chat) => (chat.messages?.length ? chat.messages[chat.messages.length - 1] : chat.lastMessage ?? null);
+const ICON = { new: 'plus', search: 'search', projects: 'folder', library: 'drawer', routines: 'clock', skills: 'bolt', control: 'shield' };
+const SHOWN = 30;
 
-export default function Sidebar({
-  chats,
-  activeChatId,
-  onNewChat,
-  onSelectChat,
-  onRenameChat,
-  onDeleteChat,
-  isOpen,
-  onToggle,
-}) {
-  const [searchTerm, setSearchTerm] = useState('');
-
-  const trimmedSearch = searchTerm.trim().toLowerCase();
-  const filteredChats = trimmedSearch
-    ? chats.filter((chat) => {
-      const title = (chat.title || '').toLowerCase();
-      const lastMessage = lastMessageOf(chat);
-      const lastContent = (lastMessage?.content || '').toLowerCase();
-
-      return (
-        title.includes(trimmedSearch) ||
-        lastContent.includes(trimmedSearch)
-      );
-    })
-    : chats;
-
+function ChatRow({ chat, sel, onSelect, onRename, onPin, onDelete }) {
+  const [at, setAt] = useState(null); const [name, setName] = useState(null); const more = useRef(null);
+  const save = () => { const next = name?.trim(); setName(null); if (next && next !== chat.title) onRename(chat, next); };
+  if (name !== null) return <div className="rec"><input autoFocus value={name} maxLength={120} aria-label="New name of this chat" onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); setName(null); } }} /></div>;
+  const pick = (f) => () => { setAt(null); f(); };
   return (
-    <div
-      className={`bg-raise flex flex-col border-r border-line shadow-elevated transition-all duration-300 ease-out ${isOpen ? 'w-64' : 'w-14'
-        }`}
-      style={{
-        boxShadow: 'var(--shade)',
-      }}
-    >
-      <div className="bg-raise flex items-center gap-2 px-3 py-3 border-b border-line ">
-        <button
-          type="button"
-          onClick={onToggle}
-          className="bg-raise hover:bg-hover inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-xs text-ink hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105 active:scale-95"
-          aria-label={isOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-        >
-          <span className="text-lg leading-none">≡</span>
-        </button>
-        {isOpen && (
-          <div className="flex-1 animate-fadeIn">
-            <h1 className="bg-acc text-on text-sm font-bold tracking-tight bg-clip-text text-transparent">
-              Local-LLM
-            </h1>
-          </div>
-        )}
-      </div>
-
-      {isOpen ? (
-        <>
-          <div className="bg-raise px-3 py-3 border-b border-line space-y-2 to-transparent animate-fadeIn">
-            <button
-              onClick={onNewChat}
-              className="bg-acc/15 group flex w-full items-center justify-center gap-2 rounded-3xl px-3 py-2.5 text-sm font-bold text-ink shadow-cyan hover:shadow-cyan transition-all duration-300 transform hover:scale-[1.02] active:scale-95 relative overflow-hidden"
-            >
-              <div className="absolute inset-0 bg-hover -translate-x-full group-hover:translate-x-full transition-transform duration-700"></div>
-              <span className="text-lg leading-none relative z-10">＋</span>
-              <span className="relative z-10">New chat</span>
-            </button>
-            <div className="bg-raise flex w-full items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs text-ink focus-within:border-acc focus-within:shadow-cyan transition-all duration-300">
-              <span className="bg-acc/15 h-5 w-5 rounded-full border border-line flex items-center justify-center text-xs">
-                🔍
-              </span>
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search chats"
-                className="flex-1 bg-transparent text-xs placeholder:text-soft focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-2 py-3 space-y-2">
-            <p className="px-2 text-xs font-bold uppercase tracking-wider text-soft">
-              Your chats
-            </p>
-            {filteredChats.map((chat) => {
-              const lastMessage = lastMessageOf(chat);
-              const timeLabel = formatTimestamp(lastMessage?.createdAt);
-
-              return (
-                <div key={chat.id} className="group rounded-md">
-                  <button
-                    onClick={() => onSelectChat(chat.id)}
-                    className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${chat.id === activeChatId
-                      ? 'bg-hover text-ink'
-                      : 'text-ink hover:bg-hover'
-                      }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium text-xs">
-                        {chat.title}
-                      </span>
-                      {timeLabel && (
-                        <span className="flex-shrink-0 text-xs text-soft">
-                          {timeLabel}
-                        </span>
-                      )}
-                    </div>
-                    {lastMessage && (
-                      <p className="mt-0.5 text-xs text-soft truncate">
-                        {lastMessage.role === 'user' ? 'You: ' : 'AI: '}
-                        {lastMessage.content}
-                      </p>
-                    )}
-                  </button>
-                  <div className="flex items-center justify-end gap-2 px-3 pb-1 opacity-0 translate-y-[4px] group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
-                    <button
-                      type="button"
-                      onClick={() => onRenameChat && onRenameChat(chat)}
-                      className="bg-acc text-on inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-bold text-on shadow-cyan hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
-                      aria-label="Rename chat"
-                    >
-                      ✎
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteChat && onDeleteChat(chat)}
-                      className="bg-raise hover:bg-hover inline-flex h-6 w-6 items-center justify-center rounded-lg border border-line text-xs text-alert hover:text-ink hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
-                      aria-label="Delete chat"
-                    >
-                      🗑
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-            {chats.length === 0 && (
-              <p className="text-xs text-soft px-3">No chats yet. Start a new one.</p>
-            )}
-          </div>
-        </>
-      ) : (
-        <div className="flex-1 flex flex-col items-center gap-2 px-1 py-3">
-          <button
-            onClick={onNewChat}
-            className="bg-acc text-on inline-flex h-10 w-10 items-center justify-center rounded-xl text-xl font-bold leading-none shadow-cyan hover:shadow-cyan hover:scale-110 active:scale-90 transition-all duration-300"
-            title="New chat"
-          >
-            ＋
-          </button>
-        </div>
-      )}
+    <div className="rec" data-testid="chat-row" onContextMenu={(e) => { e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); }}>
+      <button type="button" className={`it ${sel ? 'sel' : ''}`} aria-current={sel ? 'page' : undefined} onClick={() => onSelect(chat.id)} onDoubleClick={() => !chat.isDraft && setName(chat.title ?? '')}><Icon name="chat" /><span>{chat.title || 'New chat'}</span></button>
+      <button ref={more} type="button" className="ic" aria-label={`More for ${chat.title || 'this chat'}`} title="Rename, pin, delete" aria-haspopup="menu" aria-expanded={!!at} onClick={() => setAt(at ? null : more.current)}><Icon name="more" /></button>
+      {at && <Menu at={at} label="This chat" onClose={() => setAt(null)}>
+        {!chat.isDraft && <Item icon="pen" onClick={pick(() => setName(chat.title ?? ''))}>Rename</Item>}
+        {!chat.isDraft && <Item icon="pin" onClick={pick(() => onPin(chat, !chat.pinned))}>{chat.pinned ? 'Unpin' : 'Pin'}</Item>}
+        <Item icon="bin" danger onClick={pick(() => onDelete(chat))}>Delete</Item>
+      </Menu>}
     </div>
+  );
+}
+
+export default function Sidebar({ chats, activeId, page, folders = [], history, name, heyWords, heyOn, onHey, onNew, onSearch, onPage, onSelect, onRename, onPin, onDelete, onFolder, onSettings, onFold }) {
+  const look = useLook(); const plate = useRef(null); const shown = (id) => !look.hide.includes(id);
+  const glide = (e) => {
+    const p = plate.current; const row = e.target.closest?.('.it'); if (!p) return;
+    if (!row || row.classList.contains('sel') || e.type === 'pointerleave') { p.style.opacity = 0; return; }
+    let top = 0; for (let n = row; n && n !== p.offsetParent; n = n.offsetParent) top += n.offsetTop;
+    Object.assign(p.style, { opacity: 1, height: `${row.offsetHeight}px`, transform: `translateY(${top}px)` });
+  };
+  const go = (id) => (id === 'new' ? onNew() : id === 'search' ? onSearch() : onPage(id));
+  const pinned = chats.filter((c) => c.pinned); const recent = chats.filter((c) => !c.pinned); const row = (c) => <ChatRow key={c.localKey ?? c.id} chat={c} sel={page === 'chat' && c.id === activeId} onSelect={onSelect} onRename={onRename} onPin={onPin} onDelete={onDelete} />;
+  return (
+    <aside className="side" aria-label="Sidebar" id="side">
+      <div className="row top">
+        <button type="button" className="ic" aria-label="Hide the sidebar" title={`Hide the sidebar (${keyName('side')})`} onClick={onFold}><Icon name="side" /></button>
+        <button type="button" className="ic" aria-label="Back" title="Back" disabled={!history.back} onClick={history.goBack}><Icon name="back" /></button>
+        <button type="button" className="ic" aria-label="Forward" title="Forward" disabled={!history.fwd} onClick={history.goFwd}><Icon name="fwd" /></button>
+        <span className="sp" />
+        <button type="button" className={`hey ${heyOn ? '' : 'off'}`} data-ed="hey" onClick={onHey}><i className="dot" /><span>{look.ed.hey?.text || heyWords}</span></button>
+      </div>
+      <div className="scroll" onPointerOver={glide} onPointerLeave={glide}>
+        <div className="glide" ref={plate} />
+        <nav aria-label="Main">
+          {look.order.filter((id) => NAV[id] && shown(id)).map((id) => <button key={id} type="button" className={`it ${page === id ? 'sel' : ''}`} data-ed={`nav-${id}`} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={ICON[id]} /><span>{look.ed[`nav-${id}`]?.text || NAV[id]}</span>{look.keys[id] && <kbd>{keyName(id)}</kbd>}</button>)}
+        </nav>
+        {shown('folders') && (folders.length > 0 || pinned.length > 0) && <><Ed as="h2" id="head-pinned">Pinned</Ed>
+          {folders.map((f) => <div className="rec" key={f.path}><button type="button" className="it" title={f.path} onClick={() => onFolder(f)}><Icon name="folder" /><span>{f.name}</span></button></div>)}
+          {pinned.map(row)}</>}
+        {shown('recents') && <><Ed as="h2" id="head-recents">Recents</Ed>
+          {recent.slice(0, SHOWN).map(row)}
+          {!recent.length && <p className="empty" style={{ padding: '4px 12px', fontSize: 14 }}>Your chats will stand here.</p>}
+          {recent.length > SHOWN && <button type="button" className="it" onClick={onSearch}><Icon name="search" /><span>All {recent.length} chats</span></button>}</>}
+      </div>
+      {shown('account')
+        ? <button type="button" className="me" data-ed="me" aria-label="Settings and themes" onClick={() => onSettings()}><span className="av">{(name || 'J').slice(0, 1).toUpperCase()}</span><span><b>{look.ed.me?.text || name || 'You'}</b><small>Settings and themes</small></span><span className="sp" /><Icon name="sliders" /></button>
+        : <button type="button" className="me" aria-label="Settings" onClick={() => onSettings()}><Icon name="sliders" /><span>Settings</span></button>}
+    </aside>
   );
 }

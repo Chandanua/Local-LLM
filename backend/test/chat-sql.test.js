@@ -137,6 +137,14 @@ describe('chats in SQLite (same functions as the JSON store)', () => {
     expect(chats.addUserMessage(chat.id, 'q3').history.map((m) => m.content)).toEqual(['a1', 'q2', 'a2']);
   });
 
+  it('a pinned chat stays pinned in the list, keeps its place in time and its other extras, and can be unpinned', () => {
+    const store = fresh('pin'); const chats = createSqlChatStore(store); const one = chats.create();
+    expect(chats.pin(one.id, true).pinned).toBe(true); expect(chats.list()[0]).toMatchObject({ id: one.id, pinned: true, updatedAt: one.updatedAt });
+    expect(chats.rename(one.id, 'Still pinned').pinned).toBe(true);
+    expect(chats.pin(one.id, false).pinned).toBeUndefined(); expect(chats.list()[0].pinned).toBeUndefined();
+    expect(chats.pin(A, true)).toBeNull(); store.close();
+  });
+
   it('rename, summary and delete; a deleted chat stays deleted and late writes do nothing', () => {
     const chat = chats.create();
     const t = chats.addUserMessage(chat.id, 'q');

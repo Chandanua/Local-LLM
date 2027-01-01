@@ -99,6 +99,18 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
     });
   }
 
+  // Pinned chats stand on top in the sidebar. Pinning is no news, so the chat keeps its place in time.
+  function pin(id, on) {
+    checkId(id);
+    return store.tx(() => {
+      const row = store.get('SELECT extra FROM chats WHERE id = ?', id);
+      if (!row) return null;
+      const extra = { ...parse(row.extra), pinned: true }; if (!on) delete extra.pinned;
+      store.run('UPDATE chats SET extra = ? WHERE id = ?', Object.keys(extra).length ? json(extra) : null, id);
+      return load(id);
+    });
+  }
+
   function remove(id) {
     checkId(id);
     store.tx(() => {
@@ -211,5 +223,5 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
     });
   }
 
-  return { load, list, create, rename, remove, isDeleted, addUserMessage, markFailed, addReply, mergeMeta, setSummary };
+  return { load, list, create, rename, pin, remove, isDeleted, addUserMessage, markFailed, addReply, mergeMeta, setSummary };
 }
