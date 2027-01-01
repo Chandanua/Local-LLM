@@ -1,9 +1,9 @@
 # Local-LLM: rules for Claude Code
 
-## The current job (from 2026-12-22)
-- `docs/prompts/MASTER-I.md` is the whole job: phases I0, I1, I1B, I2 to I9, done in order, **no stop between phases and no waiting for "continue"**. It replaces every older "wait for continue" note and MASTER H.
-- After any reset, compaction or new session: read the NOW block at the top of `docs/STATUS.md`, then MASTER I sections 3, 4, 5 and the current phase, then go on.
-- Where MASTER I and this file differ, MASTER I wins, except the safety rules below: nothing loosens those.
+## The current job (from 2027-01-01)
+- `docs/prompts/FINISH.md` is the whole job: parts 2 to 6, in order, no stop between parts and no waiting for "continue". It replaces the order of work in MASTER-I.md and TEACH.md.
+- After any reset, compaction or new session: read only `FINISH.md`, the NOW block at the top of `docs/STATUS.md` and the part you are in, then go on. From MASTER-I.md only the section FINISH.md names; its section 3 (the rules that never bend) stays valid.
+- Where FINISH.md and this file differ, FINISH.md wins, except the safety rules below: nothing loosens those.
 - Stop and ask only for money or an account, a system or security setting, something destructive or impossible to undo, a tag or `main`, or a choice only the owner can make. Even then: write the question in STATUS with a suggested answer and go on with other items.
 
 ## Working mode
@@ -35,8 +35,7 @@
 
 ## Who does what
 - Owner: decides; approves anything destructive, costly or security-related; does logins, keys, admin windows.
-- Main session (Opus): architecture, phase gates, root-cause verdicts, security design, design taste.
-- `sonnet-1-builder`: builds one task end to end. `sonnet-2-verifier`: re-checks claims, runs tests and measurements (3+ repeats), never edits app code.
+- Main session: everything else. The agents `sonnet-1-builder` and `sonnet-2-verifier` are not used any more (FINISH.md, token rules).
 - Free workers are text only (they cannot see, edit or run anything). Never apply worker output unchecked. If a worker gets the same job wrong twice, do it yourself and note it.
 
 ## Safety (hard rules, MASTER I section 3 has the full list)
@@ -51,17 +50,22 @@
 
 ## Evidence rules
 - Reproduce a problem before fixing it. Measure the baseline before judging a change. Failing test first.
-- At least 3 repeats for anything that uses the model; report median + range. Write numeric pass/fail gates into the test BEFORE the run.
+- Model tests run as often as FINISH.md says (mostly once); say how often. Write numeric pass/fail gates into the test BEFORE the run.
 - Verdicts: proven / disproven / unproven. A gate that stays red after three honest rounds: keep the best version, write the real number, go on. Never bend a gate.
 - A failed CI job is not a result until you know why it failed. The real-world test is the final judge.
 
-## Token rules
-- Read only the files the task needs. Read `backend/app.js` by line range, not whole.
-- Spend tokens where they buy quality (another look at the screen, another review, another try), not on long texts.
+## Token rules (the owner is on the Pro plan)
+- No sub-agents, no agent teams, no multi-agent reviews, nothing in parallel. The main session does everything, one thing after the other. One careful look of your own at the end of each part.
+- Search first, then read only the lines you need. Never read a whole big file or log.
+- While building run only the tests you touch; print only failures and the last line. The whole suite once per part.
+- Start a long run once and wait for its end; do not look in between.
+- At most two rounds on any problem. Then write the real number down and go on.
+- Simplest solution that works. No upgrades, no new tools, nothing that is not in FINISH.md.
+- Limit close: tests green, commit, push, NOW block, stop. After the reset go on by yourself.
 
 ## STATUS file
-- `docs/STATUS.md` stays under 150 lines, NOW block first (`Phase | Doing | Last commit | Next step | Waiting for the owner | How to open the newest app`), at most 60 lines per phase. Full numbers go to `backend/eval/results/`.
+- `docs/STATUS.md` stays under 60 lines: NOW block first, waiting for the owner, real numbers, known faults, Later. Older text goes to `docs/status-archive/`. Full numbers go to `backend/eval/results/`.
 - If usage is about to run out: finish the current item cleanly (tests green, committed, NOW updated) and stop.
 
-## Report format (end of every phase, MASTER I part E)
+## Report format (end of every part, short)
 - What he can do now that he could not before / numbers before and after / what is not proven / what waits for him / five things to try / how to open the newest app.
