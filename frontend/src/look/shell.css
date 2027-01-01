@@ -10,7 +10,7 @@ kbd{font:13px var(--ui)}
 
 /* ---------- Sidebar ---------- */
 .app{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;transition:grid-template-columns .36s var(--out)}
-.app.slim,.app.quick{grid-template-columns:0 minmax(0,1fr)}
+.app.slim{grid-template-columns:0 minmax(0,1fr)}.app.quick{grid-template-columns:minmax(0,1fr)}
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;position:relative;overflow:hidden;width:var(--side-w);transition:transform .36s var(--out),visibility .36s}
 .slim .side{transform:translateX(calc(var(--side-w)*-1));visibility:hidden}
 .side .top{padding:10px 12px 8px;gap:2px}

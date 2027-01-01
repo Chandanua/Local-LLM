@@ -102,7 +102,7 @@ function Answer({ message, newest, onContinue, onAgain }) {
   const joke = meta.joke && message.content.endsWith(meta.joke) ? meta.joke : '';
   const answer = joke ? message.content.slice(0, -joke.length).trimEnd() : message.content;
   const runId = meta.job?.runId;
-  const sentRef = meta.sentRef ?? runId;
+  const sentRef = meta.sentRef ?? (meta.brain?.layer > 1 ? runId : null); // (an answer made at home sent nothing)
   return (
     <div className="b" data-role="assistant">
       <Core size={30} live={false} />

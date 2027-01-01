@@ -58,7 +58,7 @@ export default function Memory({ onOpenChat }) {
   useEffect(() => { load(); }, [load]);
   const search = async (e) => {
     e.preventDefault();
-    if (!query.trim()) return setResults(null);
+    if (!query.trim()) { e.currentTarget.querySelector('input').focus(); return setResults(null); }
     return searchMemory(query.trim()).then(setResults, (err) => setError(err.message));
   };
   const groups = {};

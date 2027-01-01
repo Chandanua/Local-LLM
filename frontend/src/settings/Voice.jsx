@@ -22,7 +22,7 @@ export default function Voice() {
   return (
     <>
       <p className="lead">His voice is made on this laptop. Nothing leaves it.</p>
-      <Opt name="Read answers aloud" small="The same switch as the speaker next to the message box"><Switch label="Read answers aloud" on={speech.on} onChange={speech.setOn} /></Opt>
+      <Opt name="Read answers aloud" small="The same switch as the speaker next to the message box. With a headset he does not hear himself, so you can talk while he speaks."><Switch label="Read answers aloud" on={speech.on} onChange={speech.setOn} /></Opt>
       {info && !there && <Opt name="The voice is not installed" small="Run this once in the backend folder: npm run tts:fetch" />}
       {info && there && (
         <Opt name="Voice">

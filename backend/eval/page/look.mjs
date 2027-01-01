@@ -1,6 +1,6 @@
-// Part 3: one screenshot per page and theme, then every button of every page pressed once. node eval/page/look.mjs --shots <folder> [--press] [--port 3012]
-// Made-up data, a stub model, a hidden Edge window. Gate (written before the first run): 0 errors in the page and its console, 0 buttons that do nothing.
-/* global document, window, getComputedStyle, MutationObserver, requestAnimationFrame */
+// Part 3: one screenshot per page and theme. node eval/page/look.mjs --shots <folder> [--only name,name] [--port 3012]; the buttons are pressed by press.mjs
+// Made-up data, a stub model, a hidden Edge window. Gate (written before the first run): 0 errors in the page and its console.
+/* global window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { openWorld } from './world.mjs';
