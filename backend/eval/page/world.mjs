@@ -40,7 +40,6 @@ export async function openWorld({ port = 3002, pagePort = 5199, deps = {}, env =
   return {
     base, desktop, documents, stub, app, page, problems, url, FINISH,
     script: (...list) => { for (const step of list) stub.state.agentScript.push({ tool_calls: (Array.isArray(step[0]) ? step : [step]).map(([name, args]) => toolCall(name, args)) }); },
-    view: (name) => page.getByRole('navigation', { name: 'View' }).getByRole('button', { name, exact: true }).click(),
     async close() {
       await browser.close(); vite.kill(); server.closeAllConnections(); await new Promise((r) => { server.close(r); });
       await app.locals.shutdown(); await stub.close(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

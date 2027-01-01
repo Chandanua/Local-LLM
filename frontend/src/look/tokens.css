@@ -1,8 +1,8 @@
 /* Every colour in the app comes from this file (a lint test holds the rest of the code to it). Three themes, three accents; an accent of his own is set by look.js. */
 :root,[data-skin=graphite]{color-scheme:dark;--side:#1d1e20;--main:#151618;--raise:#222427;--hover:#2a2c30;--pick:#373a3f;--line:#ffffff17;--ink:#f5f6f7;--soft:#a9aeb6;--acc:#4fe0ff;--on:#04222b;--alert:#ff7a84;--good:#5fe0a0;--warn:#ffc857;--layer2:#a78bfa;--layer3:#ffc857;--shade:0 20px 60px #0009;--veil:#0007;--low:#0000001f;--spark:#fff;--knob:#fff}
-[data-skin=paper]{color-scheme:light;--side:#f1f2f4;--main:#ffffff;--raise:#ffffff;--hover:#e6e8eb;--pick:#d9dce1;--line:#0d111a1f;--ink:#15171b;--soft:#565d68;--acc:#007592;--on:#ffffff;--alert:#b91f36;--good:#0c6b41;--warn:#855200;--layer2:#6a3fd6;--layer3:#9a6200;--shade:0 20px 60px #1a22332e;--veil:#0007;--low:#0000001f;--spark:#fff;--knob:#fff}
+[data-skin=paper]{color-scheme:light;--side:#f1f2f4;--main:#ffffff;--raise:#ffffff;--hover:#e6e8eb;--pick:#d9dce1;--line:#0d111a1f;--ink:#15171b;--soft:#565d68;--acc:#006c87;--on:#ffffff;--alert:#b91f36;--good:#0c6b41;--warn:#855200;--layer2:#6a3fd6;--layer3:#9a6200;--shade:0 20px 60px #1a22332e;--veil:#0007;--low:#0000001f;--spark:#fff;--knob:#fff}
 [data-skin=midnight]{color-scheme:dark;--side:#05070a;--main:#000204;--raise:#0a0f14;--hover:#101820;--pick:#182430;--line:#8feaff26;--ink:#f0faff;--soft:#93a7b5;--acc:#19e3ff;--on:#00171c;--alert:#ff6a78;--good:#4ee6a0;--warn:#ffd166;--layer2:#a78bfa;--layer3:#ffc857;--shade:0 20px 70px #000c;--veil:#000a;--low:#0000001f;--spark:#fff;--knob:#fff}
-.swatch[data-acc=cyan]{--acc:#4fe0ff;--on:#04222b}[data-skin=paper] .swatch[data-acc=cyan]{--acc:#007592;--on:#ffffff}
+.swatch[data-acc=cyan]{--acc:#4fe0ff;--on:#04222b}[data-skin=paper] .swatch[data-acc=cyan]{--acc:#006c87;--on:#ffffff}
 [data-acc=crimson]{--acc:#ff5a68;--on:#2a0006}[data-skin=paper][data-acc=crimson],[data-skin=paper] .swatch[data-acc=crimson]{--acc:#c2253a;--on:#fff}
 [data-acc=ice]{--acc:#dfe9f2;--on:#10151a}[data-skin=paper][data-acc=ice],[data-skin=paper] .swatch[data-acc=ice]{--acc:#2c3947;--on:#fff}
 /* Kit's fur. The drawing reads these once. */
