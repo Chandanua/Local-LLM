@@ -219,6 +219,16 @@ function specific(l, c, at, aux, marked, names) {
   return /^[A-Z0-9]/.test(c.slice(s0, at).trim()) && (!plural || marked);
 }
 
+// "Created minutes.docx with the meeting content, saved to desktop" is about a paper and no appointment. Only where a file is named, so that the claim still has to be proven by that file: what this verb
+// is about, without the names of files, without what stands behind the file it made, and without a paper called after a meeting or an event.
+const PAPER_KIND = '(?:minutes|notes|agenda|summary|record|report|protocol|invitation|poster|flyer|notice|list|plan|table|sheet|document|file|content|details|page|template)';
+const PAPER_ABOUT = new RegExp(`\\b${PAPER_KIND} (?:of|for|about|from) (?:(?:the|a|an|your|our|his|her|this) )?(?:\\w+ ){0,3}?(?:meetings?|events?|appointments?|schedules?)\\b|\\b(?:meetings?|events?|appointments?|schedules?|calendar) ${PAPER_KIND}\\b`, 'g');
+function aboutFile(l, vi, ve, names) {
+  const next = [...l.slice(ve).matchAll(BOUND)][0]?.index ?? l.length - ve; let behind = l.slice(ve, ve + next); const first = behind.replace(/^[\s`"'*_“]+(?:(?:the|a|an|your|new|finished|word|pdf|excel|powerpoint|file|document)\s+)*[`"'*_“]*/, '');
+  if (names.some((n) => first.startsWith(n))) behind = '';
+  return names.reduce((t, n) => t.split(n).join(' '), l.slice(clauseStart(l, vi), ve) + behind).replace(PAPER_ABOUT, ' ');
+}
+
 // The kind a verb claims here, or null when it is talk ("I made a mistake", "I changed my mind", "here's a poem I wrote for you:").
 function refine(verb, l, c, vi, ve, names, hasCode, subjectIsThing = false) {
   if (SKIP_AT.test(l.slice(vi))) return null;
@@ -227,7 +237,7 @@ function refine(verb, l, c, vi, ve, names, hasCode, subjectIsThing = false) {
   const pc = names.length > 0 || PC_LOC.test(l);
   if (!pc && IN_REPLY.test(l)) return null; // the thing is in the reply itself, not on the PC
   if (verb === 'set' && /^\s+up\b/.test(rest)) return SCHED_NOUN.test(l) ? 'schedule' : pc ? 'file' : null;
-  if (SCHED_VERBS.has(verb) && SCHED_NOUN.test(l)) return 'schedule';
+  if (SCHED_VERBS.has(verb) && SCHED_NOUN.test(names.length ? aboutFile(l, vi, ve, names) : l)) return 'schedule';
   if (MEM_VERBS.has(verb) && (MEM_NOUN.test(l) || /^\s+(?:it|that|this|them|those)\s+down\b/.test(rest))) return 'memory';
   if (verb === 'set') return SETTING.test(l) ? 'change' : null; // "set" counts for reminders, alarms and settings only
   const kind = VERB_KIND[verb];

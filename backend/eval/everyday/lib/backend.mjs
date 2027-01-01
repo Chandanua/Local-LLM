@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { stayAwake } from './awake.mjs';
 import { BACKEND_DIR, assertTestPath } from './paths.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,6 +44,7 @@ export async function startTestBackend({ port = 3002, dataDir, env = {}, secrets
   for (const [k, v] of Object.entries(childEnv)) if (typeof v !== 'string') throw new Error(`env ${k} must be a string`);
   if (netLog) fs.writeFileSync(netLog, '');
   const child = spawn(process.execPath, [...(netLog ? ['--import', new URL('./net-log.mjs', import.meta.url).href] : []), 'server.js'], { cwd: BACKEND_DIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const sleepAgain = stayAwake(); child.once('exit', sleepAgain);
   let log = '';
   const out = logFile ? fs.createWriteStream(logFile, { flags: 'a' /* a restart in the same run keeps what stood there */ }) : null;
   const hidden = [token, ...secrets.filter((s) => String(s ?? '').length > 3)];

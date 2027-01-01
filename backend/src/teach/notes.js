@@ -85,19 +85,27 @@ export function joined(a, b) {
   const out = { ...a, parts }; return { ...out, words: every(out) };
 }
 // Nobody who orders minutes in one sentence tells of votes, motions or who opened the meeting. A part or an advice for that only made the small brain invent it (25 December), so a record has none.
-const RITUAL = /\b(?:vot(?:e|es|ed|ing|er)|motions?|quorum|opening|introduction|closing|adjourn\w*|call(?:ed)? to order|roll call|second(?:ed|er)|previous minutes|approvals?|approved? (?:of )?(?:the )?(?:last |previous )?minutes|absent(?:ees?)?|abstain\w*|verbatim|sign(?:atures?|ed)?|certif(?:y|ies)|tabled)\b/i;
-const TOLD = ['The date is the day it took place, as he names it', 'Write what he told in short plain sentences, each fact once, in the part it fits', 'What he did not tell is not written at all: no TBD, no "not specified", no guess'];
+const RITUAL = /\b(?:vot(?:e|es|ed|ing|er)|motions?|quorum|opening|introduction|closing|adjourn\w*|call(?:ed)? to order|roll call|second(?:ed|er)|previous minutes|approvals?|approved? (?:of )?(?:the )?(?:last |previous )?minutes|absent(?:ees?)?|abstain\w*|verbatim|propos(?:er|ed by)|mover|moved by|submi(?:ssion|tted)|respectfully|sign(?:atures?|ed)?|certif(?:y|ies)|tabled)\b/i;
+const TOLD = ['The date is the day it took place, as he names it', 'Write what he told in his own words, short, each fact once, in the part it fits: "Leela waters the plants" stays "Leela waters the plants"', 'What he did not tell is not written at all: no TBD, no "not specified", no guess'];
 const ORDER = ['who was there', 'what was talked about', 'what was decided', 'who does what, until when', 'when they meet again']; // who came stands before what they decided, whatever draft it is from
 const inOrder = (parts) => { const mine = parts.filter((p) => ORDER.includes(p.holds)).sort((x, y) => ORDER.indexOf(x.holds) - ORDER.indexOf(y.holds)); return parts.map((p) => (ORDER.includes(p.holds) ? mine.shift() : p)); };
 const TOP = [['Date', /\b(?:date|day)\b/i], ['Time', /\btime\b/i], ['Place', /\b(?:place|location|venue|address)\b/i]];
-export function asRecord(a, b = null, topic = '') { // a, b: the two drafts
+// Read in the web, the same part has another name every time ("Proceedings", "Agenda items", "Key discussion points"). On his paper it always has the plain one. His own file keeps its own names.
+const PLAIN = { [ORDER[0]]: 'Attendees', [ORDER[1]]: 'Discussion', [ORDER[2]]: 'Decisions', [ORDER[3]]: 'Action items', [ORDER[4]]: 'Next meeting' };
+function plainPart(p) {
+  const m = meansOf(p.name); if (ORDER.includes(m)) return { name: PLAIN[m], how: m === ORDER[4] ? 'text' : m === ORDER[3] && p.how === 'table' ? 'table' : 'bullets', holds: m, ...(m === ORDER[3] && p.how === 'table' ? { columns: ['Task', 'Who', 'Until when'] } : {}) };
+  const out = RITUAL.test(p.holds ?? '') ? { ...p, holds: 'what he told about it' } : p; const columns = (p.columns ?? []).filter((c) => !RITUAL.test(c)); if (columns.length === (p.columns ?? []).length) return out; // "Motion | Proposer | Result": who writes the texts was put down as the one who proposed it
+  return columns.length > 1 ? { ...out, columns } : { name: p.name, how: 'bullets', holds: out.holds };
+}
+export function asRecord(a, b = null, topic = '', { his = false } = {}) { // a, b: the two drafts
   const only = (x) => { // nothing of the ritual, and a block of head data as lines at the top ("Meeting details: date, time, location")
     if (!x) return null; const mine = x.parts.filter((p) => !RITUAL.test(p.name) || RITUAL.test(topic)); const heads = mine.filter((p) => HEAD_PART.test(p.name)).map((p) => `${p.name} ${p.holds ?? ''}`).join(' ');
     const more = x.lines.length > 1 ? [] : TOP.filter(([l, re]) => re.test(heads) && !x.lines.some((y) => re.test(y))).map(([l]) => l); return { ...x, lines: [...x.lines, ...more], parts: mine.filter((p) => !HEAD_PART.test(p.name)) };
   };
-  const both = joined(only(a), only(b)); const n = both.parts.length >= 2 ? both : joined(a, b); const signed = [a, b].filter(Boolean).flatMap(every).some((w) => /\bsign(?:ed|ature)/i.test(w));
-  const parts = n.parts.filter((p) => !/\bsign/i.test(p.name)).map((p) => (RITUAL.test(p.holds ?? '') || meansOf(p.name) ? { ...p, holds: meansOf(p.name) ?? 'what he told about it' } : p));
-  const out = { ...n, record: true, lines: n.lines.filter((l) => !/^(?:sign(?:ature|ed(?: by)?)|adjourn\w*)$/i.test(l)), parts: [...inOrder(parts), ...(signed ? [{ name: 'Signature', how: 'fields', holds: null, fields: ['Signature'] }] : [])], steps: [...TOLD, ...n.steps.filter((s) => !RITUAL.test(s) && !/\b(?:date|time|location|place)\b/i.test(s)).slice(0, 2)] };
+  if (his) return { ...a, record: true, steps: [...TOLD, ...a.steps.slice(0, 2)] };
+  const both = joined(only(a), only(b)); const n = both.parts.length >= 2 ? both : joined(a, b); const signed = [a, b].filter(Boolean).flatMap(every).some((w) => /\bsign(?:ed|ature)|\bsubmitted\b/i.test(w));
+  const parts = uniq(n.parts.filter((p) => !/\bsign/i.test(p.name)).map(plainPart)); const has = new Set(parts.map((p) => p.holds));
+  const out = { ...n, record: true, lines: n.lines.filter((l) => !/^(?:sign(?:ature|ed(?: by)?)|adjourn\w*)$/i.test(l) && !(meansOf(l) && has.has(meansOf(l)))), parts: [...inOrder(parts), ...(signed ? [{ name: 'Signature', how: 'fields', holds: null, fields: ['Signature'] }] : [])], steps: [...TOLD, ...n.steps.filter((s) => !RITUAL.test(s) && !/\b(?:date|time|location|place|absen\w+)\b/i.test(s)).slice(0, 2)] };
   return { ...out, words: every(out) };
 }
 // He told something that has no place on the paper: which part is missing? -> the notes with it, or null

@@ -73,6 +73,13 @@ describe('the words of an answer', () => {
     for (const t of ['It lists what lies on your Desktop.', 'Drag it to your Desktop.', 'Created a list of the files on your Desktop.']) expect(r(t)).toBe(`x.pdf is on your Desktop. ${t}`);
     expect(r('I saved x.pdf to your Desktop. Run it with a text.')).toBe('I saved x.pdf to your Desktop. Run it with a text.');
   });
+  it('names the lines of the paper that stayed blank, from the last time it was made', () => {
+    const s = [{ name: 'm.docx', path: 'C:/D/m.docx', place: 'desktop' }]; const make = (out, code = 0) => ({ kind: 'tool', tool: 'run_shell', args_json: '{"command":"python .skills/word.py make text.md \\"m.docx\\""}', result_json: JSON.stringify({ ok: true, result: { exitCode: code, stdout: out } }) });
+    const r = (steps, more = {}) => jobReply({ status: 'finished', final: { summary: '', finishStatus: 'done' }, proofs: { opened: [], files: ['C:/D/m.docx'], changed: [], saved: s, downloaded: [] }, saved: s, steps, ...more });
+    expect(r([make('m.docx: 2 headings. Left blank for him: Time, Secretary, GSTIN, Signature.')])).toBe('m.docx is on your Desktop. Left blank, because you did not say it: time, secretary and GSTIN.');
+    expect(r([make('Left blank for him: Time.'), make('m.docx: 2 headings.')])).toBe('m.docx is on your Desktop.'); expect(r([make('Left blank for him: Time.'), make('Not made: Left blank for him: Place.', 1)])).toContain('did not say it: time.');
+    expect(r([make('Left blank for him: Signature.')])).toBe('m.docx is on your Desktop.'); expect(r([make('Left blank for him: Time.')], { saved: [] })).not.toContain('Left blank');
+  });
   it('uses the summary only when every claim in it is proven', () => {
     const r = (summary, more = {}) => jobReply({ status: 'finished', final: { summary, finishStatus: 'done' }, proofs, saved, ...more });
     expect(r('I saved qr.py to your Desktop. Run it with a text.')).toBe('I saved qr.py to your Desktop. Run it with a text.');

@@ -54,7 +54,7 @@ export function createLearner({ store, reserved = [], findOut, think, practice, 
       if (!isGoods(n, h.thing)) { drafts.push(sideBySide(n, sources)); continue; } if (taxes === null) { const q = taxAsk(n, h.thing); taxes = await think(q.prompt, { format: q.format, temperature: 0, most: 120, signal }); }
       drafts.push(withGoods(n, taxes, sources)); break; // the same for every draft
     }
-    if (drafts.length && !drafts[0].goods) { const q = recordAsk(drafts[0], h.thing); const raw = sureRecord(drafts[0], h.thing) ? null : await think(q.prompt, { format: q.format, temperature: 0, most: 30, signal }); if (isRecord(drafts[0], h.thing, raw)) drafts.splice(0, 2, asRecord(drafts[0], drafts[1], h.topic)); }
+    if (drafts.length && !drafts[0].goods) { const q = recordAsk(drafts[0], h.thing); const raw = sureRecord(drafts[0], h.thing) ? null : await think(q.prompt, { format: q.format, temperature: 0, most: 30, signal }); if (isRecord(drafts[0], h.thing, raw)) drafts.splice(0, 2, asRecord(drafts[0], drafts[1], h.topic, { his })); }
     if (!drafts.length) return { reply: `I did not find out what belongs in ${h.thing}. Give me a link, a PDF or one you like, then I learn it from that.` };
     const links = sources.map((s) => s.url).filter(Boolean); let best = null; let wishes = null; let rounds = 0;
     let next = { n: drafts[0], care: [] };

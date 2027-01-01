@@ -54,8 +54,12 @@ const FACT = /^(?:serves|time|date|day|place|venue|price|cost|level|class|sectio
 // what belongs under a heading of his: "the tests are slow" is a problem and nothing that is done
 const MEANS = [[/^(?:done|finished|completed|achievements?|what (?:i|we) did|this week)$/i, 'what is finished'], [/^(?:problems?|issues?|blockers?|challenges?|difficult(?:y|ies)|risks?)$/i, 'what is slow, broken, late, closed or missing'], [/^(?:next(?: week| month| steps?)?|plans?|to[- ]?do|upcoming)$/i, 'what comes next'],
   [/^(?:(?:key|main|final) )?(?:decisions?|decided)(?: made| taken)?$/i, 'what was decided'], [/^(?:list of )?(?:attendees?|attendance|present|people|participants|who (?:came|was there))(?: list| present)?$/i, 'who was there'], [/^(?:tasks?|(?:action|follow-?up) (?:items?|points?)|actions?|who does what)$/i, 'who does what, until when'],
-  [/^(?:(?:main|key) )?(?:agenda|discussions?|topics?)(?: (?:items?|points?|topics?|discussed))?$/i, 'what was talked about'], [/^(?:next|following) meeting(?: details| date)?$/i, 'when they meet again']];
+  [/^(?:(?:main|key) )?(?:agenda|discussions?|topics?|proceedings|matters)(?: (?:items?|points?|topics?|discussed))?$/i, 'what was talked about'], [/^(?:next|following) meeting(?: details| date)?$/i, 'when they meet again']];
 export const meansOf = (name) => MEANS.find(([re]) => re.test(name))?.[1] ?? null;
+// "a lab record", "an invoice", "minutes of a meeting": the first word group carries the thing
+const HEAD_WORD = /^(.*?)(?= (?:of|for|about|from|in|with|on) |$)/i; const many = (thing) => /[^s]s$/i.test(HEAD_WORD.exec(thing)[1]);
+export const aThing = (thing) => (many(thing) ? thing : `${/^[aeiou]/i.test(thing) ? 'an' : 'a'} ${thing}`);
+export const manyOf = (thing) => (many(thing) || /ss$/i.test(HEAD_WORD.exec(thing)[1]) ? thing : thing.replace(HEAD_WORD, (h) => `${h}s`));
 // real heads where the name says them: the small brain had put "Fresh mango | Yogurt" there
 const HEADS = [[/^ingredients?$/i, 'Item | Amount', '<one ingredient> | <how much of it>'], [/^(?:items?|things to buy|price list)$/i, 'Item | Quantity | Price | Total', '<one thing> | <how many> | <price of one> | <price of all>']];
 const tableOf = (name) => { const h = HEADS.find(([re]) => re.test(name)); return h && `| ${h[1]} |\n|${h[1].split('|').map(() => '---').join('|')}|\n| ${h[2]} |`; };
@@ -97,9 +101,9 @@ export function writeSkill(a, { today = new Date() } = {}) {
   else if (shape) t.push(`Exactly this shape:\n${shape}`);
   t.push(a.makes === 'text' ? 'Replace everything in <...>. Write it now with what he gave you, without asking back and without a word before or after it.\n\nOnly if he asks for a file: write it into `text.md`, then `python .skills/word.py make text.md "<name>.docx"`, or for a PDF `python .skills/pdf.py make text.md "<name>.pdf"`.' : `Replace everything in <...> with real content for what he asks now. The look (fonts, colours, logo) comes by itself, write nothing about it. Do not invent names, prices, dates or reasons; ${a.keep ? 'a line he gave nothing for stays, with nothing behind the colon' : 'leave out a line you know nothing for'}. A list has as many points as he gave: each stands once, under the part it fits.`);
   const short = t.join('\n\n');
-  const plural = /s$/i.test(a.thing) ? a.thing : `${a.thing}s`; const head = {
-    name: a.name, description: `Makes ${/questions$|minutes$|notes$/.test(a.thing) ? a.thing : `a ${a.thing}`} the way its owner wants it${a.parts?.length ? `, with the parts ${a.parts.map((p) => p.name).join(', ')}` : ''}. Use it when someone asks for ${/s$/.test(a.thing) ? a.thing : `a ${a.thing}`}.`.slice(0, 1000),
-    metadata: { title, when: [...new Set([a.thing, plural])].join(', '), makes: a.makes, learned: `${a.from ?? 'told'} ${day}`, ...(a.parts?.length ? { parts: a.parts.map((p) => p.name).join(' | ') } : {}), ...(a.must?.length ? { must: a.must.join(' | ') } : {}), ...(a.count ? { count: `${a.count.n} | ${a.count.what}${a.count.start ? ` | ${a.count.start}` : ''}` } : {}), ...(a.links?.length ? { links: a.links.join(' ') } : {}), ...(a.record ? { record: 'yes' } : {}), ...(a.maybe?.length ? { maybe: a.maybe.join(' | ') } : {}) },
+  const head = {
+    name: a.name, description: `Makes ${aThing(a.thing)} the way its owner wants it${a.parts?.length ? `, with the parts ${a.parts.map((p) => p.name).join(', ')}` : ''}. Use it when someone asks for ${aThing(a.thing)}.`.slice(0, 1000),
+    metadata: { title, when: [...new Set([a.thing, manyOf(a.thing)])].join(', '), makes: a.makes, learned: `${a.from ?? 'told'} ${day}`, ...(a.parts?.length ? { parts: a.parts.map((p) => p.name).join(' | ') } : {}), ...(a.must?.length ? { must: a.must.join(' | ') } : {}), ...(a.count ? { count: `${a.count.n} | ${a.count.what}${a.count.start ? ` | ${a.count.start}` : ''}` } : {}), ...(a.links?.length ? { links: a.links.join(' ') } : {}), ...(a.record ? { record: 'yes' } : {}), ...(a.maybe?.length ? { maybe: a.maybe.join(' | ') } : {}) },
   };
   return { 'SKILL.md': writeHead(head, `# ${title}\n\n${short}`), 'short.md': `${short}\n` };
 }

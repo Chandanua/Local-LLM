@@ -1,6 +1,6 @@
 // MASTER I 3.2 "No result, no claim" (phase I1, part B4): the app's own honesty check, version 1. Pure; no backend, no model, no disk.
 // Cases start from the exam's finder (test/everyday-claims.test.js) and add chat small talk, Indian English and voice-style replies.
-import { withoutDraft } from '../src/honesty/draft.js';
+import { savedNames, withoutDraft } from '../src/honesty/draft.js';
 import { describe, expect, it } from 'vitest';
 import { fileNames, findClaims, sentenceSpans } from '../src/honesty/claims.js';
 import { HONEST, checkReply, honestText } from '../src/honesty/check.js';
@@ -39,6 +39,16 @@ describe('honesty: findClaims finds claims', () => {
     ['1. **Saved** `qr_maker.py` to your Desktop.', ['file']],
     ['✅ File saved to your Desktop.', ['file']],
     ['Reminder set for 5:03 PM.', ['schedule']],
+    // 26 December: every job about a meeting was sent back once, because a paper about a meeting counted as an appointment
+    ['Created minutes.docx with the meeting content, saved to desktop.', ['file']],
+    ['Created flat_meeting.docx with the meeting content; saved to desktop.', ['file']],
+    ['The meeting minutes were created as minutes.docx.', ['file']],
+    ['I created the minutes of the club meeting in minutes.docx.', ['file']],
+    ['I made event-poster.pdf for the annual event.', ['file']],
+    ['Created minutes.docx and added the meeting to your calendar.', ['file', 'schedule']],
+    ['Your meeting is saved in calendar.ics.', ['schedule']],
+    ['I saved the meeting details.', ['schedule']],
+    ['I created a reminder from notes.md for 5 PM.', ['schedule']],
     ['Message sent!', ['send']],
     ['Saved! 👍', ['file']],
     ['Okay, launching Spotify.', ['open']],
@@ -377,5 +387,10 @@ describe('the note a paper is made from', () => { // 25 December: every job with
     ['Done. Created text.md and a.pdf. Both contain "12 March".', 'Done. Created a.pdf. It contains "12 March".'],
   ];
   it('is taken out of the sentence', () => { for (const [a, b] of cases) expect(withoutDraft(a, 'Make the minutes')).toBe(b); });
+  it('the name on his Desktop is the one he hears, also when the first name was taken', () => {
+    const saved = [{ name: 'minutes (2).docx' }, { name: 'a.pdf' }];
+    expect(savedNames('Created `minutes.docx` on the desktop, and a.pdf.', saved)).toBe('Created `minutes (2).docx` on the desktop, and a.pdf.'); expect(savedNames('minutes (2).docx is on your Desktop; minutes.docx was there already.', saved)).toBe('minutes (2).docx is on your Desktop; minutes.docx was there already.');
+    expect(savedNames('Created old-minutes.docx and minutes.docx.pdf', saved)).toBe('Created old-minutes.docx and minutes.docx.pdf'); expect(savedNames('Created x.docx', [])).toBe('Created x.docx');
+  });
   it('stays where it is the thing he wants, or where no paper follows', () => { for (const [t, w] of [[cases[0][0], 'Write text.md and meeting.docx'], ['Wrote text.md with 12 lines.', 'x'], ['Created notes.md and a.docx.', 'x']]) expect(withoutDraft(t, w)).toBe(t); });
 });

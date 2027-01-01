@@ -70,6 +70,30 @@ Signature: <signature>
 W5 = 'Write the minutes of our meeting today: Asha and Kiran came, we paint the hall, we meet again on 12 January.'
 T5 = '# Meeting Minutes\n\nDate: <TODAY>\n\n## Attendees\n- Asha and Kiran\n\n## Decisions\n- We paint the hall\n\n## Next Meeting\nDate: 12 January 2027\n'
 
+W6 = 'Minutes of the meeting please: 10 January, Kiran and Divya, topic new website, Divya writes the texts by Friday, next time 17 January.'
+NOW = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=330)).date(); FRI = NOW + datetime.timedelta(days=(4 - NOW.weekday()) % 7 or 7); FRI = f'{FRI.day} {FRI:%B %Y}'  # his clock, as the paper has it (the box runs on UTC); the coming Friday is counted from today and not from the day of the meeting
+T6 = """# Meeting Minutes
+
+Date: <TODAY>
+Secretary: <secretary>
+
+## Attendees
+- Kiran
+- Divya
+
+## Decisions
+| Task | Who | Until |
+|---|---|---|
+| Write the texts | Divya | Friday, <FRI> |
+
+## Discussion
+- Topic: new website, planned on 4 March 2027
+- Divya writes the texts by Friday, <FRI>.
+
+## Next meeting
+Sunday, 17 January 2027
+""".replace('<FRI>', FRI)
+
 
 def ok(name, good, more=''):
     global bad, n
@@ -80,7 +104,7 @@ def paper(name, wish, text, kind):
     at = os.path.join(out, f'{name}-{kind}'); s = os.path.join(at, '.skills'); shutil.copytree(src, s)
     for f in ('me.txt', 'gaps.txt', 'rules.json', 'look.json', 'sums.json', 'terms.txt'):
         if os.path.exists(os.path.join(s, f)): os.remove(os.path.join(s, f))
-    d = datetime.date.today(); text = text.replace('<TODAY>', f'{d.day} {d:%B %Y}')
+    d = NOW; text = text.replace('<TODAY>', f'{d.day} {d:%B %Y}')
     open(os.path.join(s, 'said.txt'), 'w').write(wish); open(os.path.join(s, 'record.txt'), 'w').write(f'{wish}\n@Minutes of a meeting'); open(os.path.join(at, 'text.md'), 'w').write(text)
     r = subprocess.run([sys.executable, os.path.join('.skills', 'word.py' if kind == 'docx' else 'pdf.py'), 'make', 'text.md', f'a.{kind}'], cwd=at, capture_output=True, text=True)
     f = os.path.join(at, f'a.{kind}')
@@ -104,6 +128,9 @@ for kind in ('docx', 'pdf'):
     ok(f'{kind}: the date is the day he named, not today', '3 February' in top, t or said)
     ok('  no TBD, nothing unspecified, no motion, no dash left over', bool(t) and not any(x in low for x in ('tbd', 'not specified', 'motion', 'absentee', 'location')) and not any(x.rstrip().endswith(('-', '\u2013')) for x in t.splitlines()), t)
     ok('  what he told is there, and a line to sign on', all(x in t for x in ('9 people', 'Mr Rao asks for prices', '3 March', 'Signature')), t)
-    t, said = paper('today', W5, T5, kind); d = datetime.date.today(); top = next((x for x in t.splitlines() if x.strip().startswith('Date')), '')
+    t, said = paper('today', W5, T5, kind); d = NOW; top = next((x for x in t.splitlines() if x.strip().startswith('Date')), '')
     ok(f'{kind}: a meeting of today keeps the date of today', f'{d.day} {d:%B}' in top and '12 January' in t, t or said)
+    t, said = paper('site', W6, T6, kind)
+    ok(f'{kind}: "by Friday" stays "by Friday", no day is reckoned for it', 'by Friday' in t and FRI not in t.replace('10 January', '').replace('17 January 2027', '') and '4 March' not in t and 'Sunday, 17 January 2027' in t and '10 January' in t, t or said)
+    ok('  the line behind the paper names what stayed blank', 'Left blank for him: Secretary.' in said, said)
 print(f'{n - bad} of {n} right:', 'FAIL' if bad else 'PASS')

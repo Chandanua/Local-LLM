@@ -10,3 +10,13 @@ export function withoutDraft(summary, wish = '') {
   const out = s.replace(INSIDE, 'as ').replace(BESIDE, ''); if (out === s) return s;
   return out.replace(/,?\s+both (?=(?:are |were )?(?:saved|placed|stored|on|in)\b)/gi, ', ').replace(/\bBoth (contain|include|hold)\b/g, 'It $1s').replace(/\bBoth have\b/g, 'It has').replace(/\bBoth (?:files )?are\b/g, 'It is');
 }
+
+// "minutes.docx" was taken on his Desktop, so the file there is "minutes (2).docx": the sentence gets the name he will find. saved: [{ name }]
+export function savedNames(summary, saved = []) {
+  let s = String(summary ?? '');
+  for (const { name } of saved ?? []) {
+    const m = /^(.+) \(\d+\)(\.\w+)$/.exec(name ?? ''); if (!m || s.includes(name)) continue;
+    s = s.replace(new RegExp(`(?<![\\w.-])${`${m[1]}${m[2]}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'g'), () => name);
+  }
+  return s;
+}

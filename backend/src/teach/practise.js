@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { proofsOfRun } from '../honesty/proofs.js';
 import { jobGoal } from '../chat/do-job.js';
-import { fitsWish, meansOf, sumsIn } from './skill.js';
+import { aThing, fitsWish, meansOf, sumsIn } from './skill.js';
 
 export const WISHES_FORMAT = { type: 'object', properties: { wishes: { type: 'array', items: { type: 'string' }, minItems: 3, maxItems: 4 } }, required: ['wishes'] }; // when the brain gives too few: a meeting, money that was paid, anything else
 const PLAIN = { met: ['The school library, 12 March: Asha and Mr Rao were there, we buy 40 new books, Asha makes the list by 20 March', 'The bakery, 5 April: Imran and Tara, we open one hour earlier, Tara tells the customers, again on 12 April', 'The cricket club, 20 June: 9 people came, we repair the nets first, Kiran asks for prices, again on 4 July'],
@@ -26,7 +26,7 @@ const plainNumbers = (t) => String(t).replace(/(?<=\d),(?=\d)/g, ''); const stan
 // three wishes that this skill is really for. Too few came: the plain wish with another subject
 export function readWishes(raw, skill, n = 3) {
   let j; try { j = JSON.parse(raw); } catch { j = {}; } const seen = new Set(); const all = (Array.isArray(j.wishes) ? j.wishes : []).map((w) => String(w).replace(/\s+/g, ' ').replace(/^["'\d.)\s]+|["'\s]+$/g, '').trim()).filter((w) => { const k = w.toLowerCase(); if (!good(w, skill) || seen.has(k) || !fitsWish(skill, w)) return false; seen.add(k); return true; });
-  const what = skill.when[0]; const an = /s$|^(?:minutes|notes|questions) /i.test(what) ? '' : /^[aeiou]/i.test(what) ? 'an ' : 'a '; for (const about of plainFor(skill)) if (all.length < n) all.push(skill.record ? `Make ${an}${what}. ${about}.` : `Make ${an}${what} about ${about.split(/[,:]/)[0].toLowerCase()}.`); return all.slice(0, n);
+  const what = skill.when[0]; const an = aThing(what).slice(0, -what.length); for (const about of plainFor(skill)) if (all.length < n) all.push(skill.record ? `Make ${an}${what}. ${about}.` : `Make ${an}${what} about ${about.split(/[,:]/)[0].toLowerCase()}.`); return all.slice(0, n);
 }
 
 // runs, foreground: app.js. trial(skill) -> { forJob, checker }: the teacher with this skill, kept or not. write(prompt, { format, ... }) asks the laptop brain.

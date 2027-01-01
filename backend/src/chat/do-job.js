@@ -138,8 +138,14 @@ export function onePerLine(text) {
 }
 
 // final.notRight: what code saw in a finished page that does not work (honesty/page.js): he hears it from us, not when he clicks
+// A line of the paper he said nothing for is there to write on (jarvis_say.py names it behind the paper): he hears of it before he prints it.
+export function blankLine(steps = []) {
+  const made = steps.filter((s) => s.kind === 'tool' && s.tool === 'run_shell' && /\.skills\/(?:word|pdf)\.py make/.test(s.args_json ?? '') && /"exitCode":0/.test(s.result_json ?? '')).at(-1);
+  const names = (/Left blank for him: ([^.\n"\\]{2,200})\./.exec(made?.result_json ?? '')?.[1] ?? '').split(', ').filter((n) => n && !/\bsign/i.test(n) /* a line to sign on is no gap */).map((n) => (/^[A-Z][a-z]/.test(n) ? `${n[0].toLowerCase()}${n.slice(1)}` : n));
+  return names.length ? `Left blank, because you did not say it: ${and(names)}.` : '';
+}
 export function jobReply(job) {
-  const text = replyOf(job); const { notRight = [] } = job.final;
+  const blank = job.status === 'finished' && job.saved?.length ? blankLine(job.steps) : ''; const text = [replyOf(job), blank].filter(Boolean).join(' '); const { notRight = [] } = job.final;
   return notRight.length && job.status === 'finished' && !job.final.openPoints?.length ? `${text}\n${notRight.length > 1 ? 'Some things do' : 'One thing does'} not work yet: ${notRight.join('; ')}.` : text;
 }
 function replyOf({ status: ended, final, proofs, saved, kept = null, open = false, steps = [], wish = '' }) {

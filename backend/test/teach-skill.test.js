@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { THINGS } from '../eval/teach/things.mjs';
 import { hear } from '../src/teach/hear.js';
-import { fitsWish, isText, lacks, numbersLost, partsOf, rowsIn, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill } from '../src/teach/skill.js';
+import { aThing, fitsWish, isText, lacks, manyOf, numbersLost, partsOf, rowsIn, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill } from '../src/teach/skill.js';
 import { tokensOf } from '../src/skills/skills.js';
 const say = (id) => THINGS.find((t) => t.id === id).say; const heard = (id) => { const h = hear(say(id)); return { ...h, ...partsOf(h.text, h.thing) }; };
 const store = (files) => ({ read: (n, f) => files[f] ?? null }); const built = (id, more = {}) => { const h = heard(id); const files = writeSkill({ ...h, says: h.text, makes: isText(h.thing) ? 'text' : 'docx', ...more }); return { files, s: readSkill(store(files), h.name) }; };
 describe('what he says about a thing', () => {
+  it('a or an, one or many', () => {
+    expect(['lab record', 'invoice', 'minutes of a meeting', 'Cornell notes', 'report of an accident', 'address'].map(aThing)).toEqual(['a lab record', 'an invoice', 'minutes of a meeting', 'Cornell notes', 'a report of an accident', 'an address']);
+    expect(['lab record', 'minutes of a meeting', 'report of an accident', 'viva questions'].map(manyOf)).toEqual(['lab records', 'minutes of a meeting', 'reports of an accident', 'viva questions']);
+  });
   it.each([['lab-record', ['Aim', 'Tools', 'Steps', 'Code', 'Output', 'Result']], ['weekly-report', ['Done', 'Problems', 'Next week']], ['recipe-card', ['Serves', 'Time', 'Ingredients', 'Steps', 'Tip']]])('%s', (id, parts) => { const h = heard(id); expect(h.kind).toBe('thing'); expect(h.name).toBe(id); expect(h.parts.map((p) => p.name)).toEqual(parts); });
   it('how each part looks', () => { expect(heard('recipe-card').parts.map((p) => p.how ?? '-')).toEqual(['-', '-', 'table', 'numbers', '-']); expect(heard('weekly-report').parts.every((p) => p.how === 'bullets')).toBe(true); });
   it('lines and numbers', () => { expect(heard('shop-message').lines).toEqual(['<the offer>', '\u20b9<the price>', 'Till <the last date>', 'See you at the shop!']); expect(heard('viva-questions').count).toEqual({ n: 10, what: 'questions', start: 'Answer:' }); });

@@ -372,12 +372,18 @@ def first_day(wish, whole):
     return f'{d} {full.capitalize()}' + (f' {year}' if year else '')
 
 
-def told_day(value, low):
-    """Is this day one he told: its number, "tomorrow", or the coming one of a weekday he named?"""
+WEEKDAY = r'(?:mon|tues|wednes|thurs|fri|satur|sun)day'
+ISO = re.compile(r'\b\d{4}-\d\d-\d\d\b')
+
+
+def told_day(value, low, near=True):
+    """Is this day one he told: its number, "tomorrow", or the coming one of a weekday he named? near=False: the paper is about another day than today, so the coming Friday is not his Friday."""
     m = re.search(r'\b(\d{4})-(\d\d)-(\d\d)\b', value)
     n = int(m.group(3)) if m else next((int(x) for x in re.findall(r'\b(\d{1,2})(?:st|nd|rd|th)?\b(?!:)', value)), None)
     if n is None or re.search(rf'\b0?{n}(?:st|nd|rd|th)?\b', low):
         return True
+    if not near:
+        return False
     d0 = datetime.datetime.strptime(today(), '%d %B %Y').date()
     near = [d0 + datetime.timedelta(days=k) for k in range(8)]
     month = next((k for k, w in enumerate(MONTH3, 1) if re.search(rf'\b{w}', value.lower())), int(m.group(2)) if m else d0.month)
@@ -422,8 +428,23 @@ def told(lines, wish, title=''):
     def from_him(t):
         return not ritual(t) and (any(w[:4] in his for w in re.findall(r'[^\W\d_]{3,}', t.lower()) if w not in COMMON) or any(str(int(n)) in nums for n in re.findall(r'\d+', t)))
 
+    today_too = not A_DAY.search(wish) or 'today' in low
+
+    def undated(t):
+        """"by Friday, 1 January 2027": he said by Friday; the day behind it is somebody's reckoning."""
+        for m in sorted([*A_DAY.finditer(t), *ISO.finditer(t)], key=lambda m: -m.start()):
+            if told_day(m.group(0), low, today_too):
+                continue
+            before = t[:m.start()]
+            w = re.search(rf'(?i)\b({WEEKDAY}),?\s+(?:the\s+)?$', before)
+            before = before[:w.end(1)] if w and w.group(1).lower() in low else re.sub(rf'(?i)[\s,(]*(?:\b(?:on|by|until|till|for|from|before|since|the|of|planned|scheduled|held|dated)\s+)*(?:{WEEKDAY},?\s+)?$', '', before)
+            gone.append(m.group(0))
+            t = before + t[m.end():]
+        return t
+
     def his_part(t):
         """"Mr Rao asks for prices - motion moved, outcome TBD" keeps its first clause, "9 people (no absentees)" loses its bracket."""
+        t = undated(t)
         t = re.sub(r'\s*\(([^()]*)\)', lambda b: '' if ritual(b.group(1)) or EMPTY.search(b.group(1)) else b.group(0), t)
         bits, kept = re.split(r'(\s+[-\u2013\u2014]\s+|;\s+)', t), []
         for k in range(0, len(bits), 2):
@@ -454,7 +475,7 @@ def told(lines, wish, title=''):
             head = []
         m = KEYED.match(line)
         if m and not part and date_line(m.group(2)):  # the day it took place, and never the day it was typed, when he says one
-            value = his_part(m.group(3) or '')
+            value = m.group(3) or ''
             out.append(m.group(1).rstrip() + ' ' + (first if first and not (value and told_day(value, low) and is_day(value)) else value if value and is_day(value) and (told_day(value, low) or value == today() or today() in value) else today()))
             continue
         if not s or s.startswith(('#', '!', '---', '___')) or is_day(s) and (not part or ':' not in s and told_day(s, low + ' today')):
@@ -466,17 +487,18 @@ def told(lines, wish, title=''):
                 head = head or row
                 out.append(line)
                 continue
-            now = [c if not c or from_him(c) or c.startswith('=') else '' for c in row]
+            now = [c if not c or c.startswith('=') else (lambda q: q if from_him(q) or q.lower() in days else '')(his_part(c)) for c in row]
             if any(now):
                 out.append('| ' + ' | '.join(now) + ' |')
             gone += [c for c, n in zip(row, now) if c and not n]
             continue
         if m and not re.search(r'[.!?]\s', m.group(2)) and len(m.group(2).split()) < 5:
-            value = his_part(m.group(3) or '')
+            value = m.group(3) or ''
+            value = value if is_day(value) else his_part(value)
             if re.search(r'(?i)\bsign(?:ed|ature)?\b', m.group(2)) and not re.search(r'\bsign', low):  # nobody signs in another one's name
                 out.append(m.group(1).rstrip() + ' ____________________')
                 continue
-            if part and is_day(value) and not told_day(value, low):  # "we meet again on Thursday" is no 15 January
+            if part and is_day(value) and not told_day(value, low, today_too):  # "we meet again on Thursday" is no 15 January
                 named = next((d for d in days if d in value.lower()), None)
                 if named:
                     out.append(m.group(1) + named.capitalize())
@@ -519,6 +541,8 @@ def note(before, after):
         said += f' {" and ".join(his)} stood only in such a line: write in text.md where he told of them (who was there, who decided or does what), then make the file again.' if his else ''
     elif lost:
         said += f' He never said this, so it was taken out: {short(lost, 160)} Say in the summary that he adds his own terms there.'
+    blank = re.findall(r'(?m)^\W*([^:|\n_]{2,40}):\W*_{5,}\s*$', after)
+    said += f' Left blank for him: {", ".join(dict.fromkeys(blank))}.' if blank else ''
     return said + (' Say in the summary that his name is still to be written at the end, where [your name] stands.' if '[your name]' in after else '')
 
 
