@@ -9,6 +9,9 @@
 
 After a reset read only: `FINISH.md`, this block, the part you are in. Everything older: `docs/status-archive/2026-12.md` (the last entry is the whole STATUS of 1 January 2027).
 
+## Decided for you (night of 1 January)
+- A correction ("no, I meant ...") becomes a rule only when the same words come twice, for two different wishes. Once is an accident.
+
 ## Waiting for you (nothing here stops the work)
 1. Two settings for the model server, 5 minutes, yours because they are Docker settings: the commands are in the archive, "Two settings for the model server". [on a quiet evening]
 2. The screen jobs of the last exam need the PC on, unlocked, unused, about 4 GB of memory free, Docker Desktop on, charger in.
@@ -37,6 +40,5 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 - Never answered through the new code yet: a real paid service (fake server only).
 
 ## Later (not built, on purpose)
-- Sharing skills (finished design: `docs/design/sharing-skills.md`), looks from pictures and web pages, practice at night.
-- "Teach Jarvis my voice".
-- I7, the extras of I8, the model contest, three-run tests, reports on old phases.
+- Part 7 tonight takes these one by one: "Teach Jarvis my voice", looks from pictures and web pages, practice at night, sharing skills (design: `docs/design/sharing-skills.md`), dictate anywhere, lecture notes, help with selected text, think hard.
+- I7, the other extras of I8, the model contest, three-run tests, reports on old phases.

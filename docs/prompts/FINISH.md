@@ -1,3 +1,18 @@
+NIGHT RUN. I am asleep, so nobody answers you. Put this at the top of docs/prompts/FINISH.md, commit, then go on exactly where you are.
+
+1. Do not stop between parts. Do not end with a question, a plan or a summary for me. One part done means: start the next one at once.
+2. If you would ask me something, take the answer you would suggest, write it under "Decided for you" in STATUS, and go on. Only these wait for me under "Waiting for you": money, accounts, deleting or overwriting my data, system or security settings, tags and main. Then take the next item.
+3. Stuck: two rounds, then a simpler way, then "Later" with the reason. One item never stops the night.
+4. Docker, the model or the graphics card does not answer: do work that does not need it, and try again after each item.
+5. For this week I have enough tokens, but the 5-hour limit still counts. So no helpers and nothing in parallel, as before. You may give three rounds to how things look and feel. Limit close: tests green, commit, push. After the reset go on with the same item.
+6. Commit and push after every finished piece, at least once an hour. Never leave the code broken.
+7. It is night: no sound through the speakers, voice tests write to files. Never open my real WhatsApp, mail, browser tabs or private files. Screen tests only with test windows, and only while the PC is unlocked and unused. If it is locked, list them and go on.
+8. New: after part 6 do not stop. PART 7 is the Later list, one by one, each finished, tested and pushed before the next: "Teach Jarvis my voice" page, looks from pictures and web pages, practice at night, sharing skills, dictate anywhere, lecture notes, help with selected text, think hard. This replaces "do not build" at the end of FINISH.md.
+9. Keep the top of docs/STATUS.md true all night: what is done, what I can try and how I open it, what you decided for me, what waits for me, what is next. I read that first in the morning.
+10. When everything is finished, write ALL PARTS DONE in the first line of docs/STATUS.md.
+
+---
+
 FINISH JARVIS (1 January 2027). This is the whole job from now on. It replaces the order of work in MASTER-I.md and TEACH.md.
 
 0. START
