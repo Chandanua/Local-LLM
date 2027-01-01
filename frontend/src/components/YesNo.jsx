@@ -1,5 +1,6 @@
 // MASTER I 2.4: asking is one line and two buttons. Used for every question that is only Yes or No; what exactly it is about hides behind a small arrow.
 import { useEffect, useRef, useState } from 'react';
+import { sfx } from '../look/sound.js';
 
 // Keys answer the first card he can see, and only when the cards have stood still for half a second: a card that just came up, or moved up because
 // the one above it was answered, must not get a key meant for something else.
@@ -29,6 +30,7 @@ export default function YesNo({ text, label, details = '', open = false, covers 
   useEffect(() => {
     const el = box.current;
     const stir = () => { moved = Date.now(); };
+    if (Date.now() - moved > CALM_MS) sfx('ask'); // several at once: one sound
     stir();
     const seen = new window.IntersectionObserver(stir); // another view was opened, or the card scrolled into sight
     seen.observe(el);
@@ -44,18 +46,15 @@ export default function YesNo({ text, label, details = '', open = false, covers 
   }, []);
   const small = [after && `after reading ${after}`, covers].filter(Boolean).join('. ');
   return (
-    <div ref={box} data-yesno role="group" aria-label={label ?? text} style={{ borderColor: colour }} className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-xl border bg-raise px-4 py-2 text-sm text-ink">
-      <span className="min-w-0 flex-1">{text}</span>
-      <button type="button" disabled={busy} onClick={() => answer(true)} className="rounded-lg bg-acc px-4 py-1 font-medium text-on hover:bg-acc/85 disabled:opacity-50">Yes</button>
-      <button type="button" disabled={busy} onClick={() => answer(false)} className="rounded-lg border border-line px-4 py-1 hover:bg-hover disabled:opacity-50">No</button>
-      {small && <span className="w-full text-xs text-soft">{small}</span>}
-      {details && (
-        <details open={open} className="w-full text-xs text-soft">
-          <summary className="cursor-pointer">What exactly</summary>
-          <p className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words">{details}</p>
-        </details>
-      )}
-      {problem && <span role="alert" className="w-full text-xs text-alert">{problem}</span>}
+    <div ref={box} data-yesno role="group" aria-label={label ?? text} style={{ borderColor: colour }} className="askcard">
+      <p className="what">{text}</p>
+      {small && <p className="hint">{small}</p>}
+      {details && <details open={open} className="tuck"><summary>What exactly</summary><p className="said">{details}</p></details>}
+      <div className="yn">
+        <button type="button" className="btn go" disabled={busy} onClick={() => answer(true)}>Yes<kbd aria-hidden="true">Y</kbd></button>
+        <button type="button" className="btn" disabled={busy} onClick={() => answer(false)}>No<kbd aria-hidden="true">N</kbd></button>
+      </div>
+      {problem && <p role="alert" className="bad-word">{problem}</p>}
     </div>
   );
 }

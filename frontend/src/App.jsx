@@ -17,6 +17,7 @@ import { Icon } from './look/icons.jsx';
 import { changeSkin, loadLook, takeLook, useLook } from './look/look.js';
 import { NAV, SKINS } from './look/options.js';
 import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
+import { sfx } from './look/sound.js';
 import { startSparks } from './look/sparks.js';
 import { loadFolders, loadProfile, useHis } from './lib/his.js';
 import { useTrail } from './lib/useTrail.js';
@@ -344,17 +345,28 @@ function App() {
     const folder = typeof extras.folder === 'string' ? extras.folder : '';
     const voice = extras.voice && Number.isFinite(extras.voice.audioMs) && Number.isFinite(extras.voice.sttMs) ? { audioMs: extras.voice.audioMs, sttMs: extras.voice.sttMs } : null;
 
+    // instead: 'last' = his newest message with other words, or the same once more. The old pair goes out of sight now, and for good when the server says so.
+    const instead = extras.instead === 'last';
     updateMessages(key, (messages) => [
-      ...messages,
+      ...messages.map((m, i) => (instead && i >= messages.findLastIndex((x) => x.role === 'user') ? { ...m, leaving: true } : m)),
       {
         id: messageId,
         role: 'user',
         content: text,
+        fresh: true,
         createdAt: new Date().toISOString(),
         ...(attachments.length ? { meta: { attachments } } : {}),
       },
     ]);
     setBusy(key, true);
+
+    const settleOld = (replaced) => updateMessages(key, (messages) => {
+      const old = messages.filter((m) => m.leaving);
+      if (!old.length) return messages;
+      if (!replaced) return messages.map((m) => (m.leaving ? { ...m, leaving: undefined } : m));
+      const before = [...(old[0].meta?.before ?? []), { q: old[0].content, a: old.slice(1).map((m) => m.content).join('\n\n') }].slice(-5);
+      return messages.filter((m) => !m.leaving).map((m) => (m.id === messageId ? { ...m, meta: { ...m.meta, before } } : m));
+    });
 
     const markFailed = (error) => {
       updateMessages(key, (messages) => {
@@ -398,6 +410,7 @@ function App() {
           ...(askFiles ? { askFiles: true } : {}),
           ...(workspace ? { workspace } : {}),
           ...(folder ? { folder } : {}),
+          ...(instead ? { instead: 'last' } : {}),
           ...(voice ? { voice } : {}),
           ...(talking ? { speak: true, voiceMode: true, ...(speech.voice ? { ttsVoice: speech.voice } : {}) } : {}),
         },
@@ -405,7 +418,7 @@ function App() {
         detachOnDone: talking, // the text is final at `done`; the audio keeps arriving without holding the chat
         onEvent: (name, data) => {
           if (name === 'job') { // it became a job: it gets a line of its own, and the chat is free again
-            job = { key: `run-${data.runId}`, chat: key, runId: data.runId, startedAt: Date.now() };
+            job = { key: `run-${data.runId}`, chat: key, runId: data.runId, startedAt: Date.now(), title: text };
             line = job.key;
             stream.start(line); addJob(job);
             if (controllersRef.current.get(key) === controller) { controllersRef.current.delete(key); setBusy(key, false); stream.clear(key); }
@@ -417,6 +430,7 @@ function App() {
             stream.setPhase(line, { text: data.text, at: Date.now() });
           } else if (name === 'meta') {
             meta = data;
+            settleOld(data.replaced === true);
             if (data.askBrain === true) askAfter(key, false);
             if (data.chat?.id) {
               setChats((prev) =>
@@ -477,6 +491,7 @@ function App() {
         const flags = done.flags && Object.keys(done.flags).length ? done.flags : undefined;
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
         addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, joke: done.joke, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId, ...(done.undo ? { undo: true } : {}) } } : {}) } });
+        if (!talking) sfx('done');
         // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
         // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
         if (document.hidden && desktopBridge()) lineFor('answer_ready', chatId).then((line) => desktopBridge().notify({ title: 'Answer ready', body: `Open Jarvis to read it.${line ? ` ${line}` : ''}`, chatId }));
@@ -486,6 +501,7 @@ function App() {
     } catch (err) {
       markFailed(err?.code ? { code: err.code, message: err.message } : { code: 'NETWORK', message: 'Could not reach the backend' });
     } finally {
+      settleOld(false); // nothing came back: the old words stand again
       if (talking && done) speech.attach(controller); // so Stop can still end the sound
       if (job) dropJob(job);
       if (controllersRef.current.get(key) === controller) {
@@ -570,6 +586,13 @@ function App() {
     sendMessage(activeChat, message.content, undefined, { attachments: message.meta?.attachments });
   };
 
+  // His newest message with other words, or ("Try again") the same once more. One that never reached an answer simply goes out again.
+  const handleEdit = (message, words) => {
+    if (!activeChat || !message) return;
+    if (message.failed) { handleRetry({ ...message, content: words }); return; }
+    sendMessage(activeChat, words, undefined, { attachments: message.meta?.attachments, instead: 'last' });
+  };
+
   // --- the window ---
   const shownChats = chats.filter((c) => !gone.includes(c.id));
   const trail = useTrail(page, activeKey, (place) => place.page !== 'chat' || shownChats.some((c) => keyOf(c) === place.chat), (place) => {
@@ -638,6 +661,7 @@ function App() {
             onSendMessage={handleSendMessage}
             onEnsureChat={() => ensureServerChat(activeChat)}
             onRetry={handleRetry}
+            onEdit={handleEdit}
             onContinue={() => handleSendMessage('Continue exactly where you stopped.')}
             isBusy={Boolean(activeKey) && busyKeys.includes(activeKey)}
             stream={stream}

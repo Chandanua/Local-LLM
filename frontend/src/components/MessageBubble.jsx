@@ -1,210 +1,146 @@
-import SentDetails from './SentDetails.jsx';
-import RunDetails from './RunDetails.jsx';
-import UndoButton from './UndoButton.jsx';
-import { answeredBy } from '../lib/brainView.js';
-import { useState } from 'react';
-import MessageMarkdown from './MessageMarkdown.jsx';
+// One message. His own stands in a bubble on the right, the answer as plain text beside the small ribbon. What can be done with it (copy, change, ask again, undo,
+// details) lies in one quiet row under it: seen when the pointer is there, always seen on the newest answer.
+import { useEffect, useRef, useState } from 'react';
 import { describeErrorCode } from '../lib/apiError.js';
+import { answeredBy } from '../lib/brainView.js';
 import { formatTimestamp } from '../lib/time.js';
+import Core from '../look/Core.jsx';
+import { Icon } from '../look/icons.jsx';
+import MessageMarkdown from './MessageMarkdown.jsx';
+import RunDetails from './RunDetails.jsx';
+import SentDetails from './SentDetails.jsx';
+import UndoButton from './UndoButton.jsx';
 
-const CHIP = 'rounded-full border px-2 py-0.5 text-xs uppercase tracking-wide';
+const PREVIEW_MAX = 200;
 
-export default function MessageBubble({
-  message,
-  isFirstInGroup = true,
-  showTimestamp = true,
-  onRetry,
-  onContinue,
-}) {
-  const isUser = message.role === 'user';
-  // failed: set by this browser session; meta.failed: saved by the backend (survives a reload).
-  const failed = isUser && Boolean(message.failed || message.meta?.failed);
-  const errorText = failed ? message.error?.message || describeErrorCode(message.meta?.errorCode) : '';
-  const timestamp = formatTimestamp(message.createdAt);
-  // Live replies carry sources on the message; replies loaded from disk carry them in meta (P2.7).
-  const rawSources = message.sources ?? message.meta?.sources;
-  const sources = Array.isArray(rawSources) ? rawSources : null;
-  const hasSources = !isUser && sources && sources.length > 0;
-  const attachments = isUser && Array.isArray(message.meta?.attachments) ? message.meta.attachments : [];
-
-  const flags = (!isUser && message.meta?.flags) || {};
-  // P4.2 (book 8.6.6): what memory went into this answer is always visible.
-  const memoryUsed = !isUser && Array.isArray(message.meta?.memoryUsed) ? message.meta.memoryUsed : [];
-
-  // 1B.12: his dry line stands apart from the answer
-  const joke = !isUser && message.meta?.joke && message.content.endsWith(message.meta.joke) ? message.meta.joke : '';
-  const answer = joke ? message.content.slice(0, -joke.length).trimEnd() : message.content;
-
+function CopyButton({ text }) {
   const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(answer);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000); // Reset after 2 seconds
-    } catch (err) {
-      console.error('Failed to copy:', err);
-    }
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); } catch (err) { console.error('Failed to copy:', err); return; }
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 2000);
   };
+  const label = copied ? 'Copied' : 'Copy message';
+  return <button type="button" className="ic" onClick={copy} title={label} aria-label={label}><Icon name={copied ? 'check' : 'copy'} /></button>;
+}
 
+// His own words, open for a change. Enter sends, Shift+Enter makes a new line, Esc leaves it as it was.
+function Change({ text, onSend, onLeave }) {
+  const [words, setWords] = useState(text);
+  const box = useRef(null);
+  useEffect(() => { const el = box.current; el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, []);
+  const send = () => { if (words.trim()) onSend(words.trim()); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onLeave(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+  };
   return (
-    <div className={`flex w-full flex-col gap-1 ${isUser ? 'items-end' : 'items-start'}`}>
-      <div
-        className={`flex w-full gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'
-          }`}
-      >
-        {isFirstInGroup ? (
-          <div
-            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold shadow-md bg-raise ${isUser
- ? ' text-ink border border-line'
- : ' text-ink border border-acc/50 shadow-cyan'
- }`}
-          >
-            {isUser ? 'U' : 'AI'}
-          </div>
-        ) : (
-          <div className="h-9 w-9 flex-shrink-0" />
-        )}
-        <div
-          className={`rounded-2xl px-4 py-2.5 text-base leading-relaxed break-words shadow-md transition-all duration-300 hover:shadow-lg animate-fadeIn bg-raise ${isUser
- ? 'w-fit max-w-[65%] whitespace-pre-wrap text-ink border border-line hover:border-line'
- : 'min-w-0 flex-1 text-ink border border-line hover:border-acc/50'
- }`}
-        >
-          {isUser ? message.content : <MessageMarkdown content={answer} />}
-          {joke && <p className="mt-1.5 text-sm italic text-soft">{joke}</p>}
-        </div>
-      </div>
-      {attachments.length > 0 && (
-        <div className="flex max-w-[65%] flex-wrap justify-end gap-1.5 pr-12">
-          {attachments.map((att) => (
-            <span
-              key={att.fileId}
-              title={att.name}
-              className={`${CHIP} flex items-center gap-1 normal-case border-line text-soft`}
-            >
-              <span className="font-bold uppercase text-acc">File</span>
-              <span className="max-w-[140px] truncate">{att.name}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      {!isUser && message.content && (
-        <div className="flex flex-wrap pl-12">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="rounded-md px-1.5 py-0.5 text-xs text-soft transition-colors hover:text-acc"
-            title="Copy message"
-          >
-            {copied ? 'Copied' : 'Copy message'}
-          </button>
-          {message.meta?.brain?.name && (
-            <span className="px-1.5 py-0.5 text-xs text-soft">{answeredBy(message.meta.brain)}</span>
-          )}
-          {message.meta?.job?.undo && <UndoButton runId={message.meta.job.runId} />}
-          {message.meta?.job?.runId && <RunDetails runId={message.meta.job.runId} />}
-          {(message.meta?.sentRef || message.meta?.job?.runId) && <SentDetails refId={message.meta.sentRef ?? message.meta.job.runId} />}
-        </div>
-      )}
-      {failed && (
-        <div role="alert" className="flex w-full justify-end pr-12 animate-fadeIn">
-          <div className="flex max-w-[65%] items-center gap-3 rounded-xl border border-alert/40 bg-alert/10 px-3 py-1.5 text-xs text-alert">
-            <span>Not answered: {errorText}</span>
-            {onRetry && (
-              <button
-                type="button"
-                onClick={() => onRetry(message)}
-                className="rounded-full border border-alert/60 px-2.5 py-0.5 font-medium text-alert transition-all duration-300 hover:bg-alert/20"
-              >
-                Retry
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-      {(flags.stopped || flags.cutOff || flags.truncated) && (
-        <div className="flex flex-wrap items-center gap-2 pl-11">
-          {flags.stopped && <span className={`${CHIP} border-line text-soft`}>Stopped</span>}
-          {flags.cutOff && <span className={`${CHIP} border-line text-soft`}>Cut off at the length limit</span>}
-          {flags.truncated && (
-            <span role="status" className={`${CHIP} border-warn/40 text-warn`}>
-              Chat too long: older parts may be missing
-            </span>
-          )}
-          {flags.cutOff && onContinue && (
-            <button
-              type="button"
-              onClick={onContinue}
-              className="rounded-full border border-acc/60 px-2.5 py-0.5 text-xs font-medium text-acc transition-all duration-300 hover:bg-acc/20"
-            >
-              Continue
-            </button>
-          )}
-        </div>
-      )}
-      {memoryUsed.length > 0 && (
-        <details className="w-full pl-11 text-xs text-soft" data-testid="memory-used">
-          <summary className="cursor-pointer list-none text-acc">From memory ({memoryUsed.length})</summary>
-          <ul className="mt-1 list-disc pl-5">
-            {memoryUsed.map((u) => <li key={u.id}>{u.kind === 'episode' ? 'earlier: ' : ''}{u.text}</li>)}
-          </ul>
-        </details>
-      )}
-      {hasSources && (
-        <div className="w-full pl-11 animate-fadeIn">
-          <div className="bg-raise mt-2 max-w-[65%] rounded-xl border border-line px-3 py-2.5 text-xs text-soft shadow-md backdrop-blur">
-            <div className="mb-2 text-xs font-bold uppercase tracking-wider text-acc">
-              Sources
-            </div>
-            <div className="space-y-1.5">
-              {sources.map((src, index) => {
-                // P2.8: "auth-flow.pdf p.3", "store.js L10-L42"; older answers only have the file name.
-                const fileLabel = src?.label || src?.file || 'Unknown file';
-                const kindLabel = src?.kind || 'document';
-                const rawPreview = typeof src?.preview === 'string' ? src.preview : '';
-                const trimmedPreview = rawPreview.trim();
-                const previewText =
-                  trimmedPreview.length > 0
-                    ? trimmedPreview.length > 200
-                      ? `${trimmedPreview.slice(0, 200)}…`
-                      : trimmedPreview
-                    : 'No preview available.';
-
-                return (
-                  <details
-                    key={`${fileLabel}-${index}`}
-                    className="group rounded-lg border border-transparent px-2 py-1.5 text-xs hover:border-acc/50 hover:bg-hover cursor-pointer transition-all duration-300"
-                  >
-                    <summary className="flex list-none items-center justify-between gap-2 text-xs text-ink">
-                      <span className="truncate font-medium">{fileLabel}</span>
-                      <span className="flex items-center gap-1 text-xs text-soft">
-                        <span className="rounded-full border border-line px-1.5 py-0.5 uppercase tracking-wide">
-                          {kindLabel}
-                        </span>
-                        <span className="text-soft group-open:rotate-180 transition-transform">
-                          ▾
-                        </span>
-                      </span>
-                    </summary>
-                    <div className="mt-1.5 whitespace-pre-wrap break-words text-xs text-ink">
-                      {previewText}
-                    </div>
-                  </details>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-      {showTimestamp && timestamp && (
-        <div
-          className={`text-xs text-soft ${isUser ? 'pr-11 text-right' : 'pl-11 text-left'
-            }`}
-        >
-          {timestamp}
-        </div>
-      )}
+    <div className="change">
+      <textarea ref={box} className="txt wide" aria-label="Change your message" rows={Math.min(10, words.split('\n').length + Math.floor(words.length / 70))} value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={onKey} />
+      <div className="row"><button type="button" className="btn" onClick={onLeave}>Cancel</button><button type="button" className="btn go" disabled={!words.trim()} onClick={send}>Send</button></div>
     </div>
   );
+}
+
+// What stood here before he changed his words or asked again. Nothing is lost.
+function Before({ list }) {
+  return (
+    <details className="tuck" data-testid="before">
+      <summary>{list.length === 1 ? 'Earlier version' : `Earlier versions (${list.length})`}</summary>
+      {list.map((b, i) => <div key={i} className="was"><p>{b.q}</p>{b.a ? <MessageMarkdown content={b.a} /> : <p>No answer.</p>}</div>)}
+    </details>
+  );
+}
+
+function Own({ message, isNew, onRetry, onEdit }) {
+  const [changing, setChanging] = useState(false);
+  // failed: set by this browser session; meta.failed: saved by the backend (survives a reload).
+  const failed = Boolean(message.failed || message.meta?.failed);
+  const files = Array.isArray(message.meta?.attachments) ? message.meta.attachments : [];
+  const before = Array.isArray(message.meta?.before) ? message.meta.before : [];
+  if (changing && onEdit) return <div className="u wide"><Change text={message.content} onLeave={() => setChanging(false)} onSend={(words) => { setChanging(false); onEdit(message, words); }} /></div>;
+  return (
+    <div className={`u${isNew ? ' new' : ''}`} data-role="user">
+      <div className="says">{message.content}</div>
+      {files.length > 0 && <div className="files">{files.map((f) => <span key={f.fileId} title={f.name}><Icon name="file" size={14} /><span>{f.name}</span></span>)}</div>}
+      {failed && (
+        <div role="alert" className="row end"><span className="bad-word">Not answered: {message.error?.message || describeErrorCode(message.meta?.errorCode)}</span>
+          {onRetry && <button type="button" className="btn" onClick={() => onRetry(message)}><Icon name="again" />Retry</button>}
+        </div>
+      )}
+      <div className="acts">
+        <time>{formatTimestamp(message.createdAt)}</time>
+        <CopyButton text={message.content} />
+        {onEdit && <button type="button" className="ic" title="Change this message" aria-label="Change this message" onClick={() => setChanging(true)}><Icon name="pen" /></button>}
+      </div>
+      {before.length > 0 && <Before list={before} />}
+    </div>
+  );
+}
+
+function Source({ source }) {
+  const text = typeof source?.preview === 'string' ? source.preview.trim() : '';
+  return ( // P2.8: "auth-flow.pdf p.3", "store.js L10-L42"; older answers only have the file name.
+    <details className="tuck">
+      <summary>{source?.label || source?.file || 'Unknown file'}{source?.kind && <small>{source.kind}</small>}</summary>
+      <p className="quote">{text ? (text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX)}…` : text) : 'No preview available.'}</p>
+    </details>
+  );
+}
+
+function Answer({ message, newest, onContinue, onAgain }) {
+  const meta = message.meta ?? {};
+  // Live replies carry sources on the message; replies loaded from disk carry them in meta (P2.7).
+  const given = message.sources ?? meta.sources;
+  const sources = Array.isArray(given) ? given : [];
+  const flags = meta.flags ?? {};
+  const used = Array.isArray(meta.memoryUsed) ? meta.memoryUsed : []; // P4.2 (book 8.6.6): what memory went into this answer is always visible.
+  // 1B.12: the dry line stands apart from the answer
+  const joke = meta.joke && message.content.endsWith(meta.joke) ? meta.joke : '';
+  const answer = joke ? message.content.slice(0, -joke.length).trimEnd() : message.content;
+  const runId = meta.job?.runId;
+  const sentRef = meta.sentRef ?? runId;
+  return (
+    <div className="b" data-role="assistant">
+      <Core size={30} live={false} />
+      <div>
+        <MessageMarkdown content={answer} />
+        {joke && <p className="joke">{joke}</p>}
+        {(flags.stopped || flags.cutOff || flags.truncated) && (
+          <div className="row">
+            {flags.stopped && <span className="hint">Stopped</span>}
+            {flags.cutOff && <span className="hint">Cut off at the length limit</span>}
+            {flags.truncated && <span role="status" className="hint warned">Chat too long: older parts may be missing</span>}
+            {flags.cutOff && onContinue && <button type="button" className="btn" onClick={onContinue}>Continue</button>}
+          </div>
+        )}
+        {sources.length > 0 && <div className="tucks" data-testid="sources"><b>Sources</b>{sources.map((s, i) => <Source key={i} source={s} />)}</div>}
+        {used.length > 0 && (
+          <details className="tuck" data-testid="memory-used">
+            <summary>From memory ({used.length})</summary>
+            <ul>{used.map((u) => <li key={u.id}>{u.kind === 'episode' ? 'earlier: ' : ''}{u.text}</li>)}</ul>
+          </details>
+        )}
+        {message.content && (
+          <div className={`acts${newest || meta.job?.undo ? ' stay' : ''}`}>
+            <CopyButton text={answer} />
+            {onAgain && <button type="button" className="ic" title="Try again" aria-label="Try again" onClick={onAgain}><Icon name="again" /></button>}
+            {meta.job?.undo && <UndoButton runId={runId} />}
+            {runId && <RunDetails runId={runId} />}
+            {sentRef && <SentDetails refId={sentRef} />}
+            <span className="by">{[meta.brain?.name && answeredBy(meta.brain), formatTimestamp(message.createdAt)].filter(Boolean).join(' · ')}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function MessageBubble({ message, newest = false, isNew = false, onRetry, onContinue, onEdit, onAgain }) {
+  return message.role === 'user'
+    ? <Own message={message} isNew={isNew} onRetry={onRetry} onEdit={onEdit} />
+    : <Answer message={message} newest={newest} onContinue={onContinue} onAgain={onAgain} />;
 }

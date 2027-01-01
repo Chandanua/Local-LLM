@@ -17,5 +17,5 @@ module.exports = {
       transitionTimingFunction: { spring: 'var(--spring)', out: 'var(--out)' },
     },
   },
-  plugins: [require('@tailwindcss/typography')],
+  plugins: [],
 };

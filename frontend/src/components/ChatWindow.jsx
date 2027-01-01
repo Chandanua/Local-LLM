@@ -73,7 +73,7 @@ export default function ChatWindow({
         <div className="stage" key="stage" ref={scrollRef} onScroll={handleScroll}>
           <div className="feed">
             <MessageList messages={chat?.messages ?? []} onRetry={onRetry} onContinue={onContinue} onEdit={onEdit} isBusy={isBusy} pendingFacts={pendingFacts} onMemoryChanged={onMemoryChanged} />
-            {liveJobs.map((j) => <StreamingBubble key={j.key} stream={stream} streamKey={j.key} startedAt={j.startedAt} onGrow={followStream} onStop={() => onStopJob(j)} />)}
+            {liveJobs.map((j) => <StreamingBubble key={j.key} stream={stream} streamKey={j.key} title={j.title} startedAt={j.startedAt} onGrow={followStream} onStop={() => onStopJob(j)} />)}
             {isBusy && <StreamingBubble key={chatKey} stream={stream} streamKey={chatKey} onGrow={followStream} layer={layer ?? 1} />}
           </div>
         </div>
