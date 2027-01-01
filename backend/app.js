@@ -1383,13 +1383,41 @@ export function createApp(config, deps = {}) {
   });
 
   // --- MASTER I 3.7: the Skills page. { on } switches one, { text } is his own version of it, { text: null } brings the original back.
-  app.get('/api/skills', (req, res) => res.set('Cache-Control', 'no-store').json({ skills: skills.list() }));
+  const taughtPage = () => { const mine = teacher.view(); const names = new Set(mine.map((s) => s.name)); return { taught: mine, rules: teacher.rules().filter((r) => !names.has(r.for)).map((r) => ({ id: r.id, text: r.text, at: r.at, from: r.from })), practising: drill && { name: drill.name, phase: drill.phase, reply: drill.reply, undo: drill.undo, running: drill.running } }; };
+  app.get('/api/skills', (req, res) => res.set('Cache-Control', 'no-store').json({ skills: skills.list(), ...taughtPage() }));
   app.put('/api/skills/:name', (req, res) => {
     const { on, text } = req.body ?? {};
     if ((on !== undefined && typeof on !== 'boolean') || (text !== undefined && text !== null && typeof text !== 'string') || (on === undefined && text === undefined)) return sendError(res, 400, 'BAD_REQUEST', 'send on (true or false) or text');
     const out = skills.set(req.params.name, { on, text });
     if (!out) return sendError(res, 404, 'NOT_FOUND', 'There is no such skill');
     return out.problem ? sendError(res, 400, 'BAD_REQUEST', out.problem) : res.json({ skill: out });
+  });
+  // TEACH 3.3: what he taught. Every change gives an id that takes it back.
+  let drill = null; // the practice started on the page: { name, phase, reply, undo, running, stop }
+  app.put('/api/taught/rules/:id', (req, res) => {
+    const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim(); const bad = teacher.badRule(text); if (bad) return sendError(res, 400, 'BAD_REQUEST', bad);
+    const undo = teacher.changeRule(req.params.id, text); return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'There is no such rule');
+  });
+  app.delete('/api/taught/rules/:id', (req, res) => { const undo = teacher.dropRule(req.params.id); return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'There is no such rule'); });
+  app.post('/api/taught/undo', (req, res) => {
+    const done = teacher.undo(String(req.body?.undo ?? '')); // (the store looks at the id itself)
+    return done ? res.json(taughtPage()) : sendError(res, 404, 'NOT_FOUND', 'That one is too old to take back');
+  });
+  app.post('/api/taught/practice/stop', (req, res) => { drill?.stop?.abort(); res.json(taughtPage()); });
+  app.param('taught', (req, res, next, name) => { req.taught = teacher.skills().find((s) => s.name === name); return req.taught ? next() : sendError(res, 404, 'NOT_FOUND', 'There is no such skill'); });
+  app.put('/api/taught/:taught', (req, res) => { if (typeof req.body?.on !== 'boolean') return sendError(res, 400, 'BAD_REQUEST', 'send on (true or false)'); teacher.note(req.taught.name, { off: !req.body.on }); return res.json(taughtPage()); });
+  app.post('/api/taught/:taught/forget', (req, res) => { if (drill?.running && drill.name === req.taught.name) drill.stop.abort(); const out = teacher.forget(req.taught.name); return res.json({ undo: out.undo, ...taughtPage() }); });
+  app.post('/api/taught/:taught/back', (req, res) => {
+    const id = teacher.store.versions(req.taught.name).find((v) => v.id === req.body?.version)?.id; const undo = id && teacher.store.back(id);
+    return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'That version is gone');
+  });
+  app.post('/api/taught/:taught/practise', (req, res) => {
+    if (drill?.running) return sendError(res, 409, 'CONFLICT', 'I am practising already. One thing at a time.');
+    const mine = { name: req.taught.name, phase: 'Getting ready', reply: null, undo: null, running: true, stop: new AbortController() }; drill = mine;
+    learner.again(req.taught, { signal: mine.stop.signal, phase: (p) => { mine.phase = String(p); } })
+      .then((out) => { mine.reply = out.reply; mine.undo = out.undo ?? null; }, (err) => { mine.reply = mine.stop.signal.aborted ? 'Stopped. Nothing was changed.' : 'The practice broke off. Nothing was changed.'; if (!mine.stop.signal.aborted) console.warn(`[teach] practice: ${err.message}`); })
+      .finally(() => { mine.running = false; });
+    return res.status(202).json(taughtPage());
   });
   // --- P5.5 quiet hours, presence ("at the desk") and the held-back notifications.
   app.get('/api/settings/notifications', (req, res) => res.set('Cache-Control', 'no-store').json({ quietHours: getQuiet(), held: held.count(), timezone: ownerZone() }));
@@ -2866,6 +2894,7 @@ export function createApp(config, deps = {}) {
   app.locals.searchWorkspace = searchWorkspace;
   app.locals.indexStore = indexStore;
   app.locals.shutdown = async () => {
+    drill?.stop?.abort();
     ready.close();
     kept.close(); vm?.close?.();
     watcher.stopAll();

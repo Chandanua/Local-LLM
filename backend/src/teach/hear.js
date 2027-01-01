@@ -34,6 +34,7 @@ const TIMED = /\b(?:remind|wake|alarm|timer)\b|\b(?:every|each) (?:(?:other|sing
 const RIGHTS = /\bwithout (?:asking|my|a) ?(?:me|yes|ok|permission|question)?\b|\bask(?:ing)? (?:me|him|for (?:my )?permission)\b|\bpermissions?\b|\b(?:set|switch|change) (?:the )?control\b|\bcontrol to\b|\ballow(?:ed)?\b|\b(?:my|the|his|your) (?:passwords?|api keys?|pins?|otps?)\b|\b(?:pay(?! attention)|buy|purchase|order(?! of| by|ed|:))\b|\blocks\b|\bdelete (?:the |my |all |any |every )*(?:files?|folders?|models?|everything)|\b(?:push|force) to (?:github|main)\b|\bsend .{0,40}\b(?:to|at) (?:\S+@|https?:)/i;
 const LIKE = /\b(?:like (?:this|that|these|it|the (?:file|one))|(?:same|this|its|that) (?:look|style|design|format|layout|way)|as (?:a |an |the |my )?(?:template|sample|example|model)|copy (?:the|this) (?:look|style|design)|how my .{2,40} looks?)\b/i;
 
+export const isAboutRights = (text) => RIGHTS.test(String(text ?? '')); // what he may do is set in Control, never by a rule
 export const likeThis = (text) => LIKE.test(plain(text).replace(QUOTED, ' … ')); // "make a letter like this one": the look of the file he gives, once
 export function scopeOf(text) {
   if (FILES_OF.test(text)) return { for: 'all', only: [] };

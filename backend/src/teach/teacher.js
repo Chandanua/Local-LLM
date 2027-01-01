@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { mayHoldSecret } from '../brain/outgoing.js';
-import { hear, scopeOf } from './hear.js';
+import { hear, isAboutRights, scopeOf } from './hear.js';
 import { appliesTo, asLine, brokenRules, effectsOf, forMakers, inAnswer, rulesText, withRule } from './rules.js';
 import { fitsWish, inChat, isText, lacks, nameFor, numbersLost, rowsIn, partsOf, readSkill, sumsIn, scriptsFor, shapeOf, slidesIn, writeSkill } from './skill.js';
 
@@ -36,6 +36,7 @@ const ASKS = /\?\s*$|^(?:who|whom|whose|what|when|where|which|why|how|is|are|was
 const UNDO = 'Say \u201cundo\u201d to take it back.';
 
 // store: createStore(). state: { get(), set(v) } the switches and counters. script(name): the text of a script that came with Jarvis. name(): his name or null.
+const SECRET_WORD = /\b(?:password|otp|pin code|api key|aadhaar|pan number|cvv)\b/i;
 export function createTeacher({ store, state, script = () => null, reserved = [], name = () => null, office = null, boxFor = () => null, jobsRoot = null, now = () => new Date(), log = () => {} }) {
   const st = (n) => state.get()?.[n] ?? {}; const change = (n, v) => { const all = state.get() ?? {}; state.set({ ...all, [n]: { ...all[n], ...v } }); };
   const skills = () => store.names().map((n) => { try { return readSkill(store, n); } catch (err) { log(`[teach] ${n}: ${err.message}`); return null; } }).filter(Boolean);
@@ -44,8 +45,11 @@ export function createTeacher({ store, state, script = () => null, reserved = []
   const rulesFor = (wish, more) => store.rules().filter((r) => appliesTo(r, wish, more));
 
   // ---- keeping. from: told | corrected | page
+  const NO_SECRET = 'That looks like a password or an ID number. I keep nothing of that kind in a rule.';
+  // what may not stand in a rule, also when he types it on the Skills page -> a sentence | null
+  const badRule = (text) => (!/\p{L}{2}/u.test(text) ? 'Write the rule as a sentence.' : mayHoldSecret(text) || SECRET_WORD.test(text) ? NO_SECRET : isAboutRights(text) ? 'What I may do without asking is set in Control, not in a rule.' : null);
   function keepRule(text, { from = 'told', scope = null } = {}) {
-    if (mayHoldSecret(text) || /\b(?:password|otp|pin code|api key|aadhaar|pan number|cvv)\b/i.test(text)) return { reply: 'That looks like a password or an ID number. I keep nothing of that kind in a rule.' };
+    if (mayHoldSecret(text) || SECRET_WORD.test(text)) return { reply: NO_SECRET };
     const his = skills().find((s) => s.when.some((w) => new RegExp(`(?<![\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu').test(text))); const where = scope ?? (his ? { for: his.name, only: [] } : scopeOf(text.replace(/"[^"]*"/g, ' ')));
     const rule = { id: crypto.randomUUID().slice(0, 8), for: where.for, only: where.only ?? [], text: text.replace(/\s+/g, ' ').trim().slice(0, 300), from, at: now().toISOString() };
     const next = withRule(store.rules(), rule); const undo = store.setRules(next.list, `rule: ${asLine(rule).slice(0, 80)}`);
@@ -181,6 +185,7 @@ export function createTeacher({ store, state, script = () => null, reserved = []
     trial, listen, keepRule, keepThing, show, forget, find, best, door, forChat, forJob, checker, overview, skills, view: () => skills().map(view), one: (n) => { const s = store.has(n) ? readSkill(store, n) : null; return s && view(s); }, note: change,
     rules: () => store.rules().map((r) => ({ id: r.id, for: r.for, only: r.only, text: asLine(r), at: r.at, from: r.from, byCode: Object.keys(effectsOf(r.text, { name: 'x' })).length > 0 })),
     dropRule: (id) => { const all = store.rules(); const r = all.find((x) => x.id === id); return r ? store.setRules(all.filter((x) => x !== r), `without: ${asLine(r).slice(0, 80)}`) : null; },
+    badRule,
     changeRule: (id, text) => { const all = store.rules(); const r = all.find((x) => x.id === id); return r ? store.setRules(all.map((x) => (x === r ? { ...r, text: String(text).trim().slice(0, 300), at: now().toISOString() } : x)), `changed: ${asLine(r).slice(0, 80)}`) : null; },
     undo: store.undo, store,
   };

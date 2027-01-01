@@ -29,6 +29,7 @@ export async function world(label) {
   w.as = (r) => r.set('Host', 'localhost:3994').set('Authorization', `Bearer ${TOKEN}`);
   w.get = (p) => w.as(request(w.app).get(p));
   w.post = (p, b) => w.as(request(w.app).post(p)).send(b);
+  w.call = (how, p, b) => w.as(request(w.app)[how](p)).send(b);
   w.brain = (body) => w.as(request(w.app).put('/api/settings/brain')).send(body);
   w.serious = () => w.as(request(w.app).put('/api/settings/character')).send({ level: 'serious' }); // no joke behind the sentence a test compares
   w.newChat = async () => (await w.post('/api/chats', {})).body.id;
