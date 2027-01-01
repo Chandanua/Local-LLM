@@ -1969,7 +1969,7 @@ export function createApp(config, deps = {}) {
     let letGo = foreground.enter();
     res.on('close', () => letGo());
     const parked = (yes) => { if (yes) letGo(); else if (!res.closed) letGo = foreground.enter(); }; // a job that waits for his answer keeps nobody else waiting
-    const { message, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, voiceMode, ttsVoice: rawTtsVoice } = req.body ?? {};
+    const { message, ragDebug, chatId: rawChatId, attachments: rawAttachments, askFiles, workspace: rawWorkspace, voice: rawVoice, speak, voiceMode, ttsVoice: rawTtsVoice, instead } = req.body ?? {};
     const chatId =
       typeof rawChatId === 'string' && rawChatId.trim().length > 0
         ? rawChatId.trim()
@@ -1992,6 +1992,8 @@ export function createApp(config, deps = {}) {
     if (askFiles !== undefined && typeof askFiles !== 'boolean') {
       return sendError(res, 400, 'BAD_REQUEST', 'askFiles must be true or false');
     }
+    // MASTER I 4.8: he changed his last message or asks for another answer; this one takes its place
+    if (instead !== undefined && instead !== 'last') return sendError(res, 400, 'BAD_REQUEST', 'instead can only be "last"');
 
     // P5.1: what the microphone path measured for this message (stored in the message meta for the latency evaluation).
     let voiceMeta = null;
@@ -2035,7 +2037,7 @@ export function createApp(config, deps = {}) {
     let turn = null;
     if (chatId) {
       const userMeta = { ...(attached.length ? { attachments: attached } : {}), ...(voiceMeta ? { voice: voiceMeta } : {}) };
-      turn = chatStore.addUserMessage(chatId, message, Object.keys(userMeta).length ? userMeta : undefined);
+      turn = chatStore.addUserMessage(chatId, message, Object.keys(userMeta).length ? userMeta : undefined, { insteadOfLast: instead === 'last' && !liveJobs.of(chatId).length });
       if (!turn) {
         return sendError(res, 404, 'NOT_FOUND', 'Chat not found');
       }
@@ -2134,7 +2136,7 @@ export function createApp(config, deps = {}) {
     // files are being looked for, the page has no job yet that it could stop: the end of the connection is the Stop.
     const answerByJob = async (text) => {
       const sse = openSse(res);
-      sse.send('meta', { chatId, userMessageId: turn.messageId, model: AGENT_MODEL, sources: [], chat: turn.chat });
+      sse.send('meta', { chatId, userMessageId: turn.messageId, replaced: turn.replaced, model: AGENT_MODEL, sources: [], chat: turn.chat });
       const job = liveJobs.start({
         chatId, messageId: turn.messageId, text,
         run: async ({ onEvent, started, signal }) => {
@@ -2158,7 +2160,7 @@ export function createApp(config, deps = {}) {
     // work({ phase, onEvent }) -> { reply, event: a line of his character may follow (character/lines.js), runId, meta, done: more for the done event }
     const answerByCode = async (model, work) => {
       const sse = openSse(res);
-      sse.send('meta', { chatId, userMessageId: turn.messageId, model, sources: [], chat: turn.chat });
+      sse.send('meta', { chatId, userMessageId: turn.messageId, replaced: turn.replaced, model, sources: [], chat: turn.chat });
       let out;
       try {
         out = await work({
@@ -2515,7 +2517,7 @@ export function createApp(config, deps = {}) {
       memoryUsed: memoryBlock.used,
       ...(!perJob() && wouldAsk(job) ? { askBrain: true } : {}), // the one card, the first time a bigger brain is needed
     };
-    if (turn) meta.chat = turn.chat;
+    if (turn) Object.assign(meta, { chat: turn.chat, replaced: turn.replaced });
     sse.send('meta', meta);
 
     let reply = '';

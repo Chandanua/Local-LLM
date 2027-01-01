@@ -140,14 +140,33 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
   );
   const newMessage = (role, content, meta) => ({ id: crypto.randomUUID(), role, content, createdAt: now(), ...(meta ? { meta } : {}) });
 
+  // He changed his last message, or wants another answer (MASTER I 4.8): the last exchange makes room for the new one. Only when its answer
+  // was words and nothing else: an answer that did something (a file, a fact, a rule) stays where it is, with its Undo. Nothing is lost:
+  // what was there is kept with the new message. Returns null when the exchange has to stay.
+  const ONLY_WORDS = new Set(['prompt_version', 'voiceMode', 'joke', 'sources', 'rag', 'brain', 'sentRef', 'private', 'memoryUsed', 'usage', 'seed', 'flags', 'speech', 'interrupted', 'failed', 'errorCode']);
+  const KEEP_BEFORE = 5;
+  function takeOutLast(chat) {
+    const at = chat.messages.findLastIndex((m) => m.role === 'user');
+    if (at < 0) return null;
+    const [asked, ...answers] = chat.messages.slice(at);
+    if (answers.some((m) => Object.keys(m.meta ?? {}).some((key) => !ONLY_WORDS.has(key)))) return null;
+    if (chat.summary && chat.messages.slice(at).some((m) => m.id === chat.summary.uptoMessageId)) return null;
+    store.run('DELETE FROM messages WHERE chat_id = ? AND pos >= ?', chat.id, at);
+    chat.messages.length = at;
+    return [...(asked.meta?.before ?? []), { q: asked.content, a: answers.map((m) => withoutJoke(m)).join('\n\n') }].slice(-KEEP_BEFORE);
+  }
+
   // Step 1 of a turn: the user's message is stored before the model is called. null when the chat does not exist.
   // meta (optional): e.g. { attachments: [{ fileId, name }] } for files sent with this turn (P2.7).
-  function addUserMessage(id, content, meta) {
+  // insteadOfLast: this message takes the place of his last one (see takeOutLast); `replaced` says whether it did.
+  function addUserMessage(id, content, given, { insteadOfLast = false } = {}) {
     checkId(id);
     return store.tx(() => {
       const chat = load(id);
       if (!chat) return null;
       const messages = chat.messages;
+      const before = insteadOfLast ? takeOutLast(chat) : null;
+      const meta = before ? { ...given, before } : given;
       const last = messages.at(-1);
       let messageId;
       let history;
@@ -163,10 +182,11 @@ export function createSqlChatStore(store, { maxHistory = 20 } = {}) {
         history = historyOf(messages);
         insertMessage(id, messages.length, message);
       }
-      const title = chat.title === NEW_TITLE ? makeChatTitle(content) : chat.title;
+      const fresh = chat.title === NEW_TITLE || (before && !messages.length && chat.title === makeChatTitle(before.at(-1).q)); // the title followed the old words
+      const title = fresh ? makeChatTitle(content) : chat.title;
       if (title !== chat.title) store.run('UPDATE chats SET title = ? WHERE id = ?', title, id);
       const updatedAt = touch(id);
-      return { messageId, history, summary: chat.summary ?? null, chat: { id, title, updatedAt } };
+      return { messageId, history, summary: chat.summary ?? null, chat: { id, title, updatedAt }, replaced: Boolean(before) };
     });
   }
 

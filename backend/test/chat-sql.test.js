@@ -137,6 +137,50 @@ describe('chats in SQLite (same functions as the JSON store)', () => {
     expect(chats.addUserMessage(chat.id, 'q3').history.map((m) => m.content)).toEqual(['a1', 'q2', 'a2']);
   });
 
+  describe('his last message, changed (MASTER I 4.8)', () => {
+    const talk = (name) => {
+      const store = fresh(name); const chats = createSqlChatStore(store); const { id } = chats.create();
+      return { chats, id, close: () => store.close(), says: () => chats.load(id).messages.map((m) => m.content), ask: (text, answer, meta) => { const t = chats.addUserMessage(id, text); if (answer) chats.addReply(id, t.messageId, answer, meta); return t; } };
+    };
+
+    it('takes the place of the old one with its answer; the old words stay with it, the last five at most', () => {
+      const t = talk('instead.db');
+      t.ask('first', 'one', { brain: { id: 'x' }, usage: {} });
+      t.ask('what is a cat', 'an animal', { flags: {}, sources: [] });
+      const turn = t.chats.addUserMessage(t.id, 'what is a dog', { attachments: [] }, { insteadOfLast: true });
+      expect(turn).toMatchObject({ replaced: true, history: [{ content: 'first' }, { content: 'one' }] });
+      expect(t.says()).toEqual(['first', 'one', 'what is a dog']);
+      expect(t.chats.load(t.id).messages.at(-1).meta).toEqual({ attachments: [], before: [{ q: 'what is a cat', a: 'an animal' }] });
+      for (let i = 0; i < 7; i++) t.chats.addUserMessage(t.id, `try ${i}`, undefined, { insteadOfLast: true });
+      expect(t.chats.load(t.id).messages.at(-1).meta.before.map((b) => b.q)).toEqual(['try 1', 'try 2', 'try 3', 'try 4', 'try 5']);
+      expect(t.says()).toEqual(['first', 'one', 'try 6']);
+      t.close();
+    });
+
+    it('an answer that did something stays with its Undo, and the new message comes behind it', () => {
+      for (const meta of [{ job: { runId: 'r' } }, { undone: true }, { look: { was: {} } }, { taught: { undo: 'u' } }, { memoryKept: ['f'] }, { something: 'new' }]) {
+        const t = talk(`stay-${Object.keys(meta)[0]}.db`);
+        t.ask('make a file', 'Done.', meta);
+        expect(t.chats.addUserMessage(t.id, 'make two files', undefined, { insteadOfLast: true }).replaced).toBe(false);
+        expect(t.says()).toEqual(['make a file', 'Done.', 'make two files']);
+        t.close();
+      }
+    });
+
+    it('without the wish nothing is replaced, an empty chat is fine, and a title made of the old words follows the new ones', () => {
+      const t = talk('title.db');
+      expect(t.chats.addUserMessage(t.id, 'what is a cat', undefined, { insteadOfLast: true }).replaced).toBe(false);
+      const old = t.chats.load(t.id).title;
+      const turn = t.chats.addUserMessage(t.id, 'rivers of India', undefined, { insteadOfLast: true });
+      expect(turn.chat.title).not.toBe(old);
+      t.chats.rename(t.id, 'Mine');
+      expect(t.chats.addUserMessage(t.id, 'rivers of Asia', undefined, { insteadOfLast: true }).chat.title).toBe('Mine');
+      expect(t.chats.addUserMessage(t.id, 'and of Europe').replaced).toBe(false);
+      expect(t.says()).toEqual(['rivers of Asia', 'and of Europe']);
+      t.close();
+    });
+  });
+
   it('a pinned chat stays pinned in the list, keeps its place in time and its other extras, and can be unpinned', () => {
     const store = fresh('pin'); const chats = createSqlChatStore(store); const one = chats.create();
     expect(chats.pin(one.id, true).pinned).toBe(true); expect(chats.list()[0]).toMatchObject({ id: one.id, pinned: true, updatedAt: one.updatedAt });
