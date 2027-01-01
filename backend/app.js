@@ -77,6 +77,8 @@ import { createBrainCheck } from './src/brain/check.js';
 import { createClaudeCode } from './src/brain/claude-code.js';
 import { orderIn, questionBefore } from './src/brain/orders.js';
 import { createCharacter } from './src/character/index.js';
+import { createLook } from './src/look/index.js';
+import { lookWish } from './src/look/words.js';
 import { isLevel, LEVELS, SAMPLES } from './src/character/levels.js';
 import { CARE_LINE, CARE_NUMBER, inDanger, seriousChat, seriousReminder } from './src/character/mood.js';
 import { cleanRemark, remarkFits, remarkPrompt } from './src/character/remark.js';
@@ -375,6 +377,7 @@ export function createApp(config, deps = {}) {
   const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: cloudNow(), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}), first: brainSetting('brain_first', null) });
   // 1B.12: his character. Code says its plain sentence through say(), which may put one line behind it.
   const character = createCharacter({ read: brainSetting, write: (key, value) => setSetting(key, value) });
+  const look = createLook({ read: brainSetting, write: (key, value) => setSetting(key, value) }); // 4.9: the page is his
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
   // 1B.9: the services he connected with his own key (the key itself stays in the desktop app) and what they may cost
   const money = createMoney({ store: db, read: brainSetting, write: (key, value) => setSetting(key, value), timeZone: () => ownerZone() });
@@ -1537,6 +1540,12 @@ export function createApp(config, deps = {}) {
     character.set({ level, aboutMe, local });
     return res.json(characterView());
   });
+  // --- 4.9: the look of the page. A patch of checked plain data, or { reset: true }.
+  app.get('/api/settings/look', (req, res) => res.set('Cache-Control', 'no-store').json(look.get()));
+  app.put('/api/settings/look', (req, res) => {
+    const out = req.body?.reset === true ? look.reset() : look.set(req.body); if (out.error) return sendError(res, 400, 'BAD_REQUEST', out.error);
+    return res.json(out.look);
+  });
   // one line behind a sentence the page says itself ("Answer ready"); none in a serious chat
   app.get('/api/character/line', (req, res) => {
     const { event, chatId } = req.query;
@@ -2200,6 +2209,17 @@ export function createApp(config, deps = {}) {
       return undefined;
     }
 
+    // 4.9: "make the text bigger", "turn everything red", "hide Library". Right behind a file he just got, a wish that does not name the app is about that file.
+    const wanted = turn && !order && !attached.length && chatWorkspace === null ? lookWish(asked, look.get()) : null;
+    if (wanted && (wanted.app || !(chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant')?.meta?.job?.saved?.length)) {
+      await answerByCode('jarvis', async () => {
+        if (!wanted.patch) return { reply: wanted.reply };
+        const was = look.get(); const out = look.set(wanted.patch); if (out.error) return { reply: 'I could not change that. Settings, Customise has every part of the look.' };
+        return { reply: `${wanted.reply} Say “undo” to take it back.`, meta: { look: { was: Object.fromEntries(Object.keys(wanted.patch).map((k) => [k, was[k]])) } }, done: { look: out.look } };
+      });
+      return undefined;
+    }
+
     // FINISH 2c: "yes" or "no" right behind "Keep “weekly report” as a skill?"
     const offer = turn && !order && !attached.length && yesOrNo(asked) !== null ? (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant')?.meta?.keep : null;
     if (offer) {
@@ -2300,7 +2320,9 @@ export function createApp(config, deps = {}) {
         const word = asked.toLowerCase();
         if (/\bundo\b/.test(word)) {
           const before = (chatStore.load(chatId)?.messages ?? []).filter((m) => m.role === 'assistant'); const back = new Set(before.map((m) => m.meta?.taughtBack).filter(Boolean));
-          const last = before.findLast((m) => m.meta?.job || (m.meta?.taught && !back.has(m.meta.taught.undo)));
+          const lookBack = new Set(before.map((m) => m.meta?.lookBack).filter(Boolean));
+          const last = before.findLast((m) => m.meta?.job || (m.meta?.taught && !back.has(m.meta.taught.undo)) || (m.meta?.look && !lookBack.has(m.id)));
+          if (last?.meta.look) { const out = look.set(last.meta.look.was); return { reply: out.error ? 'I could not take that back. Settings, Customise has “Reset everything”.' : 'Undone. It looks as it did before.', meta: { lookBack: last.id }, done: out.error ? {} : { look: out.look } }; }
           if (last?.meta.taught) return { reply: teacher.undo(last.meta.taught.undo) ? 'Undone. Everything I was taught is as it was before.' : 'That one is too old to take back here. The Skills page has the older versions.', meta: { private: true, taughtBack: last.meta.taught.undo } };
           if (liveJobs.of(chatId).length) return { reply: 'A job is still running. Say “stop” first, or wait until it is done.' };
           const mine = undo.all().find((u) => u.chatId === chatId && u.state === 'done' && !u.undoneAt /* one file had to stay: that job is not picked again and again */);
