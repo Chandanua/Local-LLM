@@ -1,6 +1,7 @@
 // MASTER I 3.5 in the whole app, with a stand-in for the model: his file is found by name, changed in a private copy, brought back by code and taken back by one Undo.
 import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { showFile } from '../src/files/show.js';
 import { FINISH, fs, path, toolCall, world } from './control/world.js';
 
 const win = process.platform === 'win32';
@@ -35,6 +36,19 @@ describe.runIf(win)('his folders in the chat', () => {
     expect(opened).toEqual([{ target: file, mine: true }, { target: drive, mine: true }]);
     expect((await w.call('post', '/api/library/open', { path: path.join(drive, 'StayNet', '.env') })).status).toBe(404); expect(opened).toHaveLength(2);
     await w.call('post', `/api/runs/${one.id}/undo`, {}); expect((await w.get('/api/library')).body.made.find((m) => m.id === one.id)).toMatchObject({ state: 'undone', files: [{ there: false }] });
+  });
+  it('the panel shows what he made: words, a web page, a picture; never a file that is not in the Library', async () => {
+    const show = (p) => w.call('post', '/api/library/show', { path: p }); const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    say(toolCall('write_file', { path: 'letter.txt', content: 'Dear Sir, I will be absent.' }), done('Fixed.')); const chat = await w.newChat(); await chatOf(chat, 'Fix the typo in letter.txt'); const file = path.join(drive, 'letter.txt');
+    expect((await show(file)).body).toEqual({ kind: 'text', text: 'Dear Sir, I will be absent.', ext: 'txt' }); expect((await show(path.join(drive, 'StayNet', '.env'))).status).toBe(404); expect((await show(undefined)).status).toBe(404); fs.rmSync(file); expect((await show(file)).status).toBe(404);
+    const at = (name, data) => { const p = path.join(desk, name); fs.writeFileSync(p, data); return showFile(p, { readPdf: async () => ({ text: 'Page one', pages: ['Page one', '', 'Page three'] }) }); };
+    expect(await at('a.png', png)).toMatchObject({ kind: 'picture', data: expect.stringMatching(/^data:image\/png;base64,iVBOR/) }); expect(await at('a.html', '<h1>Hi</h1><script>x()</script>')).toMatchObject({ kind: 'page', html: expect.stringContaining('<h1>Hi</h1>') });
+    expect(await at('a.pdf', '%PDF')).toMatchObject({ kind: 'words', text: 'Page one\n\nPage three', note: expect.stringMatching(/Open shows it/) }); expect(await at('a.py', 'print(1)')).toEqual({ kind: 'code', text: 'print(1)', ext: 'py' }); expect(await at('a.md', '# Hi')).toMatchObject({ kind: 'notes' });
+    expect(await at('a.zip', 'PK')).toMatchObject({ kind: 'none', why: expect.stringMatching(/cannot be shown/) }); expect(await at('a.docx', 'no word file')).toMatchObject({ kind: 'none' }); expect(await at('b.dat', Buffer.from([0, 1, 2, 3, 0, 0]))).toMatchObject({ kind: 'none' }); expect(await at('big.txt', Buffer.alloc(12 * 1024 * 1024 + 1, 65))).toMatchObject({ kind: 'none', why: expect.stringMatching(/too big/) });
+    expect(await at('a.csv', 'Name,Sum\r\n"Rao, K","1,200"\r\n"He said ""no""",5\r\n')).toEqual({ kind: 'table', rows: [['Name', 'Sum'], ['Rao, K', '1,200'], ['He said "no"', '5']] });
+    const sheet = fs.readFileSync(new URL('./fixtures/table.xlsx', import.meta.url)); // made with openpyxl, never opened in Excel: the sum has no value yet
+    expect(await at('a.xlsx', sheet)).toEqual({ kind: 'table', rows: [['Item', 'Price', 'Bought'], ['Pens & ink', '12.5', '05-01-2027'], ['', '', ''], ['Sum', '=SUM(B2:B3)']], more: ['Notes'] }); expect(await at('b.xlsx', 'PK no')).toMatchObject({ kind: 'none' });
+    expect(await at('long.txt', 'a'.repeat(200_005))).toMatchObject({ cut: true, text: 'a'.repeat(200_000) });
   });
   it('a folder by name: only what changed goes back, secrets are not even copied, the button undoes it', async () => {
     say(toolCall('write_file', { path: 'StayNet/src/app.js', content: 'let color = "blue";\n' }), toolCall('write_file', { path: 'try.js', content: 'test' }), done('app.js is blue now.')); const chat = await w.newChat();

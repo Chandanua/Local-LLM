@@ -25,6 +25,8 @@ import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
 import { call } from './lib/store.js';
+import { showMade, useMade } from './lib/made.js';
+import Pane from './components/Pane.jsx';
 import { getReady } from './lib/ready.js';
 import { followRun } from './lib/runs.js';
 import { streamChat } from './lib/streamChat.js';
@@ -67,6 +69,7 @@ function App() {
   const interruptedRef = useRef(new Set()); // P5.3: chats whose running reply was talked over: the saved reply gets interrupted: true
   // the window: the page he is on, the settings (a tab, or ''), the search box, and the sidebar
   const look = useLook(); const his = useHis();
+  const { shown: shownFile } = useMade();
   const [page, setPage] = useState('chat');
   const [settings, setSettings] = useState('');
   const [finding, setFinding] = useState(false);
@@ -519,6 +522,7 @@ function App() {
   const persistedActiveChat = chats.find((c) => c.id === activeChatId) ?? null;
   const activeChat = draftChat ?? persistedActiveChat;
   const activeKey = keyOf(activeChat);
+  useEffect(() => { showMade(null); }, [page, activeChatId]); // the panel belongs to what he looks at
 
   const handleSendMessage = async (content, knownChatId, extras) => {
     if (!activeChat || !content.trim()) return;
@@ -629,7 +633,7 @@ function App() {
   </>;
 
   return (
-    <div className={`app ${quick ? 'quick' : slim ? 'slim' : ''} ${desktopBridge() && !quick ? 'desktop' : ''}`} id="app">
+    <div className={`app ${quick ? 'quick' : slim ? 'slim' : ''} ${desktopBridge() && !quick ? 'desktop' : ''} ${shownFile ? 'paned' : ''}`} id="app">
       {!quick && <Sidebar chats={shownChats} activeId={activeChatId} page={page} folders={pinned} history={trail} name={nameOf(his.profile)}
         heyWords={`Talk to ${look.ai}`} heyOn onHey={talk} onNew={handleNewChat} onSearch={() => setFinding(true)} onPage={(id) => { setShownRun(''); setPage(id); }}
         onSelect={handleSelectChat} onRename={(chat, title) => handleChangeChat(chat, { title })} onPin={(chat, on) => handleChangeChat(chat, { pinned: on })} onDelete={handleDeleteChat}
@@ -673,6 +677,7 @@ function App() {
           />
         </div>
       </div>
+      {shownFile && <Pane key={shownFile.path} file={shownFile} />}
       {settings && <SettingsDialog tab={settings} onTab={setSettings} onClose={() => setSettings('')} onEdit={startEdit} onOpenChat={(id) => { setSettings(''); handleSelectChat(id); refreshPending(id); }} />}
       {finding && <Palette rows={rows()} onClose={() => setFinding(false)} />}
       {editing && <EditLayer onDone={() => setEditing(false)} />}

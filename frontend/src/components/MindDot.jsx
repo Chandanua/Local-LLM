@@ -18,7 +18,7 @@ export default function MindDot({ busy = false, layer: atWork = null }) {
   const layer = (busy && atWork) || firstLayer(data);
   const who = { 1: 'Ollama on this laptop', 2: 'a free brain on the internet', 3: 'a service you connected' }[layer];
   return (
-    <MenuButton className="chip set" wide label={`Who thinks: ${mode.name}. ${busy ? 'Now' : 'First'}: ${who}`} title={`${mode.name}: ${mode.does}`} data-testid="mind"
+    <MenuButton className="chip set firm" wide label={`Who thinks: ${mode.name}. ${busy ? 'Now' : 'First'}: ${who}`} title={`${mode.name}: ${mode.does}`} data-testid="mind"
       words={<><i aria-hidden="true" className="dot" style={{ '--mind': layerColour(layer) }} /><span>{mode.name}</span></>}>
       {(close) => <>
         {data.modes.map((m) => {

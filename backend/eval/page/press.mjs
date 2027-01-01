@@ -74,6 +74,7 @@ const nav = (id) => page.locator(`[data-ed="nav-${id}"]`).first().click();
 const tab = async (id) => { await page.keyboard.press('Control+,'); await wait(200); await page.locator('dialog.set').getByRole('button').filter({ hasText: new RegExp(`^${id}`, 'i') }).first().click(); await wait(300); };
 const PLACES = {
   home: { go: () => reload(), within: null },
+  pane: { go: async () => { await reload(); await nav('library'); await wait(450); await page.locator('.main button.plain').first().click(); await wait(500); }, within: '.pane' },
   ...Object.fromEntries(['projects', 'library', 'routines', 'skills', 'control'].map((id) => [id, { go: async () => { await reload(); await nav(id); await wait(450); }, within: '.main' }])),
   ...Object.fromEntries(['appearance', 'customise', 'character', 'voice', 'memory', 'brain', 'alerts'].map((id) => [`set-${id}`, { go: async () => { await reload(); await tab(id); }, within: 'dialog.set' }])),
   // (after the Library: its Undo takes the file away)

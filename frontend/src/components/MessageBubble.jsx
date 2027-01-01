@@ -7,6 +7,7 @@ import { formatTimestamp } from '../lib/time.js';
 import Core from '../look/Core.jsx';
 import { Icon } from '../look/icons.jsx';
 import MessageMarkdown from './MessageMarkdown.jsx';
+import FileChips from './FileChips.jsx';
 import RunDetails from './RunDetails.jsx';
 import SentDetails from './SentDetails.jsx';
 import UndoButton from './UndoButton.jsx';
@@ -124,6 +125,7 @@ function Answer({ message, newest, onContinue, onAgain }) {
             <ul>{used.map((u) => <li key={u.id}>{u.kind === 'episode' ? 'earlier: ' : ''}{u.text}</li>)}</ul>
           </details>
         )}
+        {runId && meta.job.undo && <FileChips runId={runId} />}
         {message.content && (
           <div className={`acts${newest || meta.job?.undo ? ' stay' : ''}`}>
             <CopyButton text={answer} />

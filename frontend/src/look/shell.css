@@ -55,7 +55,7 @@ kbd{font:13px var(--ui)}
 .ask.busy::before{opacity:1;animation:orbit 1.5s linear infinite}@keyframes orbit{to{--a:360deg}}
 .ask textarea{display:block;width:100%;border:0;background:none;resize:none;outline:0;font-size:16px;line-height:1.5;padding:4px 8px 8px;max-height:220px}.ask textarea::placeholder{color:var(--soft)}
 .chip{display:flex;align-items:center;gap:7px;height:34px;padding:0 11px;border-radius:calc(10px*var(--round));color:var(--soft);font-size:14px;white-space:nowrap;min-width:0}
-.chip>span{overflow:hidden;text-overflow:ellipsis;max-width:150px}.chip svg{width:17px;height:17px}button.chip:hover{background:var(--hover);color:var(--ink)}.chip.set{color:var(--ink)}
+.chip>span{overflow:hidden;text-overflow:ellipsis;max-width:150px}.chip svg{width:17px;height:17px}button.chip:hover{background:var(--hover);color:var(--ink)}.chip.set{color:var(--ink)}.chip.firm{flex:none}
 .send{width:38px;height:38px;flex:none;border-radius:calc(12px*var(--round));background:var(--acc);color:var(--on);display:grid;place-items:center}
 .send:hover:not(:disabled){transform:translateY(-1px) scale(1.04)}.send:active:not(:disabled){transform:scale(.9)}.send:disabled{opacity:.45}
 .files{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px 8px}.files>span{display:inline-flex;align-items:center;gap:6px;background:var(--hover);border-radius:calc(8px*var(--round));padding:4px 6px 4px 10px;font-size:13px;max-width:260px}.files span span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.files .ic{width:24px;height:24px}.files .ic svg{width:14px;height:14px}
@@ -177,7 +177,12 @@ dialog.set nav{background:var(--side);padding:16px 10px;border-right:1px solid v
 
 /* ---------- Side panel: a file, a picture, a page ---------- */
 .app.paned{grid-template-columns:var(--side-w) minmax(0,1fr) minmax(320px,42%)}.app.paned.slim{grid-template-columns:0 minmax(0,1fr) minmax(320px,46%)}
-.pane{display:flex;flex-direction:column;min-width:0;border-left:1px solid var(--line);background:var(--side);animation:fade .2s}.pane .in{flex:1;min-height:0;overflow:auto}.pane iframe{width:100%;height:100%;border:0;background:var(--knob)}.pane img{display:block;max-width:100%;margin:auto}
+.app.paned .main{min-width:0}.desktop.paned .main .bar{padding-right:14px}
+.pane{display:flex;flex-direction:column;min-width:0;border-left:1px solid var(--line);background:var(--side);animation:fade .2s}.pane .in{flex:1;min-height:0;overflow:auto}.pane iframe{width:100%;height:100%;border:0;background:var(--knob)}.pane .pic{display:grid;place-items:center;min-height:100%;padding:18px}.pane img{display:block;max-width:100%}
+.pane:focus{outline:none}.pane .title{font-weight:500}.pane>.hint{margin:0;padding:0 18px 10px}.pane .words{margin:0;padding:6px 22px 28px;white-space:normal}.pane pre.words{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65}.pane pre.mono{font-family:var(--mono);font-size:13px}.pane .empty{padding:22px}
+.cells{padding:0 0 24px;width:max-content;min-width:100%}.cells table{border-collapse:collapse;font-size:14px;width:100%}.cells td,.cells th{padding:7px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;max-width:340px}.cells th{position:sticky;top:0;background:var(--side);font-weight:500}.cells table .n{text-align:right;font-variant-numeric:tabular-nums}
+.files.made{padding:10px 0 2px}.files.made button{display:inline-flex;align-items:center;gap:8px;max-width:280px;background:var(--raise);border:1px solid var(--line);border-radius:calc(10px*var(--round));padding:7px 12px;font-size:14px;transition:background .15s,border-color .15s}.files.made button:hover{background:var(--hover)}.files.made button[aria-pressed=true]{border-color:var(--acc)}.files.made button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.files.made svg{width:16px;height:16px;flex:none}
+button.plain{font:inherit;color:inherit;text-align:left}button.plain:hover,button.plain[aria-pressed=true]{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:1000px){.app.paned,.app.paned.slim{grid-template-columns:minmax(0,1fr)}.pane{position:fixed;inset:0;z-index:30}.app.paned .side{position:fixed;z-index:20;height:100%}}
 
 /* ---------- Motion ---------- */

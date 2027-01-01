@@ -19,6 +19,7 @@ import { cleanForSpeech } from './src/voice/sentences.js';
 import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
 import { createCardWatch } from './src/llm/card.js';
 import { createFinder, drivesHere, namesIn } from './src/files/find.js';
+import { showFile } from './src/files/show.js';
 import { realPlace } from './src/files/place.js';
 import { createFolderList } from './src/files/his-folders.js';
 import { createGiven } from './src/files/given.js';
@@ -1609,10 +1610,16 @@ export function createApp(config, deps = {}) {
   });
   // 4.10 Library: everything Jarvis made or changed for him, newest first. Opening takes only a file of this list, never a program.
   app.get('/api/library', (req, res) => res.set('Cache-Control', 'no-store').json({ made: undo.library().slice(0, 200) }));
+  const inLibrary = (p) => typeof p === 'string' && undo.library().some((l) => l.files.some((f) => f.path === p));
+  // 4.7: the panel beside the chat. Same checks as opening; the file is only read, and the page shows it in a locked frame.
+  app.post('/api/library/show', asyncRoute(async (req, res) => {
+    const p = req.body?.path; if (!inLibrary(p)) return sendError(res, 404, 'NOT_FOUND', 'This file is not in the Library');
+    const barred = lockPath(p); if (barred) return sendError(res, 403, 'LOCKED', barred.reason);
+    try { return res.set('Cache-Control', 'no-store').json(await showFile(p, { readPdf })); } catch (err) { if (err.code !== 'ENOENT') throw err; return sendError(res, 404, 'NOT_FOUND', 'The file is not there any more'); }
+  }));
   app.post('/api/library/open', asyncRoute(async (req, res) => {
     const { path: p, folder } = req.body ?? {};
-    const known = typeof p === 'string' && undo.library().some((l) => l.files.some((f) => f.path === p));
-    if (!known) return sendError(res, 404, 'NOT_FOUND', 'This file is not in the Library');
+    if (!inLibrary(p)) return sendError(res, 404, 'NOT_FOUND', 'This file is not in the Library');
     if (!host) return sendError(res, 409, 'OFF', 'Opening things on this PC is switched off (HOST_ACTIONS=false)');
     const barred = lockPath(p); if (barred) return sendError(res, 403, 'LOCKED', barred.reason);
     try { await host.openPath({ target: folder === true ? path.dirname(p) : p, mine: true }); } catch (err) { return sendError(res, err.code === 'NOT_FOUND' ? 404 : 400, err.code ?? 'BAD_TARGET', err.code === 'NOT_FOUND' ? 'The file is not there any more' : err.message); }

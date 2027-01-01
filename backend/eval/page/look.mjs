@@ -34,6 +34,14 @@ try {
   w.script(['write_file', { path: 'one.txt', content: 'x' }], ['save_to', { path: 'one.txt', place: 'desktop' }], ['finish', w.FINISH]);
   await ask.fill('Make a text file one.txt and put it on my Desktop'); await ask.press('Enter'); await wait(3500); await shot('chat-question');
   const yes = page.getByRole('button', { name: /^Yes/ }).first(); if (await yes.count()) { await yes.click(); await wait(2500); } await shot('chat-job-done');
+  if (wanted('now-pane')) {
+    const html = '<!doctype html><style>body{font-family:sans-serif;padding:40px;background:#fff7ec}h1{font-size:44px}</style><h1>Tea stall</h1><p>Open from 7 to 19.</p><button onclick="alert(1)">Order</button>';
+    w.script(['write_file', { path: 'stall.html', content: html }], ['write_file', { path: 'marks.csv', content: 'Name,Maths,Physics\nAsha,78,91\nRavi,64,70\nMeena,88,59' }], ['save_to', { path: 'stall.html', place: 'desktop' }], ['save_to', { path: 'marks.csv', place: 'desktop' }], ['finish', w.FINISH]);
+    await ask.fill('Make a web page stall.html and a table marks.csv and put them on my Desktop'); await ask.press('Enter'); await wait(3500);
+    for (let i = 0; i < 3; i += 1) { const y = page.getByRole('button', { name: /^Yes/ }).first(); if (await y.count()) { await y.click(); await wait(2000); } }
+    const chip = (name) => page.getByTestId('file-chips').getByRole('button', { name }).last();
+    await chip('stall.html').click(); await wait(600); await shot('now-pane-page'); await chip('marks.csv').click(); await wait(600); await shot('now-pane-table'); await page.keyboard.press('Escape'); await wait(300);
+  }
   // the states one sees only for a moment
   w.script(['write_file', { path: 'two.txt', content: 'x' }], ['read_file', { path: 'two.txt' }]); w.stub.state.agentScript.push('HANG'); await ask.fill('Make a text file two.txt and put it on my Desktop'); await ask.press('Enter'); await wait(2500); await shot('now-working'); await page.keyboard.press('Escape'); await wait(300);
   await page.evaluate(() => window.dispatchEvent(new window.CustomEvent('jarvis:go', { detail: 'home' }))); await page.reload(); await wait(700);
