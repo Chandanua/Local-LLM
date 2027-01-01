@@ -31,6 +31,7 @@ try {
   }
   await skin('graphite');
   w.stub.state.chatScript.push(LONG); await ask.fill('How do I plan my week?'); await ask.press('Enter'); await wait(2500); await shot('chat-answer');
+  await page.request.post(`${w.url}/api/stop-everything`); // puts him on Tight, so he really asks
   w.script(['write_file', { path: 'one.txt', content: 'x' }], ['save_to', { path: 'one.txt', place: 'desktop' }], ['finish', w.FINISH]);
   await ask.fill('Make a text file one.txt and put it on my Desktop'); await ask.press('Enter'); await wait(3500); await shot('chat-question');
   const yes = page.getByRole('button', { name: /^Yes/ }).first(); if (await yes.count()) { await yes.click(); await wait(2500); } await shot('chat-job-done');

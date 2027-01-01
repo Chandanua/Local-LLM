@@ -87,7 +87,7 @@ export default function Customise({ onEdit }) {
       <Opt name="Edit on the page" small="Click any part of the app to change its words, size or colour, or hide it"><button type="button" className="btn go" onClick={onEdit}>Start editing</button></Opt>
 
       <h3 className="part">Names</h3>
-      <Opt name="Your name"><Word label="Your name" max={60} placeholder="What should Jarvis call you?" value={nameOf(profile)} onSave={(name) => saveProfile({ name })} /></Opt>
+      <Opt name="Your name"><Word label="Your name" max={60} placeholder="Not set" value={nameOf(profile)} onSave={(name) => saveProfile({ name })} /></Opt>
       <Opt name="His name"><Word label="His name" value={look.ai} onSave={set('ai')} /></Opt>
       <Opt name="Greeting" small="Empty: by the time of day"><Word label="Greeting" max={60} mayBeEmpty placeholder="By the time of day" value={look.greeting} onSave={set('greeting')} /></Opt>
       {problem && <p role="alert" className="bad-word">{problem}</p>}

@@ -65,7 +65,7 @@ export function Toast() {
 
 export function Dialog({ onClose, label, className = '', children }) {
   const box = useRef(null);
-  useEffect(() => { const d = box.current; const from = document.activeElement; if (!d.open) d.showModal(); return () => { d.close(); from?.focus?.({ preventScroll: true }); }; }, []);
+  useEffect(() => { const d = box.current; const from = document.activeElement; if (!d.open) d.showModal(); d.querySelector('nav [aria-current]')?.focus(); return () => { d.close(); from?.focus?.({ preventScroll: true }); }; }, []);
   return createPortal(<dialog ref={box} className={`dlg ${className}`} aria-label={label} onCancel={(e) => { if (e.target !== box.current) return; e.preventDefault(); onClose(); }} onPointerDown={(e) => { if (e.target === box.current) { const r = box.current.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose(); } }}>{children}</dialog>, document.body);
 }
 

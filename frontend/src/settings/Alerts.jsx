@@ -20,7 +20,7 @@ function QuietHours() {
         <>
           <Opt name="Quiet hours" small={info?.held ? `${info.held} ${info.held === 1 ? 'notification is' : 'notifications are'} waiting for the next briefing` : undefined}><Switch label="Quiet hours" on={hours.enabled} onChange={(enabled) => save({ ...hours, enabled })} /></Opt>
           {hours.enabled && (
-            <Opt name="From, to" small={`Times are in ${info.timezone}`}>
+            <Opt name="From, to" small={`Times are in ${info.timezone.replace('Calcutta', 'Kolkata')}`}>
               <div className="row"><input type="time" className="txt time" aria-label="Quiet from" value={hours.start} onChange={(e) => save({ ...hours, start: e.target.value })} /><input type="time" className="txt time" aria-label="Quiet until" value={hours.end} onChange={(e) => save({ ...hours, end: e.target.value })} /></div>
             </Opt>
           )}
