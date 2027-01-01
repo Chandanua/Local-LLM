@@ -59,7 +59,7 @@ export default function Sidebar({ chats, activeId, page, folders = [], history, 
           {recent.length > SHOWN && <button type="button" className="it" onClick={onSearch}><Icon name="search" /><span>All {recent.length} chats</span></button>}</>}
       </div>
       {shown('account')
-        ? <button type="button" className="me" data-ed="me" aria-label="Settings and themes" onClick={() => onSettings()}><span className="av">{(name || 'J').slice(0, 1).toUpperCase()}</span><span><b>{look.ed.me?.text || name || 'You'}</b><small>Settings and themes</small></span><span className="sp" /><Icon name="sliders" /></button>
+        ? <button type="button" className="me" data-ed="me" aria-label="Settings and themes" onClick={() => onSettings()}><span className="av">{(name || 'You').slice(0, 1).toUpperCase()}</span><span><b>{look.ed.me?.text || name || 'You'}</b><small>Settings and themes</small></span><span className="sp" /><Icon name="sliders" /></button>
         : <button type="button" className="me" aria-label="Settings" onClick={() => onSettings()}><Icon name="sliders" /><span>Settings</span></button>}
     </aside>
   );

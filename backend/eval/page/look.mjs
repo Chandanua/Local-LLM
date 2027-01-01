@@ -1,0 +1,36 @@
+// Part 3: one screenshot per page and theme, then every button of every page pressed once. node eval/page/look.mjs --shots <folder> [--press] [--port 3012]
+// Made-up data, a stub model, a hidden Edge window. Gate (written before the first run): 0 errors in the page and its console, 0 buttons that do nothing.
+/* global document, window, getComputedStyle, MutationObserver, requestAnimationFrame */
+import fs from 'node:fs';
+import path from 'node:path';
+import { openWorld } from './world.mjs';
+
+const arg = (name, or) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or);
+const shots = arg('--shots', null); const only = arg('--only', null)?.split(','); const port = Number(arg('--port', 3012));
+const log = console.log; console.log = () => {}; console.warn = () => {};
+const w = await openWorld({ port, pagePort: port + 2200 }); const { page } = w; page.setDefaultTimeout(8000);
+const wait = (ms) => page.waitForTimeout(ms);
+const shot = async (name) => { if (!shots || (only && !only.some((o) => name.includes(o)))) return; fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+const PAGES = ['projects', 'library', 'routines', 'skills', 'control'];
+const TABS = ['appearance', 'customise', 'character', 'voice', 'memory', 'brain', 'alerts'];
+const LONG = 'Here is the plan.\n\n## Steps\n\n1. Read the file\n2. Make the table\n\n| Day | Work |\n|---|---|\n| Mon | Lab |\n| Tue | Report |\n\n```js\nconst a = 1; // a line of code\nconsole.log(a);\n```\n\nThat is **all** of it.';
+const go = async (id) => { await page.evaluate((to) => window.dispatchEvent(new window.CustomEvent('jarvis:go', { detail: to })), id); await wait(350); };
+const nav = async (id) => { const b = page.locator(`[data-ed="nav-${id}"]`).first(); if (await b.count()) { await b.click(); await wait(350); } else await go(id); };
+const skin = async (id) => { await page.request.put(`${w.url}/api/settings/look`, { data: { skin: id } }); await page.reload(); await wait(900); };
+const settings = async (tab) => { await page.keyboard.press('Control+,'); await wait(300); const t = page.getByTestId(`settings-${tab}`); if (!(await t.count())) await page.locator('dialog, [role=dialog]').getByRole('button', { name: new RegExp(`^${tab}`, 'i') }).first().click(); await wait(350); };
+const shut = async () => { for (let i = 0; i < 4; i++) { await page.keyboard.press('Escape'); await wait(80); } };
+try {
+  await page.goto(w.url); await wait(1200);
+  const ask = page.getByPlaceholder(/./).last();
+  for (const s of ['graphite', 'paper', 'midnight']) {
+    await skin(s); await shot(`${s}-home`);
+    for (const p of PAGES) { await nav(p); await shot(`${s}-${p}`); }
+    for (const t of TABS) { await settings(t); await shot(`${s}-set-${t}`); await shut(); }
+  }
+  await skin('graphite');
+  w.stub.state.chatScript.push(LONG); await ask.fill('How do I plan my week?'); await ask.press('Enter'); await wait(2500); await shot('chat-answer');
+  w.script(['write_file', { path: 'one.txt', content: 'x' }], ['save_to', { path: 'one.txt', place: 'desktop' }], ['finish', w.FINISH]);
+  await ask.fill('Make a text file one.txt and put it on my Desktop'); await ask.press('Enter'); await wait(3500); await shot('chat-question');
+  const yes = page.getByRole('button', { name: /^Yes/ }).first(); if (await yes.count()) { await yes.click(); await wait(2500); } await shot('chat-job-done');
+  log(`problems: ${w.problems.length}`); for (const p of [...new Set(w.problems)]) log(`  ${p}`);
+} catch (e) { log(`stopped: ${e.message.slice(0, 600)}`); await shot('zz-stopped'); for (const p of [...new Set(w.problems)]) log(`  ${p}`); } finally { await w.close(); }

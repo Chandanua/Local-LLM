@@ -19,7 +19,7 @@ import { NAV, SKINS } from './look/options.js';
 import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
 import { sfx } from './look/sound.js';
 import { startSparks } from './look/sparks.js';
-import { loadFolders, loadProfile, useHis } from './lib/his.js';
+import { loadFolders, loadProfile, nameOf, useHis } from './lib/his.js';
 import { useTrail } from './lib/useTrail.js';
 import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
@@ -630,7 +630,7 @@ function App() {
 
   return (
     <div className={`app ${quick ? 'quick' : slim ? 'slim' : ''} ${desktopBridge() && !quick ? 'desktop' : ''}`} id="app">
-      {!quick && <Sidebar chats={shownChats} activeId={activeChatId} page={page} folders={pinned} history={trail} name={his.profile?.name ?? ''}
+      {!quick && <Sidebar chats={shownChats} activeId={activeChatId} page={page} folders={pinned} history={trail} name={nameOf(his.profile)}
         heyWords={`Talk to ${look.ai}`} heyOn onHey={talk} onNew={handleNewChat} onSearch={() => setFinding(true)} onPage={(id) => { setShownRun(''); setPage(id); }}
         onSelect={handleSelectChat} onRename={(chat, title) => handleChangeChat(chat, { title })} onPin={(chat, on) => handleChangeChat(chat, { pinned: on })} onDelete={handleDeleteChat}
         onFolder={workIn} onSettings={(tab) => setSettings(tab ?? 'appearance')} onFold={fold} />}

@@ -56,7 +56,7 @@ export default function Control() {
         <div className="form">
           <button type="button" disabled={!inApp} className={BTN} onClick={() => change({ hour: !hour })}><Icon name="clock" />{hour ? 'Stop the timer' : 'Free for 1 hour'}</button>
           <button type="button" className="btn bad" onClick={stop}><Icon name="halt" />Stop everything now</button>
-          <span className="empty">{chipText(view, now) || 'Free'}</span>
+          <span className="empty">{chipText(view, now)}</span>
         </div>
 
         {groupsOf(view).map(([group, lines]) => (
