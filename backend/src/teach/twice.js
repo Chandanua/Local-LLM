@@ -1,6 +1,9 @@
 // FINISH 2b and 2c: what comes twice is worth keeping. The same "no, I meant ..." after two different wishes becomes a rule,
 // with one line back and Undo; the same kind of finished job twice without a skill is one question: "Keep 'weekly report' as a skill?"
 // Only his own messages in the chat count, never what stands in a file or on a page. Nothing here asks a brain.
+import { takesItBack } from '../brain/thin.js';
+import { thingKey } from '../homework/alike.js';
+
 const MEANT = /^\s*(?:(?:no+|nope|nah|sorry|not (?:that|this))[\s,.!:;-]+)+(?:sorry[\s,]+)?(?:i|that i) (?:actually |really )?(?:meant|mean|said|asked for|want(?:ed)?)[\s,:]+(.+)$|^\s*i (?:actually )?meant[\s,:]+(.+)$/is;
 // words that only point at something of that moment: no rule can be made of them
 const POINTS = /^(?:(?:the|my|that|this) )?(?:other|others|second|first|third|last|next|previous|same|left|right|top|bottom|new|old|this|that|these|those|it|him|her|them|one|ones|what|how|why|when|where|who|which|you|your|nothing|no|yes|something|someone|here|there)\b|\b(?:above|below|attached|just (?:now|sent)|before|earlier|yesterday|today|tomorrow|tonight)\b|^(?:\d+|[a-z])$/i;
@@ -42,3 +45,19 @@ export function createTwice({ get, set }) {
 }
 // a rule that came from here -> what he means by it
 export const meansBy = (rule) => (rule?.from === 'twice' ? / I mean: (.+?)\.?$/.exec(rule.text)?.[1] ?? null : null);
+
+// 2c. name(wish): the laptop brain says what kind of thing it is ("weekly report"). again(wish, id) -> the name when he had it made before, under another message, and was never asked; else null.
+// Only the kind is kept, never his words. Asked is asked: also after a No.
+export function createKinds({ get, set, name }) {
+  return {
+    async again(wish, id) {
+      if (takesItBack(wish)) return null;
+      const thing = (await Promise.resolve().then(() => name(wish)).catch(() => ''))?.toLowerCase().replace(/[^\p{L}\p{M}\p{N} +#-]+/gu, ' ').replace(/\s+/g, ' ').trim(); const key = thingKey(thing); if (!key) return null;
+      const list = [].concat(get() ?? []).filter((e) => e?.key); const was = list.find((e) => e.key === key);
+      if (was && (was.asked || was.id === id)) return null;
+      set([...list.filter((e) => e !== was), { key, thing: was?.thing ?? thing, id, ...(was ? { asked: true } : {}) }].slice(-60)); return was ? was.thing : null;
+    },
+  };
+}
+const YES = /^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please(?: do)?|do it|keep it|go ahead|of course)(?:[\s,.!]+(?:please|do it|do that|keep it|go ahead|sure|jarvis|thanks|thank you))*[\s.!]*$/i; const NO = /^\s*(?:no|nope|nah|not now|don['’]?t|do not|no need|leave it)(?:[\s,.!]+(?:thanks|thank you|please|keep it|need|jarvis|leave it))*[\s.!]*$/i;
+export const yesOrNo = (message) => (YES.test(message) ? true : NO.test(message) ? false : null);

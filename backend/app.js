@@ -97,7 +97,7 @@ import { createGiveAway } from './src/brain/give-away.js';
 import { hideSecrets, mayHoldSecret } from './src/brain/outgoing.js';
 import { bare, createBrain } from './src/brain/socket.js';
 import { isThin, takesItBack } from './src/brain/thin.js';
-import { createTwice, meansBy, meant } from './src/teach/twice.js';
+import { createKinds, createTwice, meansBy, meant, yesOrNo } from './src/teach/twice.js';
 import { AGENT_PROMPT_VERSION, runSystem } from './src/agent/prompts.js';
 import { createRunService } from './src/agent/runs.js';
 import { createPolicyStore } from './src/permissions/policy.js';
@@ -116,7 +116,7 @@ import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { createHostTools } from './src/tools/host.js';
 import { createSkills } from './src/skills/skills.js';
-import { createStore as createTeachStore } from './src/teach/store.js';
+import { createStore as createTeachStore, nameFor } from './src/teach/store.js';
 import { createFindOut } from './src/teach/find-out.js';
 import { createLearner } from './src/teach/learn.js';
 import { createPractice } from './src/teach/practise.js';
@@ -449,6 +449,7 @@ export function createApp(config, deps = {}) {
     office: deps.office === undefined ? (config.officeCheck ? createOffice() : null) : deps.office, boxFor: (...a) => boxFor(...a), jobsRoot: path.join(config.agentWsWindows, 'jobs'), log: (m) => console.warn(m),
   });
   const twice = createTwice({ get: () => brainSetting('meant_twice', []), set: (v) => setSetting('meant_twice', v) }); // FINISH 2b: the same "no, I meant ..." twice
+  const kinds = createKinds({ get: () => brainSetting('kinds_made', []), set: (v) => setSetting('kinds_made', v), name: async (wish) => readThing(await laptopSays(thingPrompt(wish), { format: THING_FORMAT, temperature: 0, penalty: 0, signal: AbortSignal.timeout(15000) })) }); // FINISH 2c
   // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
   const homeTown = () => {
     for (const f of db.all("SELECT predicate, object, quote FROM facts WHERE status = 'confirmed' ORDER BY created_at DESC LIMIT 500")) {
@@ -2092,9 +2093,15 @@ export function createApp(config, deps = {}) {
     // The answer written from what really happened, saved in the chat. -> { text, joke, saved, done: the done event }
     const writeDown = (out) => {
       const { text: told, joke } = out.event ? character.say(out.event, out.reply, { serious, spoken: voiceReply }) : { text: out.reply, joke: '' };
-      const text = newRule ? `${told}\n\n${newRule.line}` : told;
+      const text = [told, out.after, newRule?.line].filter(Boolean).join('\n\n');
       const saved = chatStore.addReply(chatId, turn.messageId, text, { prompt_version: PROMPT_VERSION, ...(out.meta ?? {}), ...(newRule ? { taught: { undo: newRule.undo } } : {}), ...(joke ? { joke } : {}) });
       return { text, plain: out.reply, joke, saved, done: { messageId: saved?.replyId ?? null, usage: null, flags: {}, ...(joke ? { joke } : {}), ...(out.runId ? { runId: out.runId } : {}), ...(out.meta?.job?.undo ? { undo: true } : {}), ...(out.meta?.brain ? { brain: out.meta.brain } : {}), ...(out.meta?.sentRef ? { sentRef: out.meta.sentRef } : {}), ...(out.done ?? {}) } };
+    };
+    // FINISH 2c: the second finished paper of a kind he taught nothing about: one question behind the answer, once. The answer to it is his next message.
+    const keepAsk = async (wish, out) => {
+      const paper = out.event === 'job_done' && !newRule && !teacher.best(wish) ? out.meta.job.saved.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f.name)) : null; if (!paper) return out;
+      const thing = await kinds.again(wish, turn.messageId); if (!thing || teacher.best(thing)) return out;
+      return { ...out, after: `Keep “${thing}” as a skill? Then I make the next ones the same way. Say “yes” or “no”.`, meta: { ...out.meta, keep: { thing, runId: out.runId } } };
     };
     const failedText = (err) => `That did not work: ${String(err?.message ?? err).slice(0, 160)}`;
 
@@ -2108,7 +2115,7 @@ export function createApp(config, deps = {}) {
         run: async ({ onEvent, started, signal }) => {
           const out = await jobWish(text, { chatId, marks, signal, onEvent, onStart: started, chosen: chosenFolder, files: attached.map((f) => given.get(chatId, f.fileId)).filter(Boolean) }).catch((err) => { logFailure(err); return { reply: failedText(err) }; });
           if (out.unbegun && res.closed) { markFailed('STOPPED'); return null; } // the page shows it the same way
-          return writeDown(out);
+          return writeDown(await keepAsk(text, out));
         },
       });
       const tell = passOn(sse);
@@ -2190,6 +2197,19 @@ export function createApp(config, deps = {}) {
     // While a job of this chat runs: "make it blue" is for that job. ("stop", questions and new wishes go through the door below.)
     if (turn && !again && !attached.length && isNote(asked) && liveJobs.note(chatId, asked)) {
       await answerByCode('jarvis', async () => ({ reply: 'Okay, I tell the job.' }));
+      return undefined;
+    }
+
+    // FINISH 2c: "yes" or "no" right behind "Keep “weekly report” as a skill?"
+    const offer = turn && !order && !attached.length && yesOrNo(asked) !== null ? (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant')?.meta?.keep : null;
+    if (offer) {
+      await answerByCode('jarvis', async ({ phase }) => {
+        if (!yesOrNo(asked)) return { reply: 'Okay, I do not keep it.' };
+        const file = proofsOfRun(runs.get(offer.runId) ?? { steps: [] }).saved.find((f) => /\.(?:docx|pptx|xlsx|pdf)$/i.test(f.name) && fs.existsSync(f.path));
+        if (!file) return { reply: `That file is not where I saved it. Add one with + and say “make my ${offer.thing} like this one”, then I learn it.` };
+        const out = await teacher.show({ thing: offer.thing, name: nameFor(offer.thing) }, { name: file.name, path: file.path }, { signal: stopped.signal, phase });
+        return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } };
+      });
       return undefined;
     }
 
