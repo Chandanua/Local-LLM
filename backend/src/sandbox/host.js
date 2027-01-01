@@ -139,7 +139,8 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
   // ---- checks (pure of side effects; used by the tools' precheck and preview too)
   // -> { kind: 'url', href } | { kind: 'path', path } or throws HostError. A path must exist inside an allowed folder (symlinks and junctions
   // resolved first), be a folder or a document type from OPEN_EXTENSIONS, and not be a UNC path or an alternate data stream.
-  function checkTarget(raw) {
+  // mine: a file of the Library (Jarvis made it, or changed it on his wish), wherever it lies. Programs and scripts stay closed there too.
+  function checkTarget(raw, { mine = false } = {}) {
     const text = String(raw ?? '').trim();
     if (!text || text.length > 2000) throw new HostError('BAD_TARGET', 'target must be a folder, a file or an https address of at most 2,000 characters');
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || /^(mailto|javascript|data|file|ms-[a-z]+):/i.test(text)) {
@@ -157,7 +158,7 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
     if (/:/.test(text.replace(/^[a-z]:/i, ''))) throw new HostError('BAD_TARGET', 'the path contains a colon after the drive (a hidden data stream?)');
     const real = realOrNull(text);
     if (!real) throw new HostError('NOT_FOUND', 'that file or folder does not exist');
-    if (!folders.length || !folders.some((f) => within(f, real))) throw new HostError('OUTSIDE_ALLOWED_FOLDERS', 'that path is outside the folders Jarvis may open (OPEN_FOLDERS)');
+    if (!mine && (!folders.length || !folders.some((f) => within(f, real)))) throw new HostError('OUTSIDE_ALLOWED_FOLDERS', 'that path is outside the folders Jarvis may open (OPEN_FOLDERS)');
     const stat = fs.statSync(real);
     if (!stat.isDirectory()) {
       const ext = path.extname(real).slice(1).toLowerCase();
@@ -219,9 +220,9 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
     checkMonitor,
     screenAvailable: () => Boolean(capture?.available()),
 
-    async openPath({ target }, opts) {
+    async openPath({ target, mine = false }, opts) {
       winOnly();
-      const t = checkTarget(target);
+      const t = checkTarget(target, { mine });
       await run(TEMPLATES.open_path, { JARVIS_TARGET: t.kind === 'url' ? t.href : t.path }, opts);
       return { opened: t.kind === 'url' ? t.href : t.path, kind: t.kind };
     },

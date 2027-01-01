@@ -174,6 +174,17 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
   function info(id) { const l = load(id); return l ? { id, title: l.title, chatId: l.chatId ?? null, roots: [...new Set(l.steps.map((s) => s.root).filter(Boolean))], at: l.at, state: l.state, ...(l.undoneAt ? { undoneAt: l.undoneAt } : {}), files: l.steps.filter((s) => !s.failed).length } : null; }
   function all() { let ids = []; try { ids = fs.readdirSync(dir).filter((n) => ID.test(n)); } catch { /* none yet */ } return ids.map(info).filter(Boolean).sort((a, b) => b.at - a.at); }
 
+  // Everything he made or changed, for the Library: one entry per job, with where each file lies now.
+  const MADE = new Set(['new', 'added', 'changed', 'both', 'renamed', 'moved']);
+  function library() {
+    return all().map(({ id }) => {
+      const l = load(id); const seen = new Set();
+      const files = l.steps.filter((s) => MADE.has(s.kind) && !s.failed && s.root && s.rel).map((s) => ({ path: path.join(s.root, s.mine ?? s.rel), kind: s.kind === 'both' || s.kind === 'added' ? 'new' : s.kind }))
+        .filter((f) => !seen.has(f.path.toLowerCase()) && seen.add(f.path.toLowerCase())).map((f) => ({ ...f, name: path.basename(f.path), there: l.state === 'done' && fs.existsSync(f.path) }));
+      return { id, title: l.title, chatId: l.chatId ?? null, at: l.at, state: l.state, files };
+    }).filter((l) => l.files.length);
+  }
+
   // 30 days, 5 GB: the oldest go first. Only folders this file made itself (they have a list of steps).
   async function tidy() {
     let sum = 0; const gone = [];
@@ -184,5 +195,5 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
     }
     return gone;
   }
-  return { bringBack, noteNew, note, undo, info, all, tidy };
+  return { bringBack, noteNew, note, undo, info, all, library, tidy };
 }

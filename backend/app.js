@@ -1607,6 +1607,17 @@ export function createApp(config, deps = {}) {
     if (forget === true) hisFolders.forget(p); else hisFolders.pin(p, pinned === true);
     return res.json(foldersView());
   });
+  // 4.10 Library: everything Jarvis made or changed for him, newest first. Opening takes only a file of this list, never a program.
+  app.get('/api/library', (req, res) => res.set('Cache-Control', 'no-store').json({ made: undo.library().slice(0, 200) }));
+  app.post('/api/library/open', asyncRoute(async (req, res) => {
+    const { path: p, folder } = req.body ?? {};
+    const known = typeof p === 'string' && undo.library().some((l) => l.files.some((f) => f.path === p));
+    if (!known) return sendError(res, 404, 'NOT_FOUND', 'This file is not in the Library');
+    if (!host) return sendError(res, 409, 'OFF', 'Opening things on this PC is switched off (HOST_ACTIONS=false)');
+    const barred = lockPath(p); if (barred) return sendError(res, 403, 'LOCKED', barred.reason);
+    try { await host.openPath({ target: folder === true ? path.dirname(p) : p, mine: true }); } catch (err) { return sendError(res, err.code === 'NOT_FOUND' ? 404 : 400, err.code ?? 'BAD_TARGET', err.code === 'NOT_FOUND' ? 'The file is not there any more' : err.message); }
+    return res.status(204).end();
+  }));
   app.post('/api/runs/:id/undo', asyncRoute(async (req, res) => {
     const info = isUuid(req.params.id) ? undo.info(req.params.id) : null;
     if (!info) return sendError(res, 404, 'NOT_FOUND', 'There is nothing to undo for this job');

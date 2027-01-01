@@ -26,6 +26,16 @@ describe.runIf(win)('his folders in the chat', () => {
     expect(lastRun().steps.filter((s) => s.kind === 'tool').map((s) => s.tool)).toEqual(['work_on', 'read_file', 'write_file', 'change_file']); expect(JSON.stringify(w.stub.requests.at(-1))).not.toContain('change_file');
     const u = await chatOf(chat, 'undo that'); expect(u.text).toMatch(/^Undone: letter\.txt is as before\./); expect(read(drive, 'letter.txt')).toBe('Dear Sir, I will be abesnt.'); expect((await chatOf(chat, 'undo')).text).toMatch(/nothing in this chat/);
   });
+  it('the Library lists what he made, opens only what is in it, and Undo is known there', async () => {
+    const opened = []; make({ host: { appNames: () => [], canOpenApps: () => true, checkTarget: () => ({}), checkApp: () => ({}), resolveApp: async (name) => ({ name }), openPath: async (t) => { opened.push(t); } } }); await w.serious();
+    say(toolCall('write_file', { path: 'letter.txt', content: 'Dear Sir, I will be absent.' }), done('Fixed.')); const chat = await w.newChat(); await chatOf(chat, 'Fix the typo in letter.txt');
+    const file = path.join(drive, 'letter.txt'); const one = (await w.get('/api/library')).body.made.find((m) => m.chatId === chat);
+    expect(one).toMatchObject({ state: 'done', files: [{ path: file, name: 'letter.txt', kind: 'changed', there: true }] });
+    expect((await w.call('post', '/api/library/open', { path: file })).status).toBe(204); expect((await w.call('post', '/api/library/open', { path: file, folder: true })).status).toBe(204);
+    expect(opened).toEqual([{ target: file, mine: true }, { target: drive, mine: true }]);
+    expect((await w.call('post', '/api/library/open', { path: path.join(drive, 'StayNet', '.env') })).status).toBe(404); expect(opened).toHaveLength(2);
+    await w.call('post', `/api/runs/${one.id}/undo`, {}); expect((await w.get('/api/library')).body.made.find((m) => m.id === one.id)).toMatchObject({ state: 'undone', files: [{ there: false }] });
+  });
   it('a folder by name: only what changed goes back, secrets are not even copied, the button undoes it', async () => {
     say(toolCall('write_file', { path: 'StayNet/src/app.js', content: 'let color = "blue";\n' }), toolCall('write_file', { path: 'try.js', content: 'test' }), done('app.js is blue now.')); const chat = await w.newChat();
     const r = await chatOf(chat, 'Change the color to blue in my StayNet folder'); expect(r.text).toMatch(/I changed src\/app\.js in/); expect(read(drive, 'StayNet', 'src', 'app.js')).toContain('blue'); expect(fs.readdirSync(path.join(drive, 'StayNet')).sort()).toEqual(['.env', 'src']);
