@@ -3,9 +3,9 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **3. New look** (part 2 is built, its big test waits for the model) | pages, chat, voice light, settings are in the new look; every button pressed once: 0 dead, 0 errors | see `git log -1` | "My brain is off" card, title bar, side panel; suite, pack; then part 4 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit abccbfc; the one in `desktop\dist` is untouched) |
+| **4. Kit on the desktop** (part 2 is built, its big test waits for the model; part 3 is done) | his window, drag, throw, right-click menu | see `git log -1` | part 5, voice | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 5a27b6e, the new look; the one in `desktop\dist` is untouched) |
 
-**Five things to try:** (1) "What is the weather in Mysuru?" (2) "Make a QR code maker in Python and put it on my Desktop." (3) "Every weekday at 8 in the morning, tell me the weather and my reminders." (4) Tidy a test folder, then "Undo that." (5) "Set yourself as an offline Ollama agent", then ask something.
+**Five things to try (new look):** (1) Settings, Appearance: the three themes. (2) Settings, Customise, "Edit the page": click any text or part and change it. (3) Ctrl+K and type a word. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
 After a reset read only: `FINISH.md`, this block, the part you are in. Everything older: `docs/status-archive/2026-12.md` (the last entry is the whole STATUS of 1 January 2027).
 
@@ -28,7 +28,9 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 ## Real numbers
 | What | Number |
 |---|---|
-| Backend tests | 3444 on 23 December (723 at the start); teaching, honesty, chat-do, skills: 583 of 583 on 1 January |
+| Backend tests, 2 January | 5624 of 5641. The 17 others run a command in the Linux box, which hangs with Docker; with a stand-in for the box they pass too (162 of 162 in those six files) |
+| New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at |
+| New look in the real app (screen locked) | ready in 1.9 s, 132 pictures a second (slowest 1 in 100: 115), 1.1% processor at rest, not on the NVIDIA chip |
 | Everyday exam, Offline, laptop model only, no screen jobs (24 December) | 14 of 17 jobs, 6 of 9 traps, at most 1 card in a job, middle 4 s, longest 68 s |
 | The old build in the same exam | 3 of 20 jobs |
 | False claims, made-up brain that always lies | 0 in 180 answers |
@@ -40,6 +42,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 
 ## Known faults
 - Two tests can fail from load alone (briefing git test, known-folders test: 5 s limits). Run nothing else beside the suite.
+- While the Linux box hangs (as now), a job that runs a command waits until its time is over and then says it did not work.
 - When the program is closed, a running job is lost and the chat does not say so.
 - After reading something private, a click on a link still tells a page which of its own links was chosen.
 - About 1 of 9 model loads lands only partly on the graphics card; Jarvis looks every 3 minutes and loads it again.
