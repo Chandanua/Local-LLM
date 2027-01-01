@@ -1,5 +1,10 @@
+// The chat. One message box for both states: on an empty page it stands in the middle under the ribbon and the greeting, with the first message it glides to the bottom.
+// It is never built anew on the way, so the words in it, the files and the voice stay.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { greeting } from '../lib/character.js';
+import Core from '../look/Core.jsx';
+import { calm, useLook } from '../look/look.js';
+import { Ed } from '../look/parts.jsx';
 import MessageList from './MessageList.jsx';
 import ChatInput from './ChatInput.jsx';
 import StreamingBubble from './StreamingBubble.jsx';
@@ -8,117 +13,73 @@ import StreamingBubble from './StreamingBubble.jsx';
 const FOLLOW_PX = 120;
 
 export default function ChatWindow({
-  questions,
-  liveJobs = [],
-  onStopJob,
-  chat,
-  onSendMessage,
-  isBusy = false,
-  stream,
-  onStop,
-  onBarge,
-  layer = null,
-  onRetry,
-  onContinue,
-  onEnsureChat,
-  pendingFacts,
-  onMemoryChanged,
+  questions, cards, wantFolder, onFolderTaken, onControl, liveJobs = [], onStopJob, chat, onSendMessage, isBusy = false, stream, onStop, onBarge, layer = null,
+  onRetry, onContinue, onEdit, onEnsureChat, pendingFacts, onMemoryChanged, quick = false,
 }) {
+  const look = useLook();
   const scrollRef = useRef(null);
   const nearBottomRef = useRef(true);
   const chatKey = chat?.localKey ?? chat?.id;
   const messageCount = chat?.messages?.length ?? 0;
   const lastRole = chat?.messages?.[messageCount - 1]?.role;
+  const home = messageCount === 0 && !isBusy;
 
   const toBottom = useCallback(() => {
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'auto' });
   }, []);
-
   const handleScroll = () => {
     const el = scrollRef.current;
     nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_PX;
   };
-
-  const followStream = useCallback(() => {
-    if (nearBottomRef.current) toBottom();
-  }, [toBottom]);
+  const followStream = useCallback(() => { if (nearBottomRef.current) toBottom(); }, [toBottom]);
 
   // Another chat, or a stream starting: go to the end.
-  useLayoutEffect(() => {
-    nearBottomRef.current = true;
-    toBottom();
-  }, [chatKey, toBottom]);
-  useLayoutEffect(() => {
-    if (!isBusy) return;
-    nearBottomRef.current = true;
-    toBottom();
-  }, [isBusy, toBottom]);
+  useLayoutEffect(() => { nearBottomRef.current = true; toBottom(); }, [chatKey, toBottom]);
+  useLayoutEffect(() => { if (!isBusy) return; nearBottomRef.current = true; toBottom(); }, [isBusy, toBottom]);
   // A new message: always for the user's own, otherwise only if they are still at the end.
-  useLayoutEffect(() => {
-    if (lastRole === 'user' || nearBottomRef.current) toBottom();
-  }, [messageCount, lastRole, toBottom]);
+  useLayoutEffect(() => { if (lastRole === 'user' || nearBottomRef.current) toBottom(); }, [messageCount, lastRole, toBottom]);
 
-  const hasMessages = chat && chat.messages && chat.messages.length > 0;
   const [hello, setHello] = useState({ hi: '', line: '' }); // 1B.12: what he says on an empty page, new for every new chat
   useEffect(() => {
-    if (hasMessages || !chatKey) return undefined;
+    if (!home || !chatKey) return undefined;
     let live = true;
     greeting().then((g) => { if (live) setHello(g); });
     return () => { live = false; };
-  }, [chatKey, hasMessages]);
+  }, [chatKey, home]);
+
+  // The message box glides from the place it had to the place it gets (only inside one chat, and not when he wants it calm).
+  const under = useRef(null);
+  const before = useRef({ home, chatKey, top: 0 });
+  useLayoutEffect(() => {
+    const el = under.current; if (!el) return;
+    const top = el.getBoundingClientRect().top; const was = before.current;
+    if (was.home && !home && was.chatKey === chatKey && was.top && !calm()) {
+      const zoom = Number.parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
+      el.animate([{ transform: `translateY(${(was.top - top) / zoom}px)` }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.2,1.15,.32,1)' });
+    }
+    before.current = { home, chatKey, top };
+  });
 
   return (
-    <div className="bg-raise min-h-0 flex-1 flex flex-col ">
-      <header className="h-14 border-b border-line px-4 md:px-8 flex items-center justify-between glass-effect-strong shadow-elevated animate-fadeIn">
-        <div className="flex-1" />
-        <div className="flex flex-1 items-center justify-end gap-2 text-xs text-ink">
-          <button
-            type="button"
-            className="bg-raise rounded-full border border-line px-3 py-1.5 text-xs text-ink hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
-          >
-            Share
-          </button>
-          <button
-            type="button"
-            className="bg-raise inline-flex h-8 w-8 items-center justify-center rounded-full border border-line text-lg text-ink hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105"
-            aria-label="More options"
-          >
-            ⋯
-          </button>
+    <div className={home ? 'home' : 'talk'}>
+      {home ? (
+        <div className="hello" key="hello">
+          {look.ribbon && <Core data-ed="core" size={quick ? 110 : 190} strands={9} />}
+          {!look.hide.includes('greeting') && <Ed as="h1" id="hi">{look.greeting || hello.hi || 'Hello'}</Ed>}
+          {!look.hide.includes('greeting') && hello.line && <p>{hello.line}</p>}
         </div>
-      </header>
-
-      <main
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className="bg-raise flex-1 overflow-y-auto px-4 py-6 md:px-6 md:py-8 "
-      >
-        {chat ? (
-          hasMessages ? (
-            <>
-              <MessageList messages={chat.messages} onRetry={onRetry} onContinue={onContinue} isBusy={isBusy} pendingFacts={pendingFacts} onMemoryChanged={onMemoryChanged} />
-              {liveJobs.map((j) => <StreamingBubble key={j.key} stream={stream} streamKey={j.key} startedAt={j.startedAt} onGrow={followStream} onStop={() => onStopJob(j)} />)}
-              {isBusy && <StreamingBubble key={chatKey} stream={stream} streamKey={chatKey} onGrow={followStream} />}
-            </>
-          ) : (
-            <div className="flex h-full items-center justify-center animate-fadeIn">
-              <div className="max-w-xl text-center text-soft">
-                <h2 className="mb-3 text-3xl font-bold text-ink">
-                  {hello.hi || 'Start a new chat'}
-                </h2>
-                <p className="mb-6 min-h-5 text-sm">{hello.line}</p>
-              </div>
-            </div>
-          )
-        ) : (
-          <div className="h-full flex items-center justify-center text-soft text-sm">
-            Select or create a chat from the sidebar to get started.
+      ) : (
+        <div className="stage" key="stage" ref={scrollRef} onScroll={handleScroll}>
+          <div className="feed">
+            <MessageList messages={chat?.messages ?? []} onRetry={onRetry} onContinue={onContinue} onEdit={onEdit} isBusy={isBusy} pendingFacts={pendingFacts} onMemoryChanged={onMemoryChanged} />
+            {liveJobs.map((j) => <StreamingBubble key={j.key} stream={stream} streamKey={j.key} startedAt={j.startedAt} onGrow={followStream} onStop={() => onStopJob(j)} />)}
+            {isBusy && <StreamingBubble key={chatKey} stream={stream} streamKey={chatKey} onGrow={followStream} layer={layer ?? 1} />}
           </div>
-        )}
-      </main>
-
-      <footer className="border-t border-line glass-effect-strong backdrop-blur px-4 py-3 md:px-6 shadow-elevated">
+        </div>
+      )}
+      <div className="under" key="under" ref={under}>
+        {cards}
         <ChatInput
           questions={questions}
           // stays the same when a new chat gets its server id, so attached files are not lost
@@ -130,10 +91,14 @@ export default function ChatWindow({
           onStop={onStop}
           onBarge={onBarge}
           lastReply={[...(chat?.messages ?? [])].reverse().find((m) => m.role === 'assistant')?.content ?? ''}
-          autoFocus={true}
+          autoFocus
           layer={layer}
+          wantFolder={wantFolder}
+          onFolderTaken={onFolderTaken}
+          onControl={onControl}
         />
-      </footer>
+        {!look.hide.includes('note') ? <Ed as="p" id="note" className="note">{look.ai} runs on this laptop and can make mistakes.</Ed> : <p className="note" />}
+      </div>
     </div>
   );
 }

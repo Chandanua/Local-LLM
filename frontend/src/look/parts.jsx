@@ -71,7 +71,7 @@ export function Dialog({ onClose, label, className = '', children }) {
 
 export const Switch = ({ on, onChange, label, ...rest }) => <button type="button" role="switch" className="sw" aria-checked={on === true} aria-label={label} {...rest} onClick={() => { sfx(on ? 'off' : 'on'); onChange(!on); }} />;
 // options: a list of words, or { value: words }
-export const Seg = ({ value, options, onChange, label, disabled = false }) => <div className="seg" role="radiogroup" aria-label={label}>{(Array.isArray(options) ? options.map((o) => [o, o]) : Object.entries(options)).map(([v, words]) => <button key={v} type="button" role="radio" aria-checked={String(value) === v} disabled={disabled} className={String(value) === v ? 'on' : ''} onClick={(e) => onChange(v, e)}>{words}</button>)}</div>;
+export const Seg = ({ value, options, onChange, label, disabled = false, className = '' }) => <div className={`seg ${className}`} role="radiogroup" aria-label={label}>{(Array.isArray(options) ? options.map((o) => [o, o]) : Object.entries(options)).map(([v, words]) => <button key={v} type="button" role="radio" data-v={v} aria-checked={String(value) === v} disabled={typeof disabled === 'function' ? disabled(v) : disabled} className={String(value) === v ? 'on' : ''} onClick={(e) => onChange(v, e)}>{words}</button>)}</div>;
 export const Opt = ({ name, small, children, ...rest }) => <div className="opt" {...rest}><div><b>{name}</b>{small && <small>{small}</small>}</div>{children}</div>;
 
 // Words he can change on the page itself. Colour, size, width and hiding come from the style sheet below.

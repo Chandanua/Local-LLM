@@ -6,9 +6,9 @@ import { desktopBridge } from '../lib/desktop.js';
 import { rupees } from '../lib/brainView.js';
 
 const KIND = { talk: 'talk', files: 'files', code: 'code', documents: 'documents', research: 'research', pictures: 'pictures', windows: 'Windows', study: 'study' };
-const FIELD = 'rounded-lg border border-line bg-raise px-2 py-1 text-sm disabled:opacity-50';
-const BUTTON = 'rounded-lg border border-line px-3 py-1 text-sm hover:bg-hover disabled:opacity-50';
-const MAIN = 'rounded-lg bg-acc px-3 py-1.5 text-sm font-medium text-on hover:bg-acc/85 disabled:opacity-50';
+const FIELD = 'txt';
+const BUTTON = 'btn';
+const MAIN = 'btn go';
 const small = 'text-xs text-soft';
 
 function Money({ money }) {
@@ -24,7 +24,7 @@ function Money({ money }) {
           ))}
           <form className="flex items-center gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (own !== '' && await saveBrain({ limit: Number(own) })) setOwn(''); }}>
             <label htmlFor="own-limit">{[0, 200, 500].includes(money.limit) ? 'or' : `₹${money.limit}, or`} ₹</label>
-            <input id="own-limit" type="number" min="0" max="100000" step="1" value={own} onChange={(e) => setOwn(e.target.value)} className={`${FIELD} w-24`} />
+            <input id="own-limit" type="number" min="0" max="100000" step="1" value={own} onChange={(e) => setOwn(e.target.value)} className={`${FIELD} !w-24`} />
             <button type="submit" disabled={own === ''} className={BUTTON}>Set</button>
           </form>
         </div>
@@ -34,7 +34,7 @@ function Money({ money }) {
       </p>
       <form className={`mt-1 flex items-center gap-1.5 ${small}`} onSubmit={async (e) => { e.preventDefault(); if (rate !== '' && await saveBrain({ rate: Number(rate) })) setRate(''); }}>
         <label htmlFor="rate">One dollar costs you ₹{money.rate}, tax included. Different on your bill?</label>
-        <input id="rate" type="number" min="10" max="1000" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} className={`${FIELD} w-20 !text-xs`} />
+        <input id="rate" type="number" min="10" max="1000" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} className={`${FIELD} !w-20 !text-xs`} />
         <button type="submit" disabled={rate === ''} className={`${BUTTON} !text-xs`}>Correct it</button>
       </form>
     </div>
@@ -58,7 +58,7 @@ function Price({ s }) {
   return (
     <form className={`flex flex-wrap items-center gap-2 ${small}`} onSubmit={async (e) => { e.preventDefault(); if (ready && await patchService(s.id, { price: { in: Number(edit.in), out: Number(edit.out) } })) setEdit(null); }}>
       {[['in', 'read'], ['out', 'written']].map(([k, word]) => (
-        <label key={k} className="flex items-center gap-1">$<input type="number" min="0" step="any" value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} className={`${FIELD} w-20 !text-xs`} /> {word}</label>
+        <label key={k} className="flex items-center gap-1">$<input type="number" min="0" step="any" value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} className={`${FIELD} !w-20 !text-xs`} /> {word}</label>
       ))}
       <span>for a million tokens</span>
       <button type="submit" disabled={!ready} className={`${BUTTON} !text-xs`}>Save</button>
@@ -155,8 +155,8 @@ function Connect({ providers }) {
       </select>
       {other && (
         <>
-          <input aria-label="Address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://example.com/v1" spellCheck={false} disabled={busy} className={`${FIELD} w-56`} />
-          <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (your choice)" maxLength={40} disabled={busy} className={`${FIELD} w-40`} />
+          <input aria-label="Address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://example.com/v1" spellCheck={false} disabled={busy} className={`${FIELD} !w-56`} />
+          <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (your choice)" maxLength={40} disabled={busy} className={`${FIELD} !w-40`} />
         </>
       )}
       <button type="submit" disabled={busy || (other && !address.trim())} className={MAIN}>{busy ? 'Waiting for the key window' : 'Connect a brain'}</button>

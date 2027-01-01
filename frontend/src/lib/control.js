@@ -21,3 +21,9 @@ export function chipText(view, now) {
   if (view.dial === 'free') return '';
   return DIALS.find(([id]) => id === view.dial)?.[1] ?? 'Your own mix';
 }
+
+/** Ends every job, chat answer and spoken word at once. Gives the new state of Control, or null when the backend did not answer. */
+export async function stopEverything() {
+  window.dispatchEvent(new window.Event('jarvis:stop-everything')); // the voice stops at once
+  try { const res = await fetch('/api/stop-everything', { method: 'POST' }); const control = res.ok ? (await res.json()).control : null; if (control) window.dispatchEvent(new window.CustomEvent('jarvis:control', { detail: control })); return control; } catch { return null; }
+}

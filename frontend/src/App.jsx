@@ -1,18 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
+import Palette from './components/Palette.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HealthBanner from './components/HealthBanner.jsx';
 import BrainCard, { BRAIN_QUESTION } from './components/BrainCard.jsx';
 import MoneyCard from './components/MoneyCard.jsx';
-import RunTimeline from './components/RunTimeline.jsx';
-import MemoryPanel from './components/MemoryPanel.jsx';
-import JobsPanel from './components/JobsPanel.jsx';
-import SettingsPanel from './components/SettingsPanel.jsx';
-import ControlPanel from './components/ControlPanel.jsx';
-import SkillsPanel from './components/SkillsPanel.jsx';
+import SettingsDialog, { TABS } from './components/SettingsDialog.jsx';
+import EditLayer from './components/EditLayer.jsx';
+import Control from './pages/Control.jsx';
+import Library from './pages/Library.jsx';
+import Projects from './pages/Projects.jsx';
+import Routines from './pages/Routines.jsx';
+import Skills from './pages/Skills.jsx';
+import { stopEverything } from './lib/control.js';
+import { Icon } from './look/icons.jsx';
+import { changeSkin, loadLook, takeLook, useLook } from './look/look.js';
+import { NAV, SKINS } from './look/options.js';
+import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
+import { startSparks } from './look/sparks.js';
+import { loadFolders, loadProfile, useHis } from './lib/his.js';
+import { useTrail } from './lib/useTrail.js';
 import { useSpeech } from './lib/SpeechContext.jsx';
 import { listFacts } from './lib/memory.js';
 import { readApiError } from './lib/apiError.js';
+import { call } from './lib/store.js';
 import { getReady } from './lib/ready.js';
 import { followRun } from './lib/runs.js';
 import { streamChat } from './lib/streamChat.js';
@@ -53,9 +64,18 @@ function App() {
   };
   const controllersRef = useRef(new Map());
   const interruptedRef = useRef(new Set()); // P5.3: chats whose running reply was talked over: the saved reply gets interrupted: true
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  // P3.4: the top-level switch between Chat and Runs. Picking or starting a chat goes back to Chat.
-  const [view, setView] = useState('chat');
+  // the window: the page he is on, the settings (a tab, or ''), the search box, and the sidebar
+  const look = useLook(); const his = useHis();
+  const [page, setPage] = useState('chat');
+  const [settings, setSettings] = useState('');
+  const [finding, setFinding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const startEdit = () => { setSettings(''); setSlim(false); setPage('chat'); setEditing(true); };
+  const [slim, setSlim] = useState(() => { try { return localStorage.getItem('jarvis.slim') === '1' || window.innerWidth <= 820; } catch { return false; } });
+  const fold = () => setSlim((v) => { try { localStorage.setItem('jarvis.slim', v ? '0' : '1'); } catch { /* only forgotten at the next start */ } return !v; });
+  const [wantFolder, setWantFolder] = useState(null); // a pinned folder he clicked: the message box takes it
+  const folderTaken = useCallback(() => setWantFolder(null), []);
+  const [gone, setGone] = useState([]); // chats he just deleted: out of sight at once, really deleted when the Undo button has gone
   // I1B: the question about big brains: { n, key, again } after an answer (again: a Yes asks the big one the same question), { n: id, key, id } from a job that waits
   const [askBrain, setAskBrain] = useState([]);
   const askAfter = (key, again) => setAskBrain((prev) => [...prev.filter((q) => q.id), { n: `after-${Date.now()}`, key, again }]);
@@ -119,7 +139,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!activeChatId || view !== 'chat') return undefined;
+    if (!activeChatId || page !== 'chat') return undefined;
     refreshPending(activeChatId);
     const again = () => refreshPending(activeChatId);
     const timer = setInterval(again, 60000);
@@ -128,11 +148,15 @@ function App() {
       clearInterval(timer);
       window.removeEventListener('focus', again);
     };
-  }, [activeChatId, view]);
+  }, [activeChatId, page]);
 
   // P5.4: the desktop shell asks for a page by setting a short hash (#chat=<id>, #view=jobs, #voice=1); it is read, applied, then cleared
   // so the same click twice still counts. Always the latest closure, because it uses the current state setters and handlers.
   const [shownRun, setShownRun] = useState(''); // a planned job that asks something: its steps, opened from the sign on the desktop
+  const openView = (view, run = '') => {
+    if (view === 'memory' || view === 'settings') setSettings(view === 'memory' ? 'memory' : 'brain');
+    else { setShownRun(run); setPage(view === 'jobs' ? 'routines' : view); }
+  };
   const commandRef = useRef(null);
   const navigatedRef = useRef(false);
   commandRef.current = () => {
@@ -141,8 +165,8 @@ function App() {
     if (!Object.keys(cmd).length) return;
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     navigatedRef.current = true;
-    if (cmd.chat) { handleSelectChat(cmd.chat); refreshPending(cmd.chat); } else if (cmd.view) { setView(cmd.view); setShownRun(cmd.run ?? ''); }
-    if (cmd.voice) { setView('chat'); window.dispatchEvent(new Event('jarvis:voice-mode')); }
+    if (cmd.chat) { handleSelectChat(cmd.chat); refreshPending(cmd.chat); } else if (cmd.view) openView(cmd.view, cmd.run);
+    if (cmd.voice) { setPage('chat'); window.dispatchEvent(new Event('jarvis:voice-mode')); }
   };
   useEffect(() => {
     const onHash = () => commandRef.current?.();
@@ -164,75 +188,37 @@ function App() {
   }, [quick]);
 
   const handleNewChat = async () => {
-    setView('chat');
-    await resetServerMemory();
+    setPage('chat');
     setActiveChatId(null);
     setDraftChat(newDraft());
+    await resetServerMemory();
   };
 
-  const handleRenameChat = async (chat) => {
-    if (!chat || !chat.id || chat.isDraft) return;
-
-    const currentTitle = typeof chat.title === 'string' ? chat.title : '';
-    // Simple prompt-based rename to keep UI minimal
-    const nextTitle = window.prompt('Rename chat', currentTitle);
-    if (nextTitle == null) return;
-    const trimmed = nextTitle.trim();
-    if (!trimmed || trimmed === currentTitle) return;
-
-    try {
-      const res = await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: trimmed }),
-      });
-      if (!res.ok) throw new Error((await readApiError(res)).message);
-
-      const updated = await res.json();
-      if (!updated || !updated.id) return;
-
-      setChats((prev) =>
-        prev.map((c) =>
-          c.id === updated.id
-            ? { ...c, title: updated.title || c.title, updatedAt: updated.updatedAt ?? c.updatedAt }
-            : c
-        )
-      );
-    } catch (err) {
-      console.error('Failed to rename chat', err);
-    }
+  const change = (id, patch) => setChats((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  // The name or the pin of a chat: shown at once, put back when the backend says no.
+  const handleChangeChat = async (chat, patch) => {
+    if (!chat?.id || chat.isDraft) return;
+    const was = Object.fromEntries(Object.keys(patch).map((k) => [k, chat[k]]));
+    change(chat.id, patch);
+    try { await call(`/api/chats/${encodeURIComponent(chat.id)}`, 'PATCH', patch); } catch (err) { change(chat.id, was); toast(`Not saved: ${err.message}`); }
   };
 
-  const handleDeleteChat = async (chat) => {
-    if (!chat || !chat.id) return;
-
-    const confirmed = window.confirm('Delete this chat from history?');
-    if (!confirmed) return;
-
-    try {
-      // A draft has nothing on the server yet.
-      if (!chat.isDraft) {
-        const res = await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
-          method: 'DELETE',
-        });
-        if (!res.ok && res.status !== 404) {
-          throw new Error((await readApiError(res)).message);
-        }
-      }
-
-      const remaining = chats.filter((c) => c.id !== chat.id);
-      setChats((prev) => prev.filter((c) => c.id !== chat.id));
-      if (activeChatId === chat.id) {
-        setActiveChatId(remaining[0]?.id ?? null);
-      }
-      controllersRef.current.get(keyOf(chat))?.abort();
-    } catch (err) {
-      console.error('Failed to delete chat', err);
-    }
+  const handleDeleteChat = (chat) => {
+    if (!chat?.id) return;
+    const open = activeChatId === chat.id || draftChat?.id === chat.id;
+    setGone((prev) => [...prev, chat.id]);
+    if (open) handleNewChat();
+    toast('The chat is deleted.', {
+      undo: () => { setGone((prev) => prev.filter((id) => id !== chat.id)); if (open) handleSelectChat(chat.id); },
+      after: async () => {
+        controllersRef.current.get(keyOf(chat))?.abort();
+        try { if (!chat.isDraft) await call(`/api/chats/${encodeURIComponent(chat.id)}`, 'DELETE', undefined, { keepalive: true }); setChats((prev) => prev.filter((c) => c.id !== chat.id)); } catch (err) { setGone((prev) => prev.filter((id) => id !== chat.id)); toast(`The chat could not be deleted: ${err.message}`); }
+      },
+    });
   };
 
   const handleSelectChat = async (id) => {
-    setView('chat');
+    setPage('chat');
     setDraftChat(null);
     setActiveChatId(id);
 
@@ -466,6 +452,7 @@ function App() {
             if (data.askBrain === true) askAfter(key, !data.brainMode); // the laptop did not know it, or he asked for the big one
             if (data.brainMode) loadBrain(); // "go offline" typed or spoken: the dot and the settings follow
             if (data.level) loadCharacter();
+            if (data.look) takeLook(data.look); // “make the text bigger”: the page follows at once
           } else if (name === 'error') {
             failure = data;
           }
@@ -583,82 +570,89 @@ function App() {
     sendMessage(activeChat, message.content, undefined, { attachments: message.meta?.attachments });
   };
 
+  // --- the window ---
+  const shownChats = chats.filter((c) => !gone.includes(c.id));
+  const trail = useTrail(page, activeKey, (place) => place.page !== 'chat' || shownChats.some((c) => keyOf(c) === place.chat), (place) => {
+    if (place.page !== 'chat') setPage(place.page); else handleSelectChat(chats.find((c) => keyOf(c) === place.chat).id);
+  });
+  const talk = () => { setPage('chat'); window.dispatchEvent(new Event('jarvis:voice-mode')); };
+  const stopAll = async () => { const done = await stopEverything(); toast(done ? 'Everything is stopped.' : 'The backend did not answer. Quit Jarvis in the tray to be sure.'); };
+  const workIn = (folder) => { if (activeChat?.messages?.length) handleNewChat(); else setPage('chat'); setWantFolder(folder.path); };
+  const pinned = his.folders.filter((f) => f.pinned && f.there);
+
+  useEffect(() => { loadLook(); loadProfile(); loadFolders(); return startSparks(); }, []);
+  useEffect(() => { document.title = page === 'chat' ? activeChat?.title || look.ai : NAV[page]; }, [page, activeChat?.title, look.ai]);
+  const keysRef = useRef(null);
+  keysRef.current = (e) => {
+    const k = look.keys;
+    const does = pressed(e, k.stop) ? stopAll : quick ? null : pressed(e, k.new) ? handleNewChat : pressed(e, k.search) ? () => setFinding((v) => !v) : pressed(e, k.side) ? fold : pressed(e, k.settings) ? () => setSettings((v) => (v ? '' : 'brain')) : null;
+    if (does) { e.preventDefault(); does(); }
+  };
+  useEffect(() => { const on = (e) => keysRef.current(e); window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
+
+  const rows = () => [
+    ...Object.entries(NAV).filter(([id]) => id !== 'search').map(([id, name]) => ({ id: `go-${id}`, name: id === 'new' ? 'New chat' : name, kind: 'Page', icon: id === 'new' ? 'plus' : 'side', run: () => (id === 'new' ? handleNewChat() : setPage(id)) })),
+    { id: 'do-talk', name: `Talk to ${look.ai}`, kind: 'Action', icon: 'mic', more: 'voice hands free speak', run: talk },
+    { id: 'do-stop', name: 'Stop everything', kind: 'Action', icon: 'halt', run: stopAll },
+    { id: 'do-edit', name: 'Edit on the page', kind: 'Action', icon: 'pen', more: 'customise change look words colours', run: () => startEdit() },
+    ...pinned.map((f) => ({ id: `in-${f.path}`, name: f.name, kind: 'Folder', icon: 'folder', more: f.path, run: () => workIn(f) })),
+    ...Object.entries(TABS).map(([id, t]) => ({ id: `set-${id}`, name: t.name, kind: 'Settings', icon: 'sliders', more: t.more, run: () => setSettings(id) })),
+    ...Object.entries(SKINS).map(([id, name]) => ({ id: `skin-${id}`, name, kind: 'Theme', icon: 'drop', more: 'colour dark light', run: () => changeSkin({ skin: id }) })),
+    ...shownChats.map((c, i) => ({ id: `chat-${keyOf(c)}`, name: c.title || 'New chat', kind: 'Chat', icon: 'chat', quiet: i > 7, run: () => handleSelectChat(c.id) })),
+  ];
+  const cards = (askBrain.length > 0 || askMoney.length > 0) && <>
+    {askBrain.map((q) => <BrainCard key={q.n} onAnswer={(yes) => handleBrainAnswer(q, yes)} />)}
+    {askMoney.map((q) => <MoneyCard key={q.id} question={q} />)}
+  </>;
+
   return (
-    <div className="flex h-screen bg-main text-ink text-base leading-relaxed">
-      {!quick && (
-      <Sidebar
-        chats={chats}
-        activeChatId={activeChatId}
-        onNewChat={handleNewChat}
-        onSelectChat={handleSelectChat}
-        onRenameChat={handleRenameChat}
-        onDeleteChat={handleDeleteChat}
-        isOpen={isSidebarOpen}
-        onToggle={() => setIsSidebarOpen((prev) => !prev)}
-      />
-      )}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className={`app ${quick ? 'quick' : slim ? 'slim' : ''} ${desktopBridge() && !quick ? 'desktop' : ''}`} id="app">
+      {!quick && <Sidebar chats={shownChats} activeId={activeChatId} page={page} folders={pinned} history={trail} name={his.profile?.name ?? ''}
+        heyWords={`Talk to ${look.ai}`} heyOn onHey={talk} onNew={handleNewChat} onSearch={() => setFinding(true)} onPage={(id) => { setShownRun(''); setPage(id); }}
+        onSelect={handleSelectChat} onRename={(chat, title) => handleChangeChat(chat, { title })} onPin={(chat, on) => handleChangeChat(chat, { pinned: on })} onDelete={handleDeleteChat}
+        onFolder={workIn} onSettings={(tab) => setSettings(tab ?? 'appearance')} onFold={fold} />}
+      <div className="main">
+        {!quick && <header className="bar">
+          {slim && <button type="button" className="ic" aria-label="Show the sidebar" title={`Show the sidebar (${keyName('side')})`} onClick={fold}><Icon name="side" /></button>}
+          <span className="title" data-testid="title">{page === 'chat' ? activeChat?.title || 'New chat' : NAV[page]}</span><span className="sp" />
+        </header>}
         {!quick && <HealthBanner />}
-        {askBrain.map((q) => <div key={q.n} className="px-3 pt-2"><BrainCard onAnswer={(yes) => handleBrainAnswer(q, yes)} /></div>)}
-        {askMoney.map((q) => <div key={q.id} className="px-3 pt-2"><MoneyCard question={q} /></div>)}
-        {!quick && (
-        <nav className="flex items-center gap-1 border-b border-line px-3 py-1.5" aria-label="View">
-          {[['chat', 'Chat'], ['memory', 'Memory'], ['jobs', 'Jobs'], ['skills', 'Skills'], ['control', 'Control'], ['settings', 'Settings']].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setView(value)}
-              aria-pressed={view === value}
-              className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${view === value ? 'bg-hover text-acc' : 'text-soft hover:bg-hover hover:text-ink'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-        )}
-        {/* Both views stay mounted, so a typed message or a live run survives switching back and forth. */}
-        {!quick && (<>
-        <div className={view === 'memory' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <MemoryPanel visible={view === 'memory'} onOpenChat={(id) => { handleSelectChat(id); refreshPending(id); }} />
-        </div>
-        <div className={view === 'jobs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          {shownRun ? (
-            <>
-              <button type="button" onClick={() => setShownRun('')} className="self-start px-4 py-2 text-xs text-acc hover:underline">Back to all jobs</button>
-              <RunTimeline key={shownRun} runId={shownRun} onChanged={() => {}} />
-            </>
-          ) : <JobsPanel visible={view === 'jobs'} />}
-        </div>
-        <div className={view === 'skills' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <SkillsPanel visible={view === 'skills'} />
-        </div>
-        <div className={view === 'control' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <ControlPanel visible={view === 'control'} />
-        </div>
-        <div className={view === 'settings' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <SettingsPanel visible={view === 'settings'} />
-        </div>
-        </>)}
-        <div className={view === 'chat' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
-        <ChatWindow
-          questions={questions}
-          liveJobs={jobsHere()}
-          onStopJob={handleStopJob}
-          chat={activeChat}
-          onSendMessage={handleSendMessage}
-          onEnsureChat={() => ensureServerChat(activeChat)}
-          onRetry={handleRetry}
-          onContinue={() => handleSendMessage('Continue exactly where you stopped.')}
-          isBusy={Boolean(activeKey) && busyKeys.includes(activeKey)}
-          stream={stream}
-          onStop={handleStop}
-          onBarge={handleBarge}
-          layer={layerByChat[activeKey] ?? null}
-          pendingFacts={activeChatId ? pendingByChat[activeChatId] : undefined}
-          onMemoryChanged={() => activeChatId && refreshPending(activeChatId)}
-        />
+        {page !== 'chat' && cards && <div className="over">{cards}</div>}
+        {page === 'projects' && <Projects onWorkIn={workIn} />}
+        {page === 'library' && <Library onOpenChat={handleSelectChat} />}
+        {page === 'routines' && <Routines run={shownRun} onRun={setShownRun} />}
+        {page === 'skills' && <Skills />}
+        {page === 'control' && <Control />}
+        {/* The chat stays alive behind the other pages, so typed words and running work survive a look around. */}
+        <div className="chatpage" hidden={page !== 'chat'}>
+          <ChatWindow
+            cards={cards}
+            wantFolder={wantFolder}
+            onFolderTaken={folderTaken}
+            onControl={quick ? undefined : () => setPage('control')}
+            quick={quick}
+            questions={questions}
+            liveJobs={jobsHere()}
+            onStopJob={handleStopJob}
+            chat={activeChat}
+            onSendMessage={handleSendMessage}
+            onEnsureChat={() => ensureServerChat(activeChat)}
+            onRetry={handleRetry}
+            onContinue={() => handleSendMessage('Continue exactly where you stopped.')}
+            isBusy={Boolean(activeKey) && busyKeys.includes(activeKey)}
+            stream={stream}
+            onStop={handleStop}
+            onBarge={handleBarge}
+            layer={layerByChat[activeKey] ?? null}
+            pendingFacts={activeChatId ? pendingByChat[activeChatId] : undefined}
+            onMemoryChanged={() => activeChatId && refreshPending(activeChatId)}
+          />
         </div>
       </div>
+      {settings && <SettingsDialog tab={settings} onTab={setSettings} onClose={() => setSettings('')} onEdit={startEdit} onOpenChat={(id) => { setSettings(''); handleSelectChat(id); refreshPending(id); }} />}
+      {finding && <Palette rows={rows()} onClose={() => setFinding(false)} />}
+      {editing && <EditLayer onDone={() => setEditing(false)} />}
+      <EdSheet /><Toast />
     </div>
   );
 }

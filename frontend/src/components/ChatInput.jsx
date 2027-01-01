@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { readApiError } from '../lib/apiError.js';
 import { isQuick } from '../lib/desktop.js';
 import { getReady } from '../lib/ready.js';
@@ -9,7 +9,12 @@ import { useVoiceApprovals } from '../lib/useVoiceApprovals.js';
 import FolderPicker from './FolderPicker.jsx';
 import MindDot from './MindDot.jsx';
 import VoiceOverlay from './VoiceOverlay.jsx';
-import { stopEverything } from './ControlPanel.jsx';
+import PermChip from './PermChip.jsx';
+import { stopEverything } from '../lib/control.js';
+import { Icon } from '../look/icons.jsx';
+import { useLook } from '../look/look.js';
+import { Item, MenuButton } from '../look/parts.jsx';
+import { sfx } from '../look/sound.js';
 
 // Words shown on an attachment chip after the upload.
 // P4.3: 'indexing' = a big file stored and searchable by keywords; a background job adds the rest (see Jobs).
@@ -23,8 +28,6 @@ const FILE_STATUS = {
   failed: 'failed',
 };
 
-const folderName = (dir) => String(dir).split(/[\\/]/).filter(Boolean).pop() ?? dir;
-
 export default function ChatInput({
   onSend,
   disabled,
@@ -36,11 +39,16 @@ export default function ChatInput({
   onEnsureChat,
   layer = null,
   questions,
+  wantFolder = '',
+  onFolderTaken,
+  onControl,
 }) {
+  const look = useLook();
   const [value, setValue] = useState('');
   const [isLocked, setIsLocked] = useState(false);
   const [attachments, setAttachments] = useState([]);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [over, setOver] = useState(false); // a file is held over the box
+  const held = useRef(null); // the talk button is held down: push to talk instead of hands-free
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   // P2.7: when on, every question is treated as a question about this chat's files.
@@ -62,14 +70,13 @@ export default function ChatInput({
   const handsFreeRef = useRef(false); // P5.3: voice mode is on: replies are spoken and use the voice-mode prompt
 
   // which workspace folders are indexed (looked up again each time the menu opens, after an index finished)
-  useEffect(() => {
-    let live = true;
-    fetch('/api/workspaces/index')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => { if (live && data) setWorkspaces(data.workspaces.filter((w) => w.indexed)); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [isMenuOpen]);
+  const loadWorkspaces = useCallback(() => {
+    fetch('/api/workspaces/index').then((r) => (r.ok ? r.json() : null)).then((data) => { if (data) setWorkspaces(data.workspaces.filter((w) => w.indexed)); }).catch(() => {});
+  }, []);
+  useEffect(loadWorkspaces, [loadWorkspaces]);
+
+  // A folder picked elsewhere (sidebar, Projects, the search box) lands here.
+  useEffect(() => { if (!wantFolder) return; setFolder(wantFolder); onFolderTaken?.(); textareaRef.current?.focus(); }, [wantFolder, onFolderTaken]);
 
   useEffect(() => {
     if (autoFocus && !disabled && textareaRef.current) {
@@ -81,7 +88,7 @@ export default function ChatInput({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    const maxHeight = 160; // px, roughly 8-10 lines
+    const maxHeight = 220; // px, roughly 9 lines
     const newHeight = Math.min(el.scrollHeight, maxHeight);
     el.style.height = `${newHeight}px`;
   };
@@ -89,7 +96,6 @@ export default function ChatInput({
   useEffect(() => {
     if (disabled) {
       setIsLocked(false);
-      setIsMenuOpen(false);
     }
   }, [disabled]);
 
@@ -151,6 +157,7 @@ export default function ChatInput({
     if (!trimmed || disabled || isLocked) return;
     setIsLocked(true);
     setUploadError('');
+    sfx('send');
 
     let chatId;
     let sentFiles = [];
@@ -302,11 +309,6 @@ export default function ChatInput({
     }
   };
 
-  const handlePlusClick = () => {
-    if (disabled) return;
-    setIsMenuOpen((prev) => !prev);
-  };
-
   const handleFilesSelected = (event) => {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
@@ -323,7 +325,6 @@ export default function ChatInput({
       })),
     ]);
     event.target.value = '';
-    setIsMenuOpen(false);
   };
 
   const handleRemoveAttachment = (id) => {
@@ -361,10 +362,7 @@ export default function ChatInput({
   };
 
   const handleTakeScreenshot = async () => {
-    if (disabled || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      setIsMenuOpen(false);
-      return;
-    }
+    if (disabled || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return;
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
       const video = document.createElement('video');
@@ -389,10 +387,7 @@ export default function ChatInput({
       );
       video.pause();
       stream.getTracks().forEach((t) => t.stop());
-      if (!blob) {
-        setIsMenuOpen(false);
-        return;
-      }
+      if (!blob) return;
       const file = new File([blob], `screenshot-${Date.now()}.png`, {
         type: 'image/png',
       });
@@ -412,13 +407,18 @@ export default function ChatInput({
       if (typeof console !== 'undefined') {
         console.error('Screenshot capture failed', error);
       }
-    } finally {
-      setIsMenuOpen(false);
     }
   };
 
+  const letGo = () => { const h = held.current; if (!h) return; clearTimeout(h.wait); if (h.at) voice.pressEnd(); };
+
+
+  const isBad = (att) => att.status && !READY.has(att.status);
+  const voiceWords = voice.error || (speech.error ? `Spoken replies: ${speech.error}` : voice.state === 'listening' ? (voice.handsFree ? 'Listening… just talk' : 'Listening… let go when you are done') : voice.state === 'transcribing' ? 'Writing down your words…' : '');
+  const words = value.trim() !== '';
+
   return (
-    <div className="flex justify-center">
+    <>
       {voice.handsFree && (
         <VoiceOverlay
           state={overlayState}
@@ -432,243 +432,80 @@ export default function ChatInput({
           onLeave={() => { speech.stop(); voice.toggleHandsFree(); }}
         />
       )}
-      <div className="w-full max-w-2xl flex flex-col gap-1">
-        {(voice.state !== 'idle' || voice.error || speech.error) && (
-          <p role="status" aria-live="polite" data-testid="voice-state" className={`px-2 text-xs ${voice.error || (speech.error && voice.state === 'idle') ? 'text-alert' : 'text-acc'}`}>
-            {voice.error
-              ? voice.error
-              : voice.state === 'idle' ? `Spoken replies: ${speech.error}`
-              : voice.state === 'listening' ? (voice.handsFree ? 'Listening... just talk' : 'Listening... let go when you are done')
-                : 'Transcribing...'}
-          </p>
-        )}
-        {attachments.length > 0 && (
-          <div className="flex flex-wrap gap-2 text-xs text-ink animate-fadeIn">
-            {attachments.map((att) => {
-              const isBad = att.status && !READY.has(att.status);
-              return (
-                <button
-                  key={att.id}
-                  type="button"
-                  onClick={() => {
-                    handleRemoveAttachment(att.id);
-                    setUploadError('');
-                  }}
-                  title={att.warning || 'Remove'}
-                  className={`bg-raise flex items-center gap-1.5 rounded-3xl border px-3 py-1 hover:border-acc hover:shadow-cyan transition-all duration-300 transform hover:scale-105 ${
-                    isBad ? 'border-alert/60' : 'border-line'
-                  }`}
-                >
-                  <span className="text-xs font-bold uppercase text-acc">
-                    {att.kind === 'screenshot' ? 'SC' : 'FILE'}
-                  </span>
-                  <span className="max-w-[140px] truncate">{att.name}</span>
-                  {(att.status || isUploading) && (
-                    <span className={`text-xs font-bold uppercase ${isBad ? 'text-alert' : 'text-soft'}`}>
-                      {att.status ? FILE_STATUS[att.status] : 'reading…'}
-                    </span>
-                  )}
-                  <span className="text-soft text-xs font-bold">×</span>
-                </button>
-              );
-            })}
+      {voiceWords && !voice.handsFree && <p role="status" aria-live="polite" data-testid="voice-state" className={`said ${voice.error || speech.error ? 'bad-word' : ''}`}>{voiceWords}</p>}
+      {uploadError && <p role="alert" className="said bad-word">{uploadError}</p>}
+      <form
+        className={`ask ${isGenerating ? 'busy' : ''} ${over ? 'over' : ''}`}
+        data-ed="ask"
+        data-ledge=""
+        onSubmit={(e) => { e.preventDefault(); handleSend(); }}
+        onDragOver={(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) { e.preventDefault(); setOver(true); } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }}
+        onDrop={(e) => { setOver(false); handleDrop(e); }}
+      >
+        {(attachments.length > 0 || askFiles || chosenWorkspace) && (
+          <div className="files">
+            {attachments.map((att) => (
+              <span key={att.id} className={isBad(att) ? 'bad-word' : ''} title={att.warning || att.name}>
+                <Icon name={att.kind === 'screenshot' ? 'screen' : 'file'} size={15} />
+                <span>{att.name}{att.status ? ` · ${FILE_STATUS[att.status] ?? att.status}` : isUploading ? ' · reading…' : ''}</span>
+                <button type="button" className="ic" aria-label={`Remove ${att.name}`} title="Remove" onClick={() => { handleRemoveAttachment(att.id); setUploadError(''); }}><Icon name="x" /></button>
+              </span>
+            ))}
+            {askFiles && <span data-testid="ask-files-chip"><Icon name="search" size={15} /><span>Asking your files</span><button type="button" className="ic" aria-label="Stop asking your files" title="Stop asking your files" onClick={() => setAskFiles(false)}><Icon name="x" /></button></span>}
+            {chosenWorkspace && <span data-testid="workspace-chip"><Icon name="folder" size={15} /><span>Searching project {chosenWorkspace}</span><button type="button" className="ic" aria-label={`Stop searching project ${chosenWorkspace}`} title="Stop searching this project" onClick={() => chooseWorkspace('')}><Icon name="x" /></button></span>}
           </div>
         )}
-        {askFiles && (
-          <div className="flex text-xs">
-            <button
-              type="button"
-              onClick={() => setAskFiles(false)}
-              title="Turn off: questions go to the model normally"
-              className="flex items-center gap-1.5 rounded-3xl border border-acc bg-raise px-3 py-1 text-acc hover:shadow-cyan transition-all duration-300"
-            >
-              <span className="font-bold uppercase text-xs">On</span>
-              <span>Asking your files</span>
-              <span className="text-soft text-xs font-bold">×</span>
-            </button>
-          </div>
-        )}
-        {chosenWorkspace && (
-          <div className="flex text-xs">
-            <button
-              type="button"
-              onClick={() => chooseWorkspace('')}
-              title="Turn off: the project folder is not searched"
-              className="flex items-center gap-1.5 rounded-3xl border border-acc bg-raise px-3 py-1 text-acc hover:shadow-cyan transition-all duration-300"
-              data-testid="workspace-chip"
-            >
-              <span className="font-bold uppercase text-xs">On</span>
-              <span>Searching project {folderName(chosenWorkspace)}</span>
-              <span className="text-soft text-xs font-bold">×</span>
-            </button>
-          </div>
-        )}
-        {folder && (
-          <div className="flex text-xs">
-            <button type="button" onClick={() => setFolder('')} title={`${folder}. Click to take it away`} className="flex items-center gap-1.5 rounded-3xl border border-acc bg-raise px-3 py-1 text-acc" data-testid="folder-chip">
-              <span>Working in {folderName(folder)}</span>
-              <span aria-hidden="true" className="text-xs font-bold text-soft">×</span>
-            </button>
-          </div>
-        )}
-        {uploadError && (
-          <div role="alert" className="rounded-xl border border-alert/40 bg-alert/10 px-3 py-1.5 text-xs text-alert">
-            {uploadError}
-          </div>
-        )}
-
-        <div onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }} onDrop={handleDrop} className="bg-raise flex w-full items-center gap-3 rounded-3xl border border-line px-3 py-2 shadow-lg focus-within:border-acc focus-within:shadow-cyan transition-all duration-300">
+        <input ref={fileInputRef} type="file" multiple hidden onChange={handleFilesSelected} />
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={value}
+          aria-label={`Message to ${look.ai}`}
+          placeholder={isGenerating ? 'Writing the answer… you can already type' : look.ed.ask?.text || `Ask, or tell ${look.ai} to do something`}
+          onChange={handleTextareaChange}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          disabled={disabled && !isGenerating}
+        />
+        <div className="row">
+          <MenuButton icon="plus" label="Add files" disabled={disabled}>
+            {(close) => <PlusRows close={close} onFiles={() => fileInputRef.current.click()} onScreen={handleTakeScreenshot} askFiles={askFiles} onAskFiles={() => setAskFiles(!askFiles)} workspaces={workspaces} chosen={chosenWorkspace} onWorkspace={chooseWorkspace} reload={loadWorkspaces} />}
+          </MenuButton>
+          <FolderPicker chosen={folder} onChoose={setFolder} onError={setUploadError} />
           <MindDot busy={isGenerating} layer={layer} />
-          <div className="relative">
-            <button
-              type="button"
-              className={`bg-raise inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-line text-lg font-bold text-acc shadow-cyan transition-all duration-300 hover:scale-110 hover:shadow-cyan active:scale-95 ${isMenuOpen
-                ? 'rotate-45 text-acc shadow-cyan scale-110'
-                : ''
-                }`}
-              disabled={disabled}
-              onClick={handlePlusClick}
-            >
-              <span className="mt-[-2px]">+</span>
-            </button>
-            {isMenuOpen && !disabled && (
-              <div className="absolute left-0 bottom-full mb-2 z-20 w-56 rounded-3xl border border-line glass-effect-strong py-2 text-xs text-ink shadow-elevated backdrop-blur-xl animate-scaleIn">
-                <div className="pointer-events-none absolute left-4 -bottom-1.5 h-3 w-3 rotate-45 border-l border-b border-line glass-effect" />
-                <button
-                  type="button"
-                  className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
-                  onClick={() => {
-                    if (fileInputRef.current) fileInputRef.current.click();
-                  }}
-                >
-                  <span className="text-base">📎</span>
-                  <span className="font-medium">Add media (file/image)</span>
-                </button>
-                <button
-                  type="button"
-                  className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
-                  onClick={handleTakeScreenshot}
-                >
-                  <span className="text-base">📸</span>
-                  <span className="font-medium">Take screenshot</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={askFiles}
-                  className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
-                  onClick={() => {
-                    setAskFiles((prev) => !prev);
-                    setIsMenuOpen(false);
-                  }}
-                >
-                  <span className="text-base">{askFiles ? '☑' : '☐'}</span>
-                  <span className="font-medium">Ask my files</span>
-                </button>
-                {workspaces.map((w) => (
-                  <button
-                    key={w.workspace}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={chosenWorkspace === w.workspace}
-                    className="hover:bg-hover flex w-full items-center gap-3 px-4 py-2.5 text-left hover:to-transparent transition-all duration-300"
-                    onClick={() => {
-                      chooseWorkspace(chosenWorkspace === w.workspace ? '' : w.workspace);
-                      setIsMenuOpen(false);
-                    }}
-                    title={w.workspace}
-                  >
-                    <span className="text-base">{chosenWorkspace === w.workspace ? '☑' : '☐'}</span>
-                    <span className="font-medium">Search project: {folderName(w.workspace)}</span>
-                  </button>
-                ))}
-                <FolderPicker chosen={folder} onChoose={(p) => { setFolder(p); setIsMenuOpen(false); }} onError={(e) => { setUploadError(e); setIsMenuOpen(false); }} />
-              </div>
-            )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={handleFilesSelected}
-            />
-          </div>
-          <textarea
-            ref={textareaRef}
-            className="flex-1 resize-none bg-transparent px-1 py-1 text-sm text-ink placeholder:text-soft focus:outline-none overflow-y-auto"
-            rows={1}
-            placeholder={isGenerating ? 'Writing the answer… you can already type' : disabled ? 'Select a chat to start messaging' : 'Ask anything'}
-            value={value}
-            onChange={handleTextareaChange}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            // while an answer is written he can go on typing (sending waits): a box that locks itself drops the keys, and "y" would press Yes on a card
-            disabled={disabled && !isGenerating}
-          />
-          {isGenerating ? (
-            <button
-              type="button"
-              onClick={onStop}
-              aria-label="Stop generating"
-              title="Stop generating"
-              className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-alert/60 bg-alert/10 transition-all duration-300 hover:scale-110 hover:bg-alert/20 active:scale-90"
-            >
-              <span className="h-2.5 w-2.5 rounded-sm bg-alert/10" />
-            </button>
-          ) : (
-          <>
-          {value.trim() ? (
-            <button
-              type="button"
-              onClick={() => handleSend()}
-              disabled={disabled || isLocked}
-              aria-label="Send message"
-              title="Send (Enter)"
-              className="bg-acc text-on inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium shadow-cyan transition-all duration-300 hover:scale-110 active:scale-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              ➤
-            </button>
-          ) : null}
+          <PermChip onOpen={onControl} />
+          <span className="sp" />
+          <button type="button" className={`ic ${speech.on || speech.speaking ? 'on' : ''}`} aria-pressed={speech.on} aria-label={speech.speaking ? 'Stop speaking' : 'Read replies aloud'} title={speech.speaking ? 'Stop speaking' : speech.on ? 'Replies are read aloud' : 'Read replies aloud'} onClick={() => (speech.speaking ? speech.stop() : speech.setOn(!speech.on))}><Icon name="loud" /></button>
           <button
             type="button"
-            onClick={() => (speech.speaking ? speech.stop() : speech.setOn(!speech.on))}
-            aria-pressed={speech.on}
-            aria-label={speech.speaking ? 'Stop speaking' : 'Read replies aloud'}
-            title={speech.speaking ? 'Stop speaking' : speech.on ? 'Replies are read aloud. Click to turn off.' : 'Read replies aloud (a voice that runs on this laptop)'}
-            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${speech.speaking ? 'animate-pulse border-acc bg-acc/15 text-ink' : speech.on ? 'border-acc bg-acc/15 text-ink' : 'border-line text-soft hover:text-ink'}`}
-          >
-            {speech.speaking ? '■' : speech.on ? '🔊' : '🔈'}
-          </button>
-          <button
-            type="button"
-            onClick={() => { speech.unlock(); setHeard(''); setNotice(''); voice.toggleHandsFree(); }}
+            className={`ic ${voice.handsFree || voice.state === 'listening' ? 'on' : ''}`}
             aria-pressed={voice.handsFree}
-            aria-label="Hands-free voice"
-            title={voice.handsFree ? 'Hands-free is on: it sends each sentence. Click to turn off.' : 'Hands-free: talk without holding a button (use a headset)'}
-            className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-sm transition-all duration-300 ${voice.handsFree ? 'border-acc bg-acc/15 text-ink' : 'border-line text-soft hover:text-ink'}`}
-          >
-            ∞
-          </button>
-          <button
-            type="button"
-            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); voice.pressStart(); }}
-            onPointerUp={voice.pressEnd}
-            onPointerCancel={voice.pressEnd}
+            aria-label={`Talk to ${look.ai}`}
+            title={`Talk to ${look.ai}. Or hold it (or the Space key) and speak: the words land in the box`}
             onContextMenu={(e) => e.preventDefault()}
-            disabled={disabled || isLocked || voice.handsFree}
-            aria-label="Hold to talk"
-            title="Hold to talk (or hold Space)"
-            className={`bg-acc text-on inline-flex h-8 w-8 flex-shrink-0 touch-none select-none items-center justify-center rounded-full text-sm font-medium shadow-cyan transition-all duration-300 hover:shadow-cyan hover:scale-110 active:scale-90 bg-alert text-on ${voice.state === 'listening' && !voice.handsFree
- ? ' shadow-cyan animate-pulse scale-110'
- : 'disabled:opacity-50 disabled:cursor-not-allowed'
- }`}
-          >
-            🎤
-          </button>
-          </>
-          )}
+            onPointerDown={(e) => { if (e.button || disabled || isLocked || voice.handsFree) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = { at: 0, wait: setTimeout(() => { held.current.at = Date.now(); voice.pressStart(); }, 280) }; }}
+            onPointerUp={letGo}
+            onPointerCancel={letGo}
+            onClick={() => { if (held.current?.at) { held.current = null; return; } held.current = null; speech.unlock(); setHeard(''); setNotice(''); voice.toggleHandsFree(); }}
+          ><Icon name="mic" /></button>
+          {isGenerating
+            ? <button type="button" className="send" aria-label="Stop generating" title="Stop" onClick={onStop}><Icon name="halt" /></button>
+            : <button type="submit" className="send" aria-label="Send message" title="Send (Enter)" disabled={disabled || isLocked || !words}><Icon name="send" /></button>}
         </div>
-      </div>
-    </div>
+      </form>
+    </>
   );
+}
+
+// What the plus button offers.
+function PlusRows({ close, onFiles, onScreen, askFiles, onAskFiles, workspaces, chosen, onWorkspace, reload }) {
+  useEffect(() => { reload(); }, [reload]);
+  const then = (work) => () => { close(); work(); };
+  return <>
+    <Item icon="file" onClick={then(onFiles)}>Add files</Item>
+    <Item icon="screen" onClick={then(onScreen)}>Take a screenshot</Item>
+    <Item icon="search" role="menuitemcheckbox" aria-checked={askFiles} sel={askFiles} onClick={then(onAskFiles)}>Ask my files</Item>
+    {workspaces.map((w) => <Item key={w.workspace} icon="folder" role="menuitemcheckbox" aria-checked={w.workspace === chosen} sel={w.workspace === chosen} title={w.workspace} onClick={then(() => onWorkspace(w.workspace === chosen ? '' : w.workspace))}>Search project {w.workspace}</Item>)}
+  </>;
 }

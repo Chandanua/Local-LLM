@@ -1,4 +1,5 @@
 // MASTER I 1B.8: what the laptop brain practises. A job a bigger brain had to do is kept as a recipe, repeated at night, and stays at home once it works.
+import { Opt, Switch } from '../look/parts.jsx';
 import { forgetRecipe, practiseNow, saveBrain, writeExamples } from '../lib/brain.js';
 
 const TRIES = 3;
@@ -9,19 +10,16 @@ const STATE = {
   learned: (r) => `learned${r.used ? `, used ${r.used === 1 ? 'once' : `${r.used} times`}` : ''}`,
   not_yet: () => 'too hard at home, a bigger brain keeps doing it',
 };
-const BTN = 'rounded-lg border border-line px-2 py-0.5 text-xs text-ink hover:border-acc disabled:opacity-40';
+const BTN = 'btn';
 
 export default function HomeworkCard({ homework }) {
   const { on, atWork, recipes, examples } = homework;
   const waiting = recipes.some((r) => r.status === 'new' || r.status === 'ready');
   return (
     <div className="mt-3">
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={on} onChange={(e) => saveBrain({ homework: e.target.checked })} /> Practise at night
-      </label>
-      <p className="mt-1 text-xs text-soft">
-        When a bigger brain had to do a job, this laptop keeps how it was done and practises it while you are away. That makes it better at your jobs, not as clever as a brain a hundred times its size. A job it did well by itself is kept as an example too.
-      </p>
+      <Opt name="Practise at night" small="When a bigger brain had to do a job, this laptop keeps how it was done and practises it while you are away. That makes it better at your jobs, not as clever as a brain a hundred times its size. A job it did well by itself is kept as an example too.">
+        <Switch on={on} onChange={(v) => saveBrain({ homework: v })} label="Practise at night" />
+      </Opt>
       {atWork && <p role="status" className="mt-2 text-xs text-acc">Practising now: {atWork.wish}</p>}
       {recipes.length > 0 && (
         <ul className="mt-2 space-y-1" aria-label="Jobs it practises">

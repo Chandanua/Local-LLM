@@ -2,7 +2,7 @@
 // P5.4: how the desktop shell (Electron) talks to the page. The shell never runs page code with data in it: it only sets a short
 // address hash made of ids it has checked, and fires two fixed events. This file reads the hash, strictly.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VIEWS = new Set(['chat', 'memory', 'jobs', 'control', 'settings']);
+const VIEWS = new Set(['chat', 'projects', 'library', 'routines', 'jobs', 'skills', 'control', 'memory', 'settings']);
 
 // The quick-ask window is the same page with ?quick=1: no sidebar, no tabs, a fresh chat each time it opens.
 export const isQuick = (search = window.location.search) => new URLSearchParams(search).has('quick');
