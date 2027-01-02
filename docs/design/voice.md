@@ -16,15 +16,33 @@ He says "Jarvis, open Notepad" from anywhere. A light runs round the screen, a s
 Before the name the sound exists only in the 2-second loop in the memory of the ear process. No file, no log line, no request. A test listens for requests while speech without the name is played.
 
 ## Gates (written before the first run)
-| What | Gate |
-|---|---|
-| Name heard (made-up voices, 30 speakers, clean and with noise 15 dB lower) | 95 of 100 |
-| False wakes after both checks, LibriSpeech test-clean | at most 1 in 8 hours |
-| Light after the end of the word | 300 ms |
-| CPU of the ear while waiting | 3 % |
-| Spoken commands written down right | 18 of 20 |
-| First sound of the answer | goal 2 s, middle value never above 3 s |
-| Sound files left on disk | 0 |
+| What | Gate | Measured (2 January 2027) |
+|---|---|---|
+| Name heard (made-up voices, 30 speakers, clean and with noise 15 dB lower) | 95 of 100 | ear alone, voices it was not tuned on: 99.0 clean, 95.9 noisy; ear, speech model and name rule together: 99.7 clean, 96.2 noisy |
+| False wakes after both checks, LibriSpeech test-clean | at most 1 in 8 hours | not run yet |
+| Light after the end of the word | 300 ms | not run yet |
+| CPU of the ear while waiting | 3 % | 2.65 % |
+| Spoken commands written down right | 18 of 20 | 20 clean, 19 noisy |
+| First sound of the answer | goal 2 s, middle value never above 3 s | waits for the laptop model (Docker) |
+| Sound files left on disk | 0 | not run yet |
+
+Honest note: the name rule (`name.js`) was written while looking at the same 496 made-up clips, so its numbers are a little too kind. Real speech decides.
+
+## Which speech model
+| | base.en | small.en |
+|---|---|---|
+| Name found, clean | 94.6 (old rule), 99.7 (new rule) | 99.7 (old rule) |
+| Commands right, clean | 20 of 20 (new rule) | 20 of 20 |
+| Time for one sentence, middle / slowest 1 in 20 | 0.91 s / 0.96 s | 3.25 s / 3.52 s |
+
+`small.en` alone takes longer than the whole first sound may take, so `base.en` listens in a talk and `small.en` writes the lectures.
+
+## How willing the ear is (set by "Teach Jarvis my voice")
+| Level | Name, unseen voices, clean / noisy | Words that only sound like it, clean / noisy (of 93, before the second check) |
+|---|---|---|
+| 0 (start) | 99.0 / 95.9 | 6 / 4 |
+| 1 | 99.5 / 97.4 | 6 / 5 |
+| 2 | 99.5 / 96.4 | 9 / 8 |
 
 ## Not now
 "Teach Jarvis my voice" and "Only my voice" (part 7). His own recordings decide in the end; until then the numbers come from made-up voices.
