@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createEar } from './ear.js';
 import { createFrames } from './frames.js';
-import { createWake, RATE } from './wake.js';
+import { createBoth, hasWake, RATE } from './wake.js';
 
 const dir = process.argv[2] || 'D:\\sherpa';
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -44,12 +44,11 @@ export function createVoice(model, { silence = 0.45, threads = 1, normal = 0.4, 
 }
 
 if (process.argv[1]?.endsWith('ear-worker.mjs')) {
-  const words = path.join(dir, 'kws-zh-en');
   const voiceModel = path.join(dir, 'silero_vad.onnx');
-  if (!fs.existsSync(path.join(words, 'tokens.txt')) || !fs.existsSync(voiceModel)) quit('no-model');
+  if (!hasWake(dir) || !fs.existsSync(voiceModel)) quit('no-model');
   else {
     const ear = createEar({
-      detector: createWake({ dir: words }), voice: createVoice(voiceModel),
+      detector: createBoth(dir), voice: createVoice(voiceModel),
       send: (e) => say(e.type === 'said' ? { type: 'said', audio: Buffer.from(Int16Array.from(e.samples, (x) => Math.max(-32768, Math.min(32767, Math.round(x * 32767)))).buffer).toString('base64') } : e),
     });
     process.stdin.on('data', createFrames((kind, body) => {

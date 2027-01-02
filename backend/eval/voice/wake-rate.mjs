@@ -22,7 +22,7 @@ if (process.argv[1]?.endsWith('wake-rate.mjs')) {
     const [, kind, , voice] = f.match(/^(\w+?)-(\d+)-(\w+)\.wav$/); const s = readWav(path.join(CLIPS, f)); const x = new Float32Array(s.length + RATE * 1.25); for (let j = 0; j < s.length; j += 1) x[j + RATE / 4] = s[j] / 32768;
     return { f, kind, half: VOICES.indexOf(voice) % 2 ? 'new' : 'seen', clean: x, noisy: withNoise(x, 15, i + 1) };
   });
-  const tries = arg('try', 'phone:1.5:0.15').split(',').map((t) => ({ t, parts: t.split('+').map((p) => { const [model, score, threshold] = p.split(':'); return { ...MODELS[model], score: Number(score), threshold: Number(threshold) }; }) }));
+  const tries = arg('try', 'phone:2.5:0.07+giga:2.5:0.07').split(',').map((t) => ({ t, parts: t.split('+').map((p) => { const [model, score, threshold] = p.split(':'); return { ...MODELS[model], score: Number(score), threshold: Number(threshold) }; }) }));
   for (const o of tries) {
     const all = o.parts.map(createWake); const count = {}; const misses = []; const t0 = process.cpuUsage(); let secs = 0;
     for (const c of clips) for (const how of ['clean', 'noisy']) {

@@ -266,7 +266,7 @@ function startEar() {
   if (fs.existsSync(path.join(frontendRoot, 'glow.html'))) glow = createGlow({ electron: { BrowserWindow, screen, ipcMain }, preload: path.join(appDir, 'src', 'glow-preload.cjs'), url: 'app://glow/glow.html', inFront: mainInFront, log });
   for (const e of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) win.on(e, () => glow?.again());
   // a test app (its own settings folder) never opens the real microphone by itself: it names the folder of the word model, or there is no ear
-  const models = process.env.JARVIS_EAR || ''; // for him it stays off until the chat page answers the word (next piece of part 5)
+  const models = process.env.JARVIS_EAR || (process.env.JARVIS_USER_DATA ? '' : 'D:\\sherpa'); // (a test copy of the app opens no microphone unless it says so)
   const script = path.join(startOpts.backendDir, 'src', 'voice', 'ear-worker.mjs');
   ear = createEarControl({
     electron: { BrowserWindow, ipcMain, powerMonitor }, file: path.join(app.getPath('userData'), 'ear.json'), preload: path.join(appDir, 'src', 'ear-preload.cjs'), url: `${EAR_PAGE}ear.html`, log, inCall,

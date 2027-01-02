@@ -18,6 +18,18 @@ export function wakeConfig({ dir, sounds = SOUNDS, score = 1.5, threshold = 0.15
   };
 }
 
+// Two detectors side by side, a hit of either is a "maybe": one knows sounds, the other letters, and they miss different voices. Chosen with
+// eval/voice/wake-rate.mjs on half of the voices, judged on the other half: 99.0 of 100 heard, 95.9 with noise (the first alone: 93.8 and 79.0).
+export const wakeModels = (dir) => [
+  { dir: path.join(dir, 'kws-zh-en'), score: 2.5, threshold: 0.07 },
+  { dir: path.join(dir, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS'], score: 2.5, threshold: 0.07 },
+];
+export const hasWake = (dir) => wakeModels(dir).every((m) => fs.existsSync(path.join(m.dir, 'tokens.txt')));
+export function createBoth(dir) {
+  const all = wakeModels(dir).map(createWake);
+  return { feed: (samples) => all.map((w) => w.feed(samples)).some(Boolean), reset() { for (const w of all) w.reset(); } };
+}
+
 // -> { feed(samples) -> true when the name may have been said, reset() }
 export function createWake(options) {
   const { KeywordSpotter } = createRequire(import.meta.url)('sherpa-onnx-node');
