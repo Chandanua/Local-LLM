@@ -212,6 +212,7 @@ export function loadConfig(env = process.env) {
     sttAutostart: bool(env, 'STT_AUTOSTART', (env.NODE_ENV ?? process.env.NODE_ENV) !== 'test'),
     // P5.2 voice out (Kokoro-82M, q8, CPU, worker thread). The model is read from ttsCacheDir only; `npm run tts:fetch` puts it there once.
     tts: bool(env, 'TTS', true),
+    earDir: str(env, 'EAR_DIR', 'D:\\sherpa'), // the model that listens for his name (only to measure his recordings; the ear itself belongs to the app)
     ttsVoice: ttsVoice(env),
     ttsSpeed: fraction(env, 'TTS_SPEED', 1, { min: 0.5, max: 2 }),
     ttsThreads: int(env, 'TTS_THREADS', 4, { max: 64 }), // measured: 2 to 4 beat the default of every core by about 20% on this laptop

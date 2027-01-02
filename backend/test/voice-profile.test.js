@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import request from 'supertest';
+import { createApp } from '../app.js';
+import { loadConfig } from '../src/config/index.js';
+import { createEarCount } from '../src/voice/ear-count.js';
 import { STEPS, SENTENCES, createVoiceProfile, goodSound, spellings, wordsRight } from '../src/voice/profile.js';
 import { makeWav } from '../src/voice/wav.js';
+import { startStubOllama } from './stubOllama.js';
 
 // A sound like a word: quiet, 0.6 s loud, quiet.
 const word = (loud = 6000, quiet = 20, s = 1.6) => makeWav(Array.from({ length: Math.round(16000 * s) }, (_, i) => ((i > 8000 && i < 17600 ? loud : quiet) * Math.sin(i / 9))));
@@ -87,4 +92,47 @@ describe('teach Jarvis my voice: save, finish, forget', () => {
     const w = open(right); fs.mkdirSync(path.join(w.dir, 'voice-profile')); fs.writeFileSync(path.join(w.dir, 'voice-profile', 'profile.json'), '{"heard":');
     expect(w.p.learned()).toEqual({ spellings: [], level: 0 }); expect(w.p.status().done).toEqual([]);
   });
+});
+
+describe('the count: his recordings through a second ear', () => {
+  // a stand-in for the ear process: it "wakes" at a sound of 1 s or longer (level 1: 0.5 s), and reads the same pieces as the real one
+  const worker = (body) => { const f = path.join(fresh(), 'ear.mjs'); fs.writeFileSync(f, body); return f; };
+  const EAR = `let buf = Buffer.alloc(0), n = 0, woke = false; const need = process.argv[3] === '1' ? 8000 : 16000; const say = (type) => process.stdout.write(JSON.stringify({ type }) + '\\n');
+    process.stdin.on('data', (d) => { buf = Buffer.concat([buf, d]); while (buf.length >= 5 && buf.length >= 5 + buf.readUInt32LE(0)) { const size = buf.readUInt32LE(0); const kind = buf[4]; const b = buf.subarray(5, 5 + size); buf = buf.subarray(5 + size);
+      if (kind === 1) { n = 0; woke = false; } else { for (let i = 0; i + 1 < b.length; i += 2) if (Math.abs(b.readInt16LE(i)) > 1000) n += 1; if (n >= need * 0.6 && !woke) { woke = true; say('wake'); } } } }); say('ready');`;
+  it('counts how many of them wake it, at the level it is asked for', async () => {
+    const count = createEarCount({ dir: 'X:\\none', worker: worker(EAR) });
+    const long = makeWav(new Int16Array(16000).fill(5000)); const short = makeWav(new Int16Array(8000).fill(5000));
+    expect(await count([long, short, long], 0)).toBe(2); expect(await count([long, short, long], 1)).toBe(3);
+  }, 20000);
+  it('an ear that does not start is said, and no model is no count', async () => {
+    await expect(createEarCount({ dir: 'X:\\none', worker: worker('process.exit(3)') })([makeWav(new Int16Array(8000))], 0)).rejects.toThrow(/does not start/);
+    expect(createEarCount({ dir: 'X:\\none' })).toBe(null);
+  });
+});
+
+describe('/api/voice/profile', () => {
+  const TOKEN = 'v'.repeat(40); const HOST = '127.0.0.1:3997'; let stub; let dir; let app; let heard = '';
+  beforeAll(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stub = await startStubOllama(); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-voice-profile-'));
+    app = createApp(loadConfig({ API_TOKEN: TOKEN, PORT: '3997', DATA_DIR: dir, OLLAMA_HOST: stub.url, CHAT_MODEL: 'test-model', EMBED_MODEL: 'test-embed' }), { stt: { transcribe: async () => ({ text: heard, ms: 1 }), status: async () => ({ up: true }), stop() {} }, earCount: async (w) => w.length });
+  });
+  afterAll(async () => { await app.locals.shutdown(); await stub.close(); fs.rmSync(dir, { recursive: true, force: true }); vi.restoreAllMocks(); });
+  const as = (r) => r.set('Host', HOST).set('Authorization', `Bearer ${TOKEN}`);
+  const send = (id, text, buf = word()) => { heard = text; return as(request(app).post(`/api/voice/profile/${id}`)).attach('audio', buf, { filename: 'a.wav', contentType: 'audio/wav' }); };
+  const stt = async (text) => { heard = text; return (await as(request(app).post('/api/stt?name=1')).attach('audio', word(), { filename: 'a.wav', contentType: 'audio/wav' })).body; };
+  it('needs the token', async () => { expect((await request(app).get('/api/voice/profile').set('Host', HOST)).status).toBe(401); });
+  it.todo('then his way of saying the name counts, until he lets it forget (comes with the learnt spellings in name.js)');
+  it('takes the steps one by one and finishes, until he lets it forget', async () => {
+    expect((await as(request(app).get('/api/voice/profile'))).body).toMatchObject({ done: [], result: null, working: false });
+    expect((await send('nothing', 'Jarvis')).status).toBe(404);
+    expect((await as(request(app).post('/api/voice/profile/finish'))).status).toBe(409);
+    expect((await stt('Java is.')).named).toBe(false);
+    for (const s of STEPS) expect((await send(s.id, s.kind === 'name' ? 'Java is.' : s.say)).body, s.id).toMatchObject({ ok: true });
+    const done = (await as(request(app).post('/api/voice/profile/finish'))).body; expect(done.result).toMatchObject({ names: 20, woke: 20, written: 20, spellings: ['java is'] });
+    expect(JSON.stringify(done)).not.toMatch(/wav|Temp/i);
+    expect((await as(request(app).delete('/api/voice/profile'))).body).toMatchObject({ done: [], result: null });
+    expect((await stt('Java is.')).named).toBe(false);
+  }, 20000);
 });

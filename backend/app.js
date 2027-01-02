@@ -119,6 +119,8 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { appSaid, callOf, hisWords } from './src/voice/name.js';
+import { createVoiceProfile } from './src/voice/profile.js';
+import { createEarCount } from './src/voice/ear-count.js';
 import { createHostTools } from './src/tools/host.js';
 import { createSkills } from './src/skills/skills.js';
 import { createStore as createTeachStore, nameFor } from './src/teach/store.js';
@@ -1683,10 +1685,11 @@ export function createApp(config, deps = {}) {
     return { names, apps: spoken.apps, prompt: hisWords({ names, folders: hisFolders.list().slice(0, 10).map((f) => path.win32.basename(f.path)), apps: spoken.apps.map((a) => a.name) }) };
   };
   const sttUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AUDIO_BYTES, files: 1, fields: 4 } }).single('audio');
-  app.post('/api/stt', (req, res, next) => sttUpload(req, res, (err) => {
+  const oneWav = (req, res, next) => sttUpload(req, res, (err) => {
     if (err) return sendError(res, err.code === 'LIMIT_FILE_SIZE' ? 413 : 400, err.code === 'LIMIT_FILE_SIZE' ? 'TOO_LARGE' : 'BAD_REQUEST', err.code === 'LIMIT_FILE_SIZE' ? 'Audio is larger than 5 MB' : 'Send one WAV file in the field "audio"');
     return next();
-  }), asyncRoute(async (req, res) => {
+  });
+  app.post('/api/stt', oneWav, asyncRoute(async (req, res) => {
     if (!req.file) return sendError(res, 400, 'BAD_REQUEST', 'Send one WAV file in the field "audio"');
     const wav = parseWav(req.file.buffer);
     if (!wav.ok) return sendError(res, 400, 'BAD_REQUEST', wav.error);
@@ -1695,7 +1698,7 @@ export function createApp(config, deps = {}) {
     try {
       const his = await hisSpokenWords();
       const out = await stt.transcribe(req.file.buffer, { signal: controller.signal, prompt: his.prompt });
-      const call = req.query.name === '1' ? callOf(out.text, his.names) : null; // the sentence that woke him: is his name really in it?
+      const call = req.query.name === '1' ? callOf(out.text, his.names, { learnt: hisVoice.learned().spellings }) : null; // the sentence that woke him: is his name really in it?
       const said = appSaid(call ? call.text : out.text, his.apps);
       return res.json({ text: said.text, ms: out.ms, audioMs: wav.durationMs, confidence: out.confidence ?? null, noSpeechProb: out.noSpeechProb ?? null, ...(call ? { named: call.named } : {}), ...(said.maybe ? { maybe: said.maybe } : {}) });
     } catch (err) {
@@ -1704,6 +1707,17 @@ export function createApp(config, deps = {}) {
       throw err;
     }
   }));
+
+  // Part 7: "Teach Jarvis my voice". The recordings stay in <data>/voice-profile; the page gets the steps and the result, never a sound.
+  const hisVoice = createVoiceProfile({ dir: config.dataDir, transcribe: (wav, more) => stt.transcribe(wav, more), prompt: async () => (await hisSpokenWords()).prompt, listen: deps.earCount !== undefined ? deps.earCount : createEarCount({ dir: config.earDir }) });
+  app.get('/api/voice/profile', (req, res) => res.json(hisVoice.status()));
+  app.post('/api/voice/profile/finish', asyncRoute(async (req, res) => { const out = await hisVoice.finish(); return out.ok ? res.json(hisVoice.status()) : sendError(res, 409, 'NOT_YET', out.error); }));
+  app.post('/api/voice/profile/:step', oneWav, asyncRoute(async (req, res) => {
+    if (!req.file) return sendError(res, 400, 'BAD_REQUEST', 'Send one WAV file in the field "audio"');
+    try { const out = await hisVoice.save(req.params.step, req.file.buffer); return out.unknown ? sendError(res, 404, 'NOT_FOUND', out.again) : res.json({ ...out, done: hisVoice.status().done }); }
+    catch (err) { if (err instanceof SttError) return sendError(res, err.code === 'STT_DOWN' ? 503 : 502, err.code, err.message); throw err; }
+  }));
+  app.delete('/api/voice/profile', (req, res) => res.json(hisVoice.forget()));
 
   // --- P5.2 text to speech. POST /api/tts { text, voice?, speed? } -> audio/wav (24 kHz, 16-bit, mono); for tests and for notifications.
   app.get('/api/tts/voices', (req, res) => res.json({ voices: listTtsVoices(), current: config.ttsVoice, tts: tts.status() }));
