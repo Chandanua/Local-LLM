@@ -122,6 +122,7 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { appSaid, callOf, hisWords } from './src/voice/name.js';
+import { LANGUAGES, helpWith } from './src/help/selected.js';
 import { createLectures } from './src/voice/lecture.js';
 import { createVoiceProfile } from './src/voice/profile.js';
 import { createEarCount } from './src/voice/ear-count.js';
@@ -1803,6 +1804,14 @@ export function createApp(config, deps = {}) {
   app.post('/api/lectures/:id/end', ofLecture((req) => lectures.end(req.params.id, { keep: req.body?.keep === true })));
   app.post('/api/lectures/:id/again', ofLecture((req) => lectures.again(req.params.id)));
   app.get('/api/lectures/:id/sound', ofLecture((req, res) => { const s = lectures.sound(req.params.id); if (!s) throw Object.assign(new Error('The recording was not kept.'), { status: 404 }); res.set('Cache-Control', 'no-store'); res.sendFile(s.path, { headers: { 'Content-Type': 'audio/wav' }, dotfiles: 'allow' }); return undefined; }));
+
+  // Part 7: help with selected text { what, text, to? } -> { text, note }. Only the brain on this laptop; nothing of it is kept.
+  app.get('/api/help', (req, res) => res.json({ languages: LANGUAGES }));
+  app.post('/api/help', asyncRoute(async (req, res) => {
+    const controller = new AbortController(); res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    try { const out = await helpWith(req.body ?? {}, { think: deps.helpThink ?? laptopSays, signal: controller.signal }); return out.text ? res.json(out) : sendError(res, 502, 'NO_ANSWER', 'I found no good answer. Please try again.'); }
+    catch (err) { if (controller.signal.aborted) return undefined; if (err.status) return sendError(res, err.status, 'BAD_REQUEST', err.message); console.warn(`[help] ${err.message}`); return sendError(res, 503, 'BRAIN_DOWN', 'My brain on this laptop does not answer. Is Docker running?'); }
+  }));
 
   // --- P5.2 text to speech. POST /api/tts { text, voice?, speed? } -> audio/wav (24 kHz, 16-bit, mono); for tests and for notifications.
   app.get('/api/tts/voices', (req, res) => res.json({ voices: listTtsVoices(), current: config.ttsVoice, tts: tts.status() }));

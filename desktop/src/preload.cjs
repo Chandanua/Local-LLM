@@ -19,9 +19,12 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   onEar: (f) => { if (typeof f === 'function') ipcRenderer.on('desktop:ear', (_event, e) => f(e)); },
   // the light round the screen during a talk, and the words in it { mode, label, heard, spoken, bad }; null: the talk is over
   glow: (w) => { ipcRenderer.send('desktop:glow', w && typeof w === 'object' ? { mode: w.mode, label: w.label, heard: w.heard, spoken: w.spoken, bad: w.bad === true } : null); },
-  // dictate anywhere: { key, problem } and a new key ('' = off); what the page has to do { id, go }, and what it heard { id, on } | { id, text } | { id, error }
-  dictateState: () => ipcRenderer.invoke('desktop:dictate-state'),
-  changeDictate: (key) => ipcRenderer.invoke('desktop:dictate-change', String(key ?? '')),
+  // the keys that work in every app: { dictate: { key, problem }, help: { key, problem } } and a new key ('' = off); what the page has to do { id, go }, and what it heard { id, on } | { id, text } | { id, error }
+  keysState: () => ipcRenderer.invoke('desktop:keys-state'),
+  changeKeys: (name, key) => ipcRenderer.invoke('desktop:keys-change', String(name), String(key ?? '')),
+  // the small window for marked text: { text, why, lost, n }
+  helpNow: () => ipcRenderer.invoke('desktop:help-now'),
+  onHelp: (f) => { if (typeof f === 'function') ipcRenderer.on('desktop:help', (_event, m) => f(m)); },
   onDictate: (f) => { if (typeof f === 'function') ipcRenderer.on('desktop:dictate', (_event, m) => f(m)); },
   dictated: (m) => { ipcRenderer.send('desktop:dictated', { id: Number(m?.id), on: m?.on === true, text: typeof m?.text === 'string' ? m.text : null, error: typeof m?.error === 'string' ? m.error : null }); },
   // is his start script for Docker there? and: open it, right after a real click -> { ok: true } | { ok: false, error }

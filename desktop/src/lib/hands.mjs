@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
-const CODE = `using System; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Automation;
+const CODE = `using System; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Automation; using System.Windows.Automation.Text;
 namespace Jarvis { public static class Pen {
   [StructLayout(LayoutKind.Sequential)] struct KEY { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] struct MOUSE { public int x, y; public uint data, flags, time; public IntPtr extra; }
@@ -18,6 +18,7 @@ namespace Jarvis { public static class Pen {
   [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUI g);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr w, int i);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
   static readonly object Lock = new object();
   static void Say(string id, params string[] words) { lock (Lock) { Console.Out.WriteLine(id + "\\t" + string.Join("\\t", words)); Console.Out.Flush(); } }
   static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -33,9 +34,10 @@ namespace Jarvis { public static class Pen {
       return t == ControlType.Edit || t == ControlType.Document || e.TryGetCurrentPattern(TextPattern.Pattern, out p) ? "field" : "none";
     } catch { return "unknown"; }
   }
+  static bool Free() { for (int n = 0; Down(0x10) || Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C); n++) { if (n > 100) return false; Thread.Sleep(20); } return true; }
   static INPUT Key(char c, bool up) { INPUT i = new INPUT(); i.type = 1; i.u.k.scan = c; i.u.k.flags = up ? 6u : 4u; return i; }
   static string Write(IntPtr w, string text) {
-    for (int n = 0; Down(0x10) || Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C); n++) { if (n > 100) return "keys"; Thread.Sleep(20); }
+    if (!Free()) return "keys";
     for (int at = 0; at < text.Length; at += 40) {
       string no = GetForegroundWindow() != w ? "moved" : Where(); if (no != "moved" && no != "field") return at == 0 ? no : "part"; if (no == "moved") return at == 0 ? no : "part";
       string piece = text.Substring(at, Math.Min(40, text.Length - at)); INPUT[] all = new INPUT[piece.Length * 2];
@@ -44,6 +46,22 @@ namespace Jarvis { public static class Pen {
       Thread.Sleep(15);
     }
     return "typed";
+  }
+  // the text he has marked, as the app itself tells it
+  static void Chosen(string id) {
+    string w = GetForegroundWindow().ToInt64().ToString(); string text = ""; if (Where() == "password") { Say(id, "password", w); return; }
+    try {
+      AutomationElement e = AutomationElement.FocusedElement; object p;
+      for (int up = 0; e != null && up < 6 && text.Trim().Length == 0; up++) { if (e.TryGetCurrentPattern(TextPattern.Pattern, out p)) foreach (TextPatternRange r in ((TextPattern)p).GetSelection()) text += (text.Length > 0 ? "\\n" : "") + r.GetText(20000); e = TreeWalker.ControlViewWalker.GetParent(e); }
+    } catch { }
+    if (text.Trim().Length == 0) Say(id, "nothing", w); else Say(id, "text", w, Convert.ToBase64String(Encoding.UTF8.GetBytes(text)));
+  }
+  // the other way: Ctrl+Insert, the copy that no terminal takes for "stop"
+  static string Copy(IntPtr w) {
+    if (!Free()) return "keys"; if (GetForegroundWindow() != w) return "moved"; if (Where() == "password") return "password"; uint before = GetClipboardSequenceNumber(); INPUT[] all = new INPUT[4]; ushort[] vk = { 0x11, 0x2D, 0x2D, 0x11 }; uint[] how = { 0, 1, 3, 2 };
+    for (int i = 0; i < 4; i++) { all[i].type = 1; all[i].u.k.vk = vk[i]; all[i].u.k.flags = how[i]; }
+    if (SendInput(4, all, Marshal.SizeOf(typeof(INPUT))) != 4) return "blocked";
+    for (int n = 0; n < 30; n++) { Thread.Sleep(20); if (GetClipboardSequenceNumber() != before) { Thread.Sleep(60); return "copied"; } } return "same";
   }
   static void Held(string id, string keys, int most) {
     int[] vks = Array.ConvertAll(keys.Split(','), int.Parse); DateTime end = DateTime.UtcNow.AddMilliseconds(most);
@@ -55,6 +73,8 @@ namespace Jarvis { public static class Pen {
       if (q[1] == "look") Say(q[0], Where(), GetForegroundWindow().ToInt64().ToString());
       else if (q[1] == "held") Held(q[0], q[2], int.Parse(q[3]));
       else if (q[1] == "type") Say(q[0], Write(new IntPtr(long.Parse(q[2])), Encoding.UTF8.GetString(Convert.FromBase64String(q[3]))));
+      else if (q[1] == "chosen") Chosen(q[0]);
+      else if (q[1] == "copy") Say(q[0], Copy(new IntPtr(long.Parse(q[2]))));
       else Say(q[0], "unknown");
     } catch (Exception e) { Say(q[0], "failed", e.GetType().Name); }
   }
@@ -83,7 +103,7 @@ export function createHands({ run = spawn, log = () => {}, quietMs = 10 * 60_000
     const c = run(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', START], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); let said = ''; let err = '';
     c.ready = new Promise((resolve) => { c.isReady = resolve; }); const late = setTimeout(() => c.isReady(false), startMs); late.unref?.(); child = c;
     c.stdin.on('error', () => {}); c.stdin.write(`${Buffer.from(CODE, 'utf8').toString('base64')}\n`);
-    c.stderr.on('data', (d) => { err = (err + d).slice(-300); }); c.stdout.setEncoding?.('utf8');
+    c.stderr.on('data', (d) => { if (err.length < 400) err += d; }); c.stdout.setEncoding?.('utf8');
     c.stdout.on('data', (d) => { said += d; let at; while ((at = said.indexOf('\n')) >= 0) { const line = said.slice(0, at).trimEnd(); said = said.slice(at + 1); if (line === 'ready') { clearTimeout(late); c.isReady(true); continue; } const [id, ...words] = line.split('\t'); const w = waiting.get(Number(id)); if (w) { waiting.delete(Number(id)); w(words); } } });
     const gone = (why) => { clearTimeout(late); c.isReady(false); if (child !== c) return; child = null; for (const w of waiting.values()) w(null); waiting.clear(); log(`the helper for dictation ended: ${why}`); };
     c.on('error', (e) => gone(e.message)); c.on('exit', (code) => gone(`exit ${code} ${err.trim().slice(0, 200)}`)); return c;
@@ -96,6 +116,9 @@ export function createHands({ run = spawn, log = () => {}, quietMs = 10 * 60_000
     stop, running: () => child !== null,
     async look() { const a = await ask(lookMs, 'look'); return { is: a?.[0] ?? 'unknown', win: a?.[1] ?? null }; },
     async held(codes, most) { return (await ask(most + 2000, 'held', codes.join(','), most))?.[0] ?? 'up'; },
+    // selected() -> { is: 'text' | 'nothing' | 'password' | 'unknown', win, text }, copy(win) -> 'copied' | 'same' | 'moved' | 'password' | 'keys' | 'blocked' | 'failed'
+    async selected() { const a = await ask(3000, 'chosen'); return { is: a?.[0] ?? 'unknown', win: a?.[1] ?? null, text: a?.[0] === 'text' ? Buffer.from(a[2] ?? '', 'base64').toString('utf8') : '' }; },
+    async copy(win) { return (await ask(4000, 'copy', win))?.[0] ?? 'failed'; },
     async type(win, text) { return (await ask(5000 + text.length * 20, 'type', win, Buffer.from(text, 'utf8').toString('base64')))?.[0] ?? 'failed'; },
   };
 }

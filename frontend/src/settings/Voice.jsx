@@ -31,15 +31,16 @@ function Listening() {
   );
 }
 
-// Hold the keys and speak, in any app. Only the desktop app can do it.
-const KEYS = { 'Control+Alt+D': 'Ctrl + Alt + D', F8: 'F8', '': 'Off' };
-function Dictation() {
-  const [now, setNow] = useState(null); useEffect(() => { let live = true; desktopBridge()?.dictateState?.().then((s) => live && setNow(s), () => {}); return () => { live = false; }; }, []);
-  if (!now) return null;
+// The keys that work in every app. Only the desktop app can do it.
+const KEYS = { dictate: { 'Control+Alt+D': 'Ctrl + Alt + D', F8: 'F8', '': 'Off' }, help: { 'Control+Alt+S': 'Ctrl + Alt + S', F9: 'F9', '': 'Off' } };
+function Anywhere() {
+  const [now, setNow] = useState(null); useEffect(() => { let live = true; desktopBridge()?.keysState?.().then((s) => live && setNow(s), () => {}); return () => { live = false; }; }, []);
+  if (!now) return null; const keys = (name, label) => <Seg label={label} value={now[name].key} options={KEYS[name]} onChange={async (key) => setNow(await desktopBridge().changeKeys(name, key))} />; const taken = (name) => now[name].problem && <p role="alert" className="bad-word">Another program uses these keys. Please take the other ones.</p>;
   return (
     <>
-      <Opt name="Dictate anywhere" small="Hold the keys and speak, in any app. Let go, and the words appear there. Never in a password field."><Seg label="Keys for dictation" value={now.key} options={KEYS} onChange={async (key) => setNow(await desktopBridge().changeDictate(key))} /></Opt>
-      {now.problem && <p role="alert" className="bad-word">Another program uses these keys. Please take the other ones.</p>}
+      <h3 className="part">Keys that work in every app</h3>
+      <Opt name="Dictate" small="Hold the keys and speak. Let go, and the words appear in the app you are using. Never in a password field.">{keys('dictate', 'Keys for dictation')}</Opt>{taken('dictate')}
+      <Opt name="Help with marked text" small="Mark text, press the keys: explain, translate, shorten or answer. Only the brain on this laptop sees it.">{keys('help', 'Keys for marked text')}</Opt>{taken('help')}
     </>
   );
 }
@@ -62,7 +63,6 @@ export default function Voice() {
     <>
       <p className="lead">He hears and speaks on this laptop. No sound ever leaves it.</p>
       <Listening />
-      <Dictation />
       <Opt name="Read answers aloud" small="The same switch as the speaker next to the message box. With a headset he does not hear himself, so you can talk while he speaks."><Switch label="Read answers aloud" on={speech.on} onChange={speech.setOn} /></Opt>
       {info && !there && <Opt name="The voice is not installed" small="Run this once in the backend folder: npm run tts:fetch" />}
       {info && there && (
@@ -75,6 +75,7 @@ export default function Voice() {
         </Opt>
       )}
       {(problem || speech.error) && <p role="alert" className="bad-word">{problem || speech.error}</p>}
+      <Anywhere />
     </>
   );
 }

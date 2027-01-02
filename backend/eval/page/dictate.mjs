@@ -21,7 +21,7 @@ async function pageHalf() {
   try {
     await page.addInitScript(() => {
       window.orders = []; window.back = []; window.tracks = []; const state = { wake: true, muted: false, after: true, on: true, problem: '' }; let key = 'Control+Alt+D';
-      const mine = { earState: async () => ({ ...state }), onEar: () => () => {}, earOrder: (o) => { window.orders.push(o); }, changeEar: async () => ({ ...state }), onDictate: (f) => { window.tellPage = f; }, dictated: (m) => { window.back.push(m); }, dictateState: async () => ({ key, problem: '' }), changeDictate: async (k) => { key = k; return { key, problem: k === 'F8' ? 'taken' : '' }; } };
+      const mine = { earState: async () => ({ ...state }), onEar: () => () => {}, earOrder: (o) => { window.orders.push(o); }, changeEar: async () => ({ ...state }), onDictate: (f) => { window.tellPage = f; }, dictated: (m) => { window.back.push(m); }, keysState: async () => ({ dictate: { key, problem: '' }, help: { key: 'F9', problem: '' } }), changeKeys: async (name, k) => { key = k; return { dictate: { key, problem: k === 'F8' ? 'taken' : '' }, help: { key: 'F9', problem: '' } }; } };
       window.desktop = new Proxy(mine, { get: (o, k) => o[k] ?? (typeof k !== 'string' || k === 'then' ? undefined : /^on[A-Z]/.test(k) ? () => () => {} : async () => null) });
       const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => { const s = await ask(c); window.tracks.push(...s.getTracks()); return s; };
     });
