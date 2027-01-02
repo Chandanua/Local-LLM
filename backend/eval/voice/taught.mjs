@@ -9,14 +9,14 @@ import { createEarCount } from '../../src/voice/ear-count.js';
 import { callOf, hisWords } from '../../src/voice/name.js';
 import { createVoiceProfile, STEPS } from '../../src/voice/profile.js';
 import { createStt } from '../../src/voice/stt.js';
-import { config } from '../../src/config/index.js';
+import { loadConfig } from '../../src/config/index.js';
 import { makeWav, withSilence } from '../../src/voice/wav.js';
 import { openVoice } from './made-up.mjs';
 import { withNoise } from './wake-rate.mjs';
 import { COMMANDS, NEAR } from './words.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
-const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const voices = arg('voices', 'hf_alpha,hm_psi,bm_lewis,af_nicole').split(',');
+const config = loadConfig(); const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const voices = arg('voices', 'hf_alpha,hm_psi,bm_lewis,af_nicole').split(',');
 const stt = createStt({ url: 'http://127.0.0.1:8097', bin: config.sttBin, model, threads: config.sttThreads, log: { log() {}, warn() {}, error() {} } }); const say = await openVoice({ threads: 4 }); const prompt = hisWords({ names: ['Jarvis'] });
 const wav = (x) => withSilence(makeWav(Float32Array.from(x, (v) => Math.max(-32768, Math.min(32767, v * 32767))), 16000), 300);
 const loud = (x, k) => x.map((v) => v * k);
