@@ -29,11 +29,12 @@ export async function openEar(dir = 'D:\\sherpa') {
   const write = (b) => new Promise((done) => proc.stdin.write(b, done));
   return {
     pid: proc.pid,
-    async play(samples, { end = 'said', wait = 4000 } = {}) {
+    async play(samples, { end = 'said', wait = 4000, more = 0 } = {}) {
       events.length = 0;
       await write(frame(1, Buffer.from('go')));
       for (let i = 0; i < samples.length; i += 1600) { const p = samples.subarray(i, i + 1600); await write(frame(0, Buffer.from(p.buffer, p.byteOffset, p.byteLength))); }
       if (end) await until(() => events.some((e) => e.type === end), wait);
+      if (more) await new Promise((ok) => { setTimeout(ok, more); }); // a second sentence may follow
       return [...events];
     },
     close: () => new Promise((done) => { proc.once('exit', done); proc.stdin.end(); }),
