@@ -151,7 +151,7 @@ import { createMailTool } from './src/tools/mail.js';
 import { createSignInTool } from './src/tools/sign-in.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
-import { createDeliverTools } from './src/tools/deliver.js';
+import { createDeliverTools, writeNewFile } from './src/tools/deliver.js';
 import { FOLDER_ENV, createKnownFolders, shutInTests } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
@@ -160,6 +160,9 @@ import { createMessageWishes } from './src/chat/message-wish.js';
 import { createAboutMe } from './src/chat/about-me.js';
 import { createMailWishes } from './src/chat/mail-wish.js';
 import { closedFile } from './src/chat/by-code.js';
+import { createCancelWishes, createLevelWishes, createNoteTool, createNoteWishes, createSiteWishes, openSite, siteNamed } from './src/chat/pc-wish.js';
+import { longhand } from './src/chat/short.js';
+import { createSums } from './src/chat/sums.js';
 import { createFolderWishes } from './src/chat/folder-wish.js';
 import { createDoJob } from './src/chat/do-job.js';
 import { createLiveJobs } from './src/chat/live-jobs.js';
@@ -487,7 +490,7 @@ export function createApp(config, deps = {}) {
   const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), planLookup, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
-  }), ...createDeliverTools({ knownFolders }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
+  }), ...createDeliverTools({ knownFolders }), createNoteTool({ knownFolders, write: writeNewFile, undo }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),
   ...(apps.hands ? [createMessageTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, open: host ? (name, signal) => (control.level('apps') > 0 ? host.openApp({ name }, { signal }) : Promise.reject(new Error('“Open my apps” is switched off in Control'))) : null, lock: lockPath, copy: host ? copyFiles : null, ...deps.message })] : []),
   ...(host ? [createMailTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, mayPress: () => control.level('hand') > 0, open: (url, signal) => host.openMail({ url }, { signal }), program: async () => host.mailProgram?.() ?? '', lock: lockPath, copy: copyFiles, ...deps.mail }),
     createSignInTool({ open: (url, signal) => host.openPath({ target: url }, { signal }), checkUrl: (url) => host.checkTarget(url) })] : []),
@@ -580,6 +583,7 @@ export function createApp(config, deps = {}) {
   const openWish = async (app1, { chatId, signal, onEvent, phase = () => {} }) => {
     phase(`Opening ${app1.name}`);
     const r = await runs.runTool({ goal: `Open ${app1.name}`, name: 'open_app', args: { name: app1.name }, chatId, signal, asked: true, onEvent });
+    const site = r.result?.error?.code === 'NOT_FOUND' && registry.has('open_path') ? siteNamed(app1.name) : null; if (site) return openSite(runs, site, `Open ${app1.name}`, { chatId, signal, onEvent, phase }); // "open yt": no app is called that, the website is
     return { reply: openReply(app1.name, r), event: r.ok && r.result?.opened ? 'app_opened' : null, runId: r.runId, meta: { app: { runId: r.runId, opened: r.ok ? r.result.name : null } } };
   };
   // MASTER I 3.10: "weather in Mysuru?", "latest version of ffmpeg?", "euro rate", "news about ISRO": looked up by code, with the link, without waiting for a model
@@ -617,7 +621,7 @@ export function createApp(config, deps = {}) {
         if (p.reminders) { said.push(remindersSaid(p.reminders, jobs.list(), { now: Date.now(), tz: ownerZone() })); continue; }
         const r = await factAnswer(p.ask, how); said.push(r.reply); runId ??= r.runId; if (p.kind === 'weather') fact = r.meta.fact;
       }
-      return { reply: said.join('\n\n'), runId, meta: { ...(fact ? { fact } : {}), ...(own ? { private: true } : {}) } };
+      return { reply: said.join('\n\n'), runId, meta: { ...(fact ? { fact } : {}), ...(own ? { private: true, reminders: true } : {}) } };
     };
     return Object.assign(answer, { needsTown: parts.some((p) => p.kind === 'weather' && !p.place), needsWeb: parts.some((p) => p.ask) });
   };
@@ -631,8 +635,14 @@ export function createApp(config, deps = {}) {
   // A plan with the weather in it, and nobody knows his town yet
   const askTown = (text) => { const f = lookup.fact(text); return (f?.kind === 'weather' ? !f.place : togetherWish(text)?.needsTown) && !lookup.home() ? ' I do not know your town yet: tell me “I live in …”, else I guess it from your internet connection.' : ''; };
   // MASTER I 2.2: "delete the model you do not use", "push this to GitHub"; and wishes about one folder, like "rename these photos by the date they were taken"
-  const byCode = [createAboutMe({ profile: profileStore }), closedFile, createBigWishes({ runs, models, findPlace }), createMailWishes({ runs, has: (name) => registry.has(name) }), ...(registry.has('send_message') ? [createMessageWishes({ runs })] : []), createFolderWishes({ runs, findPlace })];
-  const bigWish = (text) => byCode.reduce((done, wish) => done ?? wish(text), null);
+  // What goes to somebody else is taken as he typed it; the rest reads his short words written out (chat/short.js).
+  const inHisWords = (wish) => (text, { typed = text } = {}) => wish(typed) ?? wish(text);
+  const byCode = [
+    createAboutMe({ profile: profileStore }), closedFile, createSums({ tz: () => ownerZone() }), createCancelWishes({ jobs: () => jobs, tz: () => ownerZone(), last: (chatId) => (chatStore.load(chatId)?.messages ?? []).findLast((m) => m.role === 'assistant') }),
+    ...(registry.has('set_level') ? [createLevelWishes({ runs })] : []), ...(registry.has('open_path') ? [createSiteWishes({ runs })] : []), createNoteWishes({ runs }),
+    createBigWishes({ runs, models, findPlace }), inHisWords(createMailWishes({ runs, has: (name) => registry.has(name) })), ...(registry.has('send_message') ? [inHisWords(createMessageWishes({ runs }))] : []), createFolderWishes({ runs, findPlace }),
+  ];
+  const bigWish = (text, how = {}) => byCode.reduce((done, wish) => done ?? wish(text, how), null);
   // MASTER I 3.5: which folder or file of his a wish is about. chosen: the folder picked in the message box, for a wish that names none.
   // -> { takes: [full paths], others } | { reply: why it cannot be done }
   const placesFor = async (text, chosen = null) => {
@@ -693,11 +703,12 @@ export function createApp(config, deps = {}) {
     },
   });
   // A planned wish that is due: done like a message of his, and answered in the chat it was planned in.
-  const doWish = async ({ text, chatId, online }, { title, signal, parked, keep }) => {
+  const doWish = async ({ text: typed, chatId, online }, { title, signal, parked, keep }) => {
+    const text = longhand(typed);
     const id = chatStore.load(chatId) ? chatId : chatStore.create().id; // (that chat was deleted: a new one, and it is the one for all the next times)
     if (id !== chatId) keep?.({ chatId: id });
-    const turn = chatStore.addUserMessage(id, text, { planned: true });
-    const big = bigWish(text); const app1 = big ? null : await wantedApp(text);
+    const turn = chatStore.addUserMessage(id, typed, { planned: true });
+    const big = bigWish(text, { typed, chatId: id }); const app1 = big ? null : await wantedApp(text);
     // a job of its chat like any other: seen there with its question and its Stop (and a sign on the desktop while nobody looks)
     let failure = null;
     const job = liveJobs.start({
@@ -2329,9 +2340,10 @@ export function createApp(config, deps = {}) {
     }
 
     // 1B.10: "Go offline", "who is thinking?", "ask the big one for this". Only his own message in this chat can do it.
-    let asked = message; // the question the brains get
+    let typed = message; // the question the brain gets, as he typed it
+    let asked = longhand(message); // the same with his short words and slips written out: what the rules read, and what a job is started with
     let marks = {}; // what he said about who thinks, for this one question
-    const order = turn ? orderIn(message) : null;
+    const order = turn ? orderIn(message) ?? orderIn(asked) : null;
     const again = Boolean(order?.once && !order.rest); // about the question before this message
     if (order) {
       const before = (chatStore.load(chatId)?.messages ?? []).filter((m) => m.id !== turn.messageId);
@@ -2347,7 +2359,7 @@ export function createApp(config, deps = {}) {
         const question = order.rest ? { text: order.rest, private: false } : questionBefore(before);
         if (!question) out = { text: 'Which question? Write it behind the colon: “Ask the big one: why is the sky blue?”', event: null };
         else if (out.marks.big && question.private) out = { text: 'That question has your own files or notes in it, so it stays on this laptop.', event: null };
-        else { asked = question.text; marks = out.marks; }
+        else { typed = question.text; asked = longhand(typed); marks = out.marks; }
       }
       if (out.text) {
         await answerByCode('jarvis', async () => {
@@ -2397,7 +2409,7 @@ export function createApp(config, deps = {}) {
     // TEACH 3.1: he teaches something. Only his own message in this chat can do it; what is kept can be taken back with one word.
     if (turn && !order && !again && chatWorkspace === null) {
       const shown = attached.length ? attached : (chatStore.load(chatId)?.messages ?? []).slice(-5).findLast((m) => m.role === 'user' && m.meta?.attachments?.length)?.meta.attachments ?? []; // (the file may have come with the message before)
-      const taught = teacher.listen(asked, { files: shown });
+      const taught = teacher.listen(typed, { files: shown });
       if (taught?.reply) { await answerByCode('jarvis', async () => ({ reply: taught.reply, meta: { private: true, ...(taught.undo ? { taught: { undo: taught.undo } } : {}) } })); return undefined; }
       if (taught?.kind === 'add') { // a skill from somebody else, lying in this chat
         const packs = shown.filter((f) => /\.(?:skill|zip)$|^skill\.md$/i.test(f.name)).map((f) => given.get(chatId, f.fileId)).filter(Boolean);
@@ -2433,7 +2445,7 @@ export function createApp(config, deps = {}) {
     }
 
     if (turn && !again && !attached.length && chatWorkspace === null) {
-      const big = bigWish(asked);
+      const big = bigWish(asked, { typed, chatId });
       if (big) { await answerByCode('jarvis', ({ phase, onEvent }) => big({ chosen: chosenFolder, chatId, signal: stopped.signal, onEvent, phase })); return undefined; }
     }
 
@@ -2463,7 +2475,7 @@ export function createApp(config, deps = {}) {
     if (stoppedNow()) return undefined;
 
     // "Forget ..." (P4.2 card item 6) and "remember that ...": memory answers, without a model.
-    const said = turn && !again ? await memoryService.forget(asked).then((f) => (f ? { ...f, forgot: true } : door === 'remember' ? memoryService.keep(asked, { chatId }) : null)).catch((err) => {
+    const said = turn && !again ? await memoryService.forget(typed).then((f) => (f ? { ...f, forgot: true } : door === 'remember' ? memoryService.keep(typed, { chatId }) : null)).catch((err) => {
       console.warn(`[chat ${res.locals.requestId}] memory check failed:`, err.message);
       return null;
     }) : null;
@@ -2636,7 +2648,7 @@ export function createApp(config, deps = {}) {
     const job = { kind, private: ownThings || privateBits.last || danger, ...marks };
     const outsideFirst = brain.pick(job)[0] !== LOCAL;
     const system = buildSystemPrompt({ ...profileStore.get(), assistantName: look.get().ai }, new Date(), { voice: voiceReply, care: danger });
-    const question = again ? `Answer this once more, from scratch and better than above: ${asked}` : asked; // what the brain reads as his message
+    const question = again ? `Answer this once more, from scratch and better than above: ${typed}` : typed; // what the brain reads as his message
     const ratio = ratioByModel.get(CHAT_MODEL);
     const plan = planContext({
       numCtx: NUM_CTX,

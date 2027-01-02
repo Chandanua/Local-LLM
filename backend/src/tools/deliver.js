@@ -195,6 +195,12 @@ export async function saveNewFile(srcPath, destDir, wantedName, { maxBytes = MAX
   }
 }
 
+// A short text of his as a new file ("make a note on desktop call mom at 6"). -> { path, name, bytes }
+export async function writeNewFile(destDir, name, text) {
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'jarvis-note-'));
+  try { const at = path.join(tmp, 'note.txt'); await fsp.writeFile(at, text, { flag: 'wx' }); return await saveNewFile(at, destDir, name); } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+}
+
 // The same for him, and the one door every file of a job goes through: a program of a skill from outside stays in the box, an Office file is looked at (the copy he gets, so that nobody
 // can change it in between), and a web page takes its own style, scripts and pictures along, inside the one file. -> also needs: what still has to lie beside it
 export async function saveForHim(srcPath, destDir, wantedName, workspace) {
