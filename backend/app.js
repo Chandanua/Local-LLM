@@ -14,6 +14,7 @@ import { createOcr, OCR_TIMEOUT_MS } from './src/ocr.js';
 import { createStt, SttError } from './src/voice/stt.js';
 import { MAX_AUDIO_BYTES, parseWav } from './src/voice/wav.js';
 import { createTts, TtsError } from './src/voice/tts.js';
+import { createFullSpeed } from './src/voice/fullspeed.js';
 import { createSpeaker } from './src/voice/speaker.js';
 import { cleanForSpeech } from './src/voice/sentences.js';
 import { isTtsVoice, listTtsVoices } from './src/voice/voices.js';
@@ -352,10 +353,11 @@ export function createApp(config, deps = {}) {
   for (const chatId of indexStore.orphans()) indexStore.remove(chatId); // documents of a chat that no longer exists
   const ocr = createOcr({ lang: OCR_LANG, tessdataDir: TESSDATA_DIR });
   // P5.1: local speech to text (whisper.cpp). Started by the first voice request, stopped when idle.
-  const stt = deps.stt ?? createStt({ url: config.sttUrl, bin: config.sttBin, model: config.sttModel, threads: config.sttThreads, idleMs: config.sttIdleMinutes * 60000, autostart: config.sttAutostart });
+  const fullSpeed = createFullSpeed({ log: (m) => console.log(m) });
+  const stt = deps.stt ?? createStt({ fullSpeed, url: config.sttUrl, bin: config.sttBin, model: config.sttModel, threads: config.sttThreads, idleMs: config.sttIdleMinutes * 60000, autostart: config.sttAutostart });
   // P5.2: local text to speech (Kokoro, CPU, worker thread). Loaded by the first spoken reply, stopped when idle; never downloads.
   const tts = deps.tts ?? createTts({
-    enabled: config.tts, cacheDir: config.ttsCacheDir, modelFile: config.ttsModelFile, voice: config.ttsVoice, speed: config.ttsSpeed, threads: config.ttsThreads,
+    fullSpeed, enabled: config.tts, cacheDir: config.ttsCacheDir, modelFile: config.ttsModelFile, voice: config.ttsVoice, speed: config.ttsSpeed, threads: config.ttsThreads,
     idleMs: config.ttsIdleMinutes * 60000, log: (m) => console.log(m),
   });
   // P3.3: agent runs. P3.6: every tool call is decided by backend/policy.json (live), and the tools each mode sees

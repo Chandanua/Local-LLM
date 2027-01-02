@@ -36,6 +36,7 @@ const portFree = (port) => new Promise((resolve) => {
 
 export function createStt({
   url, bin, model, threads = 8, idleMs = 10 * 60 * 1000, autostart = true,
+  fullSpeed = () => {}, // (pid): asks Windows not to slow the program down
   spawn = nodeSpawn, fetchImpl = fetch, exists = fs.existsSync, isPortFree = portFree, log = console, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   const target = new URL(url);
@@ -73,6 +74,7 @@ export function createStt({
     if (!(await isPortFree(port))) throw new SttError('STT_DOWN', `Port ${port} is used by another program that is not whisper-server. Set STT_URL to a free port.`);
     const proc = spawn(bin, ['-m', model, '--host', '127.0.0.1', '--port', String(port), '-t', String(threads)], { stdio: 'ignore', windowsHide: true });
     child = proc;
+    fullSpeed(proc.pid);
     let exited = false;
     proc.once('exit', () => { exited = true; if (child === proc) { child = null; startedAt = null; } });
     proc.once('error', () => { exited = true; if (child === proc) { child = null; startedAt = null; } });

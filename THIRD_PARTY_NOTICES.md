@@ -28,6 +28,21 @@ Only when he asks for such a fact, and never with anything but the words of the 
 | The Hindu, BBC | News, from their public RSS feeds: title and link | For personal reading |
 | Wikipedia, Stack Overflow | Facts, the text of an error | Texts under CC BY-SA 4.0 |
 
+## Voice (all of it runs on the laptop)
+
+Models and programs lie outside this repository (`D:\whisper`, `D:\kokoro`, `D:\sherpa`).
+
+| Item | Used for | Licence |
+|------|----------|---------|
+| whisper.cpp (`whisper-server.exe`), models `ggml-base.en.bin` and `ggml-small.en.bin` (OpenAI Whisper, converted by ggerganov) | Speech to text | MIT |
+| Kokoro-82M v1.0, ONNX (onnx-community) | His voice | Apache-2.0 |
+| kokoro-js 1.2.1, @huggingface/transformers 3.8.1 | Run Kokoro | Apache-2.0 |
+| phonemizer 1.2.1 (npm) | Letters to sounds for Kokoro | Apache-2.0; it carries eSpeak NG, which is GPL-3.0-or-later |
+| sherpa-onnx-node 2.0.4, sherpa-onnx-win-x64 (k2-fsa) | Hears the word "Jarvis" | Apache-2.0 (brings ONNX Runtime, MIT) |
+| `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` and `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` (k2-fsa) | Models for that word | Apache-2.0 |
+| Silero VAD (`silero_vad.onnx`, and the copy inside @ricky0123/vad-web 0.0.31) | Speech or silence | MIT (vad-web: ISC) |
+| LibriSpeech test-clean (openslr.org/12) | Test only: 5 hours of read books, to count false wakes | CC BY 4.0 (V. Panayotov, G. Chen, D. Povey, S. Khudanpur) |
+
 ## OCR language data
 
 | Item | Licence | Notes |

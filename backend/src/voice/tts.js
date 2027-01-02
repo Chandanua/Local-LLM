@@ -31,6 +31,7 @@ export function createTts({
   threads = 4,
   idleMs = 10 * 60 * 1000,
   workerFactory = defaultWorker,
+  fullSpeed = () => {}, // (pid): asks Windows not to slow the program down
   exists = existsSync,
   log = () => {},
   setTimer = setTimeout,
@@ -88,6 +89,7 @@ export function createTts({
     w.on('error', (e) => lost(String(e?.message ?? e).slice(0, 120)));
     w.on('exit', (code) => { if (worker === w) lost(`exit ${code}`); });
     worker = w;
+    fullSpeed(process.pid); // the worker is a thread of this program
     log('[tts] worker started');
     return w;
   };
