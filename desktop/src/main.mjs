@@ -16,11 +16,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { createBackendManager, findNode } from './lib/backend.mjs';
 import { ownBackend } from './lib/own-backend.mjs';
 import { createConnector } from './lib/connect.mjs';
 import { readBackendSettings } from './lib/env.mjs';
 import { mimeOf, resolveStatic } from './lib/files.mjs';
+import { ask, gone, holderOf, isNewer, madeAt, newerBeside, portFree, waitWord } from './lib/newest.mjs';
 import { createKeyDoor } from './lib/keydoor.mjs';
 import { createKeyStore } from './lib/keys.mjs';
 import { createEarControl, usesMic } from './lib/ear.mjs';
@@ -46,6 +48,10 @@ const DEFAULT_HOTKEY = 'Alt+Space';
 const FALLBACK_HOTKEY = 'Ctrl+Alt+Space';
 
 if (process.env.JARVIS_USER_DATA) app.setPath('userData', process.env.JARVIS_USER_DATA); // tests: a separate settings folder and instance lock
+if (process.platform === 'win32') app.setAppUserModelId('local.jarvis.desktop'); // Windows calls him Jarvis (start menu, taskbar, messages); without it Electron makes an entry "Electron" by itself
+const readText = (f) => fs.readFileSync(f, 'utf8');
+const MINE = app.isPackaged ? madeAt(process.resourcesPath, readText) : ''; // when this pack was made; '' when it runs from the project folder
+const AFTER = '--after-another'; // started again after another Jarvis was closed: its backend may need a moment to leave the port
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
 let token = null; // the API token; never leaves this file
@@ -638,17 +644,58 @@ function installSecurity() {
   ipcMain.on('keys:cancel', (event) => { if (fromKeyWindow(event)) keyWin.close(); });
 }
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
+// --- only the newest one is open (lib/newest.mjs has the three cases)
+const wordFile = () => path.join(app.getPath('userData'), 'open.json');
+const sayWord = (word) => { try { fs.writeFileSync(wordFile(), JSON.stringify({ pid: process.pid, word, when: Date.now() })); } catch { /* the other one asks him then */ } };
+
+// Another Jarvis holds the lock. This process only waits, asks and starts itself again: two of them must never have the settings folder open together.
+async function anotherIsOpen(since) {
+  const again = () => { app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AFTER), AFTER] }); app.exit(0); };
+  const listen = (ms) => waitWord({ file: wordFile(), since, read: readText, ms });
+  const finding = holderOf(app.getPath('userData')); let said = await listen(2000); let holder = null; let same = true;
+  if (!said) {
+    holder = await finding;
+    if (!holder) return process.argv.includes(AFTER) ? app.exit(0) : again(); // it ended meanwhile
+    same = path.resolve(holder.exe).toLowerCase() === path.resolve(process.execPath).toLowerCase();
+    if (same) said = await listen(20000); // the same app: it may only just be starting
+  }
+  if (said?.word === 'here') return app.exit(0);
+  if (said && await gone(said.pid, 25000)) return again();
+  const pid = said?.pid ?? holder.pid;
+  await app.whenReady(); app.focus({ steal: true });
+  if ((await dialog.showMessageBox({ ...ask(same), icon: ICON })).response !== 0) return app.exit(0);
+  try { process.kill(pid); } catch { /* it has just ended */ } // only its main process: its own backend sees that and closes the chats cleanly
+  if (await gone(pid, 10000)) return again();
+  dialog.showErrorBox('Jarvis', 'The other Jarvis could not be closed. Restart the PC, then open Jarvis again.');
+  return app.exit(1);
+}
+
+// Closing hung inside Windows when the window he sees was destroyed while the quick-ask window lay hidden behind it (5 of 5 times, 2 January 2027): the process stayed and held the lock, so the
+// next click opened nothing. So every window goes out of sight first. Should closing ever hang again, a thread of its own ends the app: the main thread could not.
+const outOfSight = () => { for (const w of BrowserWindow.getAllWindows()) { try { if (w.isVisible()) w.hide(); } catch { /* it is closing already */ } } };
+const endAnyway = (ms) => { try { new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${ms})`, { eval: true }).unref(); } catch (err) { log(`no guard for the end: ${err.message}`); } };
+
+const startedAt = Date.now();
+const better = app.isPackaged ? newerBeside({ exe: process.execPath, at: MINE, list: fs.readdirSync, exists: fs.existsSync, read: readText }) : null;
+if (better) {
+  spawn(better, process.argv.slice(1), { detached: true, stdio: 'ignore' }).unref(); // it was packed while this one was open
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock({ at: MINE })) {
+  anotherIsOpen(startedAt).catch(() => app.exit(1));
 } else {
   // A second launch hands over to this instance: `Jarvis.exe --quick` toggles the quick-ask window (a shortcut file or a macro key can use it),
   // anything else just brings the main window forward.
-  app.on('second-instance', (_event, argv) => { if (argv.includes('--quick')) toggleQuick(); else showMain(); });
+  app.on('second-instance', (_event, argv, _cwd, other) => {
+    if (quitting || isNewer(other?.at, MINE)) { sayWord('leaving'); if (!quitting) { log('a newer Jarvis was opened: this one makes room'); app.quit(); } return; }
+    sayWord('here'); if (argv.includes('--quick')) toggleQuick(); else showMain();
+  });
   app.on('window-all-closed', () => { /* the tray keeps the app running */ });
   // Quit asks the backend to stop cleanly first (running jobs are put back in the queue, its workers and the database are closed), then leaves.
-  let stopped = false;
+  let stopped = false; let guarded = false;
   app.on('before-quit', (event) => {
+    if (!guarded) { guarded = true; endAnyway(9000); session.defaultSession.flushStorageData(); }
     quitting = true;
+    outOfSight();
     sseAbort.abort();
     kit?.stop();
     ear?.stop();
@@ -699,6 +746,7 @@ if (!app.requestSingleInstanceLock()) {
     buildTrayMenu();
 
     startOpts = { nodePath: process.env.JARVIS_NODE || findNode(process.env.PATH, fs.existsSync), backendDir, envFile, port, token };
+    if (process.argv.includes(AFTER)) await portFree(port, 10000);
     const result = await backend.start(startOpts);
     if (quitting) return; // Quit was chosen while the backend was starting
     if (!result.ok) return fail(result.error);

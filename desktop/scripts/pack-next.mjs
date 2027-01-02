@@ -1,7 +1,7 @@
 // desktop:next -> packs the app for the owner into desktop/dist-next, with a backend of its own (his wish of 24 December, docs/prompts/TEACH.md, point 1): what is
 // changed in this folder later cannot break the app he is using. It is made from the last commit, never from half-done files. His settings file stays where it is:
 // resources/made-from.json says where that is. desktop/dist is not touched. The app that was there before goes to dist-next/older; when it is running, the new one waits
-// in dist-next/ready until this script runs again.
+// in dist-next/ready-<time>, and the next click on his shortcut opens that one (src/lib/newest.mjs).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,6 +35,6 @@ try {
   if (fs.existsSync(place)) { fs.mkdirSync(path.dirname(older), { recursive: true }); fs.renameSync(place, older); }
   fs.renameSync(made, place); console.log(`Ready (${commit}): ${path.join(place, 'Jarvis.exe')}`);
 } catch (err) { // the app is open: Windows does not let its folder be moved
-  const wait = path.join(next, `ready-${stamp}`); fs.renameSync(made, wait); console.log(`Jarvis is running (${err.code}), so the new one waits in ${wait}. Quit Jarvis in the tray, then rename that folder to win-unpacked.`);
+  const wait = path.join(next, `ready-${stamp}`); fs.renameSync(made, wait); console.log(`Jarvis is running (${err.code}), so the new one waits in ${wait}. The next click on his shortcut closes the open one and starts this one (src/lib/newest.mjs).`);
 }
 fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); // only what this script made on the way
