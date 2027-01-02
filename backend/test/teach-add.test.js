@@ -69,6 +69,13 @@ describe('programs it wants', () => {
   it('a box that hangs counts as none', async () => expect((await world({ jobsRoot: path.join(root, 'jobs'), boxFor: () => ({ exec: async () => { throw new Error('no answer'); } }) }).add(zip(text))).reply).toContain('LibreOffice and pandoc'));
 });
 
+describe('hearing it', () => {
+  const S = [{ name: 'brand.skill' }]; const Z = [{ name: 'papers.zip' }]; const M = [{ name: 'SKILL.md' }];
+  it.each([['learn this skill', Z], ['Learn this skill, please.', S], ['add the brand guidelines skill', S], ['install it', S], ['Can you add this skill?', M], ['load brand.skill', S], ['use this skill', Z], ['take it', S]])('%s', (t, files) => expect(hear(t, { files })).toEqual({ kind: 'add' }));
+  it.each([['learn this skill', []], ['add a skill', []], ['install this skill', [{ name: 'a.pdf' }]]])('%s without one', (t, files) => expect(hear(t, { files })).toEqual({ kind: 'nofile', of: 'skill' }));
+  it.each([['use the pdf skill', Z], ['take it', Z], ['learn the cooking skill', []], ['translate "learn this skill"', S], ['add it to my list', S], ['what is in this zip', Z], ['use the lab record skill for this', S]])('%s is something else', (t, files) => expect(hear(t, { files })?.kind ?? '').not.toMatch(/add|nofile/));
+});
+
 describe('from one Jarvis to another', () => {
   it.each(THINGS.filter((t) => t.way === 'told').map((t) => t.id))('%s comes back the same', async (id) => {
     const h = hear(THINGS.find((t) => t.id === id).say); const all = { ...h, ...partsOf(h.text, h.thing) }; const a = world(); a.store.save(h.name, writeSkill({ ...all, says: h.text, makes: isText(h.thing) ? 'text' : 'docx' }), 'learned'); const mine = readSkill(a.store, h.name);

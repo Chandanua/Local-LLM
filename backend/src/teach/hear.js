@@ -7,6 +7,7 @@ import { nameFor } from './store.js';
 
 const plain = (t) => String(t ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim();
 const QUOTED = /"[^"]*"|(?<![\p{L}\p{N}])'[^']*'(?![\p{L}])/gu;
+const ORDER = /^(?:(?:can|could|will|would) (?:you|u) (?:please )?)?(learn|add|install|import|load|use|take|keep)\s+(?:(?:this|the|that|my|these|attached|new|an?)\s+)*((?:[\w.+-]+ ){0,3}?skills?(?: (?:file|zip|folder|pack|package))?|it|this|[\w.+-]+\.(?:skill|zip))(?:,? (?:please|now|for me|too))*[?.!]*$/i; // a skill from somebody else, and nothing but this order
 const POLITE = /^(?:(?:hey|hi|ok(?:ay)?|jarvis|please|pls|plz|kindly|also|and|so|by the way|btw|one more thing|note|remember(?: this)?(?: rule)?|listen)[\s,:!.-]+)+/i;
 // kinds of things he makes: which of the skills that came with Jarvis they belong to, and the words a wish has to have
 const SCOPES = [
@@ -56,6 +57,14 @@ export function hear(message, { files = [] } = {}) {
   const gone = /^(?:forget|remove|delete|drop|unlearn|cancel)\s+(?:the |my |your |that |this |last )*(?:(skill|rule)s?\s*(?:about|for|of|called|named|that|on)?\s*(.*)|(.{2,60}?)\s+(skill|rule)|how to (?:make|write|do) (.+))[.!]*$/i.exec(text);
   if (gone) return { kind: 'forget', what: plain(gone[2] || gone[3] || gone[5] || '').replace(/^"|"$/g, ''), rule: /rule/i.test(gone[1] ?? gone[4] ?? '') };
   const drill = /^(?:practi[sc]e|train (?:for|on|yourself (?:on|in|to)))\s+(?:the |my |your |making |writing )*(.{2,60}?)(?: skill| again| now)*[.!]*$/i.exec(bare); if (drill && !/\b(?:with me|i |me)\b/i.test(drill[1])) return { kind: 'practise', what: drill[1] };
+
+  // Somebody else's skill: { kind: 'add' }, or { kind: 'nofile', of: 'skill' }. The file lies in the chat. ("Learn the guitar skill" is something to find out about.)
+  const packs = files.filter((f) => /\.(?:skill|zip)$|^skill\.md$/i.test(f?.name ?? '')); const order = ORDER.exec(bare);
+  if (order) {
+    const adds = /^(?:learn|add|install|import|load)$/i.test(order[1]); const says = /\bskills?\b/i.test(order[2]); const plainly = /^skills?\b/i.test(order[2]);
+    if (packs.length && ((says && (adds || plainly)) || (packs.some((f) => !/\.zip$/i.test(f.name)) && !/ .*skill/i.test(order[2])))) return { kind: 'add' };
+    if (adds && plainly) return { kind: 'nofile', of: 'skill' };
+  }
 
   // "Learn how to make a GST bill" (not: "I want to learn the guitar", "help me learn")
   const learn = /^(?:(?:can|could|will|would) (?:you|u) (?:please )?|(?:you|u) (?:need|have) to |i(?:'d| would)? (?:want|need|like) (?:you|u) to |you (?:should|must|need to) |try to |go and )*(?:learn|(?:teach|train) (?:yourself|the assistant|jarvis)|pick up|study|find out|figure out)\s+(?:(?:this|the)(?: page| site| link)?\s*(?:as a skill)?\s*[:-]?\s*|(?:how (?:to|i|we|my)|to|the way (?:to|i|we)|the (?:format|rules) (?:of|for))\s+)(.*?)[?.!]*$/i.exec(bare.replace(/https?:\S+/g, '').trim());
