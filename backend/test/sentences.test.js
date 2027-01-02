@@ -63,15 +63,22 @@ describe('createSentenceChunker', () => {
     expect(out.join(' ')).toBe(text); // nothing lost, nothing added, no word cut in half
     for (const piece of out) expect(text.includes(piece)).toBe(true);
   });
-  it('each piece is at most 1.4 times as long as the one before (a short piece is never followed by one that takes longer to make than the first takes to play)', () => {
+  it('each piece is at most 1.4 times as long as the one before, ten letters more when the sentence ends there (a short piece is never followed by one that takes longer to make than the first takes to play)', () => {
     const { c, out } = make();
     const sentence = 'This is a rather long sentence without any commas that keeps going on and on for the sake of the test and then some more words follow it. ';
     feed(c, sentence.repeat(6) + 'End');
     c.end();
     expect(out.length).toBeGreaterThan(4);
-    for (let i = 1; i < out.length - 1; i++) expect(out[i].length, `piece ${i}`).toBeLessThanOrEqual(Math.max(48, Math.round(out[i - 1].length * 1.4)) + 1);
+    for (let i = 1; i < out.length - 1; i++) expect(out[i].length, `piece ${i}`).toBeLessThanOrEqual(Math.max(48, Math.round(out[i - 1].length * 1.4)) + 10);
     expect(out[0].length).toBeLessThanOrEqual(48);
     expect(out.join(' ').replace(/\s+/g, ' ')).toBe((sentence.repeat(6) + 'End').replace(/\s+/g, ' ').trim());
+  });
+  it('a comma is a better place than the middle of a thought, and a sentence that is over in a moment is not cut', () => {
+    const cut = (text, step) => { const out = []; const c = createSentenceChunker((p) => out.push(p)); for (let i = 0; i < text.length; i += step) c.push(text.slice(i, i + step)); c.end(); return out; };
+    for (const step of [1, 4, 999]) {
+      expect(cut('You have two things today. The seminar begins at ten in the morning, and the lab record is due before five. I can remind you half an hour earlier.', step)).toEqual(['You have two things today.', 'The seminar begins at ten in the morning,', 'and the lab record is due before five.', 'I can remind you half an hour earlier.']);
+      expect(cut('That folder holds ninety photographs and three videos. Nothing was deleted. I sorted them by month, so the newest pictures come first.', step)[0]).toBe('That folder holds ninety photographs and three videos.');
+    }
   });
   it('a newline ends a long enough line', () => {
     const { c, out } = make();

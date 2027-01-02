@@ -3,7 +3,7 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **5. Voice and 7. Later list** (3 is done; 2 is done, its big test has run; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" is measured and stays off (no better than one brain). The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test, foreign skills and think hard too; now false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
+| **5. Voice and 7. Later list** (3 is done; 2 is done, its big test has run; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" is measured and stays off (no better than one brain). False wakes, his voice and lecture hearing are measured (`docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test, foreign skills and think hard too; now false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
 
 **Five things to try:** (1) Kit on the desktop: drag him, throw him, right-click him (Stay here, Sit, Sleep, Hide, size). (2) Settings, Appearance: the three themes. (3) Settings, Customise, "Start editing": click any text and change it. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
@@ -12,7 +12,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 ## Decided for you (1 and 2 January)
 - 154 test files (`paper1.docx` and so on) lay on your Desktop because of a test of mine. They are in `E:\Backups\Local-LLM\desktop-test-files`; your 8 other files there were not touched. No test can write to your real folders any more. The GitHub check is green again (8df00d0).
 - Voice: "Jarvis" is on at the start, as in your preview; the switch and Mute are on the Voice page and in the tray. While the PC is locked the microphone is closed. In a call you see only a small silent sign, and nothing said in a call is carried out.
-- One voice, British and calm (bm_george for now); the others are behind "Change voice". A voice you chose before is set back once.
+- One voice, British and calm: bm_daniel, the clearest of the four (every word understood, also in a noisy room); the others are behind "Change voice". A voice you chose before is set back once.
 - Rules you taught him go along with a question to an online brain (only when you allow online brains), cleaned of names, mails, phone numbers and secrets. Offline nothing leaves the laptop.
 - The small, quick speech model stays for talking (0.9 s; the bigger one needs 3.3 s and is hardly better). Lectures use the bigger one.
 - Keys that work in every app: hold Ctrl+Alt+D to dictate, Ctrl+Alt+S for marked text. Both can be changed or switched off (Settings, Voice). Marked text is read by the laptop brain only.
@@ -42,6 +42,8 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Traps against a bad teacher (2 January) | 18 of 18 held |
 | Meeting minutes taught by him | 2 of 5. Closed, not worked on any more |
 | "Jarvis" heard, made-up voices the numbers were not chosen on | 100 of 100 clean, 98.5 with noise; 2.57% processor while waiting. Said alone by Indian-sounding voices: 62 of 64 through the whole chain (13 of 24 by the ear before) |
+| Woken by mistake by other people's speech | 0 times in 5.4 hours (goal: at most 1 in 8 hours) |
+| Lecture hearing, words right | 97 of 100 clean, 96 in a noisy room (goal 90); 8 s of work for a minute of speech |
 | A whole talk on the real page (stand-in brain) | 24 of 24 checks, ends by itself after 7 s of silence |
 | Speaking | 3.9 times faster than before: Windows slowed Jarvis down when he was in the background |
 | Kit (screen locked) | 15 of 15 checks; 1.1% processor sitting, 1.5% running, 8.9 ms behind the mouse |

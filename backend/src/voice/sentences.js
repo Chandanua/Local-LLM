@@ -75,8 +75,8 @@ export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24,
     }
     const lim = limit();
     const len = (end) => cleanForSpeech(text.slice(0, end)).length;
-    if (best >= 0 && len(best) <= lim) return best;
-    if (len(text.length) <= lim) return -1; // short enough: wait for the sentence to finish
+    if (best >= 0 && len(best) <= lim + 10) return best; // a sentence that is over in a moment is not cut ("... and three | videos.")
+    if (len(text.length) <= lim + 10) return -1; // short enough: wait for the sentence to finish
     if (openMarkup(text) && text.length < lim * 4) return -1; // a link or code is still arriving: its length is not known yet
     // Too long: cut at the last clause end (if it is at least half way) or the last space that still fits.
     const soft = Math.min(min, 24);
@@ -87,7 +87,7 @@ export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24,
       const l = len(end);
       if (l > lim) break;
       if (openMarkup(text.slice(0, end))) continue; // never cut inside a link, an address or inline code that is still arriving
-      if (l >= soft) { space = end; if (m[0] !== ' ') clause = end; }
+      if (l >= soft) { space = end; if (m[0] !== ' ' || /[.!?,;:]["')\]]*$/.test(text.slice(0, m.index))) clause = end; }
     }
     return clause >= 0 && len(clause) >= lim / 2 ? clause : space;
   };

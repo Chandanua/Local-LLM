@@ -1,0 +1,9 @@
+{
+ "model": "ggml-base.en.bin",
+ "hours": 5.4,
+ "clips": 2620,
+ "maybe": 0,
+ "woke": 0,
+ "through": 0,
+ "per8Hours": 0
+}

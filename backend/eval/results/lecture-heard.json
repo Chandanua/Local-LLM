@@ -1,0 +1,25 @@
+{
+ "pieces": 12,
+ "minutes": 10.1,
+ "small.en quiet": {
+  "wordsRight": 97.4,
+  "worstPiece": 95.3,
+  "secondsPerMinute": 8.2
+ },
+ "small.en noisy": {
+  "wordsRight": 95.9,
+  "worstPiece": 88.4,
+  "secondsPerMinute": 8.2
+ },
+ "base.en quiet": {
+  "wordsRight": 95.7,
+  "worstPiece": 87.5,
+  "secondsPerMinute": 2.3
+ },
+ "base.en noisy": {
+  "wordsRight": 94.5,
+  "worstPiece": 89.3,
+  "secondsPerMinute": 2.4
+ },
+ "pass": true
+}

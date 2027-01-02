@@ -19,7 +19,7 @@ Before the name the sound exists only in the 2-second loop in the memory of the 
 | What | Gate | Measured (2 January 2027) |
 |---|---|---|
 | Name heard (made-up voices, 30 speakers, clean and with noise 15 dB lower) | 95 of 100 | ear alone, voices it was not tuned on: 100.0 clean, 98.5 noisy; ear, speech model and name rule together: 100 clean, 96.2 noisy (noisy: with the old spellings) |
-| False wakes after both checks, LibriSpeech test-clean | at most 1 in 8 hours | not run yet |
+| False wakes after both checks, LibriSpeech test-clean | at most 1 in 8 hours | 0 in 5.4 hours (40 speakers, 2,620 clips, 2 January; the ear itself never even said "maybe". Control: 20 of 20 "Jarvis" clips put behind the same speech were noticed) |
 | Light after the end of the word | 300 ms | not run yet |
 | CPU of the ear while waiting | 3 % | 2.57 % |
 | Spoken commands written down right | 18 of 20 | 20 clean, 19 noisy |
@@ -36,6 +36,18 @@ Honest note: the name rule (`name.js`) was written while looking at the same 496
 | Time for one sentence, middle / slowest 1 in 20 | 0.91 s / 0.96 s | 3.25 s / 3.52 s |
 
 `small.en` alone takes longer than the whole first sound may take, so `base.en` listens in a talk and `small.en` writes the lectures.
+
+Lectures (`eval/voice/lecture-heard.mjs`, 12 long pieces of LibriSpeech, 2 January; gate 90 of 100 words in a noisy room, under 30 s for one minute of speech): `small.en` 97.4 clean, 95.9 noisy, 8.2 s a minute. `base.en` 95.7 and 94.5, 2.4 s a minute.
+
+## Which voice speaks (`eval/voice/which-voice.mjs`, 23 sentences, nothing was played)
+| Voice | Words right, quiet / noisy room | Pauses inside an answer up to 0.6 s, cut as in the app |
+|---|---|---|
+| **bm_daniel (chosen)** | 100 / 100 | 100 of 100 |
+| bm_lewis | 100 / 99.1 | 100 of 100 |
+| bm_george | 99.5 / 98.6 | 100 of 100 |
+| bm_fable | 100 / 99.5 | 55.6 of 100 |
+
+Gates: 95 words, 90 pauses, every sentence within 3 dB (0.1 measured). Long sentences are now cut at a comma; before, a comma with a space behind it was never seen and he stopped in the middle of a thought.
 
 ## How willing the ear is (set by "Teach Jarvis my voice")
 | Level | Name, unseen voices, clean / noisy | Words that only sound like it, clean / noisy (of 93, before the second check) |

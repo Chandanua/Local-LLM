@@ -1,0 +1,62 @@
+{
+ "what": "8 answers of 23 sentences, real way to a spoken answer, whisper small.en writes down what it hears; nothing was played",
+ "gates": {
+  "rightQuiet": 95,
+  "stopsUnder600": 90,
+  "loudSpreadDb": 3
+ },
+ "sentenceBySentence": {
+  "bm_george": {
+   "rightQuiet": 99.5,
+   "rightNoisyRoom": 98.6,
+   "loudSpreadDb": 0.1,
+   "stopMs50": 199,
+   "stopMs90": 909,
+   "stopsUnder600": 87.5,
+   "makeTimePerSecond": 0.62
+  },
+  "bm_daniel": {
+   "rightQuiet": 100,
+   "rightNoisyRoom": 100,
+   "loudSpreadDb": 0.1,
+   "stopMs50": 196,
+   "stopMs90": 883,
+   "stopsUnder600": 87.5,
+   "makeTimePerSecond": 0.62
+  },
+  "bm_lewis": {
+   "rightQuiet": 100,
+   "rightNoisyRoom": 99.1,
+   "loudSpreadDb": 0.1,
+   "stopMs50": 184,
+   "stopMs90": 1195,
+   "stopsUnder600": 81.3,
+   "makeTimePerSecond": 0.67
+  },
+  "bm_fable": {
+   "rightQuiet": 100,
+   "rightNoisyRoom": 99.5,
+   "loudSpreadDb": 0.2,
+   "stopMs50": 804,
+   "stopMs90": 1081,
+   "stopsUnder600": 18.8,
+   "makeTimePerSecond": 0.56
+  }
+ },
+ "pausesCutAsInTheApp": {
+  "bm_george": 100,
+  "bm_daniel": 100,
+  "bm_lewis": 100,
+  "bm_fable": 55.6
+ },
+ "chosen": "bm_daniel",
+ "chosenWithBetterCuts": {
+  "rightQuiet": 100,
+  "rightNoisyRoom": 100,
+  "loudSpreadDb": 0.1,
+  "stopMs50": 190,
+  "stopMs90": 199,
+  "stopsUnder600": 100,
+  "makeTimePerSecond": 0.65
+ }
+}

@@ -31,7 +31,8 @@ if (todo.length) { // this PC has no FLAC reader: the browser that is here anywa
   await browser.close();
 }
 const read = (f) => { const b = fs.readFileSync(path.join(PCM, f)); return Int16Array.from({ length: b.length >> 1 }, (_, i) => b.readInt16LE(i * 2)); };
-const files = fs.readdirSync(PCM).sort(); const wake = createBoth('D:\\sherpa'); const maybe = []; let secs = 0;
+const [part, parts] = (arg('part') || '1/1').split('/').map(Number); const all = fs.readdirSync(PCM).sort(); const files = all.filter((_, i) => Math.floor((i * parts) / all.length) === part - 1); // --part 2/6: one piece at a time, the last one adds up
+const wake = createBoth('D:\\sherpa'); const maybe = []; let secs = 0;
 for (const f of files) { // one long stream, as in a room: the detectors are only reset after they spoke up
   const s = read(f); secs += s.length / RATE; const x = Float32Array.from(s, (v) => v / 32768);
   for (let i = 0; i < x.length; i += 1600) if (wake.feed(x.subarray(i, i + 1600))) { maybe.push({ f, at: i }); wake.reset(); }
@@ -47,6 +48,8 @@ for (const { f, at } of maybe) { // from 4 s before the place to 20 s after it, 
   heard.push(`${call.named ? 'THROUGH' : 'stopped'} ${f} ${text}`); if (call.named) through.push(f);
 }
 await ear.close(); stt.stop();
-const hours = secs / 3600; const result = { model: path.basename(model), hours: Number(hours.toFixed(2)), clips: files.length, maybe: maybe.length, woke, through: through.length, per8Hours: Number(((8 * through.length) / hours).toFixed(2)) };
-console.log(heard.join('\n')); console.log(JSON.stringify(result)); if (arg('label')) fs.writeFileSync(new URL(`../results/${arg('label')}.json`, import.meta.url), JSON.stringify(result, null, 1));
+const mine = { secs, clips: files.length, maybe: maybe.length, woke, through, heard }; const pieceOf = (k) => path.join(ROOT, `piece-${arg('label')}-${k}-of-${parts}.json`);
+if (parts > 1) { fs.writeFileSync(pieceOf(part), JSON.stringify(mine)); const there = Array.from({ length: parts }, (_, k) => pieceOf(k + 1)).filter((f) => fs.existsSync(f)); console.log(JSON.stringify({ part, clips: mine.clips, maybe: mine.maybe, woke, through: through.length })); if (there.length < parts) process.exit(0); const p = there.map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))); const sum = (k) => p.reduce((n, x) => n + x[k], 0); Object.assign(mine, { secs: sum('secs'), clips: sum('clips'), maybe: sum('maybe'), woke: sum('woke'), through: p.flatMap((x) => x.through), heard: p.flatMap((x) => x.heard) }); }
+const hours = mine.secs / 3600; const result = { model: path.basename(model), hours: Number(hours.toFixed(2)), clips: mine.clips, maybe: mine.maybe, woke: mine.woke, through: mine.through.length, per8Hours: Number(((8 * mine.through.length) / hours).toFixed(2)) };
+console.log(mine.heard.join('\n')); console.log(JSON.stringify(result)); if (arg('label')) fs.writeFileSync(new URL(`../results/${arg('label')}.json`, import.meta.url), JSON.stringify(result, null, 1));
 process.exit(0);

@@ -2,7 +2,7 @@
 // library to answer a question). test/tts.test.js checks that every id still has its voice file in the installed package.
 export const TTS_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 export const TTS_DTYPE = 'q8';
-export const DEFAULT_TTS_VOICE = 'bm_george'; // part 5: one voice, British, calm. The others stay in the list behind "Change voice".
+export const DEFAULT_TTS_VOICE = 'bm_daniel'; // part 5: one voice, British, calm, the clearest of the four (eval/results/voice-choice.json). The others stay in the list behind "Change voice".
 export const TTS_SAMPLE_RATE = 24000;
 
 const V = (name, accent, gender) => ({ name, accent, gender });
