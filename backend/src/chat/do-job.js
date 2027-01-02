@@ -53,7 +53,7 @@ const WHY = {
   format_failure: 'my model kept giving answers I could not use',
   no_tool_call: 'my model stopped working on it',
   provider_error: 'my model did not answer',
-  sandbox_error: 'my work box did not start',
+  sandbox_error: 'my work box did not answer',
   verify_failed: 'the checks kept failing',
   stuck: 'I tried it in several ways and none worked',
 };

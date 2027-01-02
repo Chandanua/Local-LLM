@@ -5,7 +5,7 @@ const parse = (json) => { try { return JSON.parse(json); } catch { return null; 
 const HELP = {
   step_cap: 'a smaller wish, or “ask the big one: …” with the same words', token_cap: 'a smaller wish, or “ask the big one: …” with the same words', time_cap: 'a smaller wish, or “ask the big one: …” with the same words',
   format_failure: 'say it in other words, or “ask the big one: …”', no_tool_call: 'say it in other words, or “ask the big one: …”',
-  provider_error: 'look if the model server is running (Docker Desktop), then say it again', sandbox_error: 'restart Jarvis; if it stays like this, the reason is under “Show details”',
+  provider_error: 'look if the model server is running (Docker Desktop), then say it again', sandbox_error: 'restart the PC, start Docker as always, then say it again; the reason is under “Show details”',
   stuck: '“ask the big one: …” with the same words, or tell me another way to do it',
   verify_failed: 'say it again, or “ask the big one: …” with the same words',
 };

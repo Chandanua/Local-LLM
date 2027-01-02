@@ -108,8 +108,27 @@ export function classifyExit(code) {
   return 'failed';
 }
 
+// Seen on 1 January 2027: WSL hung, so every command waited its whole time limit and the answer was only "it took too long". Before a command, a box that was quiet
+// for a minute is asked for a sign of life first. No sign in 30 s (a cold start takes about 5) = said at once, and the next commands do not wait again for 30 s.
+export const NO_SIGN = 'My work box (the Linux part of Windows) does not answer. Restart the PC and start Docker as always, then ask me again.';
+export function createPulse({ spawnImpl = spawn, now = Date.now, waitMs = 30000, freshMs = 60000, downMs = 30000 } = {}) {
+  let alive = -Infinity; let down = -Infinity; let asking = null;
+  const ask = (distro, user) => new Promise((resolve) => {
+    let child; let timer = null;
+    const end = (ok) => { clearTimeout(timer); asking = null; if (ok) alive = now(); else down = now(); resolve(ok); };
+    try { child = spawnImpl('wsl.exe', ['-d', distro, '--user', user, '--exec', '/bin/true'], { windowsHide: true, stdio: 'ignore' }); } catch { end(true); return; }
+    timer = setTimeout(() => { child.kill(); end(false); }, waitMs);
+    child.on('error', () => end(true)); child.on('close', () => end(true)); // it answered, if only with an error: the command itself then says what is wrong
+  });
+  return {
+    answered() { alive = now(); },
+    async ok({ distro, user }) { if (now() - alive < freshMs) return true; if (now() - down < downMs) return false; asking ??= ask(distro, user); return asking; },
+  };
+}
+const ownPulse = createPulse();
+
 // -> { exitCode, status, timedOut, stdout, stderr, truncated, durationMs }. Never throws.
-export function runInWsl(command, opts = {}, { spawnImpl = spawn } = {}) {
+export async function runInWsl(command, opts = {}, { spawnImpl = spawn, pulse = spawnImpl === spawn ? ownPulse : null } = {}) {
   const { timeoutSec = 120, maxBytes = 200000, signal } = opts;
   const started = Date.now();
   const done = (exitCode, stdout, stderr, truncated, status = classifyExit(exitCode)) => ({
@@ -119,8 +138,9 @@ export function runInWsl(command, opts = {}, { spawnImpl = spawn } = {}) {
   try {
     args = wslArgs(command, opts);
   } catch (err) {
-    return Promise.resolve(done(-1, '', err.message, false));
+    return done(-1, '', err.message, false);
   }
+  if (pulse && !signal?.aborted && !(await pulse.ok(opts))) return done(-1, '', NO_SIGN, false);
   const env = { WSL_UTF8: '1' }; // wsl.exe prints its own messages in UTF-16 otherwise
   for (const k of WINDOWS_ENV) if (process.env[k] !== undefined) env[k] = process.env[k];
 
@@ -160,7 +180,7 @@ export function runInWsl(command, opts = {}, { spawnImpl = spawn } = {}) {
     guard = setTimeout(() => { child.kill(); finish(124, '\n[wsl.exe did not exit; stopped by the backend]'); }, (timeoutSec + 15) * 1000);
     if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
     child.on('error', (err) => finish(-1, String(err?.message ?? err)));
-    child.on('close', (code) => finish(code));
+    child.on('close', (code) => { if (!finished) pulse?.answered(); finish(code); });
   });
 }
 

@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import { EventEmitter } from 'events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { NONET, classifyExit, createSandbox, parseWslUnc, runInWsl, toLinuxPath, toWslUnc, wslArgs } from '../src/sandbox/wsl.js';
+import { NONET, classifyExit, createSandbox, parseWslUnc, runInWsl, toLinuxPath, toWslUnc, wslArgs, createPulse, NO_SIGN } from '../src/sandbox/wsl.js';
 import { CloneError, createClone } from '../src/sandbox/clone.js';
 import { runShell, forModel } from '../src/tools/shell.js';
 import { createRegistry } from '../src/tools/registry.js';
@@ -103,6 +103,20 @@ describe('WSL command construction (book 8.5.2)', () => {
     const pending = runInWsl('sleep 99', { distro: DISTRO, user: 'agent', signal: controller.signal }, { spawnImpl: fakeSpawn({ hang: true }).spawnImpl });
     controller.abort();
     expect(await pending).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('a box that hangs is noticed before the command: said at once, the next command does not wait again, and a box that answers is not asked twice', async () => {
+    let clock = 0; const now = () => clock; const where = { distro: DISTRO, user: 'agent' };
+    const dead = fakeSpawn({ hang: true }); const pulse = createPulse({ spawnImpl: dead.spawnImpl, now, waitMs: 20 });
+    const real = fakeSpawn({ out: ['hi'] }); const go = (p) => runInWsl('ls', where, { spawnImpl: real.spawnImpl, pulse: p });
+    expect(await go(pulse)).toMatchObject({ status: 'sandbox_error', timedOut: false, stderr: NO_SIGN });
+    expect(await go(pulse)).toMatchObject({ status: 'sandbox_error' });
+    expect([dead.calls.length, real.calls.length]).toEqual([1, 0]); // asked once, and the command never started
+    clock = 31000; await go(pulse); expect(dead.calls.length).toBe(2); // looked at again after half a minute
+    const well = fakeSpawn({}); const good = createPulse({ spawnImpl: well.spawnImpl, now });
+    expect(await go(good)).toMatchObject({ status: 'ok', stdout: 'hi' }); await go(good);
+    expect([well.calls.length, real.calls.length]).toEqual([1, 2]);
+    expect(well.calls[0].args).toEqual(['-d', DISTRO, '--user', 'agent', '--exec', '/bin/true']);
   });
 
   it('only a \\\\wsl.localhost workspace of the configured distro gets a sandbox; exec runs at its root', async () => {
