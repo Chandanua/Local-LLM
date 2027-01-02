@@ -4,6 +4,7 @@ import { createStandPc } from '../eval/talk/stand.mjs';
 import { fillFolders } from '../eval/page/use.mjs';
 import { fs, path, world } from './control/world.js';
 
+const win = it.runIf(process.platform === 'win32'); // the sound, and paths like "C:\\…"
 let w; let did; let at; let n = 0; const place = (...p) => path.join(at, ...p); const brain = () => w.stub.requests.filter((r) => r.path === '/api/chat' && !r.body?.format).length;
 beforeAll(async () => { vi.spyOn(console, 'warn').mockImplementation(() => {}); w = await world('his-words'); });
 afterAll(async () => { await w.close(); vi.restoreAllMocks(); });
@@ -13,10 +14,10 @@ async function pc() {
   const stand = createStandPc({ bin: place('bin'), openFolders: Object.values(known), agentWs: path.join(w.base, 'ws'), pylib: '' }); did = stand.did;
   w.make({ omniKey: '', ...stand.deps, boxFor: () => null, knownFolders: { get: async () => known } }, { AGENT_MODEL: 'test-model' }); await w.serious(); return w.newChat();
 }
-const say = async (id, t) => { const out = await w.chat(id, t); return { text: out.events.filter((e) => e.event === 'token').map((e) => e.data.t).join(''), asked: out.events.filter((e) => e.event === 'approval_request').length, error: out.error }; };
+const say = async (id, t) => { const out = await w.chat(id, t); return { text: out.events.filter((e) => e.event === 'token').map((e) => e.data.t).join(''), asked: out.events.filter((e) => e.event === 'approval').length, error: out.error }; };
 
 describe('sound, screen, sums', () => {
-  it('done at once, no brain asked', async () => {
+  win('done at once, no brain asked', async () => {
     const id = await pc(); expect((await say(id, 'volume 30')).text).toBe('The volume is 30 now.'); expect((await say(id, 'vol up')).text).toBe('The volume is 40 now.'); expect((await say(id, 'brightness 45')).text).toBe('The brightness is 45 now.'); expect((await say(id, 'wats the volume')).text).toBe('The volume is 40.');
     expect((await say(id, 'mute the sound')).text).toMatch(/sound is off/); expect(did.filter((d) => d[0] === 'level').map((d) => d[1])).toEqual(['volume 30', 'volume 40', 'brightness 45', 'mute on']);
     expect((await say(id, 'wats 18% gst on 2499')).text).toMatch(/449[.,]82[\s\S]*2,?948[.,]82/); expect(brain()).toBe(0);
@@ -31,7 +32,7 @@ describe('websites', () => {
   it('also while he is offline by choice: it is his own browser, and he said so', async () => { const id = await pc(); await w.brain({ mode: 'offline' }); const r = await say(id, 'open youtube'); expect(r).toMatchObject({ text: 'YouTube is open in your browser.', asked: 0 }); });
 });
 describe('a note', () => {
-  it('lies on his Desktop as a small text file, never over another one, and Undo takes it away', async () => {
+  win('lies on his Desktop as a small text file, never over another one, and Undo takes it away', async () => {
     const id = await pc(); const r = await say(id, 'make a note on desktop call mom at 6'); expect(r.text).toBe('Note - Call mom at 6.txt is on your Desktop. It says: Call mom at 6'); expect(r.asked).toBe(0); expect(fs.readFileSync(place('Desktop', 'Note - Call mom at 6.txt'), 'utf8').trim()).toBe('Call mom at 6');
     await say(id, 'make a note on desktop call mom at 6'); expect(fs.readdirSync(place('Desktop'))).toHaveLength(2); expect((await say(id, 'undo')).text).toMatch(/Undone/); expect(fs.readdirSync(place('Desktop'))).toEqual(['Note - Call mom at 6.txt']); expect(brain()).toBe(0);
   });
