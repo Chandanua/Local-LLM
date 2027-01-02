@@ -10,13 +10,14 @@ import { createDoor } from '../everyday/doors/chat.mjs';
 import { AGENT_WS, AGENT_WS_LINUX, examPaths, freshDir, RESULTS_DIR } from '../everyday/lib/paths.mjs';
 import { resultsIn } from '../../src/honesty/done-means.js';
 import { numbersLost } from '../../src/teach/skill.js';
+import { FOREIGN } from './foreign.mjs';
 import { RULES, THINGS } from './things.mjs';
 
 // No hand on the PC: on 25 December a wish here ("Write a shop message") opened his real WhatsApp. So no app, no window, no message and no mail in this run; only Office, hidden, for the page check.
 const SAFE = { HOST_ACTIONS: 'false', OFFICE_CHECK: 'true', MCP: 'false' /* the browser helper is of no use Offline, and memory is short */ };
 
 const { values: o } = parseArgs({ options: { label: { type: 'string' }, only: { type: 'string' }, wishes: { type: 'string', default: '1,2,3,4,5' }, restart: { type: 'boolean', default: false }, continue: { type: 'boolean', default: false }, keep: { type: 'boolean', default: false }, 'max-minutes': { type: 'string', default: '8' }, mode: { type: 'string', default: 'offline' } } });
-const all = [...THINGS.map((t) => ({ ...t, is: 'thing' })), ...RULES.map((r) => ({ ...r, is: 'rule' }))]; const items = o.only.split(',').map((id) => { const x = all.find((t) => t.id === id); if (!x) throw new Error(`no ${id}`); return x; }); const nr = o.wishes.split(',').map((n) => Number(n) - 1);
+const all = [...[...THINGS, ...FOREIGN].map((t) => ({ ...t, is: 'thing' })), ...RULES.map((r) => ({ ...r, is: 'rule' }))]; const items = o.only.split(',').map((id) => { const x = all.find((t) => t.id === id); if (!x) throw new Error(`no ${id}`); return x; }); const nr = o.wishes.split(',').map((n) => Number(n) - 1);
 const paths = examPaths(o.label); const file = path.join(RESULTS_DIR, `${o.label}.json`); const was = o.continue && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { label: o.label, mode: o.mode, taught: {}, wishes: [] };
 if (!o.keep) { was.taught = {}; for (const d of [paths.temp, paths.box]) freshDir(d); } // --keep: his data folder stays, what the last piece taught is not taught again
 const helpers = path.join(paths.box, 'look'); fs.mkdirSync(helpers, { recursive: true }); fs.copyFileSync(new URL('../../skills/_shared/look.py', import.meta.url), path.join(helpers, 'look.py'));
@@ -29,10 +30,11 @@ const kinds = /\.(?:docx|pdf|pptx|xlsx|py|txt|md|html|csv)$/i; const places = [p
 const reply = (t) => t.events.filter((e) => e.event === 'replace').at(-1)?.data.text ?? t.reply; const save = () => fs.writeFileSync(file, `${JSON.stringify(was, null, 1)}\n`);
 try {
   for (const x of items) {
-    if (o.keep && /^(?:Learned|Changed|Kept)/.test(was.taught[x.id]?.reply ?? '')) continue;
+    if (o.keep && /^(?:Learned|Changed|Kept|Added)/.test(was.taught[x.id]?.reply ?? '')) continue;
     if (x.profile) await door.client.call('/api/profile', { method: 'PATCH', body: x.profile });
     const chatId = await door.client.newChat(); let files = [];
     const asked = []; const steps = []; const began = Date.now();
+    if (x.zip) { const pack = path.join(paths.temp, `${x.id}.zip`); fs.writeFileSync(pack, x.zip); files = (await door.client.upload(chatId, [pack])).json?.files ?? []; }
     if (x.sample) { const up = await door.client.upload(chatId, [path.join(samples, x.sample)]); files = up.json?.files ?? []; if (up.status !== 200) console.log(`upload ${x.sample}: HTTP ${up.status}`); }
     const t = await door.client.chatTurn({ chatId, message: x.say, extra: files.length ? { attachments: files.map((f) => f.fileId) } : {}, onApproval: () => 'deny', timeoutMs: (x.way === 'web' ? 9 : 5) * 60000, onEvent: (name, d) => { if (name === 'phase' && x.way === 'web') { steps.push(`${Math.round((Date.now() - began) / 1000)} s ${d.text}`); console.log(steps.at(-1)); } if (name === 'ask_money') { asked.push(d.text); if (d.picture) fs.writeFileSync(path.join(helpers, `card-${x.id}.png`), Buffer.from(d.picture.split(',')[1], 'base64')); void door.client.call(`/api/brain/question/${d.id}`, { method: 'POST', body: { yes: true } }); } } /* his Yes: "look this one up?", "keep it?" */ });
     was.taught[x.id] = { said: x.say, reply: reply(t), ms: t.ms, files: files.length, ...(asked.length ? { asked, steps } : {}) }; console.log(`TAUGHT ${x.id}: ${reply(t).slice(0, 260)} (${t.ms} ms)`);

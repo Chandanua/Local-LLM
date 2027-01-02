@@ -84,3 +84,9 @@ describe('from one Jarvis to another', () => {
     const same = (t) => t.split(/\n{2,}/).filter((p) => !/^He said: /.test(p)).join('\n\n').replace(/, without asking back and without a word before or after it/g, '').trim(); expect(same(his.text)).toBe(same(mine.text)); const files = Object.keys(print(b.dir)); expect(files.join(' ')).not.toContain('.py'); expect(readHead(print(b.dir)[`${r.skill}/SKILL.md`]).head.metadata.learned).toBe('added 2026-12-28');
   });
 });
+
+it('the five made-up skills of the measurement (eval/teach/foreign.mjs) are all taken', async () => {
+  const { FOREIGN } = await import('../eval/teach/foreign.mjs'); const w = world(); expect(FOREIGN.map((f) => f.wishes.length)).toEqual([3, 3, 3, 3, 3]);
+  for (const f of FOREIGN) expect((await w.add({ name: `${f.id}.zip`, data: f.zip })).reply, f.id).toMatch(/^Added: /);
+  expect(w.store.names().sort()).toEqual(FOREIGN.map((f) => f.id).sort());
+});
