@@ -2,7 +2,7 @@
 // practises three wishes and repairs, and then there is one card: "3 of 3 good. Keep it?" Before that Yes nothing is kept.
 import { goneLine } from './outside.js';
 import { NOTES_FORMAT, asRecord, isGoods, isRecord, mustOf, notesPrompt, placeAsk, points, readNotes, recordAsk, shapeOfNotes, sideBySide, sureRecord, taxAsk, withGoods, withPlace } from './notes.js';
-import { readSkill, writeSkill } from './skill.js';
+import { hisName, readSkill, writeSkill } from './skill.js';
 
 const ROUNDS = 3; const NO_NEW_ROUND_AFTER = 6 * 60000; // the first one and up to two repairs; what came until then counts
 const titleOf = (h) => { const at = h.topic.toLowerCase().lastIndexOf(h.thing); const t = at >= 0 ? h.topic.slice(at, at + h.thing.length) : h.thing; return t[0].toUpperCase() + t.slice(1); }; // "GST bill", as he wrote it
@@ -42,7 +42,7 @@ export function createLearner({ store, reserved = [], findOut, think, practice, 
 
   // h: { topic, thing, name, links } from hear.js; texts: [{ title, text }] from files he gave with it
   async function learn(h, { texts = [], signal, phase = () => {}, ask }) {
-    const name = reserved.includes(h.name) ? `my-${h.name}` : h.name; const was = store.has(name); const his = texts.length > 0; const since = clock();
+    const name = hisName(h.name, { store, reserved }); const was = store.has(name); const his = texts.length > 0; const since = clock();
     let sources = []; let looked = true;
     if (offline() && !his) { looked = await ask('You are offline by choice. Look this one up?'); signal?.throwIfAborted(); }
     if (looked || his) sources = await findOut.about(h.thing, { links: looked ? h.links : [], texts, signal, phase }); // Offline and No: nothing leaves the laptop

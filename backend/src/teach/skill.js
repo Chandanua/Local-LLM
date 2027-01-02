@@ -116,6 +116,11 @@ export function readSkill(store, name) {
   return { name, title: m.title || cap(name.replace(/-/g, ' ')), about: clean(h.head.description ?? ''), when: m.by === 'name' ? [] : list(m.when).length ? list(m.when) : [name.replace(/-/g, ' ')], makes: MAKER[m.makes] ? m.makes : null, parts: list(m.parts, '|'), must: list(m.must, '|'), maybe: list(m.maybe, '|'), record: m.record === 'yes', count: n ? { n: Number(n), what, start: start ?? null } : null, from: learned?.[1] ?? 'added', at: learned?.[2] ?? null, links: list(m.links, ' '), licence: typeof h.head.license === 'string' ? clean(h.head.license) : '', author: clean(m.author ?? ''), look, text: store.read(name, 'short.md')?.trim() || h.body, body: h.body };
 }
 
+// The name for something he teaches: the names of the skills that came with Jarvis and of those he added from outside are taken, so that his words never mix with their files
+export function hisName(name, { store, reserved = [] }) {
+  const free = (n) => !reserved.includes(n) && !(store.has(n) && readSkill(store, n)?.from === 'added'); if (free(name)) return name; let n = `my-${name}`; for (let i = 2; !free(n); i += 1) n = `my-${name}-${i}`; return n;
+}
+
 // Practice gives a number: a file can always be judged (it opens, its pages are right), a text only when something in it can be counted.
 export const measurable = (s) => Boolean(s.makes && s.when.length && (s.makes !== 'text' || s.parts.length || s.must.length || s.count));
 
