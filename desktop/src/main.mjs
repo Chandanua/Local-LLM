@@ -657,7 +657,7 @@ async function anotherIsOpen(since) {
     holder = await finding;
     if (!holder) return process.argv.includes(AFTER) ? app.exit(0) : again(); // it ended meanwhile
     same = path.resolve(holder.exe).toLowerCase() === path.resolve(process.execPath).toLowerCase();
-    if (same) said = await listen(20000); // the same app: it may only just be starting
+    for (const end = Date.now() + 20000; same && !said && Date.now() < end;) { if (await gone(holder.pid, 1)) return again(); said = await listen(500); } // the same app: it may only just be starting, or closing
   }
   if (said?.word === 'here') return app.exit(0);
   if (said && await gone(said.pid, 25000)) return again();
