@@ -20,6 +20,7 @@ import { NAV, SKINS } from './look/options.js';
 import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
 import { sfx } from './look/sound.js';
 import { startSparks } from './look/sparks.js';
+import { startEar, useEar } from './lib/ear.js';
 import { loadFolders, loadProfile, nameOf, useHis } from './lib/his.js';
 import { useTrail } from './lib/useTrail.js';
 import { useSpeech } from './lib/SpeechContext.jsx';
@@ -69,7 +70,7 @@ function App() {
   const controllersRef = useRef(new Map());
   const interruptedRef = useRef(new Set()); // P5.3: chats whose running reply was talked over: the saved reply gets interrupted: true
   // the window: the page he is on, the settings (a tab, or ''), the search box, and the sidebar
-  const look = useLook(); const his = useHis();
+  const look = useLook(); const his = useHis(); const hearing = useEar();
   const { shown: shownFile } = useMade();
   const [page, setPage] = useState('chat');
   const [settings, setSettings] = useState('');
@@ -611,7 +612,12 @@ function App() {
   const workIn = (folder) => { if (activeChat?.messages?.length) handleNewChat(); else setPage('chat'); setWantFolder(folder.path); };
   const pinned = his.folders.filter((f) => f.pinned && f.there);
 
-  useEffect(() => { loadLook(); loadProfile(); loadFolders(); return startSparks(); }, []);
+  useEffect(() => { loadLook(); loadProfile(); loadFolders(); startEar(); return startSparks(); }, []);
+  useEffect(() => { // he said "Jarvis": the answer is written in the chat
+    const on = () => setPage('chat');
+    window.addEventListener('jarvis:named', on);
+    return () => window.removeEventListener('jarvis:named', on);
+  }, []);
   useEffect(() => { document.title = page === 'chat' ? activeChat?.title || look.ai : NAV[page]; }, [page, activeChat?.title, look.ai]);
   const keysRef = useRef(null);
   keysRef.current = (e) => {
@@ -639,7 +645,7 @@ function App() {
   return (
     <div className={`app ${quick ? 'quick' : slim ? 'slim' : ''} ${desktopBridge() && !quick ? 'desktop' : ''} ${shownFile ? 'paned' : ''}`} id="app">
       {!quick && <Sidebar chats={shownChats} activeId={activeChatId} page={page} folders={pinned} history={trail} name={nameOf(his.profile)}
-        heyWords={`Talk to ${look.ai}`} heyOn onHey={talk} onNew={handleNewChat} onSearch={() => setFinding(true)} onPage={(id) => { setShownRun(''); setPage(id); }}
+        heyWords={hearing.muted ? 'Microphone muted' : hearing.wake && !hearing.problem ? 'Say “Jarvis”' : `Talk to ${look.ai}`} heyOn={!hearing.muted} onHey={talk} onNew={handleNewChat} onSearch={() => setFinding(true)} onPage={(id) => { setShownRun(''); setPage(id); }}
         onSelect={handleSelectChat} onRename={(chat, title) => handleChangeChat(chat, { title })} onPin={(chat, on) => handleChangeChat(chat, { pinned: on })} onDelete={handleDeleteChat}
         onFolder={workIn} onSettings={(tab) => setSettings(tab ?? 'appearance')} onFold={fold} />}
       <div className="main">

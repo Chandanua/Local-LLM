@@ -143,6 +143,12 @@ export function createTts({
         loadMs: parts.find((p) => typeof p.loadMs === 'number')?.loadMs ?? null,
       };
     },
+    // he was called: load the model and say one short word to itself, so that the real answer starts warm. Nothing is played.
+    ready() {
+      if (worker) return false;
+      this.synthesize('Yes.').catch(() => {}); // (no model on this PC: the spoken answer itself says so)
+      return true;
+    },
     status() {
       return { enabled, modelInstalled: Boolean(modelFile) && exists(modelFile), running: Boolean(worker), loaded: stats.loadedAt != null, voice, idleMinutes: Math.round(idleMs / 60000), requests: stats.requests, lastLoadMs: stats.loadMs };
     },

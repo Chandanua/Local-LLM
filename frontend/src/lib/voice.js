@@ -7,12 +7,13 @@ import { encodeWav16k } from './wav.js';
 const SILENCE_MS = 400; // hands-free: a segment ends after this much silence
 const FRAME_MS = 32; // Silero v5 works on 512 samples at 16 kHz
 
-export async function transcribe(samples16k, signal) {
+// name: the words began with "Jarvis" (the answer then says with `named` whether that is true, and its text comes without the name)
+export async function transcribe(samples16k, { signal, name = false } = {}) {
   const form = new FormData();
   form.append('audio', new Blob([encodeWav16k(samples16k)], { type: 'audio/wav' }), 'speech.wav');
-  const res = await fetch('/api/stt', { method: 'POST', body: form, signal });
+  const res = await fetch(name ? '/api/stt?name=1' : '/api/stt', { method: 'POST', body: form, signal });
   if (!res.ok) throw new Error((await readApiError(res)).message);
-  return res.json(); // { text, ms, audioMs }
+  return res.json(); // { text, ms, audioMs, named?, maybe? }
 }
 
 const MIC = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };

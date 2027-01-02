@@ -93,6 +93,7 @@ const WEB_PREFS = {
   preload: path.join(appDir, 'src', 'preload.cjs'),
   contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
   allowRunningInsecureContent: false, spellcheck: false, webviewTag: false,
+  autoplayPolicy: 'no-user-gesture-required', // he answers "Jarvis" aloud, also when nobody ever clicked in the window
 };
 
 // --- the app:// protocol: the built frontend, and /api/ passed on to the backend with the token added.

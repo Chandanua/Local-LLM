@@ -1046,7 +1046,11 @@ export function createApp(config, deps = {}) {
     box: () => boxFor(path.join(JOBS_ROOT, 'awake'), { alone: false }),
   });
   app.locals.ready = ready;
-  app.post('/api/ready', (req, res) => res.status(202).json({ started: ready.get() }));
+  // voice=1: he was called ("Jarvis"), so the ears and the voice are loaded as well, while he still talks
+  app.post('/api/ready', (req, res) => {
+    if (req.query.voice === '1') { stt.ensure?.()?.catch?.(() => {}); tts.ready?.(); }
+    res.status(202).json({ started: ready.get() });
+  });
   vm = deps.vm ?? (config.jobs ? createVm({ box: () => boxFor(path.join(JOBS_ROOT, 'awake'), { alone: false }), foreground, log: (m) => console.log(m) }) : null);
   if (config.jobs) {
     const card = createCardWatch({ ollama, models: [CHAT_MODEL, AGENT_MODEL], numCtx: NUM_CTX, keepAlive: KEEP_ALIVE, foreground, kept, log: (m) => console.log(m) });

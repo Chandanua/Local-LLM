@@ -9,6 +9,7 @@ import { useVoiceApprovals } from '../lib/useVoiceApprovals.js';
 import FolderPicker from './FolderPicker.jsx';
 import MindDot from './MindDot.jsx';
 import VoiceOverlay from './VoiceOverlay.jsx';
+import YesNo from './YesNo.jsx';
 import PermChip from './PermChip.jsx';
 import { stopEverything } from '../lib/control.js';
 import { Icon } from '../look/icons.jsx';
@@ -210,6 +211,9 @@ export default function ChatInput({
   const [heard, setHeard] = useState('');
   const [notice, setNotice] = useState('');
   const approvalsRef = useRef(null);
+  // "Did you say WhatsApp Beta?": a name of his that was heard only nearly right. { id, heard, text, question, meta, free }
+  const [maybe, setMaybe] = useState(null);
+  const maybeNo = useRef(0);
 
   // Sends when the chat is free again (a barge-in or "stop" has just ended the reply that was being written).
   const sendWhenFree = (text, meta, tries = 0) => {
@@ -218,7 +222,8 @@ export default function ChatInput({
   };
 
   const stoppedText = (jobs) => (jobs > 1 ? 'Stopped. The jobs of this chat are ended.' : jobs ? 'Stopped. The job is ended.' : 'Stopped.');
-  const onVoiceWords = (text, meta, { confidence, noSpeechProb }) => {
+  const askMaybe = (heardText, sure, meta, free) => { maybeNo.current += 1; setMaybe({ id: `maybe-${maybeNo.current}`, heard: heardText, text: sure.text, question: `Did you say ${sure.name}?`, meta, free }); };
+  const onVoiceWords = (text, meta, { confidence, noSpeechProb, maybe: sure }) => {
     const waiting = approvalsRef.current?.pending[0] ?? null;
     const d = decide(text, { confidence, noSpeechProb }, { approvalWaiting: Boolean(waiting) });
     setHeard(text);
@@ -240,15 +245,27 @@ export default function ChatInput({
     } else if (d.act === 'approve') {
       approvalsRef.current.answer(waiting, d.decision).then((err) => {
         setNotice(err || (d.decision === 'allow' ? 'You said yes.' : 'You said no.'));
-        if (!err) speechRef.current.say(d.decision === 'allow' ? 'Working on it.' : 'Then I leave it.'); // (no word the microphone could take for his next answer)
+        if (!err && !waiting.quiet) speechRef.current.say(d.decision === 'allow' ? 'Working on it.' : 'Then I leave it.'); // (no word the microphone could take for his next answer)
       });
     } else if (d.act === 'unsure') {
       setNotice('I was not sure that was a yes or a no. Say it again, or click Yes or No.');
       speechRef.current.say('I did not catch that. Once more, please.');
     } else {
+      setMaybe(null); // (new words instead of a yes or a no)
+      if (sure) { askMaybe(text, sure, meta, true); return; }
+      if (busyRef.current) onBarge?.({ mark: true }); // "Jarvis" left him at work until the words were understood
       sendWhenFree(d.text, meta);
     }
   };
+  const maybeAsk = maybe?.free ? {
+    approvalId: maybe.id, question: maybe.question, quiet: true, drop: () => setMaybe(null),
+    answer: async (yes) => {
+      setMaybe(null);
+      if (yes) sendWhenFree(maybe.text, maybe.meta);
+      else { setNotice('Then say it once more.'); speechRef.current.say('Then say it once more, please.'); }
+      return '';
+    },
+  } : null;
 
   const voice = useVoice({
     enabled: !disabled && !isLocked && !isGenerating,
@@ -258,9 +275,12 @@ export default function ChatInput({
       playbackStartedAt: () => speechRef.current.firstStartedAt() ?? null,
       replyStarted: () => speechRef.current.speaking || speechRef.current.tail,
       onBarge: (effects) => onBarge?.({ mark: effects.includes('markInterrupted') }),
+      asked: () => (approvalsRef.current?.pending.length ?? 0) > 0,
+      onNamed: () => { speechRef.current.unlock(); setHeard(''); setNotice(''); window.dispatchEvent(new Event('jarvis:named')); },
     },
-    onTranscript: (text, meta, { handsFree, confidence, noSpeechProb }) => {
-      if (handsFree) { onVoiceWords(text, meta, { confidence, noSpeechProb }); return; }
+    onTranscript: (text, meta, { handsFree, confidence, noSpeechProb, maybe: sure }) => {
+      if (handsFree) { handsFreeRef.current = true; onVoiceWords(text, meta, { confidence, noSpeechProb, maybe: sure }); return; } // (the first words after "Jarvis" come before the page was drawn again)
+      if (sure) askMaybe(text, sure, meta, false); else setMaybe(null);
       setValue((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
       voiceMetaRef.current = meta;
       setTimeout(autoResizeTextarea, 0);
@@ -269,10 +289,17 @@ export default function ChatInput({
   voiceRef.current = voice;
   handsFreeRef.current = voice.handsFree;
   const { pressStart: voiceStart, pressEnd: voiceEnd } = voice;
-  const approvals = useVoiceApprovals({ active: voice.handsFree, say: (q) => speechRef.current.say(q), questions });
+  const approvals = useVoiceApprovals({ active: voice.handsFree, say: (q) => speechRef.current.say(q), questions: maybeAsk ? [...questions, maybeAsk] : questions });
   approvalsRef.current = approvals;
   const overlayState = conversationState({ handsFree: voice.handsFree, speaking: speech.speaking || speech.tail, busy: isGenerating, transcribing: voice.state === 'transcribing' });
   const code = splitCode(lastReply).code;
+
+  // the talk ended before he said yes or no: his words wait in the field
+  useEffect(() => {
+    if (voice.handsFree || !maybe?.free) return;
+    setValue((prev) => (prev.trim() ? prev : maybe.heard));
+    setMaybe(null);
+  }, [voice.handsFree, maybe]);
 
   // P5.4: the desktop tray's "Voice mode" turns hands-free on (it never turns it off: that is the button's job).
   const voiceApi = useRef(voice);
@@ -433,6 +460,7 @@ export default function ChatInput({
         />
       )}
       {voiceWords && !voice.handsFree && <p role="status" aria-live="polite" data-testid="voice-state" className={`said ${voice.error || speech.error ? 'bad-word' : ''}`}>{voiceWords}</p>}
+      {maybe && !maybe.free && value.includes(maybe.heard) && <YesNo key={maybe.id} text={maybe.question} onAnswer={(yes) => { if (yes) setValue((prev) => prev.replace(maybe.heard, () => maybe.text)); setMaybe(null); return ''; }} />}
       {uploadError && <p role="alert" className="said bad-word">{uploadError}</p>}
       <form
         className={`ask ${isGenerating ? 'busy' : ''} ${over ? 'over' : ''}`}
