@@ -24,7 +24,9 @@ import { mimeOf, resolveStatic } from './lib/files.mjs';
 import { createKeyDoor } from './lib/keydoor.mjs';
 import { createKeyStore } from './lib/keys.mjs';
 import { createEarControl, usesMic } from './lib/ear.mjs';
+import { createDictate, createDictatePage } from './lib/dictate.mjs';
 import { createGlow } from './lib/glow.mjs';
+import { createHands, keyCodes } from './lib/hands.mjs';
 import { createKitWindow } from './lib/kit.mjs';
 import { cleanNotification, createRateLimiter, hashFor } from './lib/notify.mjs';
 import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './lib/proxy.mjs';
@@ -64,6 +66,7 @@ let connector = null; // his connected services (lib/connect.mjs)
 let keyWin = null;
 let kit = null; // Kit on the desktop (lib/kit.mjs)
 let ear = null; // "Jarvis" wakes him (lib/ear.mjs)
+let dictation = null; // hold the keys and speak, in any app: { get(), change(key), heard(m), stop() }
 let glow = null; // the light round the screen (lib/glow.mjs)
 let pausedJobs = null; // ids of the jobs the tray's "Pause jobs" paused, so "Resume" touches only those
 const pendingHashes = [];
@@ -275,6 +278,20 @@ function startEar() {
     light: (on, more) => glow?.light(on, more), changed: () => buildTrayMenu(),
   });
   readLook(); // the light takes his colour from the start, not only after the first page is ready
+}
+
+function startDictation(settingsFile) {
+  if (process.env.JARVIS_USER_DATA && !process.env.JARVIS_EAR) return; // (a test copy opens no microphone unless it says so)
+  const hands = createHands({ log }); let key = null; let problem = ''; const toPage = (m) => { if (win && !win.isDestroyed()) win.webContents.send('desktop:dictate', m); };
+  const page = createDictatePage({ send: (m) => { if (m.go === 'open' && win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(false); toPage(m); } });
+  const one = createDictate({ hands, page, log, keys: () => keyCodes(key), muted: () => ear?.get().muted === true, show: (w) => glow?.say(w), lost: (text, why) => { glow?.say({ mode: 'listen', label: '', heard: text, spoken: why, bad: true }); setTimeout(() => { if (!one.busy()) glow?.say(null); }, 12_000); } });
+  const set = (next) => {
+    if (key) globalShortcut.unregister(key); key = null; problem = ''; hands.stop(); if (!next) return;
+    try { if (globalShortcut.register(next, () => { one.press().catch((e) => log(`dictation: ${e.message}`)); })) key = next; } catch { /* said below */ }
+    if (!key) problem = 'taken';
+  };
+  const wanted = () => loadSettings(settingsFile).dictate ?? 'Control+Alt+D'; set(wanted());
+  dictation = { get: () => ({ key: wanted(), problem }), change(next) { saveSettings(settingsFile, { ...loadSettings(settingsFile), dictate: next }); set(wanted()); return dictation.get(); }, heard: page.heard, stop: () => hands.stop() };
 }
 
 function openKeyWindow({ onClosed }) {
@@ -540,6 +557,9 @@ function installSecurity() {
   // opening the microphone again takes a real click; closing it never does
   ipcMain.handle('desktop:ear-change', (event, patch) => { if (!ourFrame(event) || !ear) return null; return (patch?.muted === false || patch?.wake === true) && !clicks.take() ? ear.get() : ear.change(patch); });
   ipcMain.on('desktop:ear-order', (event, order) => { if (!ourFrame(event)) return; ear?.order(order); if (order === 'go') win.webContents.setBackgroundThrottling(true); });
+  ipcMain.handle('desktop:dictate-state', (event) => (ourFrame(event) ? dictation?.get() ?? null : null));
+  ipcMain.handle('desktop:dictate-change', (event, key) => (ourFrame(event) ? dictation?.change(key) ?? null : null));
+  ipcMain.on('desktop:dictated', (event, m) => { if (ourFrame(event)) dictation?.heard(m); });
   ipcMain.on('desktop:glow', (event, words) => { if (ourFrame(event)) glow?.words(words); });
   const notNow = { ok: false, error: 'Connecting does not work right now. Start Jarvis again.' };
   ipcMain.handle('desktop:connect-brain', (event, request) => (fromOurPage(event) && connector ? connector.connect(request) : notNow));
@@ -611,6 +631,7 @@ if (!app.requestSingleInstanceLock()) {
     sseAbort.abort();
     kit?.stop();
     ear?.stop();
+    dictation?.stop();
     glow?.stop();
     if (stopped) return;
     event.preventDefault();
@@ -667,6 +688,7 @@ if (!app.requestSingleInstanceLock()) {
     started = true;
     startKit();
     startEar();
+    startDictation(settingsFile);
     if (pendingOpen === 'quick') toggleQuick(); // asked for while starting (hotkey, tray or a second launch)
     pendingOpen = null;
     listenForNotifications();

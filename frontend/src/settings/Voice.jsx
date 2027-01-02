@@ -4,8 +4,9 @@ import { playWav } from '../lib/audioQueue.js';
 import { readApiError } from '../lib/apiError.js';
 import { useSpeech } from '../lib/SpeechContext.jsx';
 import { changeEar, useEar } from '../lib/ear.js';
+import { desktopBridge } from '../lib/desktop.js';
 import { call } from '../lib/store.js';
-import { Opt, Switch } from '../look/parts.jsx';
+import { Opt, Seg, Switch } from '../look/parts.jsx';
 import TeachVoice from './TeachVoice.jsx';
 
 const WRONG = {
@@ -30,6 +31,19 @@ function Listening() {
   );
 }
 
+// Hold the keys and speak, in any app. Only the desktop app can do it.
+const KEYS = { 'Control+Alt+D': 'Ctrl + Alt + D', F8: 'F8', '': 'Off' };
+function Dictation() {
+  const [now, setNow] = useState(null); useEffect(() => { let live = true; desktopBridge()?.dictateState?.().then((s) => live && setNow(s), () => {}); return () => { live = false; }; }, []);
+  if (!now) return null;
+  return (
+    <>
+      <Opt name="Dictate anywhere" small="Hold the keys and speak, in any app. Let go, and the words appear there. Never in a password field."><Seg label="Keys for dictation" value={now.key} options={KEYS} onChange={async (key) => setNow(await desktopBridge().changeDictate(key))} /></Opt>
+      {now.problem && <p role="alert" className="bad-word">Another program uses these keys. Please take the other ones.</p>}
+    </>
+  );
+}
+
 export default function Voice() {
   const [all, setAll] = useState(false);
   const speech = useSpeech(); const [info, setInfo] = useState(null); const [problem, setProblem] = useState(''); const [busy, setBusy] = useState(false);
@@ -48,6 +62,7 @@ export default function Voice() {
     <>
       <p className="lead">He hears and speaks on this laptop. No sound ever leaves it.</p>
       <Listening />
+      <Dictation />
       <Opt name="Read answers aloud" small="The same switch as the speaker next to the message box. With a headset he does not hear himself, so you can talk while he speaks."><Switch label="Read answers aloud" on={speech.on} onChange={speech.setOn} /></Opt>
       {info && !there && <Opt name="The voice is not installed" small="Run this once in the backend folder: npm run tts:fetch" />}
       {info && there && (

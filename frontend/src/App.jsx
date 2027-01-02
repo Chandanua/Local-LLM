@@ -21,6 +21,7 @@ import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
 import { sfx } from './look/sound.js';
 import { startSparks } from './look/sparks.js';
 import { startEar, useEar } from './lib/ear.js';
+import { startDictate } from './lib/dictate.js';
 import { loadFolders, loadProfile, nameOf, useHis } from './lib/his.js';
 import { useTrail } from './lib/useTrail.js';
 import { useSpeech } from './lib/SpeechContext.jsx';
@@ -612,7 +613,7 @@ function App() {
   const workIn = (folder) => { if (activeChat?.messages?.length) handleNewChat(); else setPage('chat'); setWantFolder(folder.path); };
   const pinned = his.folders.filter((f) => f.pinned && f.there);
 
-  useEffect(() => { loadLook(); loadProfile(); loadFolders(); startEar(); return startSparks(); }, []);
+  useEffect(() => { loadLook(); loadProfile(); loadFolders(); startEar(); startDictate(); return startSparks(); }, []);
   useEffect(() => { // he said "Jarvis": the answer is written in the chat
     const on = () => setPage('chat');
     window.addEventListener('jarvis:named', on);

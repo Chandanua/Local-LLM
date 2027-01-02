@@ -1,5 +1,6 @@
-// desktop.json in the app's data folder: { backendDir?, hotkey? }. Anything else, or a wrong type, is ignored.
+// desktop.json in the app's data folder: { backendDir?, hotkey?, dictate? }. Anything else, or a wrong type, is ignored.
 import fs from 'node:fs';
+import { DICTATE_KEYS } from './dictate.mjs';
 import { validHotkey } from './security.mjs';
 
 export function sanitizeSettings(raw) {
@@ -7,6 +8,7 @@ export function sanitizeSettings(raw) {
   if (raw && typeof raw === 'object') {
     if (typeof raw.backendDir === 'string' && raw.backendDir.length > 0 && raw.backendDir.length < 500) out.backendDir = raw.backendDir;
     if (validHotkey(raw.hotkey)) out.hotkey = raw.hotkey;
+    if (DICTATE_KEYS.includes(raw.dictate)) out.dictate = raw.dictate; // '' = off
   }
   return out;
 }

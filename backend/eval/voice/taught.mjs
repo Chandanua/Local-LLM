@@ -16,7 +16,7 @@ import { withNoise } from './wake-rate.mjs';
 import { COMMANDS, NEAR } from './words.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
-const config = loadConfig(); const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const voices = arg('voices', 'hf_alpha,hm_psi,bm_lewis,af_nicole').split(',');
+const config = loadConfig({ ...process.env, API_TOKEN: 'made-up-token-for-this-check-0123456789abcdef' }); const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const voices = arg('voices', 'hf_alpha,hm_psi,bm_lewis,af_nicole').split(',');
 const stt = createStt({ url: 'http://127.0.0.1:8097', bin: config.sttBin, model, threads: config.sttThreads, log: { log() {}, warn() {}, error() {} } }); const say = await openVoice({ threads: 4 }); const prompt = hisWords({ names: ['Jarvis'] });
 const wav = (x) => withSilence(makeWav(Float32Array.from(x, (v) => Math.max(-32768, Math.min(32767, v * 32767))), 16000), 300);
 const loud = (x, k) => x.map((v) => v * k);

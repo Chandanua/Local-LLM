@@ -13,6 +13,7 @@ export function createGlow({ electron, preload, url, inFront = () => false, log 
   const { BrowserWindow, screen, ipcMain } = electron;
   let win = null; let ready = false; let over = false;
   let look = null; let words = null; // what the page says while it talks; null: no talk there
+  let own = null; // what the desktop app itself says there (dictation): always with the capsule, also over the main window
   let early = false; // the ear heard the name; the page has not spoken yet
   let call = false; // he is in a call: light and capsule only
   let shown = false; let hide = null; let sent = '';
@@ -34,8 +35,8 @@ export function createGlow({ electron, preload, url, inFront = () => false, log 
 
   function paint() {
     if (!win || !ready) return;
-    const on = early || call || words !== null;
-    const state = { on, call, capsule: on && !inFront(), words: call ? null : words };
+    const on = early || call || words !== null || own !== null;
+    const state = { on, call, capsule: on && (own !== null || !inFront()), words: own ?? (call ? null : words) };
     const s = JSON.stringify(state);
     if (s !== sent) { sent = s; tell('state', state); }
     if (on) {
@@ -51,6 +52,7 @@ export function createGlow({ electron, preload, url, inFront = () => false, log 
     look(next) { look = glowLook(next); tell('look', look); },
     light(on, more = {}) { early = on; call = on && more.call === true; paint(); }, // from the ear
     words(w) { words = cleanWords(w); if (words) early = false; paint(); }, // from the chat page
+    say(w) { own = cleanWords(w); paint(); },
     again: paint, // the main window came to the front or went away
     stop() { over = true; close(); },
   };
