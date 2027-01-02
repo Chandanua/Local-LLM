@@ -65,6 +65,7 @@ import { createMcpManager, readMcpConfig } from './src/tools/mcpClient.js';
 import { createCaptureBridge, MAX_PICTURE_BYTES } from './src/screen/bridge.js';
 import { createAgentBrowser } from './src/browser/agent-browser.js';
 import { BUILT_IN_BLOCKED, bankReason, blockedReason, parseBlockedDomains } from './src/browser/blocked-sites.js';
+import { readPublic } from './src/net/public-fetch.js';
 import { READ_ONLY_TOOLS, todo } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
 import { runShell } from './src/tools/shell.js';
@@ -80,6 +81,7 @@ import { createClaudeCode } from './src/brain/claude-code.js';
 import { orderIn, questionBefore } from './src/brain/orders.js';
 import { createCharacter } from './src/character/index.js';
 import { createLook } from './src/look/index.js';
+import { countedColours, lookFrom, lookOfPage } from './src/look/from.js';
 import { lookWish } from './src/look/words.js';
 import { isLevel, LEVELS, SAMPLES } from './src/character/levels.js';
 import { CARE_LINE, CARE_NUMBER, inDanger, seriousChat, seriousReminder } from './src/character/mood.js';
@@ -1556,6 +1558,19 @@ export function createApp(config, deps = {}) {
     const out = req.body?.reset === true ? look.reset() : look.set(req.body); if (out.error) return sendError(res, 400, 'BAD_REQUEST', out.error);
     return res.json(out.look);
   });
+  // a look from a picture ({ colours }: counted in the page, the picture stays there) or from a web page ({ url }). It sets nothing: he sees it first.
+  const NO_PAGE = { BAD_ADDRESS: [400, 'BAD_REQUEST'], BLOCKED_ADDRESS: [403, 'BLOCKED'], NO_LOOK: [422, 'NO_LOOK'], NOT_REACHED: [502, 'NOT_REACHED'], TIMEOUT: [502, 'NOT_REACHED'], BAD_ANSWER: [502, 'NOT_REACHED'] };
+  app.post('/api/settings/look/from', asyncRoute(async (req, res) => {
+    const { colours, url } = req.body ?? {};
+    if (typeof url !== 'string') { const list = countedColours(colours); return list ? res.json(lookFrom({ colours: list })) : sendError(res, 400, 'BAD_REQUEST', 'Send the counted colours of a picture, or the address of a web page'); }
+    if (isOffline()) return sendError(res, 409, 'OFFLINE', 'Offline mode is on, so no web page is opened');
+    if (control.level('web') < 1) return sendError(res, 409, 'SWITCHED_OFF', '“Read public web pages” is switched off in Control');
+    const gone = new AbortController(); res.on('close', () => gone.abort());
+    try { return res.json(await lookOfPage(url, { read: readPublic, barred: (address) => bankReason(address, blockedList), signal: gone.signal, ...deps.lookFrom })); } catch (error) {
+      const [status, code] = NO_PAGE[error.code] ?? []; if (!status) throw error;
+      return sendError(res, status, code, status === 502 ? 'The page did not answer. Try again, or take a picture of it' : status === 403 ? `I do not open this page: ${error.message}` : error.message);
+    }
+  }));
   // one line behind a sentence the page says itself ("Answer ready"); none in a serious chat
   app.get('/api/character/line', (req, res) => {
     const { event, chatId } = req.query;
