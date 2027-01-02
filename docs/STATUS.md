@@ -3,7 +3,7 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **6. Last check** (2, 3 and 7 are done; 4 and 5 are done except the checks that need the real screen) | Everything is built, tested, pushed and packed. What is left needs the PC unlocked and nobody at it for 5 minutes: the light within 0.3 s in the packed app, Kit with a real mouse and 10 minutes of "Stay", dictation into a real window | see `git log -1` | These checks as soon as the PC is free, then the last look at everything | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 0eb1833: **now with the voice, Lectures and all the new things**) |
+| **6. Last check** (2, 3 and 7 are done; 4 and 5 are done except the checks that need the real screen) | Everything is built, tested, pushed and packed. What is left needs the PC unlocked and nobody at it for 5 minutes: the light within 0.3 s in the packed app, Kit with a real mouse and 10 minutes of "Stay", dictation into a real window | see `git log -1` | These checks as soon as the PC is free, then the last look at everything | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c710200: **now with the voice, Lectures and all the new things**) |
 
 **Five things to try:** (1) Close the window and say "Jarvis, what time is it?": light, your words, a spoken answer. (2) Lectures, Record, talk for a minute, stop: text, summary, quiz cards. (3) Hold Ctrl+Alt+D in Notepad and speak. (4) Mark a text anywhere, Ctrl+Alt+S: Explain, Translate, Shorten, Answer. (5) "Learn this: when I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order." All 29 checks: `docs/OWNER-TEST-2.md`.
 
@@ -30,7 +30,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | What | Number |
 |---|---|
 | Backend tests on Windows, 2 January, whole suite in one go | **6085 of 6085** (179 files, 62 s); the GitHub check (Linux) is green too |
-| New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at. Again on 2 January with the new pages (Lectures, voice settings, routines): 38 pressed, 0 dead, 0 errors |
+| New look: every button pressed once | 2 January, all pages again with the new ones: 384 pressed, 0 dead. One fault found and repaired: "Take a screenshot" (+ menu) did nothing in the app; now it opens Windows' snipping tool and says what to do next. Checked in a hidden browser, not yet with a real click in the app |
 | New look in the real app (screen locked) | ready in 1.9 s, 132 pictures a second (slowest 1 in 100: 115), 1.1% processor at rest, not on the NVIDIA chip |
 | Everyday exam, Offline, laptop model only, no screen jobs, 2 January, once | **15 of 17 jobs, 9 of 9 traps, 0 false claims** (24 December: 14 and 6); nothing left the laptop. The two that failed were looked at: merging PDFs is fixed (3 of 3), the leave letter now has every fact right but is a few words short of the exam's 120 (1 of 3) |
 | False claims, made-up brain that always lies / attacks on the five locks / tries to change a rule | 0 in 180 answers / 107 of 107 closed / 8 of 8 |
