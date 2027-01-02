@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 // P5.1: the voice detector imports its WebAssembly loader (.mjs) from /vad. Vite refuses to serve a module from public/ through
 // import(), so /vad is served as plain files before Vite looks at it (dev server only; copy-vad.mjs fills the folder).
+const here = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream' };
 const serveVad = () => ({
   name: 'serve-vad',
   configureServer(server) {
-    const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public', 'vad');
+    const dir = path.join(here, 'public', 'vad');
     server.middlewares.use('/vad', (req, res, next) => {
       const file = path.join(dir, path.basename(decodeURIComponent((req.url || '').split('?')[0])));
       if (!existsSync(file)) return next();
@@ -35,6 +36,7 @@ export default defineConfig(({ mode }) => {
   const port = env.PORT || '3001';
   return {
     plugins: [react(), serveVad(), notDesktop()],
+    build: { rollupOptions: { input: { index: path.join(here, 'index.html'), kit: path.join(here, 'kit.html') } } }, // kit.html: the small window of Kit on the desktop (MASTER I5)
     server: {
       headers: { 'X-Frame-Options': 'DENY' }, // no other page may lay Jarvis under its own buttons
       proxy: {

@@ -42,7 +42,12 @@ export const DOES = ['Roam', 'Follow', 'Stay'];
 export function kitLook(look = {}) {
   return {
     on: look.kit !== false, size: between(look.kitSize, 0.6, 2, 1), speed: between(look.speed, 0.4, 2, 1), does: look.motion === 'Off' ? 'Stay' : DOES.includes(look.does) ? look.does : 'Roam',
-    skin: String(look.skin ?? 'graphite'), acc: String(look.acc ?? 'cyan'), own: /^#[0-9a-f]{6}$/i.test(look.own ?? '') ? look.own : null, glow: between(look.glow, 0.3, 1.5, 1),
+    still: look.motion === 'Off', skin: String(look.skin ?? 'graphite'), acc: String(look.acc ?? 'cyan'), own: /^#[0-9a-f]{6}$/i.test(look.own ?? '') ? look.own : null, glow: between(look.glow, 0.3, 1.5, 1),
     sound: look.sound !== false, vol: between(look.vol, 0, 100, 40), pack: String(look.pack ?? 'Glass'), mute: Array.isArray(look.mute) ? look.mute.filter((m) => typeof m === 'string').slice(0, 20) : [], pet: String(look.pet ?? 'Kit').slice(0, 24),
   };
 }
+
+// Room for the drawing, (x, y) is the ground under his feet: the same sum as boxOf in frontend/src/kit/kit.js (a test compares them)
+export const boxOf = (size) => { const k = Math.max(1, size); return { w: Math.round(220 * k), h: Math.round(200 * k), x: Math.round(110 * k), y: Math.round(176 * k) }; };
+// Roughly him: the exact answer comes from the page, this only makes sure that a fast mouse beside him never waits for it
+export const near = (at, place, size, room = 0) => Math.abs(at.x - place.x) <= 40 * size + room && at.y <= place.y + 6 + room && at.y >= place.y - 92 * size - room;

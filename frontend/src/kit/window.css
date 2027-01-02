@@ -1,0 +1,9 @@
+/* Kit's own window: see-through, only he and his words */
+@import '@fontsource-variable/geist';
+@import '../look/tokens.css';
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none}
+#kit{display:block;touch-action:none;outline:none}
+#say{position:absolute;margin:0;left:0;padding:5px 11px;border-radius:12px;background:var(--raise);color:var(--ink);border:1px solid var(--line);font:500 12.5px/1.35 "Geist Variable",sans-serif;white-space:nowrap;pointer-events:none;animation:say .16s var(--out)}
+#say[hidden]{display:none}
+@keyframes say{from{opacity:0;transform:translateY(5px)}}
+@media (prefers-reduced-motion:reduce){#say{animation:none}}
