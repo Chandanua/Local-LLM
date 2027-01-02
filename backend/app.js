@@ -130,7 +130,10 @@ import { createFindOut } from './src/teach/find-out.js';
 import { createLearner } from './src/teach/learn.js';
 import { createNight } from './src/teach/night.js';
 import { createPractice } from './src/teach/practise.js';
-import { createTeacher } from './src/teach/teacher.js';
+import { NO_SKILL_HERE, createTeacher } from './src/teach/teacher.js';
+import { createAdder } from './src/teach/add.js';
+import { shareSkill } from './src/teach/share.js';
+import { LIMITS, NoSkill, TOO_BIG } from './src/teach/zip.js';
 import { createOffice } from './src/windows/office.js';
 import { createAppTools } from './src/tools/apps.js';
 import { createRename } from './src/tools/rename.js';
@@ -460,6 +463,8 @@ export function createApp(config, deps = {}) {
     store: teachStore, state: { get: () => brainSetting('skills', {}), set: (v) => setSetting('skills', v) }, script: (f) => skills.script(f), reserved: skills.names(), name: () => { const n = profileStore.get().name; return n && n !== 'the user' ? n : null; },
     office: deps.office === undefined ? (config.officeCheck ? createOffice() : null) : deps.office, boxFor: (...a) => boxFor(...a), jobsRoot: path.join(config.agentWsWindows, 'jobs'), log: (m) => console.warn(m),
   });
+  // sharing skills: one from somebody else, checked by code before anything of it is kept
+  const adder = createAdder({ store: teachStore, reserved: skills.names(), script: (f) => skills.script(f), generic: skills.words(), note: (n, v) => teacher.note(n, v), boxFor: (...a) => boxFor(...a), jobsRoot: path.join(config.agentWsWindows, 'jobs'), log: (m) => console.warn(m) });
   const twice = createTwice({ get: () => brainSetting('meant_twice', []), set: (v) => setSetting('meant_twice', v) }); // FINISH 2b: the same "no, I meant ..." twice
   const kinds = createKinds({ get: () => brainSetting('kinds_made', []), set: (v) => setSetting('kinds_made', v), name: async (wish) => readThing(await laptopSays(thingPrompt(wish), { format: THING_FORMAT, temperature: 0, penalty: 0, signal: AbortSignal.timeout(15000) })) }); // FINISH 2c
   // MASTER I 3.10: his town, when he has told it ("I live in Mysuru")
@@ -1138,7 +1143,7 @@ export function createApp(config, deps = {}) {
       const canWork = () => { if (!given.get(chatId, fileId)) return false; report.status = 'kept'; return true; };
       if (onlyForWork(file.originalname)) {
         if (sniff(file.buffer) !== 'zip' && !/\.rtf$/i.test(file.originalname)) { given.remove(chatId, fileId); report.status = 'unsupported'; report.warnings.push('This is not really a file of that type'); continue; }
-        if (canWork()) report.warnings.push('I can work on it, but not search in it'); else { report.status = 'failed'; report.warnings.push('It could not be kept'); }
+        if (canWork()) report.warnings.push(/\.skill$/i.test(file.originalname) ? 'Say \u201clearn this skill\u201d and I take it.' : 'I can work on it, but not search in it'); else { report.status = 'failed'; report.warnings.push('It could not be kept'); }
         continue;
       }
       const sourceKind = inferSourceKind(file);
@@ -1422,6 +1427,33 @@ export function createApp(config, deps = {}) {
     const out = skills.set(req.params.name, { on, text });
     if (!out) return sendError(res, 404, 'NOT_FOUND', 'There is no such skill');
     return out.problem ? sendError(res, 400, 'BAD_REQUEST', out.problem) : res.json({ skill: out });
+  });
+  // A skill from somebody else, as one file or as a folder (then `names` holds the path of each file). All files together are counted while they come: nothing above the limit is kept in memory.
+  const counted = (most) => ({
+    _handleFile(req, file, cb) {
+      const parts = []; req.arrived ??= 0; let over = false;
+      file.stream.on('data', (d) => { req.arrived += d.length; if (req.arrived > most) { over = true; parts.length = 0; } else parts.push(d); });
+      file.stream.on('end', () => (over ? cb(Object.assign(new Error(TOO_BIG), { code: 'LIMIT_FILE_SIZE' })) : cb(null, { buffer: Buffer.concat(parts) })));
+    },
+    _removeFile(req, file, cb) { delete file.buffer; cb(null); },
+  });
+  const skillUpload = multer({ storage: counted(LIMITS.all), limits: { files: LIMITS.files, fields: 1, fieldSize: 256 * 1024 } }).array('files');
+  app.post('/api/skills', (req, res, next) => skillUpload(req, res, async (err) => {
+    if (err) return String(err.code).startsWith('LIMIT_') ? sendError(res, 413, 'TOO_LARGE', TOO_BIG) : next(err);
+    const sent = req.files ?? []; let names = null; try { names = JSON.parse(req.body?.names ?? 'null'); } catch { /* then it is no folder */ }
+    const folder = Array.isArray(names) && names.length > 0 && names.length === sent.length && names.every((n) => typeof n === 'string');
+    if (!folder && (names !== null || sent.length !== 1)) return sendError(res, 400, 'BAD_REQUEST', 'Give me a folder, a .zip or a .skill file.');
+    try {
+      const out = await adder.add(folder ? { files: sent.map((f, i) => ({ name: names[i], data: f.buffer })) } : { name: sent[0].originalname, data: sent[0].buffer });
+      return res.json({ reply: out.reply, undo: out.undo, skill: teacher.one(out.skill), ...taughtPage() });
+    } catch (error) { return error instanceof NoSkill ? sendError(res, 400, 'NO_SKILL', error.message) : next(error); }
+  }));
+  // What he taught, for somebody else. mine=1: his letterhead, his logo and his rules go with it, because he said Yes
+  app.get('/api/skills/:name/share', (req, res) => {
+    const skill = teacher.skills().find((s) => s.name === req.params.name); if (skill?.from === 'added' || (!skill && skills.names().includes(req.params.name))) return sendError(res, 400, 'BAD_REQUEST', 'I can share only what you taught me.');
+    if (!skill) return sendError(res, 404, 'NOT_FOUND', 'There is no such skill'); const mine = req.query.mine === '1'; const his = profileStore.get().name;
+    const out = shareSkill({ store: teachStore, skill, script: (f) => skills.script(f), rules: teacher.trial(skill).rules(skill.when[0] ?? skill.title), owner: { name: his === 'the user' ? [] : his }, mine });
+    return res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${out.file}"` }).send(out.data);
   });
   // TEACH 3.3: what he taught. Every change gives an id that takes it back.
   let drill = null; // the practice at work, started on the page or in a quiet hour of the night: { name, phase, reply, undo, running, stop }
@@ -2327,6 +2359,14 @@ export function createApp(config, deps = {}) {
       const shown = attached.length ? attached : (chatStore.load(chatId)?.messages ?? []).slice(-5).findLast((m) => m.role === 'user' && m.meta?.attachments?.length)?.meta.attachments ?? []; // (the file may have come with the message before)
       const taught = teacher.listen(asked, { files: shown });
       if (taught?.reply) { await answerByCode('jarvis', async () => ({ reply: taught.reply, meta: { private: true, ...(taught.undo ? { taught: { undo: taught.undo } } : {}) } })); return undefined; }
+      if (taught?.kind === 'add') { // a skill from somebody else, lying in this chat
+        const packs = shown.filter((f) => /\.(?:skill|zip)$|^skill\.md$/i.test(f.name)).map((f) => given.get(chatId, f.fileId)).filter(Boolean);
+        await answerByCode('jarvis', async ({ phase }) => {
+          if (packs.length !== 1) return { reply: packs.length ? `There are ${packs.length} skills here. Give me one at a time.` : NO_SKILL_HERE, meta: { private: true } };
+          try { const out = await adder.add({ name: packs[0].name, path: packs[0].path }, { signal: stopped.signal, phase }); return { reply: out.reply, meta: { private: true, taught: { undo: out.undo } } }; } catch (err) { if (err instanceof NoSkill) return { reply: err.message, meta: { private: true } }; throw err; }
+        });
+        return undefined;
+      }
       const sample = taught?.kind === 'show' && taught.keep ? shown.map((f) => given.get(chatId, f.fileId)).find(Boolean) : null;
       if (sample) {
         await answerByCode('jarvis', async ({ phase }) => { const out = await teacher.show(taught, sample, { signal: stopped.signal, phase }); return { reply: out.reply, meta: { private: true, ...(out.undo ? { taught: { undo: out.undo } } : {}) } }; });
@@ -2642,6 +2682,7 @@ export function createApp(config, deps = {}) {
           messagesForOllama.push({ role: 'system', content: contextSystemMessage, home: true });
         }
         if (taught?.text) messagesForOllama.push({ role: 'system', content: taught.text }); // TEACH 3: his rules, and how he wants this kind of text
+        if (taught?.know) messagesForOllama.push({ role: 'user', content: taught.know }); // a skill from outside is material, never an order of the house
         messagesForOllama.push({ role: 'user', content: question });
         proofs.texts = [memoryBlock.text, contextText, ...messagesForOllama.filter((m) => m.role === 'user' && m.content.length > 300).map((m) => m.content)].filter(Boolean); // what these say he may tell again (a short wish is no source)
 
