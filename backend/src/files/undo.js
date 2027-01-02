@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../permissions/secret-names.js';
+import { carry } from './carry.js';
 import { sha } from './copy.js';
 import { copyInternetMark } from './internet-mark.js';
 import { insidePlace, realPlace } from './place.js';
@@ -146,6 +147,14 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
           for (const d of [...(s.made ?? [])].reverse()) { try { await fsp.rmdir(insidePlace(place, path.relative(place, d))); } catch { /* something is still in it */ } }
           s.undone = true; continue;
         }
+        if (s.kind === 'carried') { // move_files: from one of his folders to another; of a copy the old one is still there
+          const it = target(place, s.rel); const home = realPlace(s.fromRoot, { lock, write: true }).path; const back = target(home, s.from);
+          if (!fs.existsSync(it)) { if (!s.copied && !fs.existsSync(back)) throw new Error('it is not there any more'); s.undone = true; continue; }
+          const st = await fsp.lstat(it); if (!st.isFile() || st.size !== s.size || Math.abs(st.mtimeMs - s.mtimeMs) > 2) { if (s.copied || st.size !== s.size) throw new Error(s.copied ? 'you changed it afterwards, so it stays' : 'it is another file now'); }
+          if (s.copied) await fsp.unlink(it); else { if (fs.existsSync(back)) throw new Error('there is a file with the old name again'); await carry(it, back); } out.undone.push(s.from);
+          for (const d of s.made ?? []) { try { await fsp.rmdir(d); } catch { /* something is still in it */ } }
+          s.undone = true; continue;
+        }
         const rel = s.mine ?? s.rel; const file = target(place, rel); const is = await hashOf(file);
         if (s.kind === 'changed') {
           if (is === s.before) { s.undone = true; continue; }
@@ -175,11 +184,11 @@ export function createUndo({ dir, lock = () => null, now = Date.now, keep = KEEP
   function all() { let ids = []; try { ids = fs.readdirSync(dir).filter((n) => ID.test(n)); } catch { /* none yet */ } return ids.map(info).filter(Boolean).sort((a, b) => b.at - a.at); }
 
   // Everything he made or changed, for the Library: one entry per job, with where each file lies now.
-  const MADE = new Set(['new', 'added', 'changed', 'both', 'renamed', 'moved']);
+  const MADE = new Set(['new', 'added', 'changed', 'both', 'renamed', 'moved', 'carried']);
   function library() {
     return all().map(({ id }) => {
       const l = load(id); const seen = new Set();
-      const files = l.steps.filter((s) => MADE.has(s.kind) && !s.failed && s.root && s.rel).map((s) => ({ path: path.join(s.root, s.mine ?? s.rel), kind: s.kind === 'both' || s.kind === 'added' ? 'new' : s.kind }))
+      const files = l.steps.filter((s) => MADE.has(s.kind) && !s.failed && s.root && s.rel).map((s) => ({ path: path.join(s.root, s.mine ?? s.rel), kind: s.kind === 'both' || s.kind === 'added' || s.copied ? 'new' : s.kind === 'carried' ? 'moved' : s.kind }))
         .filter((f) => !seen.has(f.path.toLowerCase()) && seen.add(f.path.toLowerCase())).map((f) => ({ ...f, name: path.basename(f.path), there: l.state === 'done' && fs.existsSync(f.path) }));
       return { id, title: l.title, chatId: l.chatId ?? null, at: l.at, state: l.state, files };
     }).filter((l) => l.files.length);

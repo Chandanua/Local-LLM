@@ -70,7 +70,7 @@ const TOOLS = Object.freeze({
   read_file: null, list_dir: null, grep: null, search_workspace: null, fs_read_text_file: null, fs_list_directory: null, fs_get_file_info: null, memory_search: null,
   finish: null, todo: null, notify: null, media_key: null,
   write_file: ownFolder('edit'), apply_patch: ownFolder('edit'), save_to: 'desk', note_file: 'desk', change_file: (_a, _run, facts) => (facts?.chosen ? 'edit' : 'any'), offer_branch: 'any',
-  tidy_folder: inHis, rename_files: inHis,
+  tidy_folder: inHis, rename_files: inHis, move_files: inHis,
   look_in_folder: (_a, _run, facts) => (facts?.chosen || facts?.own ? null : 'pc'), work_on: (_a, _run, facts) => (facts?.chosen || facts?.own ? null : 'pc'), // (own: a place in the job's work folder)
   run_shell: (args) => commandLines(args?.command, { where: 'box' }), add_package: 'pkg', ask_him: null /* a question about the job; a yes there allows nothing */,
   to_pdf: null, run_in_project: 'cmd',

@@ -140,6 +140,7 @@ import { shareSkill } from './src/teach/share.js';
 import { LIMITS, NoSkill, TOO_BIG } from './src/teach/zip.js';
 import { createOffice } from './src/windows/office.js';
 import { createAppTools } from './src/tools/apps.js';
+import { createMove } from './src/tools/move.js';
 import { createRename } from './src/tools/rename.js';
 import { createTidy } from './src/tools/tidy.js';
 import { clockSaid, partsOf, remindersSaid } from './src/lookup/together.js';
@@ -487,7 +488,7 @@ export function createApp(config, deps = {}) {
   const lookup = createLookup({ home: homeTown, tz: () => ownerZone(), ...deps.lookup });
   const isOffline = () => brainSettings().mode === 'offline'; // he chose it himself; "no big brains" in Control is something else
   const copyFiles = (paths, signal) => (control.level('clip') > 0 ? host.copyFiles({ paths }, { signal }) : Promise.reject(new Error('“Read and write my clipboard” is switched off in Control, so no file can go along')));
-  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), planLookup, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
+  const registry = createRegistry([...folders.tools, createWebSearchTool(lookup), planLookup, createTidy({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p), ...deps.tidy }), createRename({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), createMove({ lock: lockPath, knownFolders, undo, chosen: (p) => hisFolders.mayEdit(p) }), ...apps.tools, ...READ_ONLY_TOOLS, todo, askHim, ...WRITE_TOOLS, runShell, createWorkspaceSearchTool({ search: searchWorkspace }), ...createMemoryTools({
     search: (...a) => memoryService.search(...a),
     remember: (...a) => memoryService.remember(...a),
   }), ...createDeliverTools({ knownFolders }), createNoteTool({ knownFolders, write: writeNewFile, undo }), createPackageTool(deps.packages), createDownloadTool({ knownFolders, barred: (address) => bankReason(address, blockedList), ...deps.download }),

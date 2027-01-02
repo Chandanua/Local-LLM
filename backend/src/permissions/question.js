@@ -46,7 +46,8 @@ const ONE = 'Counts for this one only.';
 
 const tidying = ({ args }, facts) => { const n = facts?.plan?.length ?? 0; const f = facts?.root ?? String(args.path ?? ''); return { say: (t) => `sort ${n ? many(n, 'file') : 'the files'} in ${t(base(f), 5) || 'this folder'} into folders`, brief: 'sort files', verb: 'sort files', scope: same([args, n]), covers: ONE, details: facts?.names?.join('\n') ?? f }; };
 const renaming = ({ args }, facts) => { const n = facts?.plan?.length ?? 0; const f = facts?.root ?? String(args.path ?? ''); return { say: (t) => `rename ${n ? many(n, 'file') : 'the files'} in ${t(base(f), 5) || 'this folder'}`, brief: 'rename files', verb: 'rename files', scope: same([args, n]), covers: ONE, details: facts?.names?.join('\n') ?? f }; };
-const WHERE_THEY_ARE = { tidy_folder: tidying, rename_files: renaming };
+const moving = ({ args }, facts) => { const n = facts?.plan?.length ?? 0; const a = facts?.source ?? String(args.from ?? ''); const b = facts?.root ?? String(args.to ?? ''); const verb = args.copy ? 'copy' : 'move'; return { say: (t) => `${verb} ${n ? many(n, 'file') : 'files'} from ${t(base(a), 4) || 'this folder'} to ${t(base(b), 4) || 'that folder'}`, brief: `${verb} files`, verb: `${verb} files`, scope: same([args, n]), covers: ONE, details: facts?.names?.join('\n') ?? a }; };
+const WHERE_THEY_ARE = { tidy_folder: tidying, rename_files: renaming, move_files: moving };
 
 // What a push takes along, where to, and what happens before it.
 function pushed(f) {

@@ -44,6 +44,7 @@ export function proofsOfRun(run) {
     else if (step.tool === 'add_package' && r.added) proofs.installed.push(...r.added);
     else if (step.tool === 'work_on' && r.copied) { proofs.took.push(r.from); proofs.sources.push(...(r.files ?? [r.from]).map((f) => String(f).split(/[\\/]/).pop())); }
     else if (step.tool === 'tidy_folder' && r.moved > 0) proofs.movedTo.push(...Object.keys(r.into ?? {}).map((d) => path.join(r.folder, d)));
+    else if (step.tool === 'move_files' && (r.moved || r.copied)) proofs.movedTo.push(r.folder);
     else if (step.tool === 'rename_files' && r.renamed) proofs.renamed += r.renamed;
     else if (step.tool === 'delete_files' && r.deleted) proofs.deleted += r.deleted.length;
     else if (step.tool === 'delete_model' && r.deleted) proofs.deleted += 1;
