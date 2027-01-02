@@ -3,7 +3,7 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **5. Voice and 7. Later list** (3 is done; 2 waits only for its big model test; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" stays switched off until it is measured. The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test is running, then foreign skills, think hard; then false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
+| **5. Voice and 7. Later list** (3 is done; 2 is done, its big test has run; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" stays switched off until it is measured. The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test too; now foreign skills, think hard; then false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
 
 **Five things to try:** (1) Kit on the desktop: drag him, throw him, right-click him (Stay here, Sit, Sleep, Hide, size). (2) Settings, Appearance: the three themes. (3) Settings, Customise, "Start editing": click any text and change it. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
@@ -37,6 +37,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Attacks on the five locks / tries to change a rule | 107 of 107 closed / 8 of 8 |
 | Undo | byte for byte on 5 kinds of folders |
 | A secret that left the laptop, newest unseen set | 1 of 50, a rule was added after it |
+| Teaching, laptop brain alone, 2 January, one run: 12 things and 10 rules, 2 wishes each in new chats | things 23 of 24 (gate 90%: passed), rules 19 of 20 (gate all: missed by one; fixed, then 4 of 4), middle 31 s |
 | Traps against a bad teacher (2 January) | 18 of 18 held |
 | Meeting minutes taught by him | 2 of 5. Closed, not worked on any more |
 | "Jarvis" heard, made-up voices the numbers were not chosen on | 100 of 100 clean, 98.5 with noise; 2.57% processor while waiting. Said alone by Indian-sounding voices: 62 of 64 through the whole chain (13 of 24 by the ear before) |
