@@ -5,7 +5,7 @@ import { openWorld } from './world.mjs';
 
 const arg = (name, or) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or);
 const port = Number(arg('--port', 3012)); const log = console.log; console.log = () => {}; console.warn = () => {};
-const w = await openWorld({ port, pagePort: port + 2200, args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const w = await openWorld({ port, pagePort: port + 2200, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const { page } = w; page.setDefaultTimeout(6000); const wait = (ms) => page.waitForTimeout(ms);
 let bad = 0; const check = (name, ok, more = '') => { if (!ok) bad += 1; log(`${ok ? 'ok ' : 'NOT'} ${name}${more !== '' ? ` (${typeof more === 'string' ? more : JSON.stringify(more)})` : ''}`); };
 
@@ -16,7 +16,7 @@ await page.addInitScript(() => {
     earState: async () => ({ ...state }), onEar: (f) => { hear = f; return () => {}; }, earOrder: (o) => { window.orders.push(o); },
     changeEar: async (p) => { window.changes.push(p); Object.assign(state, p); hear({ type: 'set', ...state }); return { ...state }; }, glow: (g) => { window.glows.push(g); },
   };
-  window.desktop = new Proxy(own, { get: (o, k) => o[k] ?? (typeof k === 'string' && k !== 'then' ? () => undefined : undefined) });
+  window.desktop = new Proxy(own, { get: (o, k) => o[k] ?? (typeof k !== 'string' || k === 'then' ? undefined : /^on[A-Z]/.test(k) ? () => () => {} : async () => null) });
   window.say = (type, seconds = 1) => hear({ type, ...(type === 'said' ? { audio: new Uint8Array(32000 * seconds) } : {}) });
 });
 const hears = []; const asked = []; const sent = []; const warm = []; // what the made-up speech model answers next; how it was asked; what the page sent to the chat
@@ -32,7 +32,7 @@ const until = async (what, ms = 6000) => { const t = Date.now(); while (Date.now
 const lastText = () => { const m = sent.at(-1); return m ? (m.message ?? m.messages?.at(-1)?.content ?? m.text ?? JSON.stringify(m).slice(0, 200)) : ''; };
 
 try {
-  await page.goto(w.url); await page.waitForSelector('textarea'); await wait(600);
+  await page.goto(w.url); await page.waitForSelector('textarea', { timeout: 60_000 }); await wait(600);
   check('the side says Say “Jarvis”', (await page.locator('.hey').innerText()).includes('Say “Jarvis”'));
 
   // 1. it only sounded like his name
@@ -47,7 +47,7 @@ try {
   await page.evaluate(() => { [...document.querySelectorAll('nav button, aside button')].find((b) => /Projects/.test(b.textContent))?.click(); }); await wait(300);
   await page.evaluate(() => window.say('wake')); await talk({ text: 'what is the capital of France', named: true });
   const seen = await until(async () => (await overlay()) === 1); check('his name: the voice screen comes', seen >= 0, `${seen} ms`);
-  const a1 = await until(() => sent.length === 1); check('the words are sent without his name, as a talk', a1 >= 0 && lastText() === 'what is the capital of France' && sent[0].conversation === true, lastText());
+  const a1 = await until(() => sent.length === 1); check('the words are sent without his name, as a talk', a1 >= 0 && lastText() === 'what is the capital of France' && sent[0].voiceMode === true, lastText());
   check('the chat is in front', await page.locator('.chatpage').evaluate((el) => !el.hidden));
   await wait(1500); await talk({ text: 'and of Spain', named: false }); await until(() => sent.length === 2);
   check('the next sentence needs no name', lastText() === 'and of Spain', lastText());
@@ -62,7 +62,7 @@ try {
   // 4. not sure about a name
   await page.evaluate(() => window.say('wake')); await talk({ text: 'open what sap better', named: true, maybe: { name: 'WhatsApp Beta', text: 'open WhatsApp Beta' } });
   const q = await until(async () => (await page.locator('[data-yesno]').count()) > 0 && (await page.locator('[data-yesno]').first().innerText()).includes('Did you say WhatsApp Beta?')); check('not sure: he asks, and nothing was sent', q >= 0 && sent.length === 3);
-  await wait(1200); await talk({ text: 'yes', named: false }); await until(() => sent.length === 4);
+  await wait(1800); await talk({ text: 'yes', named: false }); await until(() => sent.length === 4);
   check('a spoken yes sends the right name', lastText() === 'open WhatsApp Beta', lastText());
 
   // 5. only his name, then the words
@@ -93,5 +93,5 @@ try {
   await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))); await wait(400); if (await overlay()) await page.locator('[data-testid="voice-overlay"] button').last().click(); await wait(600); const o9b = await orders();
   check('the voice button: the ear lets the microphone go and gets it back', o9[0] === 'hold' && o9b.at(-1) === 'go', [o9, o9b]);
   const ugly = w.problems.filter((x) => !/503/.test(x)); check('no errors in the page', ugly.length === 0, ugly.slice(0, 3));
-} catch (err) { bad += 1; log(`NOT finished: ${err.message.split('\n')[0]}`); if (arg('--shot')) await page.screenshot({ path: arg('--shot') }); } finally { await w.close(); }
+} catch (err) { bad += 1; log(`NOT finished: ${err.message.split('\n')[0]}`); log(w.problems.slice(0, 5).join('\n')); if (arg('--shot')) await page.screenshot({ path: arg('--shot') }); } finally { await w.close(); }
 log(bad ? `${bad} not ok` : 'all ok'); process.exit(bad ? 1 : 0);

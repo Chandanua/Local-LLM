@@ -13,6 +13,7 @@ export function SpeechProvider({ children }) {
   const [voice, setVoiceState] = useState(() => read(KEY_VOICE) ?? '');
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState('');
+  const over = useRef(false); // the last sound of this reply has come (or none will): it may be there before attach()
   const [tail, setTail] = useState(false); // P5.3: the reply's sound is still being made, even if nothing is audible this moment (between two sentences)
   const [spoken, setSpoken] = useState(''); // P5.3: the sentences of the reply being spoken, as they arrive (the overlay's transcript)
   const queue = useRef(null);
@@ -33,7 +34,7 @@ export function SpeechProvider({ children }) {
   const value = useMemo(() => ({
     on, setOn, voice, setVoice, speaking, error,
     stop: () => { endStream(); queue.current.stop(); }, // silence now, and tell the server to stop making more
-    begin: () => { endStream(); setError(''); setSpoken(''); queue.current.begin(); },
+    begin: () => { endStream(); over.current = false; setError(''); setSpoken(''); queue.current.begin(); },
     spoken,
     unlock: () => queue.current.unlock(),
     // P5.3: says one short sentence (the question of an approval) with the chosen voice. -> true when sound started.
@@ -47,11 +48,11 @@ export function SpeechProvider({ children }) {
       } catch { return false; }
     },
     tail,
-    attach: (controller) => { stream.current = controller; setTail(true); },
+    attach: (controller) => { stream.current = controller; setTail(!over.current); },
     handle: (name, data) => {
       if (name === 'audio') { queue.current.enqueue(data); if (typeof data?.text === 'string') setSpoken((s) => (s ? `${s} ${data.text}` : data.text)); }
-      else if (name === 'speech_error') { setError(data?.message || 'Speech failed'); setTail(false); }
-      else if (name === 'speech_done') setTail(false);
+      else if (name === 'speech_error') { over.current = true; setError(data?.message || 'Speech failed'); setTail(false); }
+      else if (name === 'speech_done') { over.current = true; setTail(false); }
     },
     firstStartedAt: () => queue.current.firstStartedAt,
   }), [on, setOn, voice, setVoice, speaking, error, spoken, tail]);
