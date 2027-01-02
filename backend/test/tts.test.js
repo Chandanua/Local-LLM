@@ -291,7 +291,7 @@ describe('POST /api/tts, GET /api/tts/voices and spoken chat replies', () => {
   });
   it('lists the voices and the default', async () => {
     const res = await as(request(app).get('/api/tts/voices'));
-    expect(res.body.current).toBe('af_heart');
+    expect(res.body.current).toBe(DEFAULT_TTS_VOICE);
     expect(res.body.voices.length).toBe(TTS_VOICE_IDS.length);
     expect(res.body.voices[0]).toMatchObject({ id: 'af_heart', name: 'Heart', accent: 'American' });
     expect((await as(request(app).get('/api/health'))).body.tts).toMatchObject({ enabled: true });

@@ -5,8 +5,10 @@
 import { existsSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
+import { speakable } from './say.js';
 import { splitLong } from './sentences.js';
-import { isTtsVoice, TTS_DTYPE, TTS_MODEL_ID, TTS_SAMPLE_RATE } from './voices.js';
+import { studio } from './studio.js';
+import { DEFAULT_TTS_VOICE, isTtsVoice, TTS_DTYPE, TTS_MODEL_ID, TTS_SAMPLE_RATE } from './voices.js';
 import { makeWav } from './wav.js';
 
 export class TtsError extends Error {
@@ -26,7 +28,7 @@ export function createTts({
   enabled = true,
   cacheDir,
   modelFile, // the file that proves the model is installed
-  voice = 'af_heart',
+  voice = DEFAULT_TTS_VOICE,
   speed = 1,
   threads = 4,
   idleMs = 10 * 60 * 1000,
@@ -126,7 +128,7 @@ export function createTts({
       const t0 = now();
       stats.requests += 1;
       const parts = [];
-      for (const p of splitLong(clean, MAX_TTS_PIECE)) parts.push(await piece(p, v, s, signal));
+      for (const p of splitLong(speakable(clean) || clean, MAX_TTS_PIECE)) { const made = await piece(p, v, s, signal); parts.push({ ...made, samples: studio(made.samples, made.rate ?? TTS_SAMPLE_RATE) }); }
       const total = parts.reduce((n, p) => n + p.samples.length, 0);
       const all = new Float32Array(total);
       let at = 0;
