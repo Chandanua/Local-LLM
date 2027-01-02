@@ -14,6 +14,8 @@ const MUCH = '(?:a (?:bit|little|lot)|much|slightly|even|one step)';
 const SKIN = { dark: 'graphite', graphite: 'graphite', night: 'midnight', midnight: 'midnight', black: 'midnight', light: 'paper', paper: 'paper', white: 'paper', bright: 'paper', day: 'paper' };
 const PARTS = { projects: 'projects', library: 'library', lectures: 'lectures', routines: 'routines', skills: 'skills', search: 'search', control: 'control', settings: 'settings', 'stop button': 'stop', 'my folders': 'folders', folders: 'folders', 'pinned folders': 'folders', 'recent chats': 'recents', recents: 'recents', greeting: 'greeting', 'my name': 'account', account: 'account' };
 const NAMES = { folders: 'your folders', recents: 'the recent chats', greeting: 'the greeting', account: 'your name' };
+const NAMED = /^(?:(?:hey |ok |okay )?jarvis[, ]+)?(?:please )?(?:(?:can|could) (?:i|you) )?(?:(?:change|set) your name to|rename yourself(?: to)?|(?:i(?:'ll| will| want to| wanna)? )?call (?:you|yourself)|your (?:new )?name is(?: now)?|you are(?: now)? called|from now on you(?:'re| are)(?: called)?)\s+(["'“‘]?\p{L}[\p{L}\p{N}'’.-]*(?:\s[\p{L}\p{N}'’.-]+){0,2}["'”’]?)(?: from now on| now| please)?[.!]*$/iu;
+const NO_NAME = /^["'“‘]?(?:later|back|to(?:morrow|day|night)?|now|when|if|at|in|on|again|soon|maybe|after|before|once|every|what|not|a|an|the|my|so|that|this|it|something|anything|whatever|free|allowed|stupid|dumb|useless|bad|good|great|right|wrong|slow|fast)\b/i;
 const whole = (s) => new RegExp(`^(?:${s})$`);
 const step = (now, by, [lo, hi]) => Math.min(hi, Math.max(lo, Math.round((now + by) * 100) / 100));
 const title = (s) => s[0].toUpperCase() + s.slice(1);
@@ -35,6 +37,14 @@ function wishOf(message, look) {
     return { patch: { size }, reply: `The text is ${up ? 'bigger' : 'smaller'} now.` };
   }
   if (whole(`(?:make|set|put|turn) ${TEXT} (?:back to )?(?:normal|the normal size|normal size)(?: size)?|(?:normal|usual) (?:text|font)(?: size)?`).test(t)) return { patch: { size: 1 }, reply: 'The text has its normal size again.' };
+  // his name: on the page and when he says who he is. What wakes him stays "Jarvis": that is what his ear was made for
+  m = raw.trim().match(NAMED);
+  if (m && !NO_NAME.test(m[1])) {
+    const name = m[1].replace(/^["'“‘]|["'”’]$/g, '').replace(/\s+/g, ' ').trim(); const ai = name === name.toLowerCase() ? name.replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()) : name;
+    if (ai.length > 24) return { patch: null, reply: 'That name is too long. 24 letters at most.' };
+    if (ai === look.ai) return { patch: null, reply: `I am ${ai} already.` };
+    return { patch: { ai }, reply: /^jarvis$/i.test(ai) ? 'Jarvis again.' : `I am ${ai} now. To wake me you still say “Jarvis”.` };
+  }
   // theme
   m = t.match(whole(`(?:(?:make|turn|switch|set|put|change|use|go|give me|show me|show) )?(?:(?:${PAGE}|it) )?(?:to |into |in |on )?(?:the )?(dark|graphite|midnight|night|light|paper|bright|white|black|day)(?: (mode|theme|look|skin|colou?rs|version))?(?: on)?`));
   if (m && (m[2] || new RegExp(`^(?:make|turn|switch|set|put|change) ${PAGE} `).test(t)) && !(['black', 'white'].includes(m[1]) && /\b(?:buttons?|accent|highlights?|ribbon|lights?)\b/.test(t))) {

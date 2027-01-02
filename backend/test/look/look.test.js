@@ -36,6 +36,8 @@ describe('his words for it', () => {
     const a = say('save this look as “Exam nights”', { skin: 'midnight' }); expect(a.patch.looks).toMatchObject([{ name: 'Exam nights', look: { skin: 'midnight' } }]);
     expect(say('use the look exam nights', { looks: a.patch.looks }).patch.skin).toBe('midnight'); expect(checkLook(a.patch).value).toBeTruthy();
   });
+  it.each([['call yourself Friday', 'Friday'], ['change your name to friday', 'Friday'], ['your new name is Edith', 'Edith'], ['i will call you Max Power from now on', 'Max Power'], ['rename yourself to “Nova”.', 'Nova']])('his name: %s', (t, ai) => expect(say(t)).toMatchObject({ patch: { ai }, reply: expect.stringContaining('“Jarvis”') }));
+  it('his old name again, and sentences that give no name', () => { expect(say('call yourself Jarvis', { ai: 'Friday' })).toMatchObject({ patch: { ai: 'Jarvis' }, reply: 'Jarvis again.' }); for (const t of ['i will call you later', 'your name is?', 'you are called to help', 'i call you when it is done', 'call you back tomorrow', 'your name is not so bad']) expect(say(t)?.patch?.ai, t).toBeUndefined(); });
   it('reset', () => { expect(say('reset the look', { skin: 'paper' }).patch).toMatchObject({ skin: 'graphite', size: 1 }); expect(say('reset the look').patch.looks).toBeUndefined(); });
   it.each([
     'make the title red', 'make it bigger', 'make it blue', 'make the text in the report bigger', 'show projects', 'show my projects', 'what is the library', 'hide the file report.docx', 'turn it red', 'make a red poster', 'use black for the heading',
@@ -64,6 +66,13 @@ describe('in the app', () => {
     expect((await w.chat(chat, 'undo')).done.look).toMatchObject({ hide: [], size: 1 });
     expect((await w.chat(chat, 'undo')).done.look).toBeUndefined();
     expect(w.stub.requests.filter((r) => /chat/.test(r.path ?? r.url ?? '')).length).toBe(0);
+  });
+  it('put it all back like it was, also said in another chat; he knows his new name', async () => {
+    const one = await w.newChat(); const two = await w.newChat(); await w.chat(one, 'make the text bigger'); await w.chat(one, 'make everything red'); await w.chat(one, 'call yourself Friday');
+    expect(await now()).toMatchObject({ size: 1.1, own: '#ff4d4d', ai: 'Friday' });
+    w.stub.state.chatScript.push('I am Friday.'); await w.chat(two, 'who are you exactly?'); expect(w.stub.requests.filter((r) => r.path === '/api/chat').at(-1).body.messages[0].content).toContain('You are Friday,');
+    const three = await w.newChat(); await w.chat(three, 'undo that'); expect((await now()).ai).toBe('Jarvis');
+    await w.chat(three, 'put it all back like it was'); expect(await now()).toEqual(LOOK);
   });
   it('“hide Control” is answered, not done', async () => { expect((await w.chat(chat, 'hide Control')).done.look).toBeUndefined(); expect((await now()).hide).toEqual([]); });
 });

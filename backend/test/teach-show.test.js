@@ -47,3 +47,10 @@ it('a kind of text he taught stays an answer, also with "make"; a file only when
   const at = path.join(base, `m${n += 1}`); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'add.py'), 'x'); const wish = 'lab record for adding'; const check = t.checker({ folder: at, wish, skill: t.best(wish) }); expect(check.makes).toBe('docx');
   expect(await check([{ path: path.join(at, 'add.py') }], { exec: async () => { throw new Error('no'); } })).toEqual({ wrong: [expect.stringMatching(/^the Word file is not made yet: .*word\.py make text\.md/)], files: [] });
 });
+
+// 3 January 2027: the work box hung, and a one-line text file waited 23 s for it. A plain text is read by code, the box is for Word, PowerPoint, Excel and PDF.
+it('a plain text is read without the work box', async () => {
+  const at = path.join(base, `m${n += 1}`); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'to the warden.txt'), '\uFEFFDear Sir,\r\n\r\nthe fan is broken.\r\n\r\nYours\r\nAsha\r\n'); const cmds = [];
+  const box = { exec: (c) => { cmds.push(c); return new Promise(() => {}); } }; const { files } = await t.checker({ folder: at, wish: 'write a note' })([{ path: path.join(at, 'to the warden.txt') }], box);
+  expect(cmds).toEqual([]); expect(files).toMatchObject([{ name: 'to the warden.txt', kind: '.txt', text: 'Dear Sir,\n\nthe fan is broken.\n\nYours\nAsha\n', last: 'Dear Sir,\nthe fan is broken.\nYours\nAsha', right: [] }]);
+});

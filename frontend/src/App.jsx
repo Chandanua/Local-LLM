@@ -21,7 +21,7 @@ import { NAV, SKINS } from './look/options.js';
 import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
 import { sfx } from './look/sound.js';
 import { startSparks } from './look/sparks.js';
-import { startEar, useEar } from './lib/ear.js';
+import { changeEar, mutedNow, startEar, useEar } from './lib/ear.js';
 import { startDictate } from './lib/dictate.js';
 import { loadFolders, loadProfile, nameOf, useHis } from './lib/his.js';
 import { useTrail } from './lib/useTrail.js';
@@ -476,6 +476,7 @@ function App() {
             if (data.brainMode) loadBrain(); // "go offline" typed or spoken: the dot and the settings follow
             if (data.level) loadCharacter();
             if (data.look) takeLook(data.look); // “make the text bigger”: the page follows at once
+            if (data.page) { if (data.page.mute === true) changeEar({ muted: true }); else if (data.page.mute === false) mutedNow(); if (typeof data.page.speak === 'boolean') speech.setOn(data.page.speak); } // “mute the mic”, “read your answers aloud”
           } else if (name === 'error') {
             failure = data;
           }

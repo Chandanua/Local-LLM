@@ -186,7 +186,9 @@ export function createTeacher({ store, state, script = () => null, reserved = []
       const news = files.filter((f) => { const s = seen.get(`${f.path}|${f.size}|${f.mtimeMs}`); return !s || (pages && !s.pages); }); if (!news.length) return;
       if (skill?.from === 'added') { const t = script('look.py'); if (t) fs.writeFileSync(path.join(folder, '.skills', 'look.py'), t); } // a program from outside could have changed the judge
       const rel = (p) => path.relative(folder, p).split(path.sep).join('/'); const q = (p) => `'${p.replace(/'/g, "'\\''")}'`;
-      const texts = await sandbox.exec(`python .skills/look.py text ${news.map((f) => q(rel(f.path))).join(' ')}`, { timeoutSec: 40, signal }).then((r) => (r.exitCode === 0 ? JSON.parse(r.stdout) : [])).catch(() => []);
+      // a plain text is read here at once: it waited 23 s for the box when that did not answer (3 January). The box is for Word, PowerPoint, Excel and PDF.
+      const texts = news.filter((f) => TEXT.has(path.extname(f.path).toLowerCase())).flatMap((f) => { try { const text = fs.readFileSync(f.path, 'utf8').slice(0, 200_000).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); return [{ name: path.basename(f.path), text: text.slice(0, 60_000), last: text.split('\n').filter((l) => l.trim()).slice(-4).join('\n'), right: [] }]; } catch { return []; } });
+      const papers = news.filter((f) => !TEXT.has(path.extname(f.path).toLowerCase())); if (papers.length) texts.push(...await sandbox.exec(`python .skills/look.py text ${papers.map((f) => q(rel(f.path))).join(' ')}`, { timeoutSec: 40, signal }).then((r) => (r.exitCode === 0 ? JSON.parse(r.stdout) : [])).catch(() => []));
       await Promise.all(news.map(async (f) => {
         const kind = path.extname(f.path).toLowerCase(); let problems = []; let looked = 0; const t = texts.find((x) => x.name === path.basename(f.path));
         if (PAPER.has(kind) && pages) {

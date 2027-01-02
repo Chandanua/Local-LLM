@@ -562,7 +562,7 @@ export function createApp(config, deps = {}) {
       });
     },
     budget: { maxSteps: config.agentMaxSteps, maxMinutes: config.agentMaxMinutes, maxTokens: config.agentMaxTokens, numCtx: NUM_CTX }, help: config.laptopHelp,
-    profile: () => profileStore.get(),
+    profile: () => ({ ...profileStore.get(), assistantName: look.get().ai }),
     blockedDomains: blockedList,
     control,
     locks,
@@ -1743,6 +1743,7 @@ export function createApp(config, deps = {}) {
   // The audio is only held in memory while it is transcribed; nothing is stored.
   // I6: his own words for the speech model, and his apps to match by sound. A list that is not there yet never holds up what he says.
   let spoken = { apps: [] }; let asking = null;
+  const lookSteps = []; // what he changed about the look by words, newest last: { at, chatId, was, back }
   const hisSpokenWords = async () => {
     if (host?.spokenNames) {
       asking ??= host.spokenNames().then((apps) => { spoken = { apps }; }, () => {}).finally(() => { asking = null; });
@@ -2369,7 +2370,8 @@ export function createApp(config, deps = {}) {
       await answerByCode('jarvis', async () => {
         if (!wanted.patch) return { reply: wanted.reply };
         const was = look.get(); const out = look.set(wanted.patch); if (out.error) return { reply: 'I could not change that. Settings, Customise has every part of the look.' };
-        return { reply: `${wanted.reply} Say “undo” to take it back.`, meta: { look: { was: Object.fromEntries(Object.keys(wanted.patch).map((k) => [k, was[k]])) } }, done: { look: out.look } };
+        const before = Object.fromEntries(Object.keys(wanted.patch).map((k) => [k, was[k]])); lookSteps.push({ at: Date.now(), chatId, was: before }); if (lookSteps.length > 30) lookSteps.shift();
+        return { reply: `${wanted.reply} Say “undo” to take it back.`, meta: { look: { was: before } }, done: { look: out.look } };
       });
       return undefined;
     }
@@ -2480,15 +2482,20 @@ export function createApp(config, deps = {}) {
     if (door === 'control') {
       await answerByCode('jarvis', async () => {
         const word = asked.toLowerCase();
-        if (/\bundo\b/.test(word)) {
+        if (/\b(?:undo|back|before|revert)\b/.test(word)) {
           const before = (chatStore.load(chatId)?.messages ?? []).filter((m) => m.role === 'assistant'); const back = new Set(before.map((m) => m.meta?.taughtBack).filter(Boolean));
           const lookBack = new Set(before.map((m) => m.meta?.lookBack).filter(Boolean));
           const last = before.findLast((m) => m.meta?.job || (m.meta?.taught && !back.has(m.meta.taught.undo)) || (m.meta?.look && !lookBack.has(m.id)));
-          if (last?.meta.look) { const out = look.set(last.meta.look.was); return { reply: out.error ? 'I could not take that back. Settings, Customise has “Reset everything”.' : 'Undone. It looks as it did before.', meta: { lookBack: last.id }, done: out.error ? {} : { look: out.look } }; }
+          const steps = lookSteps.filter((s) => !s.back && Date.now() - s.at < 3_600_000); // (also from another chat: he says "put it all back" where he is)
+          if (steps.length && (/\b(?:all|everything)\b/.test(word) ? !last || last.meta.look : !last)) {
+            const mine = /\b(?:all|everything)\b/.test(word) ? steps.toReversed() : steps.slice(-1); const out = look.set(Object.assign({}, ...mine.map((s) => s.was))); if (!out.error) for (const s of mine) s.back = true;
+            return { reply: out.error ? 'I could not take that back. Settings, Customise has “Reset everything”.' : 'Undone. It looks as it did before.', done: out.error ? {} : { look: out.look } };
+          }
+          if (last?.meta.look) { const step = steps.findLast((s) => s.chatId === chatId); if (step) step.back = true; const out = look.set(last.meta.look.was); return { reply: out.error ? 'I could not take that back. Settings, Customise has “Reset everything”.' : 'Undone. It looks as it did before.', meta: { lookBack: last.id }, done: out.error ? {} : { look: out.look } }; }
           if (last?.meta.taught) return { reply: teacher.undo(last.meta.taught.undo) ? 'Undone. Everything I was taught is as it was before.' : 'That one is too old to take back here. The Skills page has the older versions.', meta: { private: true, taughtBack: last.meta.taught.undo } };
           if (liveJobs.of(chatId).length) return { reply: 'A job is still running. Say “stop” first, or wait until it is done.' };
           const mine = undo.all().find((u) => u.chatId === chatId && u.state === 'done' && !u.undoneAt /* one file had to stay: that job is not picked again and again */);
-          return { reply: mine ? undoReply(await undoJob(mine.id)) : 'There is nothing in this chat that I can undo.', meta: { private: true, ...(mine ? { undone: mine.id } : {}) } };
+          return { reply: mine ? undoReply(await undoJob(mine.id)) : `There is nothing in this chat that I can undo.${undo.library().length ? ' The Library has an Undo for every job.' : ''}`, meta: { private: true, ...(mine ? { undone: mine.id } : {}) } };
         }
         if (/\b(?:continue|resume|go on)\b/.test(word)) return { reply: 'Nothing is waiting to go on. Tell me what to do.' };
         if (/\bwake up\b/.test(word)) return { reply: 'I am here.' };
@@ -2623,7 +2630,7 @@ export function createApp(config, deps = {}) {
     const kind = jobKind(asked);
     const job = { kind, private: ownThings || privateBits.last || danger, ...marks };
     const outsideFirst = brain.pick(job)[0] !== LOCAL;
-    const system = buildSystemPrompt(profileStore.get(), new Date(), { voice: voiceReply, care: danger });
+    const system = buildSystemPrompt({ ...profileStore.get(), assistantName: look.get().ai }, new Date(), { voice: voiceReply, care: danger });
     const question = again ? `Answer this once more, from scratch and better than above: ${asked}` : asked; // what the brain reads as his message
     const ratio = ratioByModel.get(CHAT_MODEL);
     const plan = planContext({
