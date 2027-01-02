@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { THINGS } from '../eval/teach/things.mjs';
 import { hear } from '../src/teach/hear.js';
-import { aThing, fitsWish, isText, lacks, manyOf, numbersLost, partsOf, rowsIn, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill } from '../src/teach/skill.js';
+import { aThing, fitsWish, isText, lacks, manyOf, numbersLost, partsOf, rowsIn, readHead, readSkill, scriptsFor, shapeOf, slidesIn, writeHead, writeSkill, measurable } from '../src/teach/skill.js';
 import { tokensOf } from '../src/skills/skills.js';
 const say = (id) => THINGS.find((t) => t.id === id).say; const heard = (id) => { const h = hear(say(id)); return { ...h, ...partsOf(h.text, h.thing) }; };
 const store = (files) => ({ read: (n, f) => files[f] ?? null }); const built = (id, more = {}) => { const h = heard(id); const files = writeSkill({ ...h, says: h.text, makes: isText(h.thing) ? 'text' : 'docx', ...more }); return { files, s: readSkill(store(files), h.name) }; };
@@ -21,6 +21,11 @@ describe('SKILL.md', () => {
     const odd = { name: 'x', description: 'He says: "a: b" # no\nend', metadata: { a: 'yes: "no"', b: '1 | 2' } }; expect(readHead(writeHead(odd, 'Text')).head).toEqual(odd);
   });
   it('foreign heads are read too', () => { const h = readHead('---\r\nname: pdf\r\ndescription: >\r\n  Reads and\r\n  writes.\r\nlicense: Apache-2.0\r\nmetadata:\r\n  version: "1.0"\r\nallowed-tools: Bash Read\r\n---\r\n# Hi\r\n'); expect(h.head).toEqual({ name: 'pdf', description: 'Reads and writes.', license: 'Apache-2.0', metadata: { version: '1.0' }, 'allowed-tools': 'Bash Read' }); expect(h.body).toBe('# Hi'); expect(readHead('no head')).toBe(null); });
+  it('a yes or a number stays a text for other programs, a licence and an author are read, and a skill that is only used by name has no phrases', () => {
+    const raw = writeHead({ name: 'kit', description: 'Makes a kit.', license: 'MIT', metadata: { record: 'yes', version: '1.0', author: 'A B', by: 'name' } }, 'Do it.'); expect(raw).toContain('record: "yes"'); expect(raw).toContain('version: "1.0"'); expect(readHead(raw).head.metadata.record).toBe('yes');
+    const s = readSkill({ read: (n, f) => (f === 'SKILL.md' ? raw : null) }, 'kit'); expect(s).toMatchObject({ licence: 'MIT', author: 'A B', when: [], record: true }); expect(fitsWish(s, 'Make a kit')).toBe(0); expect(measurable(s)).toBe(false);
+    const t = { makes: 'text', when: ['x'], parts: [], must: [], count: null }; expect([measurable(t), measurable({ ...t, must: ['a'] }), measurable({ ...t, makes: 'docx' }), measurable({ ...t, makes: null })]).toEqual([false, true, true, false]);
+  });
   it('the brain gets the shape and the command, a sheet its columns', () => {
     expect(built('lab-record').files['short.md']).toMatch(/# Lab record: <what it is about>\n\n## Aim\n[\s\S]+## Result[\s\S]+word\.py make text\.md/); expect(built('shop-message').files['short.md']).toMatch(/Till <the last date>\nSee you at the shop!/); expect(scriptsFor('xlsx')).toEqual(['excel.py', 'jarvis_say.py', 'look.py']);
     const sheet = writeSkill({ name: 'marks-sheet', thing: 'marks sheets', makes: 'xlsx', columns: ['Name', 'Maths', 'Total'], formulas: { Total: '=SUM(B{r}:B{r})' }, from: 'shown' })['short.md']; expect(sheet).toMatch(/"rows": \[\["<name>", <number>, null\]\]/);

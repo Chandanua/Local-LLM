@@ -20,7 +20,7 @@ export function readHead(raw) {
   }
   return { head, body: (m[2] ?? '').replace(/\r\n/g, '\n').trim() };
 }
-const value = (v) => (/^[\p{L}\p{N}][\p{L}\p{N} ,.()/&+|-]*$/u.test(v) && !/: |\s#/.test(v) ? v : JSON.stringify(v));
+const value = (v) => (/^[\p{L}\p{N}][\p{L}\p{N} ,.()/&+|-]*$/u.test(v) && !/: |\s#/.test(v) && !/^(?:yes|no|true|false|null|on|off|~|[-+]?[\d.]+)$/i.test(v) ? v : JSON.stringify(v));
 export const writeHead = (head, body) => `---\n${Object.entries(head).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => (typeof v === 'object' ? `${k}:\n${Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([a, b]) => `  ${a}: ${value(String(b))}`).join('\n')}` : `${k}: ${value(String(v))}`)).join('\n')}\n---\n${body.trim()}\n`;
 
 // ---- what he said about one thing -> its parts, its lines or how many of something
@@ -113,8 +113,11 @@ export function readSkill(store, name) {
   const h = readHead(store.read(name, 'SKILL.md') ?? ''); if (!h || !NAME.test(name)) return null;
   const m = typeof h.head.metadata === 'object' ? h.head.metadata : {}; const list = (v, by = ',') => String(v ?? '').split(by).map(clean).filter(Boolean); let look = null; try { look = JSON.parse(store.read(name, 'look.json')); } catch { /* none */ }
   const [n, what, start] = list(m.count, '|'); const learned = /^(\w+) (\d{4}-\d\d-\d\d)$/.exec(m.learned ?? '');
-  return { name, title: m.title || cap(name.replace(/-/g, ' ')), about: clean(h.head.description ?? ''), when: list(m.when).length ? list(m.when) : [name.replace(/-/g, ' ')], makes: MAKER[m.makes] ? m.makes : null, parts: list(m.parts, '|'), must: list(m.must, '|'), maybe: list(m.maybe, '|'), record: m.record === 'yes', count: n ? { n: Number(n), what, start: start ?? null } : null, from: learned?.[1] ?? 'added', at: learned?.[2] ?? null, links: list(m.links, ' '), look, text: store.read(name, 'short.md')?.trim() || h.body, body: h.body };
+  return { name, title: m.title || cap(name.replace(/-/g, ' ')), about: clean(h.head.description ?? ''), when: m.by === 'name' ? [] : list(m.when).length ? list(m.when) : [name.replace(/-/g, ' ')], makes: MAKER[m.makes] ? m.makes : null, parts: list(m.parts, '|'), must: list(m.must, '|'), maybe: list(m.maybe, '|'), record: m.record === 'yes', count: n ? { n: Number(n), what, start: start ?? null } : null, from: learned?.[1] ?? 'added', at: learned?.[2] ?? null, links: list(m.links, ' '), licence: typeof h.head.license === 'string' ? clean(h.head.license) : '', author: clean(m.author ?? ''), look, text: store.read(name, 'short.md')?.trim() || h.body, body: h.body };
 }
+
+// Practice gives a number: a file can always be judged (it opens, its pages are right), a text only when something in it can be counted.
+export const measurable = (s) => Boolean(s.makes && s.when.length && (s.makes !== 'text' || s.parts.length || s.must.length || s.count));
 
 // ---- does it fit this wish? Every word of the thing has to be there, near each other ("the minutes of our club meeting" for "minutes of a meeting")
 const SMALL = new Set('a an the of for my our in on to and with how make write'.split(' '));
