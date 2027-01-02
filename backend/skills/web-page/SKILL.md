@@ -13,6 +13,7 @@ scripts: check.py, ../_shared/jarvis_say.py
 
 Replace everything in <...>.
 
+- A page for a shop, a café or a club shows its name, the address and what it offers. A café or restaurant has the heading `Menu` with at least six things, each with a price (₹ in India). Prices he did not give are examples: say so in your answer.
 - Real words, no filler text. What only he knows (his marks, his phone) stays in [brackets], and you say so.
 - `max-width: 720px; margin: auto; padding: 20px`, text at least 16px, dark words on light ground or `color-scheme: light dark`.
 - Buttons are `<button>`, fields have a `<label>`, pictures have `alt`.

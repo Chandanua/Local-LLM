@@ -146,7 +146,15 @@ export function blankLine(steps = []) {
   const names = (/Left blank for him: ([^.\n"\\]{2,200})\./.exec(made?.result_json ?? '')?.[1] ?? '').split(', ').filter((n) => n && !/\bsign/i.test(n) /* a line to sign on is no gap */).map((n) => (/^[A-Z][a-z]/.test(n) ? `${n[0].toLowerCase()}${n.slice(1)}` : n));
   return names.length ? `Left blank, because you did not say it: ${and(names)}.` : '';
 }
+// "... and open it": a web page can run programs, so a page of his own making is never opened by code (sandbox/host.js). Then he is told what to do instead.
+const OPEN_IT = /\b(?:and|then) (?:open|show)(?: me)? (?:it|that|the (?:page|site|website))\b/i; const PAGE = /\.html?$/i;
+const pageLine = ({ wish = '', saved = [], status }) => (status === 'finished' && OPEN_IT.test(wish) && saved.some((s) => PAGE.test(s.name)) ? 'Double-click it to see it: a web page can run programs, so I do not open one by myself.' : '');
+const NO_OPENING = /[^.!?\n]*\b(?:browser|open_path|i)\b[^.!?\n]*\b(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|not allowed to)\b[^.!?\n]*\bopen\b[^.!?\n]*[.!]\s*/gi;
 export function jobReply(job) {
+  const page = pageLine(job); if (page) return `${plainReply({ ...job, final: { ...job.final, summary: String(job.final.summary ?? '').replace(NO_OPENING, '') } })} ${page}`;
+  return plainReply(job);
+}
+function plainReply(job) {
   const blank = job.status === 'finished' && job.saved?.length ? blankLine(job.steps) : ''; const text = [replyOf(job), blank].filter(Boolean).join(' '); const { notRight = [] } = job.final;
   return notRight.length && job.status === 'finished' && !job.final.openPoints?.length ? `${text}\n${notRight.length > 1 ? 'Some things do' : 'One thing does'} not work yet: ${notRight.join('; ')}.` : text;
 }

@@ -205,6 +205,11 @@ describe('in the chat', () => {
     const t = { status: 'finished', final: { finishStatus: 'done', summary: 'The sheet is ready.' }, proofs: { changed: ['sum.xlsx'], saved: [], took: [], back: [], ran: [] }, saved: [] };
     expect(jobReply({ ...t, kept: { names: ['sum.xlsx'], place: 'desktop', why: 'reaches', folder: 'W' } })).toMatch(/^sum\.xlsx is finished, but not on your Desktop: it would get something from the internet or start something when you open it\. It is in my work folder: W/);
   });
+  it('"make a page and open it": a page he made is not opened by itself, and he is told what to do', () => {
+    const t = { status: 'finished', final: { finishStatus: 'done', summary: 'The page for Bean There is ready. Browser cannot open local files on this PC.' }, proofs: { files: [], opened: [], changed: ['index.html'], saved: [], took: [], back: [], ran: [] }, saved: [{ name: 'index.html', path: 'D/index.html', place: 'desktop' }] };
+    const r = jobReply({ ...t, wish: 'Make a one-page website for my shop and open it.' }); expect(r).toMatch(/^index\.html is on your Desktop\./); expect(r).toMatch(/Double-click it to see it: a web page can run programs, so I do not open one by myself\.$/); expect(r).not.toMatch(/local files/);
+    expect(jobReply({ ...t, wish: 'Make a one-page website for my shop.' })).not.toMatch(/Double-click/);
+  });
   it('a job that makes nothing does not say it did', async () => {
     const lie = { tool_calls: [toolCall('finish', { status: 'done', summary: 'I created qr.py on your Desktop!', changed_files: ['qr.py'], evidence: [], verification: 'none' })] };
     stub.state.agentScript.push(lie, lie, lie);
