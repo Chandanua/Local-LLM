@@ -7,6 +7,7 @@ import { Opt, Seg, Switch, toast } from '../look/parts.jsx';
 import { Icon } from '../look/icons.jsx';
 import { SAMPLE, sfx } from '../look/sound.js';
 import { Range, Word } from './bits.jsx';
+import LookFrom from './LookFrom.jsx';
 
 const percent = (v) => `${Math.round(v * 100)}%`; const px = (v) => `${v} px`;
 const without = (list, id) => list.filter((x) => x !== id);
@@ -123,6 +124,7 @@ export default function Customise({ onEdit }) {
       {Object.keys(KEYS).map((id) => <KeyRow key={id} id={id} />)}
 
       <h3 className="part">My looks</h3>
+      <LookFrom />
       <MyLooks />
       <Opt name="Back to the start" small="Your saved looks stay"><button type="button" className="btn bad" onClick={reset}>Reset everything</button></Opt>
     </>
