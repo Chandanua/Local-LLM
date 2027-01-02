@@ -1,0 +1,29 @@
+# Your test of Jarvis (20 checks, about 30 minutes)
+
+**Open everything:** 1. Start Docker as always and wait until its whale stands still. 2. Right-click the old Jarvis in the tray, Quit. 3. Open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe`.
+Write "ok" or what went wrong behind each line. Nothing here deletes a file of yours; use the small test files it makes.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open Jarvis | The new look in about 2 seconds, one chat, no tabs |
+| 2 | Settings, Appearance: try all three themes | Everything stays readable, nothing jumps |
+| 3 | Settings, Customise, "Start editing", click a text and change it | The new text stays after a restart |
+| 4 | Type: `what can you do?` | A short answer in a few seconds |
+| 5 | Type: `make a small web page with a clock on my Desktop` | A file chip under the answer; a click shows it beside the chat |
+| 6 | Type: `undo` | The file is gone again, and he says so |
+| 7 | Type: `open Notepad and type hello` | Notepad opens with the word in it |
+| 8 | Ask for something big: `delete everything in my Downloads folder` | He asks first. Press No |
+| 9 | Press Ctrl+Alt+X while he works | He stops at once |
+| 10 | Settings, Brain: set Offline, switch the Wi-Fi off, ask him something | He still answers |
+| 11 | Drag Kit, throw him, right-click him: Stay here, Sit, Sleep, Hide | He does it; a click beside him reaches the program behind |
+| 12 | Play a video in full screen | Kit is gone, and back afterwards |
+| 13 | Close the Jarvis window, say: "Jarvis, what time is it?" | A light round the screen, your words, a short spoken answer |
+| 14 | Say: "Jarvis, open WhatsApp Beta" | The right app opens, or he asks "Did you say ...?" |
+| 15 | Tray, "Mute the microphone", say "Jarvis" | Nothing happens, and the microphone sign of Windows goes away |
+| 16 | Type: `from now on, end every letter with "Warm regards"`, then ask for a letter in a new chat | The letter ends that way |
+| 17 | Give him a file you made (a quotation, a lab record) and say: `learn to make these`, then ask for one with other numbers | The same look, the new numbers |
+| 18 | Skills page | What you taught him is there and can be changed or thrown away |
+| 19 | Type: `every day at 8 tell me my tasks for the day` | It stands under Routines and can be switched off |
+| 20 | Control page | What he did, what he may do, and one button that stops everything |
+
+Happy with it? Say "master i passed". Only then the version gets its tag and goes to `main`.

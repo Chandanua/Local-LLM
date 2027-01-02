@@ -16,6 +16,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 - A correction ("no, I meant ...") becomes a rule only when the same words come twice, for two different wishes. Once is an accident.
 - Voice: "Jarvis" is on at the start, as in your preview; the switch and Mute are on the Voice page and in the tray. While the PC is locked the microphone is closed. In a call you see only a small silent sign, and nothing said in a call is carried out.
 - One voice, British and calm (bm_george for now); the others are behind "Change voice". A voice you chose before is set back once.
+- Rules you taught him go along with a question to an online brain (only when you allow online brains), cleaned of names, mails, phone numbers and secrets. Offline nothing leaves the laptop.
 - Later for Kit: orders by chat or voice ("Kit, come here"), dropping a file on him, a list of apps to hide in, a hotkey.
 
 ## Waiting for you (nothing here stops the work)
@@ -47,7 +48,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 
 ## Known faults
 - Two tests can fail from load alone (briefing git test, known-folders test: 5 s limits). Run nothing else beside the suite.
-- While the Linux box hangs (as now), a job that runs a command waits until its time is over and then says it did not work.
+- While the Linux box hangs (as now), jobs that run a command cannot work. Since 2 January he notices it in 30 seconds and says so in one clear sentence, with what to do.
 - When the program is closed, a running job is lost and the chat does not say so.
 - After reading something private, a click on a link still tells a page which of its own links was chosen.
 - About 1 of 9 model loads lands only partly on the graphics card; Jarvis looks every 3 minutes and loads it again.
