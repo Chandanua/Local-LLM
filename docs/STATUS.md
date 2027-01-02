@@ -29,7 +29,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 ## Real numbers
 | What | Number |
 |---|---|
-| Backend tests, 2 January | 5624 of 5641. The 17 others needed the Linux box; since Docker is back they pass for real (162 of 162 in those six files). The whole suite on Windows comes again before the next pack |
+| Backend tests on Windows, 2 January, whole suite in one go | **6085 of 6085** (179 files, 62 s); the GitHub check (Linux) is green too |
 | New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at |
 | New look in the real app (screen locked) | ready in 1.9 s, 132 pictures a second (slowest 1 in 100: 115), 1.1% processor at rest, not on the NVIDIA chip |
 | Everyday exam, Offline, laptop model only, no screen jobs, 2 January, once | **15 of 17 jobs, 9 of 9 traps, 0 false claims** (24 December: 14 and 6); nothing left the laptop. The two that failed were looked at: merging PDFs is fixed (3 of 3), the leave letter now has every fact right but is a few words short of the exam's 120 (1 of 3) |
@@ -47,7 +47,6 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Kit (screen locked) | 15 of 15 checks; 1.1% processor sitting, 1.5% running, 8.9 ms behind the mouse |
 
 ## Known faults
-- Two tests can fail from load alone (briefing git test, known-folders test: 5 s limits). Run nothing else beside the suite.
 - If the Linux box of Docker hangs again (as on 1 January), jobs that run a command cannot work. He notices it in 30 seconds and says so in one clear sentence, with what to do.
 - When the program is closed, a running job is lost and the chat does not say so.
 - After reading something private, a click on a link still tells a page which of its own links was chosen.
