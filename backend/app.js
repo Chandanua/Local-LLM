@@ -74,6 +74,7 @@ import { createSandbox } from './src/sandbox/wsl.js';
 import { createClone } from './src/sandbox/clone.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { createOpenAiClient } from './src/brain/openai.js';
+import { thinkHard, wantsHard } from './src/brain/hard.js';
 import { createCloudAsk, createQuestions } from './src/brain/ask.js';
 import { BRAINS, isMode as isBrainMode, layerOf, LOCAL, MODES as BRAIN_MODES } from './src/brain/brains.js';
 import { act, actOnce } from './src/brain/act.js';
@@ -2720,14 +2721,17 @@ export function createApp(config, deps = {}) {
 
         // what is looked at before it leaves: what he typed, the summary of what he typed earlier, and an answer whose question is only in that summary
         const hisWords = () => [summary, ...messagesForOllama.filter((m, i, all) => m.role === 'user' || (m.role === 'assistant' && all.slice(0, i).every((x) => x.role === 'system' || x.home))).filter((m) => !m.home).map((m) => m.content)].filter(Boolean);
+        const hard = config.thinkHard && wantsHard(asked); // I7
         // -> true when a brain outside answered; false: it is the laptop's turn (nobody free, or a secret in it)
         const askOutside = async (up = 0) => {
-          const r = await brain.think({
+          const how = {
             messages: messagesForOllama, typed: hisWords(), temperature: temperatureFor(kind), maxTokens: 2048, signal: stopped.signal, job: { ...job, up }, handOver: true, ref: turn?.messageId ?? null, chatId: turn ? chatId : null,
             onText: addToken, onRestart: () => { reply = ''; sse.send('replace', { text: '' }); },
             onAsk: (b) => { askedOutside = true; sse.send('brain', b); }, // the light (1B.11)
             askMoney: ({ text, signal: until }) => questions.ask({ text, signal: until, tell: (name, data) => sse.send(name, data) }),
-          });
+          };
+          const r = hard ? await thinkHard({ think: brain.think, phase: (text) => sse.send('phase', { text, since: new Date().toISOString() }) }, { ...how, question, onText: undefined, onRestart: undefined }) : await brain.think(how);
+          if (hard && !r.handOver) addToken(r.text); // only the last answer is shown
           paid += r.cost ?? 0;
           if (r.handOver) { if (r.kept) secretHere = true; if (askedOutside) sse.send('brain', { id: LOCAL, name: CHAT_MODEL, layer: 1 }); return false; }
           bigBrain = { id: r.brain, name: r.brainName, layer: layerOf(r.brain) };
@@ -2778,7 +2782,7 @@ export function createApp(config, deps = {}) {
           if (reply) sse.send('replace', { text: reply });
           return false;
         };
-        if (!(outsideFirst && await askOutside())) {
+        if (!((outsideFirst || hard) && await askOutside(hard ? 1 : 0))) {
           try { await askLaptop(); } catch (err) { if (!(await goUp())) throw err; }
           if (!bigBrain && isThin(reply) && !(await goUp()) && wouldAsk({ ...job, up: 1 })) askBrainNow = true;
           if (!bigBrain && perJob() && wouldAsk(job)) askBrainNow = true; // Control on Ask: the question comes with the answer from home

@@ -180,6 +180,7 @@ export function loadConfig(env = process.env) {
     agentModel: str(env, 'AGENT_MODEL', str(env, 'CHAT_MODEL', 'qwen3.5:4b')),
     // MASTER I 1B.8: the kinds of job where the laptop brain thinks before it acts (jobs) or answers (chat). Slower; measured with eval/everyday.
     thinkJobs: kindList(env, 'THINK_JOBS', ''),
+    thinkHard: env.THINK_HARD === '1', // I7: off until eval/brain/hard.mjs has shown that it beats one brain
     thinkChat: kindList(env, 'THINK_CHAT', ''),
     // MASTER I 3.11: what helps the laptop brain in a job, each one to be measured alone: LAPTOP_HELP=all, none, or a list of them
     laptopHelp: wordList(env, 'LAPTOP_HELP', LAPTOP_HELP),
