@@ -169,10 +169,12 @@ export function createKit({ fur: FUR, world, set, say = () => {}, sound = () => 
   // how long until the next picture: 60 in a second while he moves, fewer while he sits, few while he sleeps
   const pace = () => (K.hold || K.mode === 'air' || K.mode === 'go' || Math.abs(K.sv) > 0.5 ? 0 : K.mode === 'work' || K.bits.length ? 33 : K.mode === 'sleep' ? 125 : 50);
 
+  // the light on the floor where he is at home: strongest under him, and it fades to nothing without an edge
+  const light=(c,y,rx,ry,col,a)=>{c.save();c.translate(0,y);c.scale(1,ry/rx);const q=c.createRadialGradient(0,0,0,0,0,rx);for(const[p,w]of[[0,'e6'],[.35,'b0'],[.6,'5c'],[.8,'1f'],[1,'00']])q.addColorStop(p,col+w);c.globalAlpha=a;c.fillStyle=q;c.fillRect(-rx,-rx,rx*2,rx*2);c.restore()};
   // c: the 2d context of a canvas of boxOf(size); d: real dots for one point of the screen
   function draw(c,d=1){const t=sec(),s=sz(),box=boxOf(s);c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,box.w,box.h);c.translate(box.x,box.y);
   const dot=(x,y,rx,ry,f)=>{c.fillStyle=f;c.beginPath();c.ellipse(x,y,rx,ry,0,0,7);c.fill()},free=K.mode==='air'||K.mode==='held';
-  if(!free)dot(0,1,34*s,4.2*s,FUR.shade);if(K.on==='pad'&&!K.hold){c.save();c.strokeStyle=c.shadowColor=set().glow;c.shadowBlur=9*d;c.lineWidth=2;c.beginPath();c.ellipse(0,2,38*s,5*s,0,0,7);c.stroke();c.restore()}
+  if(K.on==='pad'&&!K.hold)light(c,2,56*s,11*s,set().glow,.84+.16*Math.sin(t*1.5));else if(!free)dot(0,1,34*s,4.2*s,FUR.shade)
   c.save();c.scale(K.dir*s*(1+K.sq*.5),s*(1-K.sq*.55));if(free)c.rotate(clamp((K.mode==='held'?K.vx*.0009:K.vy*.00035)*K.dir,-.45,.45));
   const {sit,lie,gait:g,ph}=K,run=K.run&&K.mode==='go',pitch=-.62*sit*(1-lie)+(run?Math.sin(ph)*.075*g:0),by=8*sit+15*lie+(K.mode==='go'?-Math.abs(Math.sin(ph))*2.6:Math.sin(t*2.3)*.7),ox=-15,oy=-18,cp=Math.cos(pitch),sp=Math.sin(pitch),at=(x,y)=>[ox+(x-ox)*cp-(y-oy)*sp,oy+(x-ox)*sp+(y-oy)*cp+by];
   /* tail: five plates that lag behind each other */
