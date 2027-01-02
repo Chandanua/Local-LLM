@@ -358,7 +358,7 @@ async function startServices() {
 function showNotification(input, { fromPage = false } = {}) {
   const n = cleanNotification(input);
   if (!n || (fromPage && !rate()) || !Notification.isSupported()) return;
-  const note = new Notification({ title: n.title, body: n.body, icon: ICON });
+  const note = new Notification({ title: n.title, body: n.body, icon: ICON, silent: Boolean(process.env.JARVIS_USER_DATA) }); // (a test copy makes no sound)
   shownNotes.add(note); // keep it alive until it is closed
   note.on('click', () => showMain(hashFor(n)));
   note.on('close', () => shownNotes.delete(note));

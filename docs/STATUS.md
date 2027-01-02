@@ -3,13 +3,14 @@
 ## NOW
 | Part of `docs/prompts/NIGHT.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **1 Easy to open** | Shortcut, old entry, a start on a copy of your data | see `git log -1` | 2 Use him like you (table: `docs/night/WISHES.md`), 3 Talk like you, 4 Known faults, 5 from 6:00 on | `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 6dd856a). Not the one in `desktop\dist`: that is an old build |
+| **2 Use him like you** | In the real window of the packed app, with test folders; table `docs/night/WISHES.md`. Part 1 is done: one "Jarvis" on the Desktop and in the start menu always opens the newest app, "Electron" lies in `E:\Backups\Local-LLM`, your data opens without an error (13 of 13 on a copy) | see `git log -1` | 3 Talk like you, 4 Known faults, 5 from 6:00 on | **Click "Jarvis" on the Desktop or in the start menu** (`desktop\dist-next`). Not the one in `desktop\dist`: that is an old build |
 
 **Five things to try:** (1) Close the window and say "Jarvis, what time is it?": light, your words, a spoken answer. (2) Lectures, Record, talk for a minute, stop: text, summary, quiz cards. (3) Hold Ctrl+Alt+D in Notepad and speak. (4) Mark a text anywhere, Ctrl+Alt+S: Explain, Translate, Shorten, Answer. (5) "Learn this: when I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order." All 30 checks: `docs/OWNER-TEST-2.md`.
 
-After a reset read only: `FINISH.md`, this block, the part you are in. Everything older: `docs/status-archive/` (2026-12.md ends with the whole STATUS of 1 January 2027, 2027-01.md has what came after).
+After a reset read only: `NIGHT.md`, this block, `docs/night/WISHES.md`. Everything older: `docs/status-archive/` (2026-12.md ends with the whole STATUS of 1 January 2027, 2027-01.md has what came after).
 
-## Decided for you (1 and 2 January)
+## Decided for you (1 to 3 January)
+- Opening: an older Jarvis that is still open is closed only after one question; a newer pack takes over from an open one without a question, in about 2.4 s. The old build folder `desktop\dist` stays. (Your old Jarvis, open since 23:04, ended at about 23:37 on 2 January. I did not close it on purpose and could not find the cause; no job was running and your data is whole.)
 - Voice: "Jarvis" is on at the start, as in your preview; the switch and Mute are on the Voice page and in the tray. While the PC is locked the microphone is closed. In a call you see only a small silent sign, and nothing said in a call is carried out.
 - One voice, British and calm: bm_daniel, the clearest of the four (every word understood, also in a noisy room); the others are behind "Change voice". A voice you chose before is set back once.
 - Rules you taught him go along with a question to an online brain (only when you allow online brains), cleaned of names, mails, phone numbers and secrets. Offline nothing leaves the laptop.
@@ -19,11 +20,10 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 
 ## Waiting for you (nothing here stops the work)
 1. Two settings for the model server, 5 minutes, yours because they are Docker settings: the commands are in the archive, "Two settings for the model server". [on a quiet evening]
-2. Shall he open a web page he made by himself ("make a page ... and open it")? Today he does not, because a page can run programs; he says: double-click it. [leave it so]
-3. A search over the whole web needs a key of yours. Until then he uses open sources and says so when they have nothing. [try the search built into some Groq models first]
-4. `~/.codex/config.toml` line 3 has an unknown value `priority`, so Codex does not start. [delete the line]
-5. Tags and main: only when you say "master i passed".
-6. Do not touch: `stash@{0}` (paused P7.1 work), branch `agent/7b8db652...`.
+2. A search over the whole web needs a key of yours. Until then he uses open sources and says so when they have nothing. [try the search built into some Groq models first]
+3. `~/.codex/config.toml` line 3 has an unknown value `priority`, so Codex does not start. [delete the line]
+4. Tags and main: only when you say "master i passed".
+5. Do not touch: `stash@{0}` (paused P7.1 work), branch `agent/7b8db652...`.
 
 ## Real numbers
 | What | Number |
