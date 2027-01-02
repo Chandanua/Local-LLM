@@ -44,5 +44,10 @@ Honest note: the name rule (`name.js`) was written while looking at the same 496
 | 1 | 99.5 / 97.4 | 6 / 5 |
 | 2 | 99.5 / 96.4 | 9 / 8 |
 
+## Open: the name said alone (2 January 2027)
+"Jarvis" alone, 48 new clips, 8 made-up voices, level 0: the four Indian-sounding voices 13 of 24 (hf_alpha 2, hm_omega 3, hf_beta 4, hm_psi 4, each of 6), the four others 24 of 24. Inside a sentence ("Jarvis, what time is it?") hf_alpha 4 of 5, hm_psi 5 of 5.
+Not the reason: how loud it is, or perfect silence around it (a small noise floor gave 38 to 41 of 48 instead of 37). Next: more spellings of the sound in `SOUNDS` of `wake.js`, tried against the 93 near words.
+The lesson "Teach Jarvis my voice" (`eval/voice/taught.mjs`): 3 of 3 voices green (30 of 30 steps, no more near words taken, 0 files left); the fourth voice ran out of time. It did not help these voices: the name was found as often after it as before.
+
 ## Not now
 "Teach Jarvis my voice" and "Only my voice" (part 7). His own recordings decide in the end; until then the numbers come from made-up voices.

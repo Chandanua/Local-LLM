@@ -8,7 +8,7 @@ import { frame } from './frames.js';
 
 const WORKER = fileURLToPath(new URL('./ear-worker.mjs', import.meta.url));
 const QUIET = Buffer.alloc(16000); // half a second; the ear hears a word only when something follows it
-export function createEarCount({ dir, worker = WORKER, node = process.execPath, wait = 20000 }) {
+export function createEarCount({ dir, worker = WORKER, node = process.execPath, wait = 60000 }) {
   if (!fs.existsSync(path.join(dir, 'kws-zh-en', 'tokens.txt')) && worker === WORKER) return null;
   return async (wavs, level = 0) => {
     const proc = spawn(node, [worker, dir, String(level)], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
