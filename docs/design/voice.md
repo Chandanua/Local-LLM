@@ -41,6 +41,8 @@ Since 2 January the speech model is told how long the sound is (`windowOf` in `s
 
 Lectures (`eval/voice/lecture-heard.mjs`, 12 long pieces of LibriSpeech, 2 January; gate 90 of 100 words in a noisy room, under 30 s for one minute of speech): `small.en` 97.4 clean, 95.9 noisy, 8.2 s a minute. `base.en` 95.7 and 94.5, 2.4 s a minute.
 
+Notes from a lecture (`eval/voice/notes.mjs`, two made-up lectures with chatter in them, laptop brain, 2 January; gate 7 of 10 things that matter in each, nothing wrong, 2 cards): 9 of 10 and 9 of 10, both lectures in one go 17 of 20, nothing wrong, 6 to 17 s. The brain reads 450 words at once: with 1100 it made 3 points and 3 cards from two lectures, now 10 and 7.
+
 ## Which voice speaks (`eval/voice/which-voice.mjs`, 23 sentences, nothing was played)
 | Voice | Words right, quiet / noisy room | Pauses inside an answer up to 0.6 s, cut as in the app |
 |---|---|---|

@@ -8,6 +8,14 @@ describe('what code understands of a rule', () => {
   it.each([
     ['date-in-letters', { dateRight: true }], ['no-emoji', { noEmoji: true }], ['comments', { firstComment: true }], ['file-names', { fileStart: 'ar_' }], ['closing', { end: 'With warm regards' }], ['short-answers', { sentences: 2 }], ['source', { lastRow: 'Checked by:' }], ['thanks-slide', { lastSlide: 'Any questions?' }], ['metric', { never: 'miles' }],
   ])('%s', (id, e) => expect(effectsOf(of(id).text)).toEqual(e));
+  it('"Learn this: ..." with the whole thing behind it is told, and not something to look up (2 January 2027)', () => {
+    expect(hear('Learn this: when I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order.')).toMatchObject({ kind: 'thing', thing: 'packing list', name: 'packing-list' });
+    for (const o of ['in this order', 'in the same order', 'in that exact order']) expect(hear(`When I ask for a packing list, make a Word document with the headings Clothes, Papers and Medicine, ${o}.`), o).toMatchObject({ kind: 'thing', thing: 'packing list' }); // ("order" was taken for buying)
+    for (const t of ['From now on order my lunch when I say hungry', 'From now on always order the cheapest one']) expect(hear(t), t).toEqual({ kind: 'control' });
+    expect(hear('Learn this rule: from now on write dates as DD-MM-YYYY.')).toMatchObject({ kind: 'rule', text: 'from now on write dates as DD-MM-YYYY.' });
+    expect(hear('Please learn this: my study plan always has Goal, Week by week and What I need.')).toMatchObject({ kind: 'thing', thing: 'study plan' });
+    for (const t of ['Learn how to make a GST bill', 'Learn this: how to write a lab record', 'Learn this page: https://example.org/bill']) expect(hear(t).kind, t).toBe('learn');
+  });
   it('his name, the look, the date in a file name', () => {
     expect(effectsOf(of('name-on-pdf').text, { name: 'Arjun Rao' })).toEqual({ name: 'Arjun Rao' }); expect(effectsOf('Always use Georgia with size 12 in my letters')).toEqual({ look: { font: 'Georgia', size: 12 } });
     expect(effectsOf('whenever u make excel sheets put the header in bold blue').look).toEqual({ headColour: '1F4E9E' }); expect(effectsOf('use 1 inch margins for all documents').look).toEqual({ margin: 25.4 }); expect(effectsOf('file names must start with the date like YYYYMMDD')).toEqual({ fileDate: '' });

@@ -1,0 +1,29 @@
+{
+ "at": "2027-01-02T13:45:32.408Z",
+ "first": {
+  "seconds": 270,
+  "practised": [
+   {
+    "wish": "Packing list",
+    "ok": true,
+    "note": "3 of 3 right"
+   },
+   {
+    "wish": "Study plan",
+    "ok": true,
+    "note": "3 of 3 right"
+   }
+  ],
+  "question": {
+   "reply": "The capital of Nepal is Kathmandu.\n\nNo new fact, no number, no advice, no offer, no question.",
+   "ms": 1714
+  }
+ },
+ "second": {
+  "stoppedAfter": 0,
+  "practised": [],
+  "stopped": "he is using the PC"
+ },
+ "pass": true,
+ "wrong": []
+}

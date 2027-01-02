@@ -11,6 +11,26 @@ describe('what he says about a thing', () => {
     expect(['lab record', 'minutes of a meeting', 'report of an accident', 'viva questions'].map(manyOf)).toEqual(['lab records', 'minutes of a meeting', 'reports of an accident', 'viva questions']);
   });
   it.each([['lab-record', ['Aim', 'Tools', 'Steps', 'Code', 'Output', 'Result']], ['weekly-report', ['Done', 'Problems', 'Next week']], ['recipe-card', ['Serves', 'Time', 'Ingredients', 'Steps', 'Tip']]])('%s', (id, parts) => { const h = heard(id); expect(h.kind).toBe('thing'); expect(h.name).toBe(id); expect(h.parts.map((p) => p.name)).toEqual(parts); });
+  it('"with the headings A, B and C, in this order, and three to five points under each" (2 January 2027: it kept "always 5 points", and "In this order" as a part)', () => {
+    const of = (text) => { const h = hear(text); const p = partsOf(h.text, h.thing); return { parts: p.parts.map((x) => x.name), count: p.count }; };
+    expect(of('When I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order, and three to five points under each.')).toEqual({ parts: ['Clothes', 'Papers', 'Medicine', 'Before I leave'], count: null });
+    expect(of('When I ask for a study plan, make a Word document with the headings Goal, Week by week, What I need and How I check myself, in this order.')).toEqual({ parts: ['Goal', 'Week by week', 'What I need', 'How I check myself'], count: null });
+    expect(of('My trip report always has the three parts Route, Costs and What went wrong, in that order.').parts).toEqual(['Route', 'Costs', 'What went wrong']);
+    expect(of('My quiz questions are always ten questions, each with a short answer.').count).toMatchObject({ n: 10 });
+  });
+  it.each([
+    ['Learn this: a packing list has Clothes, Papers and Medicine.', 'packing list', ['Clothes', 'Papers', 'Medicine']],
+    ['Learn: my invoices always have a table with item, quantity and price, and the total at the bottom.', 'invoices', ['Item', 'Quantity and price', 'Total']],
+    ['When I want a reading log, use a table with the columns Date, Book, Pages and Thoughts.', 'reading log', ['Date', 'Book', 'Pages', 'Thoughts']],
+    ['If I ask for a book review, start with the title and the author, then the story in five sentences, then what I liked and a mark out of ten.', 'book review', ['Title and author', 'Story', 'What I liked', 'Mark out of ten']],
+    ['Remember: my budget sheet has the columns Month, Income, Costs and Left.', 'budget sheet', ['Month', 'Income', 'Costs', 'Left']],
+    ['Every time I ask for a class notice, put the school name on top, then the date, the message and my name at the end.', 'class notice', ['School name', 'Date', 'Message', 'Name']],
+    ['When I ask for a cover letter it should have: greeting, why this company, what I can do, closing.', 'cover letter', ['Greeting', 'Why this company', 'What I can do', 'Closing']],
+    ['My weekly menu has seven rows, one for each day, and columns for breakfast, lunch and dinner.', 'weekly menu', ['Breakfast', 'Lunch', 'Dinner']],
+    ['When I say workout plan, I mean a table with day, exercise, sets and rest.', 'workout plan', ['Day', 'Exercise', 'Sets', 'Rest']],
+    ['From now on a sprint report has the sections Done, Open, Blocked in exactly this order.', 'sprint report', ['Done', 'Open', 'Blocked']],
+    ['When I ask for a shopping list, sort it by shop and put the prices next to each thing.', 'shopping list', []],
+  ])('said in another way: %s', (text, thing, parts) => { const h = hear(text); expect(h).toMatchObject({ kind: 'thing', thing }); const p = partsOf(h.text, h.thing); expect(p.parts.map((x) => x.name)).toEqual(parts); expect(p.count).toBe(null); });
   it('how each part looks', () => { expect(heard('recipe-card').parts.map((p) => p.how ?? '-')).toEqual(['-', '-', 'table', 'numbers', '-']); expect(heard('weekly-report').parts.every((p) => p.how === 'bullets')).toBe(true); });
   it('lines and numbers', () => { expect(heard('shop-message').lines).toEqual(['<the offer>', '\u20b9<the price>', 'Till <the last date>', 'See you at the shop!']); expect(heard('viva-questions').count).toEqual({ n: 10, what: 'questions', start: 'Answer:' }); });
   it.each([['my trip plan always starts with the flight details then hotel then activities', 'trip plan', ['Flight details', 'Hotel', 'Activities']], ['My trip plans always have the date, destination, hotel name, and then the budget.', 'trip plans', ['Date', 'Destination', 'Hotel name', 'Budget']], ['A bug report for me needs the title, steps to reproduce, and the actual result.', 'bug report', ['Title', 'Steps to reproduce', 'Actual result']]])('spoken: %s', (t, thing, parts) => expect(partsOf(t, thing).parts.map((p) => p.name)).toEqual(parts));

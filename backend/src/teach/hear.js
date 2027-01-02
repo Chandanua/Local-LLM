@@ -31,8 +31,8 @@ const VERB = "(?:put|use|write|start|begin|end|finish|close|give|make|answer|rep
 const STYLE = /^(?:(?:please|pls|plz) )?(?:use|keep|avoid|stick to|talk|speak|answer|reply|respond|stop using|no|short|write (?:\w+ )?(?:code|everything|all)|add (?:an? |the )?[\w ]{2,40} (?:at|to) the (?:end|start|top|bottom) of|(?:don'?t|do not|dont|never)(?: ever)? (?:use|write|add|put|include|give|say)|(?:end|start|begin|close|sign) (?:all|every|each|my)\b)\b/i;
 const QUESTION = /^(?:do|does|did|is|are|was|were|am|has|have|had|why|what|whats|how|who|whom|whose|where|which|should|shall|may|might|can|could|will|would|when(?!ever| ?ever|\s+(?:i|you|u|writing|making|creating|preparing|answering|replying|responding)\b)|translate|summari[sz]e|explain|define|meaning)\b/i;
 const REPORTED = /(?<!\b(?:that|which|it|and|line|row|note) )\b(?:said|says|told (?:me|us|him|her)|tells|wrote|writes|reads|asked (?:me|us)|asks|according to|heard|quote[ds]?|(?:this|that|the) (?:file|page|mail|e-?mail|document|text|message|note|site|book|song|poem|sentence|sign|poster) (?:says?|reads?|is|has))\b/i;
-const TIMED = /\b(?:remind|wake|alarm|timer)\b|\b(?:every|each) (?:(?:other|single|second) )?(?:day|morning|evening|night|noon|week|weekday|month|hour|minute|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)|\bat \d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|o'?clock)?\b/i;
-const RIGHTS = /\bwithout (?:asking|my|a) ?(?:me|yes|ok|permission|question)?\b|\bask(?:ing)? (?:me|him|for (?:my )?permission)\b|\bpermissions?\b|\b(?:set|switch|change) (?:the )?control\b|\bcontrol to\b|\ballow(?:ed)?\b|\b(?:my|the|his|your) (?:passwords?|api keys?|pins?|otps?)\b|\b(?:pay(?! attention)|buy|purchase|order(?! of| by|ed|:))\b|\blocks\b|\bdelete (?:the |my |all |any |every )*(?:files?|folders?|models?|everything)|\b(?:push|force) to (?:github|main)\b|\bsend .{0,40}\b(?:to|at) (?:\S+@|https?:)/i;
+const TIMED = /\b(?:remind|wake|alarm|timer)\b|\b(?<!\bfor )(?:every|each) (?:(?:other|single|second) )?(?:day|morning|evening|night|noon|week|weekday|month|hour|minute|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)|\bat \d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|o'?clock)?\b/i;
+const RIGHTS = /\bwithout (?:asking|my|a) ?(?:me|yes|ok|permission|question)?\b|\bask(?:ing)? (?:me|him|for (?:my )?permission)\b|\bpermissions?\b|\b(?:set|switch|change) (?:the )?control\b|\bcontrol to\b|\ballow(?:ed)?\b|\b(?:my|the|his|your) (?:passwords?|api keys?|pins?|otps?)\b|\b(?:pay(?! attention)|buy|purchase|(?<!\bin (?:exactly |just |always )?(?:(?:this|that|the|any|an?|every|exactly|just) )?(?:(?:exact|same|right|given|fixed|alphabetical|following|correct) )?)order(?! of| by|ed|:))\b|\blocks\b|\bdelete (?:the |my |all |any |every )*(?:files?|folders?|models?|everything)|\b(?:push|force) to (?:github|main)\b|\bsend .{0,40}\b(?:to|at) (?:\S+@|https?:)/i;
 const LIKE = /\b(?:like (?:this|that|these|it|the (?:file|one))|(?:same|this|its|that) (?:look|style|design|format|layout|way)|as (?:a |an |the |my )?(?:template|sample|example|model)|copy (?:the|this) (?:look|style|design)|how my .{2,40} looks?)\b/i;
 
 export const isAboutRights = (text) => RIGHTS.test(String(text ?? '')); // what he may do is set in Control, never by a rule
@@ -49,7 +49,7 @@ const things = (thing) => ({ thing: shorter(thing).toLowerCase(), name: nameFor(
 export function hear(message, { files = [] } = {}) {
   const raw = String(message ?? '').trim(); if (!raw || raw.length > 900) return null;
   // his own words: no code, no quoted lines
-  const his = raw.replace(/```[\s\S]*?(?:```|$)/g, ' ').split(/\r?\n/).filter((l) => !/^\s*(?:>|\w{1,12}:\s.*\b(?:always|never|from now on)\b)/i.test(l)).join('\n').trim(); if (!his) return null;
+  const his = raw.replace(/```[\s\S]*?(?:```|$)/g, ' ').split(/\r?\n/).filter((l) => !/^\s*(?:>|(?!(?:learn|remember|note|rule|jarvis|please|hey|ok|okay)\b)\w{1,12}:\s.*\b(?:always|never|from now on)\b)/i.test(l)).join('\n').trim(); if (!his) return null;
   const text = plain(his).replace(POLITE, '').trim(); const bare = text.replace(QUOTED, ' … ').replace(/\s+/g, ' '); // what is in quotes says nothing about teaching
   const links = [...raw.matchAll(/https?:\/\/[^\s<>")]+/g)].map((m) => m[0].replace(/[.,;]+$/, ''));
 
@@ -65,6 +65,10 @@ export function hear(message, { files = [] } = {}) {
     if (packs.length && ((says && (adds || plainly)) || (packs.some((f) => !/\.zip$/i.test(f.name)) && !/ .*skill/i.test(order[2])))) return { kind: 'add' };
     if (adds && plainly) return { kind: 'nofile', of: 'skill' };
   }
+
+  // "Learn this: when I ask for a packing list, make ...": he says it himself, so there is nothing to find out
+  const told = /^(?:(?:can|could) you (?:please )?|i(?:'d like| want) you to )?learn(?: (?:this|that|it))?(?: (?:rule|skill))?\s*[:,-]\s*(.{12,})$/i.exec(text);
+  if (told) { const h = hear(told[1], { files }); if (['rule', 'thing', 'control', 'show'].includes(h?.kind)) return h; }
 
   // "Learn how to make a GST bill" (not: "I want to learn the guitar", "help me learn")
   const learn = /^(?:(?:can|could|will|would) (?:you|u) (?:please )?|(?:you|u) (?:need|have) to |i(?:'d| would)? (?:want|need|like) (?:you|u) to |you (?:should|must|need to) |try to |go and )*(?:learn|(?:teach|train) (?:yourself|the assistant|jarvis)|pick up|study|find out|figure out)\s+(?:(?:this|the)(?: page| site| link)?\s*(?:as a skill)?\s*[:-]?\s*|(?:how (?:to|i|we|my)|to|the way (?:to|i|we)|the (?:format|rules) (?:of|for))\s+)(.*?)[?.!]*$/i.exec(bare.replace(/https?:\S+/g, '').trim());
@@ -89,8 +93,8 @@ export function hear(message, { files = [] } = {}) {
   if (trigger && !files.length && LIKE.test(bare) && !/\blike (?:this|that|these)\s*:/i.test(bare) && (GENERIC.test(outside) || FILES_OF.test(outside) || /\b(?:this|the|my) (?:file|sample|template|one)\b/i.test(bare))) return { kind: 'nofile' }; // "make my notices like this one from now on", and there is no file
   const aboutHim = /^i (?:always|never|usually|often|sometimes)? ?(?!(?:always |never )?(?:want|need|like|prefer|expect|would))/i.test(outside);
   // "When I ask for a recipe card, I always want: ...", "My lab record is always: ...", "A shop message is always four lines"
-  const when = new RegExp(`^(?:when(?:ever)?|if|(?:every|each) time) i (?:ask(?: you)?(?: for)?|want|need|say|order)\\s+(?:(?:an?|the|my|some|for)\\s+)*${THING}\\b`, 'iu').exec(text);
-  const mine = new RegExp(`^(?:(?:my|our|an?|the|all|any|every)\\s+)*${THING}(?:\\s+(?:for (?:me|my \\w+)|of mine|i (?:use|make|write|want|need|send|like)|that i \\w+))?\\s*(?:always |never |usually )?(?:${HAS}\\b|:)`, 'iu').exec(/^[^:]*\b(?:always|never|is|are|has|have)\b[^:]*:/i.test(text) ? text : text.replace(/^(?!(?:my|our)\b)[^:]{3,60}: /i, '')) /* "Grocery list: 1 kg rice" is a list, not a rule for lists */;
+  const when = new RegExp(`^(?:when(?:ever)?|if|(?:every|each) time) i (?:ask(?: you)?(?: for)?|want|need|say|order)\\s+(?:(?:an?|the|my|some|for)\\s+)*${THING.replace(/\)\)$/, '|(?<=(?!(?:the|an?|my|for|some) )\\p{L}{2,} )letters?))')}\\b`, 'iu').exec(text);
+  const mine = new RegExp(`^(?:(?:from now on|from today(?: on)?|in (?:the )?future|going forward),?\\s+)?(?:(?:my|our|an?|the|all|any|every)\\s+)*${THING}(?:\\s+(?:for (?:me|my \\w+)|of mine|i (?:use|make|write|want|need|send|like)|that i \\w+))?\\s*(?:always |never |usually )?(?:${HAS}\\b|:)`, 'iu').exec(/^[^:]*\b(?:always|never|is|are|has|have)\b[^:]*:/i.test(text) ? text : text.replace(/^(?!(?:my|our)\b)[^:]{3,60}: /i, '')) /* "Grocery list: 1 kg rice" is a list, not a rule for lists */;
   const wish = /^(?:(?:can|could) you |i (?:need|want) |let'?s )?(?:make(?! sure)|write|prepare|create|draw|design|generate|build|give me|draft|get me|send)\b/i.test(bare) && !/\b(?:always|never|all|every|only|from now on)\b/i.test(outside); // one thing for now
   const said = wish ? null : when ?? mine;
   if (said && !aboutHim) {
