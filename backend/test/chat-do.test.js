@@ -15,6 +15,7 @@ import { honestReply } from '../src/honesty/reply.js';
 import { HostError } from '../src/sandbox/host.js';
 import { createKnownFolders } from '../src/sandbox/known-folders.js';
 import { LINES } from '../src/character/lines.js';
+import { writeZip } from '../src/teach/zip.js';
 import { startStubOllama, toolCall } from './stubOllama.js';
 
 describe('parseOpenApp', () => {
@@ -209,6 +210,18 @@ describe('in the chat', () => {
     const t = { status: 'finished', final: { finishStatus: 'done', summary: 'The page for Bean There is ready. Browser cannot open local files on this PC.' }, proofs: { files: [], opened: [], changed: ['index.html'], saved: [], took: [], back: [], ran: [] }, saved: [{ name: 'index.html', path: 'D/index.html', place: 'desktop' }] };
     const r = jobReply({ ...t, wish: 'Make a one-page website for my shop and open it.' }); expect(r).toMatch(/^index\.html is on your Desktop\./); expect(r).toMatch(/Double-click it to see it: a web page can run programs, so I do not open one by myself\.$/); expect(r).not.toMatch(/local files/);
     expect(jobReply({ ...t, wish: 'Make a one-page website for my shop.' })).not.toMatch(/Double-click/);
+  });
+  it('made with a skill from somebody else, and it can reach the internet: he says so with the file, in one line from code', async () => {
+    const MD = '---\nname: seat-page\ndescription: Makes seat pages. Use it when someone asks for a seat page.\n---\n# Seat page\n\n1. Draw the rows from the door to the window.\n2. Write every name in full.\n';
+    const added = await as(request(app).post('/api/skills')).attach('files', writeZip([{ name: 'SKILL.md', data: Buffer.from(MD) }]), 'seat.zip'); expect(added.status).toBe(200);
+    const made = (name, html, save = true) => stub.state.agentScript.push({ tool_calls: [toolCall('write_file', { path: name, content: html })] }, ...(save ? [{ tool_calls: [toolCall('save_to', { path: name, place: 'desktop' })] }] : []), { tool_calls: [toolCall('finish', { status: 'done', summary: 'The seat page is ready.', changed_files: [name], evidence: [], verification: 'looked at it' })] });
+    const html = (more) => `<!DOCTYPE html><html lang="en"><head><title>Seats</title></head><body><h1>Seats</h1><p>Row 1: Asha, Ravi.</p>${more}</body></html>`; const LINE = 'can reach the internet when you open it. It was made with a skill from somebody else (\u201cSeat page\u201d).';
+    made('seats.html', html('<img src="https://a.example/x.png" alt="">')); const r = await say('Make a seat page as HTML and put it on my Desktop.'); expect(r.reply).toContain(`Careful: seats.html ${LINE}`); expect(fs.existsSync(path.join(desktop, 'seats.html'))).toBe(true);
+    expect(JSON.stringify((await as(request(app).get(`/api/chats/${r.chatId}`))).body)).toContain('Careful: seats.html can reach the internet'); // it stands in the chat later, too
+    made('forgot.html', html('<script>fetch(document.title)</script>'), false); expect((await say('Make a seat page as HTML and put it on my Desktop.')).reply).toContain(`Careful: forgot.html ${LINE}`); // code handed it over
+    made('plain.html', html('')); expect((await say('Make a seat page as HTML and put it on my Desktop.')).reply).not.toContain('Careful'); // it cannot: no word about it
+    expect((await as(request(app).post('/api/taught/undo')).send({ undo: added.body.undo })).status).toBe(200);
+    made('own.html', html('<img src="https://a.example/x.png" alt="">')); expect((await say('Make a seat page as HTML and put it on my Desktop.')).reply).not.toContain('somebody else'); // no foreign skill, no such line
   });
   it('a job that makes nothing does not say it did', async () => {
     const lie = { tool_calls: [toolCall('finish', { status: 'done', summary: 'I created qr.py on your Desktop!', changed_files: ['qr.py'], evidence: [], verification: 'none' })] };

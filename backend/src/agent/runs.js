@@ -638,7 +638,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               if (sample) await sandbox?.exec(`python .skills/look.py learn '${sample.name.replace(/'/g, "'\\''")}' .skills`, { timeoutSec: 40, signal: controller.signal }).catch(() => null);
               hisCheck = by.checker({ folder: run.workspace, wish: run.wish, skill: own.skill, rules: own.rules, signal: controller.signal });
             }
-            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+            insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(run.foreign ? { outside: run.foreign } : {}) /* for the line about the internet, chat/do-job.js */, ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.

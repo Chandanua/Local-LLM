@@ -12,6 +12,7 @@ import { proofsOfRun } from '../honesty/proofs.js';
 import { ASK, TELL_ME } from '../tools/ask.js';
 import { allowLine, triedAndHelp, triedWays } from '../honesty/tried.js';
 import { saveForHim } from '../tools/deliver.js';
+import { reachLine } from '../files/reaches.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
 const MAX_AUTO_FILES = 5;
@@ -206,6 +207,12 @@ function replyOf({ status: ended, final, proofs, saved, kept = null, open = fals
   return `${why}${own || open ? '' : ' Nothing was saved.'}${tried}`;
 }
 
+// A page or a program made with somebody else's skill that can reach the internet: one line with the file, also when the job did not finish. Every file he gets is looked at: on his
+// Desktop, back in his own folders, and in the work folder when the answer sends him there.
+export function carefulLine({ proofs, saved = [], final = {} }, reply) {
+  if (!proofs.outside) return ''; const back = (proofs.back ?? []).flatMap((b) => [...(b.done ?? []).filter((d) => d.kind !== 'renamed').map((d) => path.join(b.folder, d.rel)), ...(b.both ?? []).map((d) => path.join(b.folder, d.mine))]);
+  return reachLine([...saved.map((s) => s.path), ...back, ...(final.workspace && reply.includes(final.workspace) ? proofs.changed : [])], proofs.outside);
+}
 // Of the files he attached, those that are still as he gave them.
 const unchanged = (workspace, given) => given.filter((f) => { try { const s = fs.statSync(path.join(workspace, f.name)); return s.size === f.size && s.mtimeMs === f.mtimeMs; } catch { return false; } }).map((f) => f.name);
 
@@ -263,6 +270,7 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
     // one Undo for the whole job: also the new files go away again
     if (undo && saved.length) await undo.noteNew({ id: runId, chatId, title: message, files: saved.map((s) => s.path) }).catch((err) => console.warn(`[do-job ${runId}] no undo for the new files: ${err.message}`));
     const tools = (run.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.tool); // what it looked at decides whether the answer is private
-    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length + given.length > 0, brains: final.brains ?? [], reply: jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps, wish: message }) };
+    const reply = jobReply({ status: run.status, final, proofs, saved, kept, open: !place, steps: run.steps, wish: message }); const careful = carefulLine({ proofs, saved, final }, reply);
+    return { runId, status: run.status, saved, tools, undo: undo?.info(runId)?.state === 'done', took: proofs.took, private: proofs.took.length + given.length > 0, brains: final.brains ?? [], reply: careful ? `${reply}\n${careful}` : reply };
   };
 }

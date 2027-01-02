@@ -15,12 +15,12 @@ function readBy(tool, r, own) {
 
 // run: { steps } from runs.get(id) -> proofs, plus saved: [{ name, path, place }] and workspace.
 export function proofsOfRun(run) {
-  const proofs = { opened: [], files: [], changed: [], looked: false, web: false, found: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, renamed: 0, windows: 0, movedTo: [], texts: [] };
+  const proofs = { opened: [], files: [], changed: [], looked: false, web: false, found: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, renamed: 0, windows: 0, movedTo: [], texts: [], outside: null /* the skill of somebody else that led the job */ };
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json) ?? {};
   const own = new Set(); // what the brain wrote itself proves nothing when it reads it again
   for (const step of steps) {
-    if (step.kind === 'sandbox') { const given = parse(step.result_json)?.given ?? []; proofs.given.push(...given); proofs.sources.push(...given.map((g) => g.name)); } // what he attached, as it was at the start
+    if (step.kind === 'sandbox') { const at = parse(step.result_json); proofs.outside ??= at?.outside ?? null; const given = at?.given ?? []; proofs.given.push(...given); proofs.sources.push(...given.map((g) => g.name)); } // what he attached, as it was at the start
     if (step.kind !== 'tool') continue;
     const row = parse(step.result_json);
     if ((step.tool === 'change_file' || step.tool === 'offer_branch') && row?.truncated) { // a row of an older job that was cut: done, only the list is missing
