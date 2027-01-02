@@ -1,4 +1,4 @@
-# Your test of Jarvis (20 checks, about 30 minutes, and 9 new things)
+# Your test of Jarvis (20 checks, about 30 minutes, and 10 new things)
 
 **Open everything:** 1. Start Docker as always and wait until its whale stands still. 2. Right-click the old Jarvis in the tray, Quit. 3. Open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe`.
 Write "ok" or what went wrong behind each line. Nothing here deletes a file of yours; use the small test files it makes.
@@ -39,5 +39,6 @@ Write "ok" or what went wrong behind each line. Nothing here deletes a file of y
 | 27 | Mark some text in any program, press Ctrl+Alt+S | A small window: Explain, Translate, Shorten, Answer, and Copy |
 | 28 | Settings, Voice, "Keys that work in every app" | You can change both keys or switch them off |
 | 29 | Type: `Learn this: when I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order.` Then, in a new chat: `packing list for two days in Mysuru` | "Learned: packing list, with Clothes, Papers, Medicine and Before I leave", then a Word file with these four headings |
+| 30 | In the chat box: +, "Take a screenshot", mark a piece of the screen, then Ctrl+V | Windows' snipping tool opens and a line tells you the next step; the picture then hangs on your message |
 
 Happy with it? Say "master i passed". Only then the version gets its tag and goes to `main`.
