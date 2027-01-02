@@ -3,7 +3,7 @@
 Built and wired in (2 January): the engine `frontend/src/kit/kit.js`, his page `frontend/kit.html` + `src/kit/window.js`, his window `desktop/src/lib/kit.mjs`, the sums `kitworld.mjs`, the helper `kitwatch.mjs`, the preload `desktop/src/kit-preload.cjs`, the settings tab "Kit", the tray entries.
 Tests: `backend/test/look/kit.test.js` (18, his rules) and `node eval/page/kit.mjs --exe <Jarvis.exe> --still 600` in `backend` (15 checks in the real app, with a made-up mouse).
 Numbers (app from source, screen locked): 0.5 to 0.9% processor sitting, 1.5 to 1.6% running, carried within 8.8 ms (95 of 100), Stay 0 px in 20 s, 100 of 100 beside him and 20 of 20 on him by the flag of his window.
-Not proven yet: the clicks beside him as Windows itself answers them (the lock screen hides that; run the check again on an unlocked, unused PC).
+Packed app on the unlocked screen (2 January): 15 of 15. Windows itself says 100 of 100 places beside him belong to the app behind and 20 of 20 on him are his; Stay 0 px in 600 s; 0.7% processor sitting, 1.5% running; carried within 8.9 ms.
 
 1. One engine for the settings tab (small live Kit) and the desktop window.
 2. Window page = second vite entry (`build.rollupOptions.input`), served in its own session partition `kit` (pattern `installKeySession`), only `kit.html` and `/assets/*`, no `/api/`, strict CSP, permissions denied, every other request cancelled: no token.

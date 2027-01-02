@@ -20,7 +20,7 @@ Before the name the sound exists only in the 2-second loop in the memory of the 
 |---|---|---|
 | Name heard (made-up voices, 30 speakers, clean and with noise 15 dB lower) | 95 of 100 | ear alone, voices it was not tuned on: 100.0 clean, 98.5 noisy; ear, speech model and name rule together: 100 clean, 96.2 noisy (noisy: with the old spellings) |
 | False wakes after both checks, LibriSpeech test-clean | at most 1 in 8 hours | 0 in 5.4 hours (40 speakers, 2,620 clips, 2 January; the ear itself never even said "maybe". Control: 20 of 20 "Jarvis" clips put behind the same speech were noticed) |
-| Light after the end of the word | 300 ms | not run yet |
+| Light after the end of the word | 300 ms | **missed: 738 ms** in the packed app (2 January, `eval/page/light.mjs`, 12 of its 13 checks passed). About 450 ms of it is the ear itself: it needs that much sound after the word before it is sure. Two other ways were tried, neither was quicker, so the sure ear stays |
 | CPU of the ear while waiting | 3 % | 2.57 % |
 | Spoken commands written down right | 18 of 20 | 20 clean, 19 noisy |
 | First sound of the answer | goal 2 s, middle value never above 3 s | 2.78 s (12 questions, `eval/voice/first-sound.mjs`, 2 January; 2.1 fastest, 8.2 slowest: twelve new talks in 90 seconds filled the model server and it was loaded again; in one talk that does not happen). Hearing 0.28, first word 0.5, making the first piece 1.4 to 1.7. No pause over 0.6 s at 32 joins |
