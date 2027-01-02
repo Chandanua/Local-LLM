@@ -31,6 +31,13 @@ describe('in the chat', () => {
   it('without a file it says how', async () => { const r = await w.chat(await w.newChat(), 'Learn this skill'); expect(replyOf(r)).toContain('I see no skill in this chat.'); });
 });
 
+describe('practice', () => {
+  it('a skill with nothing to measure is not practised, by hand neither', async () => {
+    const r = await up(['seat.zip', zip({ 'SKILL.md': MD() })]); expect(r.body.skill.canPractise).toBe(false);
+    const p = await w.post('/api/taught/seat-plan/practise'); expect([p.status, p.body.error?.message]).toEqual([400, 'I cannot practise this one. Nothing in it can be measured, so the number would mean nothing.']); await w.post('/api/taught/undo', { undo: r.body.undo });
+  });
+});
+
 describe('sharing', () => {
   it('his own goes out as a zip, one from outside and one of ours do not', async () => {
     await w.chat(await w.newChat(), 'My lab records always have: Aim, Tools, Steps, Result.'); const mine = (await page())[0]; expect(mine.share).toEqual({ ask: false });

@@ -130,7 +130,7 @@ import { createFindOut } from './src/teach/find-out.js';
 import { createLearner } from './src/teach/learn.js';
 import { createNight } from './src/teach/night.js';
 import { createPractice } from './src/teach/practise.js';
-import { NO_SKILL_HERE, createTeacher } from './src/teach/teacher.js';
+import { NO_MEASURE, NO_SKILL_HERE, createTeacher } from './src/teach/teacher.js';
 import { createAdder } from './src/teach/add.js';
 import { shareSkill } from './src/teach/share.js';
 import { LIMITS, NoSkill, TOO_BIG } from './src/teach/zip.js';
@@ -1490,6 +1490,7 @@ export function createApp(config, deps = {}) {
     return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'That version is gone');
   });
   app.post('/api/taught/:taught/practise', (req, res) => {
+    if (teacher.one(req.taught.name)?.canPractise === false) return sendError(res, 400, 'BAD_REQUEST', NO_MEASURE);
     const begun = startDrill(req.taught); if (!begun) return sendError(res, 409, 'CONFLICT', 'I am practising already. One thing at a time.');
     begun.out.catch(() => {}); // the page reads how it went from `drill`
     return res.status(202).json(taughtPage());

@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../look/icons.jsx';
 import { Switch } from '../look/parts.jsx';
+import AddSkill from '../components/AddSkill.jsx';
+import ShareSkill from '../components/ShareSkill.jsx';
 
 const BTN = 'btn';
 const times = (n) => (n === 0 ? 'not used yet' : n === 1 ? 'used once' : `used ${n} times`);
@@ -87,6 +89,7 @@ function Taught({ skill, practising, act }) {
             <h4>Where he learned it</h4>
             <p>{WHERE[skill.from] ?? 'You taught him'}{skill.at ? `, ${day(skill.at)}` : ''}</p>
             {(skill.links ?? []).filter((l) => /^https?:/.test(l.url ?? l)).map((l) => <a key={l.url ?? l} href={l.url ?? l} target="_blank" rel="noreferrer" className="block truncate text-acc underline">{l.title ?? l.url ?? l}</a>)}
+            {skill.from === 'added' && <p className="hint">{skill.author ? `Made by ${skill.author}. ` : ''}{skill.licence ? `Licence: ${skill.licence}. ` : ''}It helps him like a book does: it gives him no new rights.</p>}
           </section>
           <section>
             <h4>What he does</h4>
@@ -106,11 +109,12 @@ function Taught({ skill, practising, act }) {
           )}
           <div className="flex flex-wrap items-center gap-2">
             {mine?.running ? <button type="button" className={BTN} onClick={() => act('POST', '/api/taught/practice/stop')}>Stop practising</button>
-              : <button type="button" className={BTN} disabled={practising?.running} onClick={() => act('POST', `${at}/practise`)}>Practise</button>}
+              : skill.canPractise !== false && <button type="button" className={BTN} disabled={practising?.running} onClick={() => act('POST', `${at}/practise`)}>Practise</button>}
             {sure ? (
               <><span>Forget {skill.title.toLowerCase()}? It stays in the archive for 30 days.</span>
                 <button type="button" className={BTN} onClick={() => act('POST', `${at}/forget`)}>Yes, forget it</button><button type="button" className={BTN} onClick={() => setSure(false)}>Keep it</button></>
             ) : <button type="button" className={BTN} onClick={() => setSure(true)}>Forget</button>}
+            <ShareSkill skill={skill} />
           </div>
           {mine && <p role="status" className="text-xs text-soft">{mine.running ? `${mine.phase}. You can go on working.` : mine.reply.replace(/ Say .undo. to go back\./, '')}
             {!mine.running && mine.undo && <button type="button" className={`${BTN} ml-2`} onClick={() => act('POST', '/api/taught/undo', { undo: mine.undo })}>Undo</button>}</p>}
@@ -159,6 +163,7 @@ export default function Skills() {
         {skills && (
           <>
             <h3>You taught me</h3>
+            <AddSkill onAdded={(out) => { setMine({ taught: out.taught, rules: out.rules, practising: out.practising }); setUndo(null); }} />
             {!mine.taught.length && !mine.rules.length && <p className="empty">Nothing yet. Tell him in the chat, for example “my lab record is always: aim, tools, steps, code, result” or “from now on put my name on every PDF”.</p>}
             <ul>{mine.taught.map((s) => <Taught key={s.name} skill={s} practising={mine.practising} act={act} />)}</ul>
             {mine.rules.length > 0 && <><h4>Your rules for everything else</h4><ul>{mine.rules.map((r) => <Rule key={r.id} rule={r} act={act} />)}</ul></>}

@@ -26,6 +26,7 @@ describe('which skill is practised next', () => {
   });
   it('all right rests for a week, not all right for a day, and longer when the nights change nothing', () => {
     const one = (more) => night([skill('a', more)]).names().length;
+    expect(one({ canPractise: false })).toBe(0); // nothing in it can be measured
     expect(one({ right: 3, tried: 3, practised: NOW - 6 * DAY })).toBe(0); expect(one({ right: 3, tried: 3, practised: NOW - 7 * DAY })).toBe(1);
     expect(one({ right: 2, tried: 3, practised: NOW - 10 * HOUR })).toBe(0); expect(one({ right: 2, tried: 3, practised: NOW - DAY })).toBe(1);
     const stale = (n, days) => one({ right: 2, tried: 3, practised: NOW - days * DAY, night: { at: NOW - days * DAY, stale: n } });

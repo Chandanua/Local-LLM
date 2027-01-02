@@ -17,7 +17,7 @@ export function createNight({ skills, practise, note, now = () => new Date(), ev
   const changed = (s) => Math.max(0, ...[s.at, s.versions?.[0]?.at].map((t) => Date.parse(t) || 0));
   const isNew = (s) => !s.practised || changed(s) > s.practised;
   function isDue(s) {
-    if (!s.on || (s.broke && time() - s.broke < days(1))) return false;
+    if (!s.on || s.canPractise === false || (s.broke && time() - s.broke < days(1))) return false;
     if (isNew(s)) return true;
     return time() - s.practised >= days(s.right < s.tried ? Math.min(REST, 1 + 2 * stale(s)) : REST);
   }

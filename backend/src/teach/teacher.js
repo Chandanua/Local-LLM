@@ -34,7 +34,8 @@ export const SOURCE = /^(?:text|slides?|data|changes|notes?|check_?)\.(?:md|json
 const HOW_MADE = /\.skills\b|\bjarvis_say\b|(?<![\w.])(?:text|slides)\.md\b/i; // (a lab record said under "Tools" that .skills/word.py had made it)
 const quote = (t) => `\u201c${t}\u201d`; const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const ASKS = /\?\s*$|^(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|can|could|will|would|should|has|have)\b/i;
-const UNDO = 'Say \u201cundo\u201d to take it back.'; export const NO_SKILL_HERE = 'I see no skill in this chat. Add its .zip or .skill file with + and say it once more. A folder goes in on the Skills page.';
+const UNDO = 'Say \u201cundo\u201d to take it back.'; export const NO_MEASURE = 'I cannot practise this one. Nothing in it can be measured, so the number would mean nothing.';
+export const NO_SKILL_HERE = 'I see no skill in this chat. Add its .zip or .skill file with + and say it once more. A folder goes in on the Skills page.';
 const ABOUT_IT = /^(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do (?:you|i|we|they)|does|did|has|have|should)\b/i; const BY_NAME = [/\b(?:with|using|use|by|through|follow(?:ing)?)\s+(?:(?:the|my|your|this|that)\s+)*([\p{L}\p{N}][\p{L}\p{N} +&'.-]{0,60}?) skill\b/iu, /^(?:(?:the|my|your|this|that)\s+)*([\p{L}\p{N}][\p{L}\p{N} +&'.-]{0,60}?) skill\b/iu];
 const foreign = (s) => s?.from === 'added' && !s.makes; // written by others for others: it knows none of our makers
 
@@ -93,7 +94,7 @@ export function createTeacher({ store, state, script = () => null, reserved = []
     if (h.kind === 'list') return { reply: overview() };
     if (h.kind === 'rule') return keepRule(h.text); if (h.kind === 'thing') return keepThing(h);
     if (h.kind === 'forget' && (h.rule || !find(h.what))) return h.rule || store.rules().length ? forgetRule(h.what) : null;
-    if (h.kind === 'forget') return { ...h, skill: find(h.what) }; if (h.kind === 'practise') { const s = find(h.what); return !s ? null : measurable(s) ? { ...h, skill: s } : { reply: 'I cannot practise this one. Nothing in it can be measured, so the number would mean nothing.' }; }
+    if (h.kind === 'forget') return { ...h, skill: find(h.what) }; if (h.kind === 'practise') { const s = find(h.what); return !s ? null : measurable(s) ? { ...h, skill: s } : { reply: NO_MEASURE }; }
     return h;
   }
   // 3.1b: "make them like this", with a file. Code measures it in the box; its words, names and numbers stay out of the skill, only the letterhead and the names of its parts are kept.
