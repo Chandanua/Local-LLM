@@ -90,6 +90,7 @@ describe('the words of an answer', () => {
     expect(r('I made your file!', { saved: [], proofs: { opened: [], files: [], changed: [], saved: [] } })).toMatch(/no finished file came out/);
   });
   it('a job that did not finish never sounds finished', () => {
+    expect(jobReply({ status: 'sandbox_error', final: { error: 'My work box (the Linux part of Windows) does not answer. Restart the PC and start Docker as always, then ask me again.\nError code: x' }, proofs: { files: [], changed: ['text.md'], opened: [] }, saved: [] })).toBe('I could not make that: my work box (the Linux part of Windows) does not answer. Restart the PC and start Docker as always, then ask me again.');
     expect(jobReply({ status: 'step_cap', final: { summary: '' }, proofs: { files: [], changed: [], opened: [] }, saved: [] })).toBe('I did not get it done: it took more steps than I am allowed. Nothing was saved. What would help: a smaller wish, or “ask the big one: …” with the same words.');
     expect(jobReply({ status: 'verify_failed', final: {}, proofs, saved })).toMatch(/^qr\.py is on your Desktop\. But it is not fully checked\./);
     expect(jobReply({ status: 'finished', final: { summary: 'Done!', finishStatus: 'partial' }, proofs, saved })).toMatch(/not fully checked/);

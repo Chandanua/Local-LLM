@@ -13,6 +13,7 @@ import { ASK, TELL_ME } from '../tools/ask.js';
 import { allowLine, triedAndHelp, triedWays } from '../honesty/tried.js';
 import { saveForHim } from '../tools/deliver.js';
 import { reachLine } from '../files/reaches.js';
+import { NO_SIGN } from '../sandbox/wsl.js';
 
 export const PLACE_NAMES = Object.freeze({ desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads' });
 const MAX_AUTO_FILES = 5;
@@ -198,6 +199,7 @@ function replyOf({ status: ended, final, proofs, saved, kept = null, open = fals
     const rest = line || !proofs.changed.length ? '' : ` What I have so far is in my work folder: ${final.workspace}`;
     return `${line ? `${line} But it is not all of what you asked for` : proofs.changed.length ? 'That is not what you asked for yet' : 'I did not get it done'}: ${missing}.${rest} ${triedAndHelp('verify_failed', steps)}`;
   }
+  if (status === 'sandbox_error' && String(final.error ?? '').includes(NO_SIGN.slice(0, 50))) return `${line ? `${line} The rest is not done` : 'I could not make that'}: ${NO_SIGN[0].toLowerCase()}${NO_SIGN.slice(1)}`;
   const own = ['blocked', 'partial'].includes(status) && summary && checkReply(summary, { ...proofs, done: false }).ok ? summary : null;
   const why = own ?? `I did not get it done: ${WHY[status] ?? 'something went wrong'}.`;
   const allow = final.refused && !/\bControl\b|you said no/i.test(own ?? '') ? allowLine(steps) : ''; // a rule or his No: one line, what would allow it

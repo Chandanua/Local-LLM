@@ -640,7 +640,9 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               hisCheck = by.checker({ folder: run.workspace, wish: run.wish, skill: own.skill, rules: own.rules, signal: controller.signal });
             }
             insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(run.foreign ? { outside: run.foreign } : {}) /* for the line about the internet, chat/do-job.js */, ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
-            if (fits.length) sandbox?.awake?.().then((ok) => { if (!ok) run.boxGone = NO_SIGN; }, () => {}); // a Word file or slides need the box: it wakes up while the brain thinks, and if it cannot, he hears it at once
+            if (fits.length && sandbox?.awake) { // a Word file or slides need the box: it wakes up while the brain thinks. Known to be down: asked first (6 s at most), so nobody writes eight slides for nothing
+              const down = sandbox.down?.(); const up = sandbox.awake().then((ok) => { if (!ok) run.boxGone = NO_SIGN; }, () => {}); if (down) await up;
+            }
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.

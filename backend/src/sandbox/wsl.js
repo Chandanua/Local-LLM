@@ -257,6 +257,7 @@ export function createSandbox(workspace, { distro, user, home, mounts = [], run 
     distro, user, home: homeDir, root, transfer, toLinux, toWindows,
     addsPackages: alone, // add_package puts Python packages into <job>/.packages
     awake: () => (run === runInWsl ? ownPulse.ok({ distro, user }) : Promise.resolve(true)), // wakes it while the brain still thinks
+    down: () => run === runInWsl && ownPulse.state() === 'down',
     exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts, ...(alone && opts.network !== true ? { extraEnv: { PYTHONPATH: `${root}/.packages`, ...opts.extraEnv } } : {}), ...jail }),
   };
 }
