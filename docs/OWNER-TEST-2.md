@@ -17,7 +17,7 @@ Write "ok" or what went wrong behind each line. Nothing here deletes a file of y
 | 10 | Settings, Brain: set Offline, switch the Wi-Fi off, ask him something | He still answers |
 | 11 | Drag Kit, throw him, right-click him: Stay here, Sit, Sleep, Hide | He does it; a click beside him reaches the program behind |
 | 12 | Play a video in full screen | Kit is gone, and back afterwards |
-| 13 | Close the Jarvis window, say: "Jarvis, what time is it?" | A light round the screen, your words, a short spoken answer |
+| 13 | Close the Jarvis window, say: "Jarvis, what time is it?" Then ten times only "Jarvis", with a pause after each | A light round the screen, your words, a short spoken answer. Only "Jarvis": the light comes at least 9 times of 10 |
 | 14 | Say: "Jarvis, open WhatsApp Beta" | The right app opens, or he asks "Did you say ...?" |
 | 15 | Tray, "Mute the microphone", say "Jarvis" | Nothing happens, and the microphone sign of Windows goes away |
 | 16 | Type: `from now on, end every letter with "Warm regards"`, then ask for a letter in a new chat | The letter ends that way |

@@ -9,7 +9,7 @@ import { VOICES } from './words.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
 const ROOT = arg('dir', 'D:\\sherpa'); const CLIPS = path.join(ROOT, 'test', 'made-up');
-const MODELS = { phone: { dir: path.join(ROOT, 'kws-zh-en') }, giga: { dir: path.join(ROOT, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS'] } };
+const MODELS = { phone: { dir: path.join(ROOT, 'kws-zh-en') }, giga: { dir: path.join(ROOT, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS', '▁JA VI S'] } };
 const seeded = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 // noise like a fan and a room: white noise, softened
 export function withNoise(x, below = 15, seed = 7) {

@@ -13,7 +13,7 @@ import { withNoise } from './wake-rate.mjs';
 import { COMMANDS } from './words.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
-const CLIPS = 'D:\\sherpa\\test\\made-up'; const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const noise = process.argv.includes('--noise'); const every = Number(arg('every', 1));
+const CLIPS = arg('dir', 'D:\\sherpa\\test\\made-up'); const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const noise = process.argv.includes('--noise'); const every = Number(arg('every', 1));
 const apps = (await createStartApps().list()).map((a) => ({ name: a.name })); const names = ['Jarvis']; const prompt = process.argv.includes('--no-prompt') ? '' : hisWords({ names, apps: apps.map((a) => a.name) });
 const stt = createStt({ url: 'http://127.0.0.1:8099', bin: 'D:\\whisper\\Release\\whisper-server.exe', model, threads: Number(arg('threads', 8)), log: { log() {}, warn() {}, error() {} } });
 const ear = await openEar(); const wrong = []; const ms = [];

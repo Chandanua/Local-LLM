@@ -5,8 +5,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 export const RATE = 16000;
-// Every way the name may sound, spelled for the model (ARPAbet sounds). One line may carry its own weight (:) and threshold (#).
-const SOUNDS = ['JH AA1 R V AH0 S', 'JH AA1 R V IH0 S', 'JH AA1 V IH0 S', 'JH AA1 R W IH0 S', 'JH AA1 R V IY0 S'];
+// How the name sounds, spelled for the model (ARPAbet sounds). Two spellings, chosen with new clips of Indian-sounding voices that say it alone: 23 of 24, and 40 of 40
+// clips it was not chosen on. Seven spellings heard 15 and 28 of them: the detector follows only a few guesses at a time, and they push each other out.
+const SOUNDS = ['JH AA1 R V IH1 S', 'JH AA1 R V AH0 Z'];
 const pick = (dir, part) => { const all = fs.readdirSync(dir).filter((f) => f.startsWith(part) && f.endsWith('.onnx') && f.includes('chunk-16')); return path.join(dir, all.find((f) => f.includes('int8')) ?? all[0]); };
 
 export function wakeConfig({ dir, sounds = SOUNDS, score = 1.5, threshold = 0.15, threads = 1, paths = 4 }) {
@@ -19,12 +20,12 @@ export function wakeConfig({ dir, sounds = SOUNDS, score = 1.5, threshold = 0.15
 }
 
 // Two detectors side by side, a hit of either is a "maybe": one knows sounds, the other letters, and they miss different voices. Chosen with
-// eval/voice/wake-rate.mjs on half of the voices, judged on the other half: 99.0 of 100 heard, 95.9 with noise (the first alone: 93.8 and 79.0).
+// eval/voice/wake-rate.mjs on half of the voices, judged on the other half: 100 of 100 heard, 98.5 with noise.
 // The level comes from "Teach Jarvis my voice": 0 for everybody, 1 and 2 more willing, for a voice it misses too often. The speech model still checks every hit.
 export const WILLING = [{ score: 2.5, threshold: 0.07 }, { score: 3, threshold: 0.05 }, { score: 3.5, threshold: 0.03 }];
 export const wakeModels = (dir, level = 0) => [
   { dir: path.join(dir, 'kws-zh-en'), ...(WILLING[level] ?? WILLING[0]) },
-  { dir: path.join(dir, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS'], ...(WILLING[level] ?? WILLING[0]) },
+  { dir: path.join(dir, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS', '▁JA VI S'], ...(WILLING[level] ?? WILLING[0]) },
 ];
 export const hasWake = (dir) => wakeModels(dir).every((m) => fs.existsSync(path.join(m.dir, 'tokens.txt')));
 export function createBoth(dir, level = 0) {

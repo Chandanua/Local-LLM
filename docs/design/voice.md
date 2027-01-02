@@ -18,10 +18,10 @@ Before the name the sound exists only in the 2-second loop in the memory of the 
 ## Gates (written before the first run)
 | What | Gate | Measured (2 January 2027) |
 |---|---|---|
-| Name heard (made-up voices, 30 speakers, clean and with noise 15 dB lower) | 95 of 100 | ear alone, voices it was not tuned on: 99.0 clean, 95.9 noisy; ear, speech model and name rule together: 99.7 clean, 96.2 noisy |
+| Name heard (made-up voices, 30 speakers, clean and with noise 15 dB lower) | 95 of 100 | ear alone, voices it was not tuned on: 100.0 clean, 98.5 noisy; ear, speech model and name rule together: 100 clean, 96.2 noisy (noisy: with the old spellings) |
 | False wakes after both checks, LibriSpeech test-clean | at most 1 in 8 hours | not run yet |
 | Light after the end of the word | 300 ms | not run yet |
-| CPU of the ear while waiting | 3 % | 2.65 % |
+| CPU of the ear while waiting | 3 % | 2.57 % |
 | Spoken commands written down right | 18 of 20 | 20 clean, 19 noisy |
 | First sound of the answer | goal 2 s, middle value never above 3 s | waits for the laptop model (Docker) |
 | Sound files left on disk | 0 | not run yet |
@@ -40,13 +40,21 @@ Honest note: the name rule (`name.js`) was written while looking at the same 496
 ## How willing the ear is (set by "Teach Jarvis my voice")
 | Level | Name, unseen voices, clean / noisy | Words that only sound like it, clean / noisy (of 93, before the second check) |
 |---|---|---|
-| 0 (start) | 99.0 / 95.9 | 6 / 4 |
-| 1 | 99.5 / 97.4 | 6 / 5 |
-| 2 | 99.5 / 96.4 | 9 / 8 |
+| 0 (start) | 100.0 / 98.5 | 9 / 7 |
+| 1 | 99.5 / 99.0 | 10 / 10 |
+| 2 | 100.0 / 99.0 | 12 / 10 |
 
-## Open: the name said alone (2 January 2027)
-"Jarvis" alone, 48 new clips, 8 made-up voices, level 0: the four Indian-sounding voices 13 of 24 (hf_alpha 2, hm_omega 3, hf_beta 4, hm_psi 4, each of 6), the four others 24 of 24. Inside a sentence ("Jarvis, what time is it?") hf_alpha 4 of 5, hm_psi 5 of 5.
-Not the reason: how loud it is, or perfect silence around it (a small noise floor gave 38 to 41 of 48 instead of 37). Next: more spellings of the sound in `SOUNDS` of `wake.js`, tried against the 93 near words.
+## The name said alone (2 January 2027), goal 9 of 10: reached with made-up voices
+| "Jarvis" alone, level 0 | Old spellings | New spellings |
+|---|---|---|
+| Indian-sounding voices, the clips it was tuned on | 13 of 24 | 23 of 24 |
+| Indian-sounding voices, new clips, not used for tuning | 28 of 40 (old ones and the new ones together) | 40 of 40 |
+| The four other voices, new clips | 40 of 40 (together) | 40 of 40 |
+| Whole chain (ear, then the speech model writes "Jarvis"), Indian-sounding, both sets | not measured | 62 of 64 |
+
+Why: the detector follows only four guesses at a time. Five spellings of the same name pushed each other out; one that caught 21 of 24 alone caught 15 in a list of seven. Now there are two (`SOUNDS` in `wake.js`), and one more for the second model.
+The price: of 93 words that only sound like the name, the first check lets 9 through instead of 6. After the second check 2 of 93 get through (before: 1), both the same sentence, said by two Indian-sounding voices ("..., open the door").
+Not the reason: how loud it is, or perfect silence around it (a small noise floor gave 38 to 41 of 48 instead of 37). More guesses (8 or 16) hears everything too, but lets 22 to 45 of the 93 through.
 The lesson "Teach Jarvis my voice" (`eval/voice/taught.mjs`): 3 of 3 voices green (30 of 30 steps, no more near words taken, 0 files left); the fourth voice ran out of time. It did not help these voices: the name was found as often after it as before.
 
 ## Not now
