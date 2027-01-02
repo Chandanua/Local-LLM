@@ -1,7 +1,7 @@
 # Third-party notices
 
 Local-LLM's own code is MIT-licensed (see `LICENSE`). The items below are separate works under their own licences.
-Versions are the ones installed on 2026-12-12.
+Versions are the ones installed on 2 January 2027.
 
 ## Models used at runtime
 
@@ -51,16 +51,31 @@ Models and programs lie outside this repository (`D:\whisper`, `D:\kokoro`, `D:\
 
 ## npm dependencies
 
-Installed packages directly listed in `backend/package.json` and `frontend/package.json`. Their own sub-dependencies carry their own licences; run `npm ls` in each folder to list them.
+Installed packages directly listed in `backend/package.json` and `frontend/package.json`. Their own sub-dependencies carry their own licences; run `npm ls` in each folder to list them. All of them were looked at on 2 January 2027: free licences only. The one with a condition is the picture library libvips inside `sharp` (LGPL-3.0-or-later): it is a separate file that anyone may exchange, and it is not changed here.
 
 | Package             | Version       | Licence  | Used by         |
 |---------------------|---------------|----------|-----------------|
 | cors                | 2.8.6         | MIT      | backend (runtime) |
-| express             | 4.22.1        | MIT      | backend (runtime) |
+| express             | 4.22.3        | MIT      | backend (runtime) |
 | multer              | 1.4.5-lts.2   | MIT      | backend (runtime) |
 | pdf-parse           | 1.1.4         | MIT      | backend (runtime) |
 | tesseract.js        | 4.1.4         | Apache-2.0 | backend (runtime) |
 | @anthropic-ai/sdk   | 1.22.0        | Apache-2.0 | backend (runtime), loaded only when he has connected Claude with his own key (MASTER I 1B.9). Brings json-schema-to-ts, ts-algebra, standardwebhooks, @stablelib/base64, @babel/runtime (MIT) and fast-sha256 (Unlicense) |
+| @modelcontextprotocol/sdk | 1.32.2 | MIT | backend (runtime) |
+| @modelcontextprotocol/server-filesystem | 2.2.0 | "SEE LICENSE IN LICENSE", a file the package does not bring; the project (github.com/modelcontextprotocol/servers) is moving from MIT to Apache-2.0 | backend (runtime) |
+| @playwright/mcp | 0.0.88 | Apache-2.0 | backend (runtime) |
+| better-sqlite3 | 13.2.0 | MIT | backend (runtime) |
+| croner | 11.1.0 | MIT | backend (runtime) |
+| diff | 9.0.0 | BSD-3-Clause | backend (runtime) |
+| jsonrepair | 3.15.0 | ISC | backend (runtime) |
+| mammoth | 1.13.1 | BSD-2-Clause | backend (runtime) |
+| sqlite-vec | 0.1.9 | MIT or Apache-2.0 | backend (runtime) |
+| zod | 4.6.7 | MIT | backend (runtime) |
+| highlight.js | 11.11.2 | BSD-3-Clause | frontend (runtime) |
+| onnxruntime-web | 1.22.0 | MIT | frontend (runtime) |
+| react-markdown | 10.1.0 | MIT | frontend (runtime) |
+| rehype-highlight | 7.0.2 | MIT | frontend (runtime) |
+| remark-gfm | 4.0.1 | MIT | frontend (runtime) |
 | react               | 18.3.1        | MIT      | frontend (runtime) |
 | react-dom           | 18.3.1        | MIT      | frontend (runtime) |
 | @fontsource-variable/geist | 6.0.2 | OFL-1.1 | frontend (runtime) |
