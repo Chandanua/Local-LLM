@@ -5,7 +5,7 @@ import { useLook } from '../look/look.js';
 import { NAV } from '../look/options.js';
 import { Ed, Item, Menu, keyName } from '../look/parts.jsx';
 
-const ICON = { new: 'plus', search: 'search', projects: 'folder', library: 'drawer', routines: 'clock', skills: 'bolt', control: 'shield' };
+const ICON = { new: 'plus', search: 'search', projects: 'folder', library: 'drawer', lectures: 'mic', routines: 'clock', skills: 'bolt', control: 'shield' };
 const SHOWN = 30;
 
 function ChatRow({ chat, sel, onSelect, onRename, onPin, onDelete }) {

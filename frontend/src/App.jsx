@@ -8,6 +8,7 @@ import MoneyCard from './components/MoneyCard.jsx';
 import SettingsDialog, { TABS } from './components/SettingsDialog.jsx';
 import EditLayer from './components/EditLayer.jsx';
 import Control from './pages/Control.jsx';
+import Lectures, { RecordingSign } from './pages/Lectures.jsx';
 import Library from './pages/Library.jsx';
 import Projects from './pages/Projects.jsx';
 import Routines from './pages/Routines.jsx';
@@ -652,12 +653,13 @@ function App() {
       <div className="main">
         {!quick && <header className="bar">
           {slim && <button type="button" className="ic" aria-label="Show the sidebar" title={`Show the sidebar (${keyName('side')})`} onClick={fold}><Icon name="side" /></button>}
-          <span className="title" data-testid="title">{page === 'chat' ? activeChat?.title || 'New chat' : NAV[page]}</span><span className="sp" />
+          <span className="title" data-testid="title">{page === 'chat' ? activeChat?.title || 'New chat' : NAV[page]}</span><span className="sp" />{page !== 'lectures' && <RecordingSign onOpen={() => setPage('lectures')} />}
         </header>}
         {!quick && <HealthBanner />}
         {page !== 'chat' && cards && <div className="over">{cards}</div>}
         {page === 'projects' && <Projects onWorkIn={workIn} />}
         {page === 'library' && <Library onOpenChat={handleSelectChat} />}
+        {page === 'lectures' && <Lectures />}
         {page === 'routines' && <Routines run={shownRun} onRun={setShownRun} />}
         {page === 'skills' && <Skills />}
         {page === 'control' && <Control />}

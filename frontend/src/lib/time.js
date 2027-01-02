@@ -13,3 +13,6 @@ export function formatTimestamp(value, now = new Date()) {
   if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], time);
   return date.toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', ...time });
 }
+
+// 'Today', 'Yesterday' or the date, for the head of a list
+export const day = (at) => { const d = new Date(at); const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000); return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'long', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };

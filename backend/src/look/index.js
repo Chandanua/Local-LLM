@@ -7,7 +7,7 @@ export const MOTIONS = ['Full', 'Soft', 'Off'];
 export const FONTS = ['standard', 'serif', 'mono', 'easy'];
 export const DENSITIES = ['tight', 'normal', 'airy'];
 export const SOUNDS = ['tap', 'open', 'done', 'ask', 'theme', 'wake', 'error'];
-export const NAV = ['new', 'search', 'projects', 'library', 'routines', 'skills', 'control'];
+export const NAV = ['new', 'search', 'projects', 'library', 'lectures', 'routines', 'skills', 'control'];
 export const DOES = ['Roam', 'Follow', 'Stay']; // what Kit does on the desktop
 export const KEYS = ['new', 'search', 'side', 'settings', 'stop'];
 export const ALWAYS = ['control', 'settings', 'stop']; // never hidden
@@ -54,7 +54,7 @@ const looks = (v) => {
 const CHECK = {
   skin: oneOf(SKINS), acc: oneOf(ACCENTS), own: (v) => (v === null ? null : PART.color(v)), size: num(0.85, 1.35), density: oneOf(DENSITIES), round: num(0, 1.6), width: num(620, 1100), side: num(220, 360),
   font: oneOf(FONTS), greeting: words(60, true), ai: words(24), pet: words(24), motion: oneOf(MOTIONS), ribbon: bool, speed: num(0.4, 2), glow: num(0.3, 1.5), sparks: bool, sound: bool, vol: num(0, 100), kit: bool, does: oneOf(DOES), kitSize: num(0.6, 2),
-  pack: oneOf(PACKS), mute: some(SOUNDS), hide: some([...NAV.filter((n) => !ALWAYS.includes(n)), 'folders', 'recents', 'account', 'greeting', 'note']), order: (v) => { const l = some(NAV)(v); return l?.length === NAV.length ? l : undefined; }, ed: parts, keys, looks,
+  pack: oneOf(PACKS), mute: some(SOUNDS), hide: some([...NAV.filter((n) => !ALWAYS.includes(n)), 'folders', 'recents', 'account', 'greeting', 'note']), order: (v) => { const l = some(NAV)(Array.isArray(v) && v.length === NAV.length - 1 && !v.includes('lectures') ? v.flatMap((n) => (n === 'library' ? [n, 'lectures'] : [n])) : v); return l?.length === NAV.length ? l : undefined; }, ed: parts, keys, looks,
 };
 export const withoutLooks = (look) => { const rest = { ...look }; delete rest.looks; return rest; };
 

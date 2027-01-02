@@ -12,7 +12,7 @@ import LookFrom from './LookFrom.jsx';
 const percent = (v) => `${Math.round(v * 100)}%`; const px = (v) => `${v} px`;
 const without = (list, id) => list.filter((x) => x !== id);
 const noLooks = (look) => { const rest = { ...look }; delete rest.looks; return rest; };
-const NAV_ICON = { new: 'plus', search: 'search', projects: 'folder', library: 'drawer', routines: 'clock', skills: 'bolt', control: 'shield' };
+const NAV_ICON = { new: 'plus', search: 'search', projects: 'folder', library: 'drawer', lectures: 'mic', routines: 'clock', skills: 'bolt', control: 'shield' };
 
 function SideRows() {
   const { order, hide } = useLook();

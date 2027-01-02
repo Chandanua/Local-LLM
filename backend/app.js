@@ -2,6 +2,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import multer from 'multer';
 import pdfParse from 'pdf-parse';
@@ -121,6 +122,7 @@ import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
 import { appSaid, callOf, hisWords } from './src/voice/name.js';
+import { createLectures } from './src/voice/lecture.js';
 import { createVoiceProfile } from './src/voice/profile.js';
 import { createEarCount } from './src/voice/ear-count.js';
 import { createHostTools } from './src/tools/host.js';
@@ -1782,6 +1784,26 @@ export function createApp(config, deps = {}) {
   }));
   app.delete('/api/voice/profile', (req, res) => res.json(hisVoice.forget()));
 
+  // Part 7: lecture notes. For a lecture the better hearing (small.en, three times slower) is worth its time; it has its own whisper, which ends two minutes after the last piece.
+  const betterEar = path.join(path.dirname(config.sttModel), 'ggml-small.en.bin'); const besides = new URL(config.sttUrl); besides.port = String(Number(besides.port || 8080) + 1);
+  const lectureStt = deps.stt || !fs.existsSync(betterEar) ? null : createStt({ fullSpeed, url: besides.origin, bin: config.sttBin, model: betterEar, threads: config.sttThreads, idleMs: 120_000, autostart: config.sttAutostart });
+  const lectures = createLectures({
+    dir: config.dataDir, log: (m) => console.warn(m), think: deps.lectureThink ?? first('lecture notes'),
+    async transcribe(wav, more) { if (lectureStt && os.freemem() > 1.5e9) { try { return await lectureStt.transcribe(wav, more); } catch (err) { if (more.signal?.aborted) throw err; console.warn(`[lecture] the better hearing: ${err.message}`); } } return stt.transcribe(wav, more); },
+  });
+  app.locals.lectures = lectures;
+  const ofLecture = (f) => asyncRoute(async (req, res) => { try { const out = await f(req, res); return out === undefined ? undefined : res.json(out); } catch (err) { if (!err.status) throw err; return sendError(res, err.status, err.status === 404 ? 'NOT_FOUND' : err.status === 409 ? 'OVER' : 'BAD_REQUEST', err.message); } });
+  app.get('/api/lectures', ofLecture(() => ({ lectures: lectures.list() })));
+  app.post('/api/lectures', ofLecture(() => lectures.start()));
+  app.post('/api/lectures/undo', ofLecture((req) => lectures.undo(req.body?.undo) ?? Promise.reject(Object.assign(new Error('That lecture is really gone.'), { status: 404 }))));
+  app.get('/api/lectures/:id', ofLecture((req) => lectures.get(req.params.id)));
+  app.patch('/api/lectures/:id', ofLecture((req) => lectures.name(req.params.id, req.body?.title)));
+  app.delete('/api/lectures/:id', ofLecture((req) => ({ undo: lectures.remove(req.params.id) })));
+  app.post('/api/lectures/:id/piece', oneWav, ofLecture((req) => lectures.piece(req.params.id, Number(req.query.n), Number(req.query.at), req.file?.buffer ?? Buffer.alloc(0))));
+  app.post('/api/lectures/:id/end', ofLecture((req) => lectures.end(req.params.id, { keep: req.body?.keep === true })));
+  app.post('/api/lectures/:id/again', ofLecture((req) => lectures.again(req.params.id)));
+  app.get('/api/lectures/:id/sound', ofLecture((req, res) => { const s = lectures.sound(req.params.id); if (!s) throw Object.assign(new Error('The recording was not kept.'), { status: 404 }); res.set('Cache-Control', 'no-store'); res.sendFile(s.path, { headers: { 'Content-Type': 'audio/wav' }, dotfiles: 'allow' }); return undefined; }));
+
   // --- P5.2 text to speech. POST /api/tts { text, voice?, speed? } -> audio/wav (24 kHz, 16-bit, mono); for tests and for notifications.
   app.get('/api/tts/voices', (req, res) => res.json({ voices: listTtsVoices(), current: config.ttsVoice, tts: tts.status() }));
   app.post('/api/tts', asyncRoute(async (req, res) => {
@@ -3103,6 +3125,7 @@ export function createApp(config, deps = {}) {
     memoryService.stop();
     await memoryService.idle().catch(() => {});
     await ocr.shutdown();
+    lectures.close(); lectureStt?.stop();
     stt.stop();
     tts.stop();
     await runs.shutdown();

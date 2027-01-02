@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../look/icons.jsx';
 import { toast } from '../look/parts.jsx';
 import { loadMade, openMade, showMade, undoMade, useMade } from '../lib/made.js';
+import { day } from '../lib/time.js';
 
 const PICTURE = /\.(?:png|jpe?g|webp|gif|bmp|svg)$/i;
 const KIND = { new: 'made', changed: 'changed', renamed: 'renamed', moved: 'moved' };
-const day = (at) => { const d = new Date(at); const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000); return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'long', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const folderOf = (p) => p.replace(/[\\/][^\\/]+$/, '');
 
 export default function Library({ onOpenChat }) {

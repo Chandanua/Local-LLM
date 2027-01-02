@@ -12,7 +12,7 @@ const PAGE = '(?:everything|(?:the |your |this )?(?:whole )?(?:app|page|theme|lo
 const TEXT = '(?:(?:all )?(?:the |your )?(?:text|texts|letters|words|font|fonts|writing|font size|text size|size of the (?:text|letters|font))(?: size)?(?: (?:here|in (?:the|this|your) (?:app|page|chat|window)|of (?:the|this|your) (?:app|page|chat)))?|everything|(?:the |this )?(?:app|page|chat|ui|interface))';
 const MUCH = '(?:a (?:bit|little|lot)|much|slightly|even|one step)';
 const SKIN = { dark: 'graphite', graphite: 'graphite', night: 'midnight', midnight: 'midnight', black: 'midnight', light: 'paper', paper: 'paper', white: 'paper', bright: 'paper', day: 'paper' };
-const PARTS = { projects: 'projects', library: 'library', routines: 'routines', skills: 'skills', search: 'search', control: 'control', settings: 'settings', 'stop button': 'stop', 'my folders': 'folders', folders: 'folders', 'pinned folders': 'folders', 'recent chats': 'recents', recents: 'recents', greeting: 'greeting', 'my name': 'account', account: 'account' };
+const PARTS = { projects: 'projects', library: 'library', lectures: 'lectures', routines: 'routines', skills: 'skills', search: 'search', control: 'control', settings: 'settings', 'stop button': 'stop', 'my folders': 'folders', folders: 'folders', 'pinned folders': 'folders', 'recent chats': 'recents', recents: 'recents', greeting: 'greeting', 'my name': 'account', account: 'account' };
 const NAMES = { folders: 'your folders', recents: 'the recent chats', greeting: 'the greeting', account: 'your name' };
 const whole = (s) => new RegExp(`^(?:${s})$`);
 const step = (now, by, [lo, hi]) => Math.min(hi, Math.max(lo, Math.round((now + by) * 100) / 100));
@@ -58,7 +58,7 @@ function wishOf(message, look) {
     if (away && ALWAYS.includes(part)) return { patch: null, reply: `${title(m[2])} always stays. It keeps you in charge.` };
     const gone = look.hide.includes(part);
     if (away === gone || ALWAYS.includes(part)) return { patch: null, reply: away ? `${title(name)} ${part === 'folders' || part === 'recents' ? 'are' : 'is'} hidden already.` : `${title(name)} ${part === 'folders' || part === 'recents' ? 'are' : 'is'} there already.` };
-    return { patch: { hide: away ? [...look.hide, part] : look.hide.filter((h) => h !== part) }, reply: away ? `I hid ${name}.${['projects', 'library', 'routines', 'skills'].includes(part) ? ' Search (Ctrl K) still opens it.' : ''}` : `${title(name)} ${part === 'folders' || part === 'recents' ? 'are' : 'is'} back.` };
+    return { patch: { hide: away ? [...look.hide, part] : look.hide.filter((h) => h !== part) }, reply: away ? `I hid ${name}.${['projects', 'library', 'lectures', 'routines', 'skills'].includes(part) ? ' Search (Ctrl K) still opens it.' : ''}` : `${title(name)} ${part === 'folders' || part === 'recents' ? 'are' : 'is'} back.` };
   }
   // sounds and movement
   const off = /\b(?:off|disable|no|without|stop)\b/.test(t);
