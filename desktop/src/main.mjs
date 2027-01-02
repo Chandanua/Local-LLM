@@ -23,6 +23,7 @@ import { readBackendSettings } from './lib/env.mjs';
 import { mimeOf, resolveStatic } from './lib/files.mjs';
 import { createKeyDoor } from './lib/keydoor.mjs';
 import { createKeyStore } from './lib/keys.mjs';
+import { createKitWindow } from './lib/kit.mjs';
 import { cleanNotification, createRateLimiter, hashFor } from './lib/notify.mjs';
 import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './lib/proxy.mjs';
 import { allowPermission, isOwnUrl, safeExternalUrl, titleColours, validHotkey } from './lib/security.mjs';
@@ -59,6 +60,7 @@ let streamDown = false;
 let quickShownAt = 0;
 let connector = null; // his connected services (lib/connect.mjs)
 let keyWin = null;
+let kit = null; // Kit on the desktop (lib/kit.mjs)
 let pausedJobs = null; // ids of the jobs the tray's "Pause jobs" paused, so "Resume" touches only those
 const pendingHashes = [];
 const shownNotes = new Set();
@@ -207,6 +209,35 @@ function installKeySession() {
   ses.setPermissionCheckHandler(() => false);
   ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(KEY_PAGE) }));
 }
+
+// --- part 4: Kit on the desktop. Its page lives in its own session too: one page and its drawings, no /api/, no network, no token.
+const KIT_PAGE = 'app://kit/';
+const KIT_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+function installKitSession() {
+  const ses = session.fromPartition('kit');
+  ses.protocol.handle('app', async (request) => {
+    const u = new URL(request.url);
+    const file = u.host === 'kit' && request.method === 'GET' && (u.pathname === '/kit.html' || u.pathname.startsWith('/assets/')) ? resolveStatic(frontendRoot, u.pathname) : null;
+    const data = file ? await fs.promises.readFile(file).catch(() => null) : null;
+    if (!data) return new Response('Not found', { status: 404 });
+    return new Response(data, { headers: { 'content-type': mimeOf(file), 'content-security-policy': KIT_CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } });
+  });
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(KIT_PAGE) }));
+}
+// Kit wears the look of the page (theme, fur, name, size); the backend says when it changes.
+async function readLook() { const look = await backendApi('GET', '/api/settings/look').catch((err) => { log(`look: ${err.message}`); return null; }); if (look) kit?.look(look); }
+async function saveLook(patch) {
+  const done = await backendApi('PUT', '/api/settings/look', patch).catch((err) => { log(`look: ${err.message}`); return null; });
+  if (done) for (const w of [win, quickWin]) if (w && !w.isDestroyed()) w.webContents.executeJavaScript("window.dispatchEvent(new Event('jarvis:look'))").catch(() => {});
+}
+function startKit() {
+  if (!fs.existsSync(path.join(frontendRoot, 'kit.html'))) { log('kit: no kit.html in the built frontend'); return; }
+  kit = createKitWindow({ electron: { BrowserWindow, Menu, screen, powerMonitor, ipcMain }, file: path.join(app.getPath('userData'), 'kit.json'), preload: path.join(appDir, 'src', 'kit-preload.cjs'), url: `${KIT_PAGE}kit.html`, log,
+    openMain: () => showMain(), openSettings: () => showMain('#view=settings'), saveLook, popUp: (menu, point) => tray.popUpContextMenu(menu, point), changed: () => buildTrayMenu() });
+}
+
 function openKeyWindow({ onClosed }) {
   const w = new BrowserWindow({
     ...(win && !win.isDestroyed() && win.isVisible() ? { parent: win } : {}), width: 520, height: 470, useContentSize: true, center: true, show: false, icon: ICON, title: 'Connect a brain',
@@ -329,6 +360,7 @@ async function listenForCaptures() {
       if (!res.ok || !res.body) throw new Error(`stream answered ${res.status}`);
       wait = 1000;
       const parser = createSseParser((name, data) => {
+        if (name === 'ready' || name === 'kit') readLook();
         if (name === 'ready') connector?.announce(); // a backend that has just started knows no connected service yet
         if (name === 'control') { clicks.useSecret(data?.secret); return; }
         if (name === 'pc') { answerPc(data?.id); return; }
@@ -353,8 +385,8 @@ async function stopEverything() {
 }
 
 // --- tray
-async function backendApi(method, route) {
-  const res = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+async function backendApi(method, route, body) {
+  const res = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000) });
   return res.ok ? res.json().catch(() => ({})) : null;
 }
 async function setJobsPaused(pause) {
@@ -384,6 +416,8 @@ function buildTrayMenu() {
     { label: 'Voice mode', click: () => showMain('#voice=1') },
     { label: `Stop everything${stopHotkey ? `  (${stopHotkey})` : ''}`, click: stopEverything },
     { label: 'Pause jobs', type: 'checkbox', checked: pausedJobs !== null, click: (item) => { setJobsPaused(item.checked); } },
+    { label: 'Show Kit', type: 'checkbox', enabled: kit !== null, checked: kit?.isOn() ?? false, click: (item) => kit?.change({ kit: item.checked }) },
+    { label: 'Call Kit', enabled: kit?.isOn() ?? false, click: () => kit?.call() },
     { type: 'separator' },
     { label: canAutoStart ? 'Start at login' : 'Start at login (installed app only)', type: 'checkbox', enabled: canAutoStart, checked: canAutoStart && app.getLoginItemSettings().openAtLogin,
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
@@ -452,11 +486,14 @@ function installSecurity() {
     contents.on('will-navigate', (e, url) => { if (!isOwnUrl(url, DEV_ORIGIN)) { e.preventDefault(); outside(url); } });
     contents.on('will-redirect', (e, url) => { if (!isOwnUrl(url, DEV_ORIGIN)) { e.preventDefault(); outside(url); } });
     contents.on('will-attach-webview', (e) => e.preventDefault());
+    const page = contents.id; // a page that is gone or opens again says nothing to Kit any more
+    for (const gone of ['destroyed', 'render-process-gone', 'did-navigate']) contents.on(gone, () => kit?.forget(page));
     contents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
   });
   const fromOurPage = (event) => isOwnUrl(event.senderFrame?.url ?? '', DEV_ORIGIN);
   ipcMain.on('desktop:notify', (event, payload) => { if (fromOurPage(event)) showNotification(payload, { fromPage: true }); });
   ipcMain.on('desktop:open-settings', (event) => { if (fromOurPage(event)) showMain('#view=settings'); });
+  ipcMain.on('desktop:kit-state', (event, mood) => { if (fromOurPage(event)) kit?.mood(event.sender.id, mood); });
   const notNow = { ok: false, error: 'Connecting does not work right now. Start Jarvis again.' };
   ipcMain.handle('desktop:connect-brain', (event, request) => (fromOurPage(event) && connector ? connector.connect(request) : notNow));
   // I2: only the top frame of the main window, only our own page, only right after a real click
@@ -526,6 +563,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (event) => {
     quitting = true;
     sseAbort.abort();
+    kit?.stop();
     if (stopped) return;
     event.preventDefault();
     backend.stop().catch(() => {}).finally(() => { stopped = true; app.quit(); });
@@ -561,6 +599,7 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('app', handleAppRequest);
     installSecurity();
     installKeySession();
+    installKitSession();
 
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
     tray.on('click', () => showMain());
@@ -576,6 +615,7 @@ if (!app.requestSingleInstanceLock()) {
     createMainWindow();
     createQuickWindow();
     started = true;
+    startKit();
     if (pendingOpen === 'quick') toggleQuick(); // asked for while starting (hotkey, tray or a second launch)
     pendingOpen = null;
     listenForNotifications();

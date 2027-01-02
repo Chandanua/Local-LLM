@@ -378,7 +378,7 @@ export function createApp(config, deps = {}) {
   const brainSettings = () => ({ mode: brainSetting('brain_mode', 'smart'), cloud: cloudNow(), off: brainSetting('brain_off', []), health: brainSetting('brain_health', {}), first: brainSetting('brain_first', null) });
   // 1B.12: his character. Code says its plain sentence through say(), which may put one line behind it.
   const character = createCharacter({ read: brainSetting, write: (key, value) => setSetting(key, value) });
-  const look = createLook({ read: brainSetting, write: (key, value) => setSetting(key, value) }); // 4.9: the page is his
+  const look = createLook({ read: brainSetting, write: (key, value) => setSetting(key, value), changed: () => captureBridge.tell?.('kit') }); // 4.9: the page is his
   const omniKey = () => deps.omniKey ?? process.env.OMNIROUTE_API_KEY ?? '';
   // 1B.9: the services he connected with his own key (the key itself stays in the desktop app) and what they may cost
   const money = createMoney({ store: db, read: brainSetting, write: (key, value) => setSetting(key, value), timeZone: () => ownerZone() });

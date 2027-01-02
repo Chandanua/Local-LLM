@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   },
   // the colours of the page's top row { back, ink }, for the three window buttons that Windows draws there
   titleColours: (c) => { ipcRenderer.send('desktop:title-colours', { back: String(c?.back ?? ''), ink: String(c?.ink ?? '') }); },
+  // what Kit on the desktop shows of this page; null: nothing
+  kitState: (m) => { ipcRenderer.send('desktop:kit-state', ['ask', 'listen', 'work', 'happy', 'bad'].includes(m) ? m : null); },
   // is his start script for Docker there? and: open it, right after a real click -> { ok: true } | { ok: false, error }
   canStartBrain: () => ipcRenderer.invoke('desktop:can-start-brain'),
   startBrain: () => ipcRenderer.invoke('desktop:start-brain'),

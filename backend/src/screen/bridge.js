@@ -41,6 +41,9 @@ export function createCaptureBridge({ timeoutMs = 20000 } = {}) {
       return () => { if (conn === sse) { conn = null; failAll(new Error('the desktop app went away')); } };
     },
 
+    // one word to the desktop app that needs no answer
+    tell(event) { conn?.send(event, {}); },
+
     // -> { jpeg: Buffer, png?: Buffer, width, height, monitors }
     request({ monitor = 0, ocr = false, maxWidth = 1280 } = {}, { signal } = {}) {
       return ask('capture', { monitor, ocr: ocr === true, maxWidth }, { signal, wait: timeoutMs });

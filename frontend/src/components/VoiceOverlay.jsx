@@ -2,6 +2,7 @@
 // Code that is shown instead of being read, and a question that waits for Yes or No, stand above it. Esc or the cross ends it.
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useKit } from '../kit/state.js';
 import Core from '../look/Core.jsx';
 import { Icon } from '../look/icons.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
@@ -11,6 +12,7 @@ const LABEL = { listening: 'Listening. Just talk', thinking: 'Thinking', speakin
 const MODE = { listening: 'listen', thinking: 'think', speaking: 'speak' };
 
 export default function VoiceOverlay({ state, heard, spoken, code, notice, error, pending, onStop, onLeave }) {
+  useKit(state === 'thinking' ? 'work' : 'listen');
   useEffect(() => {
     const key = (e) => { if (e.key === 'Escape') onLeave(); };
     window.addEventListener('keydown', key);

@@ -14,6 +14,7 @@ import Routines from './pages/Routines.jsx';
 import Skills from './pages/Skills.jsx';
 import { stopEverything } from './lib/control.js';
 import { Icon } from './look/icons.jsx';
+import { kitMoment, useKit } from './kit/state.js';
 import { changeSkin, loadLook, takeLook, useLook } from './look/look.js';
 import { NAV, SKINS } from './look/options.js';
 import { EdSheet, Toast, keyName, pressed, toast } from './look/parts.jsx';
@@ -331,6 +332,7 @@ function App() {
   };
 
   // The window is hidden (in the tray, or quick-ask that lost the focus) but still listens, so the backend sends no sign by itself: this does.
+  useKit(busyKeys.length ? 'work' : null);
   const tellHim = (chatId) => { if (document.hidden) desktopBridge()?.notify({ title: 'Jarvis has a question', body: 'Open the chat to answer Yes or No.', chatId }); };
 
   // Shows the user's message at once, streams the answer, and on failure marks that message (never a fake reply).
@@ -372,6 +374,7 @@ function App() {
     });
 
     const markFailed = (error) => {
+      if (error?.code !== 'STOPPED') kitMoment('bad');
       updateMessages(key, (messages) => {
         // The chat may have been reloaded from the server meanwhile, so fall back to the last matching message.
         let index = messages.findIndex((m) => m.id === messageId);
@@ -495,6 +498,7 @@ function App() {
         const memoryUsed = meta?.memoryUsed?.length ? meta.memoryUsed : undefined;
         addReply({ id: done.messageId ?? undefined, content, sources, meta: { usage: done.usage ?? undefined, flags, memoryUsed, joke: done.joke, brain: done.brain, sentRef: done.sentRef, ...(done.runId ? { job: { runId: done.runId, ...(done.undo ? { undo: true } : {}) } } : {}) } });
         if (!talking) sfx('done');
+        kitMoment('happy');
         // P5.4: when the window is hidden (tray) a finished answer is announced by the desktop app.
         // (no part of the answer goes into the notification: it would show on the lock screen and in screen sharing; the person opens the chat)
         if (document.hidden && desktopBridge()) lineFor('answer_ready', chatId).then((line) => desktopBridge().notify({ title: 'Answer ready', body: `Open Jarvis to read it.${line ? ` ${line}` : ''}`, chatId }));

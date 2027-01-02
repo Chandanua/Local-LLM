@@ -51,6 +51,7 @@ export function changeSkin(patch, ev) {
   document.startViewTransition(go).ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] }, { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
 }
 
+window.addEventListener('jarvis:look', () => loadLook()); // Kit's own menu changed something
 // the quick window and the app window are two pages: a change in one is seen in the other
 window.addEventListener('storage', (e) => { if (e.key === KEPT) { look = fromPage(); paint(); for (const f of heard) f(); } });
 paint();

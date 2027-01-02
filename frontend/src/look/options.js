@@ -7,13 +7,14 @@ export const FONTS = { standard: 'Standard', serif: 'Book', mono: 'Typewriter', 
 export const DENSITIES = { tight: 'Tight', normal: 'Normal', airy: 'Airy' };
 export const SOUNDS = { tap: 'Click', open: 'Send and steps', done: 'Finished', ask: 'A question', theme: 'Theme change', wake: 'Wake up', error: 'Something failed' };
 export const NAV = { new: 'New', search: 'Search', projects: 'Projects', library: 'Library', routines: 'Routines', skills: 'Skills', control: 'Control' };
+export const DOES = { Roam: 'Run around', Follow: 'Follow my mouse', Stay: 'Stay' }; // what Kit does on the desktop
 export const KEYS = { new: 'New chat', search: 'Search', side: 'Show or hide the sidebar', settings: 'Settings', stop: 'Stop everything' };
 export const PARTS = { folders: 'Pinned chats', recents: 'Recent chats', account: 'Your name below', greeting: 'The greeting', note: 'The line under the message box' }; // what can be hidden, next to the pages
 export const ALWAYS = ['control', 'settings', 'stop'];
-export const RANGE = { size: [0.85, 1.35], round: [0, 1.6], width: [620, 1100], side: [220, 360], speed: [0.4, 2], glow: [0.3, 1.5], vol: [0, 100] };
+export const RANGE = { size: [0.85, 1.35], round: [0, 1.6], width: [620, 1100], side: [220, 360], speed: [0.4, 2], glow: [0.3, 1.5], vol: [0, 100], kitSize: [0.6, 2] };
 export const LOOK = {
   skin: 'graphite', acc: 'cyan', own: null, size: 1, density: 'normal', round: 1, width: 760, side: 272, font: 'standard', greeting: '', ai: 'Jarvis', pet: 'Kit',
-  motion: 'Full', ribbon: true, speed: 1, glow: 1, sparks: true, sound: true, vol: 40, pack: 'Glass', mute: [], hide: [], order: Object.keys(NAV), ed: {}, looks: [],
+  motion: 'Full', ribbon: true, speed: 1, glow: 1, sparks: true, sound: true, vol: 40, pack: 'Glass', mute: [], hide: [], order: Object.keys(NAV), ed: {}, looks: [], kit: true, does: 'Roam', kitSize: 1,
   keys: { new: 'Ctrl+N', search: 'Ctrl+K', side: 'Ctrl+B', settings: 'Ctrl+,', stop: 'Ctrl+.' },
 };
 

@@ -1,5 +1,6 @@
 // MASTER I 2.4: asking is one line and two buttons. Used for every question that is only Yes or No; what exactly it is about hides behind a small arrow.
 import { useEffect, useRef, useState } from 'react';
+import { useKit } from '../kit/state.js';
 import { sfx } from '../look/sound.js';
 
 // Keys answer the first card he can see, and only when the cards have stood still for half a second: a card that just came up, or moved up because
@@ -19,6 +20,7 @@ const typing = (el) => Boolean(el?.closest?.('input, textarea, select, [contente
 export default function YesNo({ text, label, details = '', open = false, covers = '', after = '', onAnswer, colour = 'var(--line)' }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  useKit('ask');
   const answer = async (yes) => {
     setBusy(true); setProblem('');
     const wrong = await onAnswer(yes);

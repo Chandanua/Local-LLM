@@ -8,12 +8,13 @@ export const FONTS = ['standard', 'serif', 'mono', 'easy'];
 export const DENSITIES = ['tight', 'normal', 'airy'];
 export const SOUNDS = ['tap', 'open', 'done', 'ask', 'theme', 'wake', 'error'];
 export const NAV = ['new', 'search', 'projects', 'library', 'routines', 'skills', 'control'];
+export const DOES = ['Roam', 'Follow', 'Stay']; // what Kit does on the desktop
 export const KEYS = ['new', 'search', 'side', 'settings', 'stop'];
 export const ALWAYS = ['control', 'settings', 'stop']; // never hidden
 
 export const LOOK = Object.freeze({
   skin: 'graphite', acc: 'cyan', own: null, size: 1, density: 'normal', round: 1, width: 760, side: 272, font: 'standard', greeting: '', ai: 'Jarvis', pet: 'Kit',
-  motion: 'Full', ribbon: true, speed: 1, glow: 1, sparks: true, sound: true, vol: 40, pack: 'Glass', mute: [], hide: [], order: NAV, ed: {}, looks: [],
+  motion: 'Full', ribbon: true, speed: 1, glow: 1, sparks: true, sound: true, vol: 40, pack: 'Glass', mute: [], hide: [], order: NAV, ed: {}, looks: [], kit: true, does: 'Roam', kitSize: 1,
   keys: { new: 'Ctrl+N', search: 'Ctrl+K', side: 'Ctrl+B', settings: 'Ctrl+,', stop: 'Ctrl+.' },
 });
 
@@ -52,7 +53,7 @@ const looks = (v) => {
 };
 const CHECK = {
   skin: oneOf(SKINS), acc: oneOf(ACCENTS), own: (v) => (v === null ? null : PART.color(v)), size: num(0.85, 1.35), density: oneOf(DENSITIES), round: num(0, 1.6), width: num(620, 1100), side: num(220, 360),
-  font: oneOf(FONTS), greeting: words(60, true), ai: words(24), pet: words(24), motion: oneOf(MOTIONS), ribbon: bool, speed: num(0.4, 2), glow: num(0.3, 1.5), sparks: bool, sound: bool, vol: num(0, 100),
+  font: oneOf(FONTS), greeting: words(60, true), ai: words(24), pet: words(24), motion: oneOf(MOTIONS), ribbon: bool, speed: num(0.4, 2), glow: num(0.3, 1.5), sparks: bool, sound: bool, vol: num(0, 100), kit: bool, does: oneOf(DOES), kitSize: num(0.6, 2),
   pack: oneOf(PACKS), mute: some(SOUNDS), hide: some([...NAV.filter((n) => !ALWAYS.includes(n)), 'folders', 'recents', 'account', 'greeting', 'note']), order: (v) => { const l = some(NAV)(v); return l?.length === NAV.length ? l : undefined; }, ed: parts, keys, looks,
 };
 export const withoutLooks = (look) => { const rest = { ...look }; delete rest.looks; return rest; };
@@ -69,8 +70,8 @@ export function checkLook(patch) {
   return { value };
 }
 
-// read(key, fallback) / write(key, value): app_settings. Only what differs from the start is kept, so a better start later reaches him too.
-export function createLook({ read, write }) {
+// read(key, fallback) / write(key, value): app_settings. changed(): the desktop app is told, Kit wears the look too. Only what differs from the start is kept, so a better start later reaches him too.
+export function createLook({ read, write, changed = () => {} }) {
   const get = () => {
     const kept = read('look', {}); const out = { ...LOOK };
     for (const [k, v] of Object.entries(plainObject(kept) ? kept : {})) { const ok = checkLook({ [k]: v }).value; if (ok) Object.assign(out, ok); }
@@ -80,6 +81,7 @@ export function createLook({ read, write }) {
     const { value, error } = checkLook(patch); if (error) return { error };
     const now = { ...get(), ...value };
     write('look', Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(LOOK[k]))));
+    changed();
     return { look: get() };
   };
   return { get, set, reset: () => set({ ...LOOK, looks: get().looks }) }; // (the looks he saved stay)
