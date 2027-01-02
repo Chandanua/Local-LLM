@@ -63,6 +63,9 @@ try {
   // at rest
   await wait(8000); const a = family(root); const s0 = performance.now(); await wait(rest * 1000); const b = family(root); const wall = performance.now() - s0;
   const used = [...b].reduce((n, [pid, p]) => n + Math.max(0, p.cpu - (a.get(pid)?.cpu ?? p.cpu)), 0); const percent = (100 * used) / (wall * os.cpus().length); check('at most 2% of the processor at rest', percent <= 2, `${percent.toFixed(2)}%, ${Math.round([...b.values()].reduce((n, p) => n + p.mb, 0))} MB in ${b.size} processes`);
+  const moving = await page.evaluate(() => document.getAnimations().filter((x) => x.playState === 'running').map((x) => x.animationName || x.transitionProperty || 'script')); console.log(`     still moving on the page by style: ${moving.join(', ') || 'nothing'}`);
+  const names = new Map(await app.evaluate(({ app: a1, webContents }) => [...a1.getAppMetrics().map((m) => [m.pid, m.name || m.type]), ...webContents.getAllWebContents().map((c) => [c.getOSProcessId(), c.getURL().slice(0, 40)])]));
+  console.log(`     who: ${[...b].map(([pid, p]) => [names.get(pid) ?? `other ${pid === root ? '(main)' : ''}`, (100 * Math.max(0, p.cpu - (a.get(pid)?.cpu ?? p.cpu))) / (wall * os.cpus().length)]).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([n, c]) => `${n} ${c.toFixed(2)}%`).join(', ')}`);
   let on = []; try { on = [...execFileSync('nvidia-smi', [], { windowsHide: true, encoding: 'utf8', timeout: 20000 }).matchAll(/^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(?:C\+G|C|G)\s/gm)].map((m) => Number(m[1])).filter((pid) => b.has(pid)); } catch (e) { console.log(`     nvidia-smi: ${e.message.split('\n')[0]}`); } check('not on the NVIDIA card', on.length === 0, on.length);
   const real = problems.filter((p) => !/about:srcdoc/.test(p)); check('no errors in the page', real.length === 0, real.slice(0, 4).join(' / '));
   fs.copyFileSync(path.join(env.JARVIS_USER_DATA, 'desktop.log'), path.join(shots ?? os.tmpdir(), 'desktop.log'));
