@@ -52,6 +52,7 @@ export default function ChatInput({
   const held = useRef(null); // the talk button is held down: push to talk instead of hands-free
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [snip, setSnip] = useState(''); // what to do next after "Take a screenshot"
   // P2.7: when on, every question is treated as a question about this chat's files.
   const [askFiles, setAskFiles] = useState(false);
   // P4.4: an indexed workspace folder searched together with this chat's files. The choice is remembered.
@@ -367,7 +368,7 @@ export default function ChatInput({
 
     if (!files.length) return;
 
-    event.preventDefault();
+    event.preventDefault(); setSnip('');
     const now = Date.now();
     setAttachments((prev) => [
       ...prev,
@@ -389,7 +390,12 @@ export default function ChatInput({
   };
 
   const handleTakeScreenshot = async () => {
-    if (disabled || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return;
+    if (disabled) return;
+    const byHand = 'Press Win+Shift+S, mark what I should see, then press Ctrl+V here.'; setUploadError('');
+    if (window.desktop) { // in the app no page gets a picture of the screen by asking: Windows' own tool opens, he marks a piece and pastes it
+      const out = await window.desktop.snip?.().catch(() => null); setSnip(out?.ok ? 'Mark what I should see, then press Ctrl+V here.' : byHand); return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) { setSnip(byHand); return; }
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
       const video = document.createElement('video');
@@ -431,9 +437,7 @@ export default function ChatInput({
         },
       ]);
     } catch (error) {
-      if (typeof console !== 'undefined') {
-        console.error('Screenshot capture failed', error);
-      }
+      if (error?.name !== 'NotAllowedError') setSnip(`The screen could not be captured. ${byHand}`); // (he closed the window himself: no word)
     }
   };
 
@@ -462,6 +466,7 @@ export default function ChatInput({
       {voiceWords && !voice.handsFree && <p role="status" aria-live="polite" data-testid="voice-state" className={`said ${voice.error || speech.error ? 'bad-word' : ''}`}>{voiceWords}</p>}
       {maybe && !maybe.free && value.includes(maybe.heard) && <YesNo key={maybe.id} text={maybe.question} onAnswer={(yes) => { if (yes) setValue((prev) => prev.replace(maybe.heard, () => maybe.text)); setMaybe(null); return ''; }} />}
       {uploadError && <p role="alert" className="said bad-word">{uploadError}</p>}
+      {snip && !uploadError && <p role="status" className="said">{snip}</p>}
       <form
         className={`ask ${isGenerating ? 'busy' : ''} ${over ? 'over' : ''}`}
         data-ed="ask"

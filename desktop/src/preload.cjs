@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   changeControl: (change) => ipcRenderer.invoke('desktop:change-control', change),
   // Windows' own folder window, right after a real click; then "Only read" or "Read and edit" -> { ok: true, folder } | { ok: false, error? }
   chooseFolder: () => ipcRenderer.invoke('desktop:choose-folder'),
+  snip: () => ipcRenderer.invoke('desktop:snip'), // Windows' snipping tool -> { ok }
   // a folder he dropped on the window: only a File that Windows handed over has a path, one made by a script has none
   dropFolder: (file) => { let p = ''; try { p = webUtils.getPathForFile(file); } catch { /* not from Windows */ } return p ? ipcRenderer.invoke('desktop:drop-folder', p) : Promise.resolve({ ok: false, error: 'That folder has no place on this PC.' }); },
   removeBrain: (id) => ipcRenderer.invoke('desktop:remove-brain', String(id ?? '')),

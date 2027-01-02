@@ -615,6 +615,8 @@ function installSecurity() {
   const oneFolder = async (dir) => { if (asking) return { ok: false }; asking = true; try { return await addFolder(dir); } finally { asking = false; } };
   ipcMain.handle('desktop:choose-folder', (event) => (ourFrame(event) && clicks.take() ? oneFolder(null) : { ok: false, error: 'Only your own click opens this. Try again.' }));
   ipcMain.handle('desktop:drop-folder', (event, dir) => (ourFrame(event) && typeof dir === 'string' && dir.length < 1000 ? oneFolder(dir) : { ok: false }));
+  // "Take a screenshot": Windows' own snipping tool, right after a real click. He marks the piece himself and pastes it; the page never gets a picture of the screen by asking.
+  ipcMain.handle('desktop:snip', (event) => (ourFrame(event) && clicks.take() ? shell.openExternal('ms-screenclip:').then(() => ({ ok: true }), () => ({ ok: false })) : { ok: false }));
   // MASTER I 4.11: his own start script for Docker, only after his own click. It never runs by itself, and nothing from the page goes into the command.
   const startScript = path.join(os.homedir(), 'tools', 'start-docker-safe.ps1');
   ipcMain.handle('desktop:can-start-brain', (event) => fromOurPage(event) && fs.existsSync(startScript));
