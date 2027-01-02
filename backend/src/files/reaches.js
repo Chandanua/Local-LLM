@@ -62,6 +62,7 @@ function ofScript(text, { links = false } = {}) {
   each(/\.\s*setAttribute(NS)?\s*\(\s*/g, (m, at) => { const from = m[1] ? /^[^,]{0,80},\s*/.exec(s.slice(at, at + 100))?.[0].length ?? 0 : 0; const name = /^(['"`])([\w:-]{1,30})\1\s*,/.exec(s.slice(at + from, at + from + 50)); if (name) put(name[2], value(at + from + name[0].length)); else if (/(?:https?|wss?):\/\/(?!www\.w3\.org\/)/i.test(s)) note('unsure'); });
   const given = /\bObject\s*\.\s*assign\b/.test(s); each(/(?<![\w$.])['"]?(src|srcset|srcdoc|poster|formAction|href|action)['"]?\s*:\s*/g, (m, at) => { const v = value(at); if (v === 'yes') note(/^href$/i.test(m[1]) && !given ? null : 'yes'); else if (given) note(v); });
   each(/\b(?:https?|wss?):\/\/(?!(?:www\.w3|schema)\.org\b)/gi, (m, at) => { // an address in a script that no line above understood; in a note or in a link it is quiet
+    if (found) return;
     const before = s.slice(Math.max(0, m.index - 300), m.index).split('\n').at(-1); if (/\/[/*][^'"`]*$|^\s*\*[^'"`]*$/.test(before) && !/^[^\n'"`]{0,300}['"`]/.test(s.slice(at, at + 301))) return; if (!/\bhref\s*[=:]\s*\\?["'`]?$/i.test(before)) note('unsure');
   });
   each(/\bnew\s+(?:Shared)?Worker\s*\(/g, (m, at) => { if (value(at) === 'yes') note('yes'); });
@@ -87,10 +88,10 @@ function ofPage(text, deep = 0) {
   const NAME = /[^\s/>]*/y; const SKIP = /[\s/]*/y; const ATTR = /=?[^\s/>=]*/y; const IS = /\s*=\s*/y; const BARE = /[^\s>]*/y;
   const take = (re, at) => { re.lastIndex = at; const m = re.exec(text); work += (m?.[0].length ?? 0) + 8; return m; };
   for (const tag of text.matchAll(/<(?=[a-z])/gi)) {
-    if (found === 'yes') return found; if (work > 24_000_000) return 'unsure';
+    if (found === 'yes') return found; if (work > 6_000_000) return 'unsure';
     let at = tag.index + 1; const name = take(NAME, at)[0].toLowerCase().replace(/^.*:/, ''); at += name.length ? NAME.lastIndex - at : 0; const attrs = [];
     for (;;) {
-      at += take(SKIP, at)[0].length; if (at >= text.length || text[at] === '>' || work > 24_000_000) break;
+      at += take(SKIP, at)[0].length; if (at >= text.length || text[at] === '>' || work > 6_000_000) break;
       const key = take(ATTR, at)[0]; at += key.length || 1; const is = take(IS, at); let v = '';
       if (is) { at += is[0].length; const q = text[at]; if (q === '"' || q === "'") { const end = text.indexOf(q, at + 1); const to = end < 0 ? text.length : end; work += (to - at) >> 2; v = text.slice(at + 1, to); at = to + 1; } else { v = take(BARE, at)[0]; at += v.length; } }
       attrs.push([key.toLowerCase(), v]);

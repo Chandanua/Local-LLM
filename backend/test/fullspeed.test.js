@@ -26,7 +26,7 @@ describe('full speed', () => {
   it('the hearing program gets it when Jarvis starts it, the voice when it is loaded', async () => {
     const fullSpeed = vi.fn();
     let up = false;
-    const stt = createStt({ url: 'http://127.0.0.1:9', bin: 'x', model: 'x', fullSpeed, exists: () => true, isPortFree: async () => true, log: {},
+    const stt = createStt({ bin: 'x', model: 'x', fullSpeed, exists: () => true, listeners: async () => [4711], log: {},
       spawn: () => { up = true; return Object.assign(new EventEmitter(), { pid: 4711, kill() {} }); }, fetchImpl: async () => { if (!up) throw new Error('down'); return {}; } });
     await stt.ensure();
     stt.stop();
