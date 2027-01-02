@@ -3,9 +3,10 @@
 // This file joins them and keeps the switches. Muted, or the word switched off, or the PC locked: the page and the process are closed, so Windows shows the microphone as free.
 import fs from 'node:fs';
 
-export const START = { wake: true, muted: false, after: true };
+export const START = { wake: true, muted: false, after: true, level: 0 }; // level: how willing the ear is ("Teach Jarvis my voice": 0 for everybody, 1, 2)
+const fits = (k, v) => (k === 'level' ? [0, 1, 2].includes(v) : typeof v === 'boolean');
 const KEYS = Object.keys(START);
-const clean = (saved) => Object.fromEntries(KEYS.map((k) => [k, typeof saved?.[k] === 'boolean' ? saved[k] : START[k]]));
+const clean = (saved) => Object.fromEntries(KEYS.map((k) => [k, fits(k, saved?.[k]) ? saved[k] : START[k]]));
 export const ORDERS = ['here', 'go', 'hold', 'strict', 'normal'];
 const FAR = 1048576; // sound the ear has not taken yet: more than this and it is thrown away
 
@@ -23,7 +24,7 @@ export function usesMic(text, own = '') {
   return list;
 }
 
-// deps: electron { BrowserWindow, ipcMain, powerMonitor }; openProcess() -> child process or null (no model); tell(event) -> the chat page; light(on, { call }) -> the light round the screen;
+// deps: electron { BrowserWindow, ipcMain, powerMonitor }; openProcess(level) -> child process or null (no model); tell(event) -> the chat page; light(on, { call }) -> the light round the screen;
 //       inCall() -> Promise<boolean>; changed() -> the tray menu
 export function createEarControl({ electron, file, preload, url, openProcess, tell, light = () => {}, inCall = async () => false, changed = () => {}, log = () => {}, now = Date.now, answerMs = 5000, quietMs = 180000 }) {
   const { BrowserWindow, ipcMain, powerMonitor } = electron;
@@ -101,7 +102,7 @@ export function createEarControl({ electron, file, preload, url, openProcess, te
     if (over) return;
     if (!set.wake || set.muted || locked) { if (close()) say(); return; }
     if (child) return;
-    const c = openProcess();
+    const c = openProcess(set.level);
     if (!c) { problem = 'no-model'; say(); return; }
     child = c;
     problem = '';
@@ -138,10 +139,12 @@ export function createEarControl({ electron, file, preload, url, openProcess, te
     get: state,
     change(patch) {
       const next = { ...set };
-      for (const k of KEYS) if (typeof patch?.[k] === 'boolean') next[k] = patch[k];
+      for (const k of KEYS) if (fits(k, patch?.[k])) next[k] = patch[k];
       if (KEYS.every((k) => next[k] === set[k])) return state();
       if (next.wake !== set.wake || next.muted !== set.muted) { falls.length = 0; problem = ''; }
+      const other = next.level !== set.level;
       set = next;
+      if (other) close(); // the word model reads its level when it starts
       try { fs.writeFileSync(file, JSON.stringify(set)); } catch (err) { log(`ear: ${err.message}`); }
       sync();
       say();

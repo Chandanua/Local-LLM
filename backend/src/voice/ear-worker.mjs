@@ -10,7 +10,7 @@ import { createEar } from './ear.js';
 import { createFrames } from './frames.js';
 import { createBoth, hasWake, RATE } from './wake.js';
 
-const dir = process.argv[2] || 'D:\\sherpa';
+const dir = process.argv[2] || 'D:\\sherpa'; const level = Number(process.argv[3]) || 0;
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const quit = (error) => { say({ type: 'error', error }); process.exitCode = 1; };
 
@@ -48,7 +48,7 @@ if (process.argv[1]?.endsWith('ear-worker.mjs')) {
   if (!hasWake(dir) || !fs.existsSync(voiceModel)) quit('no-model');
   else {
     const ear = createEar({
-      detector: createBoth(dir), voice: createVoice(voiceModel),
+      detector: createBoth(dir, level), voice: createVoice(voiceModel),
       send: (e) => say(e.type === 'said' ? { type: 'said', audio: Buffer.from(Int16Array.from(e.samples, (x) => Math.max(-32768, Math.min(32767, Math.round(x * 32767)))).buffer).toString('base64') } : e),
     });
     process.stdin.on('data', createFrames((kind, body) => {

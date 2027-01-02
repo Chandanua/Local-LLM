@@ -12,7 +12,7 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ear-')); vi.useF
 afterEach(() => { vi.useRealTimers(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 function world({ inCall = async () => false, noModel = false } = {}) {
-  const w = { windows: [], children: [], told: [], lights: [], sounds: 0, words: [] };
+  const w = { windows: [], children: [], told: [], lights: [], sounds: 0, words: [], levels: [] };
   const ipcMain = new EventEmitter();
   const powerMonitor = new EventEmitter();
   class BrowserWindow {
@@ -21,8 +21,9 @@ function world({ inCall = async () => false, noModel = false } = {}) {
     isDestroyed() { return this.gone; }
     destroy() { this.gone = true; }
   }
-  const openProcess = () => {
+  const openProcess = (level) => {
     if (noModel) return null;
+    w.levels.push(level);
     const read = createFrames((kind, body) => { if (kind === 0) w.sounds += 1; else w.words.push(body.toString()); });
     const c = Object.assign(new EventEmitter(), { killed: false, kill() { this.killed = true; }, stdout: Object.assign(new EventEmitter(), { setEncoding() {} }), stdin: Object.assign(new EventEmitter(), { writable: true, writableLength: 0, write: read, end() { this.writable = false; } }) });
     w.children.push(c);
@@ -94,11 +95,36 @@ describe('the ear in the desktop app', () => {
     w.ear.pageGone();
     expect(w.words).toEqual(['go', 'go']);
   });
+  it('a more willing ear, learnt from his voice, starts again at once and is kept; anything else is no level', async () => {
+    const w = world();
+    w.ready();
+    expect(w.ear.change({ level: 2 }).level).toBe(2);
+    expect(w.children[0].stdin.writable).toBe(false);
+    expect(w.levels).toEqual([0, 2]);
+    expect(w.open()).toBe(0); // the page opens again when the new ear is ready
+    w.ready();
+    expect(w.open()).toBe(1);
+    for (const level of [3, -1, '1', true, null]) expect(w.ear.change({ level }).level).toBe(2);
+    expect(w.children.length).toBe(2);
+    w.ear.stop();
+    w.make();
+    expect(w.levels).toEqual([0, 2, 2]);
+  });
+
+  it('a new level does not open a muted microphone', async () => {
+    const w = world();
+    w.ready();
+    w.ear.change({ muted: true });
+    w.ear.change({ level: 1 });
+    expect(w.children.length).toBe(1);
+    expect(w.open()).toBe(0);
+  });
+
   it('Mute closes the page and the process, also in the middle of a talk, and is kept', async () => {
     const w = world();
     w.ready();
     w.out({ type: 'wake' });
-    expect(w.ear.change({ muted: true, other: 1 })).toEqual({ wake: true, muted: true, after: true, on: false, problem: '' });
+    expect(w.ear.change({ muted: true, other: 1 })).toEqual({ wake: true, muted: true, after: true, level: 0, on: false, problem: '' });
     expect(w.open()).toBe(0);
     expect(w.children[0].stdin.writable).toBe(false);
     expect(w.kinds()).toEqual(['wake', 'end', 'set', 'set']);
@@ -106,7 +132,7 @@ describe('the ear in the desktop app', () => {
     w.children[0].emit('exit', 0);
     await vi.advanceTimersByTimeAsync(60000);
     expect(w.children.length).toBe(1);
-    expect(JSON.parse(fs.readFileSync(w.file, 'utf8'))).toEqual({ wake: true, muted: true, after: true });
+    expect(JSON.parse(fs.readFileSync(w.file, 'utf8'))).toEqual({ wake: true, muted: true, after: true, level: 0 });
     w.ear.stop();
     const again = w.make();
     expect(w.children.length).toBe(1);

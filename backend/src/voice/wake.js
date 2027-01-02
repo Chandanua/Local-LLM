@@ -20,13 +20,15 @@ export function wakeConfig({ dir, sounds = SOUNDS, score = 1.5, threshold = 0.15
 
 // Two detectors side by side, a hit of either is a "maybe": one knows sounds, the other letters, and they miss different voices. Chosen with
 // eval/voice/wake-rate.mjs on half of the voices, judged on the other half: 99.0 of 100 heard, 95.9 with noise (the first alone: 93.8 and 79.0).
-export const wakeModels = (dir) => [
-  { dir: path.join(dir, 'kws-zh-en'), score: 2.5, threshold: 0.07 },
-  { dir: path.join(dir, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS'], score: 2.5, threshold: 0.07 },
+// The level comes from "Teach Jarvis my voice": 0 for everybody, 1 and 2 more willing, for a voice it misses too often. The speech model still checks every hit.
+export const WILLING = [{ score: 2.5, threshold: 0.07 }, { score: 3, threshold: 0.05 }, { score: 3.5, threshold: 0.03 }];
+export const wakeModels = (dir, level = 0) => [
+  { dir: path.join(dir, 'kws-zh-en'), ...(WILLING[level] ?? WILLING[0]) },
+  { dir: path.join(dir, 'kws-gigaspeech'), sounds: ['▁JA R VI S', '▁JA R V IS'], ...(WILLING[level] ?? WILLING[0]) },
 ];
 export const hasWake = (dir) => wakeModels(dir).every((m) => fs.existsSync(path.join(m.dir, 'tokens.txt')));
-export function createBoth(dir) {
-  const all = wakeModels(dir).map(createWake);
+export function createBoth(dir, level = 0) {
+  const all = wakeModels(dir, level).map(createWake);
   return { feed: (samples) => all.map((w) => w.feed(samples)).some(Boolean), reset() { for (const w of all) w.reset(); } };
 }
 

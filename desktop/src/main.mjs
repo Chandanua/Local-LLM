@@ -270,7 +270,7 @@ function startEar() {
   const script = path.join(startOpts.backendDir, 'src', 'voice', 'ear-worker.mjs');
   ear = createEarControl({
     electron: { BrowserWindow, ipcMain, powerMonitor }, file: path.join(app.getPath('userData'), 'ear.json'), preload: path.join(appDir, 'src', 'ear-preload.cjs'), url: `${EAR_PAGE}ear.html`, log, inCall,
-    openProcess: () => (models && fs.existsSync(models) && fs.existsSync(script) ? spawn(startOpts.nodePath, [script, models], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }) : null),
+    openProcess: (level) => (models && fs.existsSync(models) && fs.existsSync(script) ? spawn(startOpts.nodePath, [script, models, String(level)], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }) : null),
     tell: (e) => { if (!win || win.isDestroyed()) return; if (e.type === 'wake') win.webContents.setBackgroundThrottling(false); else if (e.type === 'end') win.webContents.setBackgroundThrottling(true); win.webContents.send('desktop:ear', e); },
     light: (on, more) => glow?.light(on, more), changed: () => buildTrayMenu(),
   });

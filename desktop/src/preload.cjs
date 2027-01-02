@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   kitState: (m) => { ipcRenderer.send('desktop:kit-state', ['ask', 'listen', 'work', 'happy', 'bad'].includes(m) ? m : null); },
   // "Jarvis" wakes him: the switches { wake, muted, after, on, problem } (null: this app has no ear), one change, one word to the ear, and what it hears
   earState: () => ipcRenderer.invoke('desktop:ear-state'),
-  changeEar: (patch) => ipcRenderer.invoke('desktop:ear-change', Object.fromEntries(['wake', 'muted', 'after'].filter((k) => typeof patch?.[k] === 'boolean').map((k) => [k, patch[k]]))),
+  changeEar: (patch) => ipcRenderer.invoke('desktop:ear-change', Object.fromEntries(['wake', 'muted', 'after', 'level'].filter((k) => typeof patch?.[k] === (k === 'level' ? 'number' : 'boolean')).map((k) => [k, patch[k]]))),
   earOrder: (word) => { ipcRenderer.send('desktop:ear-order', ['here', 'go', 'hold', 'strict', 'normal'].includes(word) ? word : 'here'); },
   onEar: (f) => { if (typeof f === 'function') ipcRenderer.on('desktop:ear', (_event, e) => f(e)); },
   // the light round the screen during a talk, and the words in it { mode, label, heard, spoken, bad }; null: the talk is over
