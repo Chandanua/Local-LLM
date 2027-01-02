@@ -1,0 +1,106 @@
+{
+ "what": "five made-up skills from somebody else, added as .zip in the chat, 3 wishes each in new chats, laptop brain alone, Offline; gate 12 of 15",
+ "before": "3 of 15",
+ "after": "14 of 15",
+ "wrong": [
+  {
+   "id": "plant-care-sheet",
+   "wish": "I need a plant care sheet for basil, in Word.",
+   "why": [
+    "/check again in 14 days/i not there"
+   ]
+  }
+ ],
+ "seconds": [
+  {
+   "id": "plant-care-sheet",
+   "n": 1,
+   "ok": true,
+   "s": 26
+  },
+  {
+   "id": "interview-guide",
+   "n": 1,
+   "ok": true,
+   "s": 30
+  },
+  {
+   "id": "seat-plan",
+   "n": 1,
+   "ok": true,
+   "s": 13
+  },
+  {
+   "id": "colour-table",
+   "n": 1,
+   "ok": true,
+   "s": 29
+  },
+  {
+   "id": "course-handout",
+   "n": 1,
+   "ok": true,
+   "s": 22
+  },
+  {
+   "id": "plant-care-sheet",
+   "n": 2,
+   "ok": false,
+   "s": 34
+  },
+  {
+   "id": "interview-guide",
+   "n": 2,
+   "ok": true,
+   "s": 49
+  },
+  {
+   "id": "seat-plan",
+   "n": 2,
+   "ok": true,
+   "s": 45
+  },
+  {
+   "id": "colour-table",
+   "n": 2,
+   "ok": true,
+   "s": 24
+  },
+  {
+   "id": "course-handout",
+   "n": 2,
+   "ok": true,
+   "s": 33
+  },
+  {
+   "id": "plant-care-sheet",
+   "n": 3,
+   "ok": true,
+   "s": 31
+  },
+  {
+   "id": "interview-guide",
+   "n": 3,
+   "ok": true,
+   "s": 53
+  },
+  {
+   "id": "seat-plan",
+   "n": 3,
+   "ok": true,
+   "s": 19
+  },
+  {
+   "id": "colour-table",
+   "n": 3,
+   "ok": true,
+   "s": 27
+  },
+  {
+   "id": "course-handout",
+   "n": 3,
+   "ok": true,
+   "s": 52
+  }
+ ]
+}

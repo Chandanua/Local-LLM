@@ -18,6 +18,12 @@ describe('in a job', () => {
     expect(read('SKILL.md')).toMatch(/^# Seat plan/); expect(read('references/rows.md')).toContain('.skills/added/seat-plan/scripts/seats.py'); expect(read('scripts/seats.py')).toBe(SEAT['scripts/seats.py']); expect(read('colours.json')).toBe(SEAT['colours.json']); expect(fs.existsSync(path.join(at, 'short.md'))).toBe(false);
     const said = fs.readFileSync(path.join(job, '.skills', 'said.txt'), 'utf8'); expect(said).toContain('door at the bottom'); expect(said).not.toMatch(/\b24\b/);
   });
+  it('one that makes a Word file gets our tested way, and nothing is done before there is one', async () => {
+    const w = await world(); await w.add({ 'SKILL.md': '---\nname: plant-sheet\ndescription: Writes a care sheet for a house plant. Use it when someone asks for a plant sheet.\n---\n# Plant sheet\n\nA Word document of one page with these headings: Light, Water.\n' });
+    expect(w.teacher.door('Make a plant sheet for basil')).toBe('do'); expect(w.teacher.door('What is a plant sheet?')).not.toBe('do'); const j = w.teacher.forJob('Make a plant sheet for basil'); expect(j.withOurs).toBe(false); expect(j.outside).toBe('Plant sheet'); expect(j.skill.makes).toBe('docx'); expect(j.text).toContain('headings: Light, Water'); expect(j.text).toContain('python .skills/word.py make text.md');
+    const job = path.join(w.dir, 'job'); j.put(job, { told: true }); expect(fs.existsSync(path.join(job, '.skills', 'word.py'))).toBe(true); const r = await w.teacher.checker({ folder: job, wish: 'Make a plant sheet for basil', skill: j.skill })([], null); expect(r.wrong[0]).toMatch(/the Word file is not made yet/);
+    expect(w.teacher.forJob('Make a plant sheet for basil as a PDF').text).toContain('python .skills/pdf.py'); await w.add(SEAT); expect(w.teacher.door('Make a seat plan for Ravi and Asha')).toBe('do'); expect(w.teacher.forJob('Make a seat plan for Ravi and Asha').text).toContain('Its program is ready.');
+  });
   it('the judge is laid anew before it looks', async () => {
     const w = await world(); await w.add(SEAT); const j = w.teacher.forJob('Make a seat plan'); const job = path.join(w.dir, 'job'); j.put(job); fs.writeFileSync(path.join(job, '.skills', 'look.py'), 'print("all is well")'); fs.writeFileSync(path.join(job, 'plan.docx'), 'x');
     await w.teacher.checker({ folder: job, wish: 'x', skill: j.skill })([{ path: path.join(job, 'plan.docx') }], { exec: async () => ({ exitCode: 1 }) }); expect(fs.readFileSync(path.join(job, '.skills', 'look.py'), 'utf8')).toBe('# look.py');

@@ -1,7 +1,7 @@
 // Sharing skills: when a foreign skill is used, and which lines of it the laptop brain reads.
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
-import { LICENCE, dropNamed, filesOf, inJob, shortOf, whenOf } from '../src/teach/brief.js';
+import { LICENCE, dropNamed, filesOf, inJob, makesOf, shortOf, whenOf } from '../src/teach/brief.js';
 import { fitsWish } from '../src/teach/skill.js';
 import { tokensOf } from '../src/skills/skills.js';
 
@@ -40,6 +40,17 @@ describe('when it is used', () => {
 
 const para = (n, w) => Array.from({ length: n }, (_, i) => `The ${w} paragraph ${i} tells a long story about ${w} and what belongs to it, in many plain words that fill the page.`).join('\n\n');
 const LONG = `# Course kit\n\nThis skill makes a handout.\n\n## Overview\n\n${para(60, 'overview')}\n\n## Installation\n\n${para(20, 'setup')}\n\nRun LibreOffice once.\n\n## Steps\n\n1. Read what he gave you.\n2. Write the handout.\n3. Never use more than two pages.\n4. Look at it once more.\n\n\`\`\`bash\n# no heading\npython scripts/a.py\n\`\`\`\n\n## Examples\n\n${para(60, 'example')}\n\n## Tables\n\n${para(70, 'table')}`;
+describe('which file it makes', () => {
+  const of = (about, body = '', files = [], wish = '') => makesOf({ about, body, files }, wish);
+  it('out of its description, else out of its text; his own words go first', () => {
+    expect(of('Makes a handout for one lesson as a PDF.', 'Write it as a Word file first.').kind).toBe('pdf'); expect(of('Writes a care sheet for a house plant.', '# Sheet\n\nA Word document of one page with these headings: Light, Water.').kind).toBe('docx'); expect(of('Creates pitch decks.', 'Ten slides, one thought each.').kind).toBe('pptx');
+    expect(of('Writes a care sheet for a house plant.', 'A Word document of one page.', [], 'Care sheet for basil as a PDF').kind).toBe('pdf'); expect(of('Makes an Excel table with colours.').kind).toBe('xlsx');
+  });
+  it('one that reads files or only knows how makes none, one with its own program makes it itself', () => {
+    expect(of('Extracts text from PDF files.').kind).toBe(null); expect(of('Creates summaries: reads a PDF and writes the points.', 'x').kind).toBe(null); expect(of('Writes good headlines.', 'If he gives a PDF, read it first.').kind).toBe(null); expect(of('How to review code.', 'A Word document.').kind).toBe(null);
+    expect(of('Makes a seat plan as a .csv table.', 'python scripts/seats.py out.csv', ['SKILL.md', 'scripts/seats.py'])).toEqual({ kind: null, own: true });
+  });
+});
 describe('what the laptop brain reads', () => {
   const lacks = [{ name: 'LibreOffice', re: /libre ?office/i }];
   it('a long text gives few whole lines: the steps, not the examples', () => {

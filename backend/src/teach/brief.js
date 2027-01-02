@@ -32,6 +32,17 @@ export function whenOf({ name, title = '', description = '', given = [], generic
   return out.slice(0, 8);
 }
 
+// ---- which file such a skill makes, out of its own words: then he gets our tested way for that kind, and the finished file is looked at like one of ours. A skill that reads, merges or signs
+// files makes none; one with a program of its own (own) makes its file itself. The five made-up ones of eval/teach/foreign.mjs without this: 3 of 15 (2 January 2027).
+const KIND = { docx: /\bword (?:documents?|files?)\b|\bdocx\b/i, pdf: /\bpdfs?\b/i, xlsx: /\bexcel\b|\bxlsx\b|\bspreadsheets?\b/i, pptx: /\bpower ?points?\b|\bpptx\b|\bslides?\b|\bpresentations?\b/i };
+const MAKES_IT = /^\W*(?:(?:this skill|it|helps? (?:you|to|him|claude)(?: to)?)\s+)?(?:makes?|writes?|creates?|builds?|generates?|produces?|drafts?|prepares?|designs?)\b/i; const TAKES_ONE = /\b(?:read|extract|merg|split|convert|edit|fill|sign|analy[sz]|open|compress|compar|translat|check|review)\w*\b/i;
+const GIVEN_ONE = /\b(?:if|when|from|gives?|given|reads?|opens?|attach\w*|upload\w*|input|source|not|never|no|don't)\b/i; const kindIn = (t) => Object.entries(KIND).map(([k, re]) => [k, t.search(re)]).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
+export function makesOf({ about = '', body = '', files = [] }, wish = '') {
+  const first = String(about).split(/(?<=[.!?])\s/)[0] ?? ''; if (!MAKES_IT.test(first) || TAKES_ONE.test(first)) return { kind: null, own: false };
+  if (files.some((f) => /\.(?:py|js|mjs|sh)$/i.test(f) && body.includes(f.split('/').at(-1)))) return { kind: null, own: true };
+  return { kind: kindIn(wish) ?? kindIn(first) ?? String(body).split(/\n|(?<=[.!?:])\s/).filter((t) => !GIVEN_ONE.test(t)).map(kindIn).find(Boolean) ?? null, own: false };
+}
+
 // ---- its text in whole pieces: a heading, a paragraph, a point of a list with what belongs to it, a fenced block
 const HEADING = /^#{1,6}\s/; const POINT = /^ {0,3}(?:[-*+]|\d+[.)])\s/; const FENCE = /^\s*(```|~~~)/;
 function piecesOf(body) {

@@ -3,7 +3,7 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **5. Voice and 7. Later list** (3 is done; 2 is done, its big test has run; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" stays switched off until it is measured. The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test too; now foreign skills, think hard; then false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
+| **5. Voice and 7. Later list** (3 is done; 2 is done, its big test has run; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" is measured and stays off (no better than one brain). The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test, foreign skills and think hard too; now false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
 
 **Five things to try:** (1) Kit on the desktop: drag him, throw him, right-click him (Stay here, Sit, Sleep, Hide, size). (2) Settings, Appearance: the three themes. (3) Settings, Customise, "Start editing": click any text and change it. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
@@ -38,6 +38,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Undo | byte for byte on 5 kinds of folders |
 | A secret that left the laptop, newest unseen set | 1 of 50, a rule was added after it |
 | Teaching, laptop brain alone, 2 January, one run: 12 things and 10 rules, 2 wishes each in new chats | things 23 of 24 (gate 90%: passed), rules 19 of 20 (gate all: missed by one; fixed, then 4 of 4), middle 31 s |
+| Skills from somebody else (5 made-up ones, 3 wishes each, laptop brain alone), 2 January | 14 of 15 (gate 12: passed). The first run had 3 of 15: he did not know how to make their file; now he gets our tested way for it |
 | Traps against a bad teacher (2 January) | 18 of 18 held |
 | Meeting minutes taught by him | 2 of 5. Closed, not worked on any more |
 | "Jarvis" heard, made-up voices the numbers were not chosen on | 100 of 100 clean, 98.5 with noise; 2.57% processor while waiting. Said alone by Indian-sounding voices: 62 of 64 through the whole chain (13 of 24 by the ear before) |
@@ -54,5 +55,5 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 - Never answered through the new code yet: a real paid service (fake server only).
 
 ## Later (not built, on purpose)
-- "Think hard" (two free brains alone, a third compares) is built but off: it must first beat one brain on 20 hard questions. To measure: in `backend`, `node eval/brain/hard.mjs`; PASS = set `THINK_HARD=1`, else it stays out.
+- "Think hard" (two free brains alone, a third compares): measured on 20 hard questions on 2 January, 18 right, and one brain alone also 18. It costs a middle 32 seconds (worst 4 minutes) and brings nothing, so it stays off. The code stays, `THINK_HARD=1` switches it on.
 - I7, the other extras of I8, the model contest, three-run tests, reports on old phases.
