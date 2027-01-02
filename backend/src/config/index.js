@@ -204,8 +204,8 @@ export function loadConfig(env = process.env) {
     jobsPollSeconds: int(env, 'JOBS_POLL_SECONDS', 30),
     evalPort: int(env, 'EVAL_PORT', 3003),
     // P5.1: speech to text (whisper.cpp server on the CPU). The backend starts it with the first voice request and stops it after
-    // STT_IDLE_MINUTES. Setting STT_URL to a server you started yourself is fine; it is then never stopped by us.
-    sttUrl: loopbackUrl(env, 'STT_URL', 'http://127.0.0.1:8080'),
+    // STT_IDLE_MINUTES, on a free port it picks itself (voice/stt.js). STT_URL: only for a server you started yourself; it is then never stopped by us.
+    sttUrl: str(env, 'STT_URL', '') ? loopbackUrl(env, 'STT_URL', '') : null,
     sttBin: str(env, 'STT_BIN', 'D:\\whisper\\Release\\whisper-server.exe'),
     sttModel: str(env, 'STT_MODEL', 'D:\\whisper\\models\\ggml-base.en.bin'),
     sttThreads: int(env, 'STT_THREADS', 8, { max: 64 }),

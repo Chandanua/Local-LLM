@@ -1787,8 +1787,8 @@ export function createApp(config, deps = {}) {
   app.delete('/api/voice/profile', (req, res) => res.json(hisVoice.forget()));
 
   // Part 7: lecture notes. For a lecture the better hearing (small.en, three times slower) is worth its time; it has its own whisper, which ends two minutes after the last piece.
-  const betterEar = path.join(path.dirname(config.sttModel), 'ggml-small.en.bin'); const besides = new URL(config.sttUrl); besides.port = String(Number(besides.port || 8080) + 1);
-  const lectureStt = deps.stt || !fs.existsSync(betterEar) ? null : createStt({ fullSpeed, url: besides.origin, bin: config.sttBin, model: betterEar, threads: config.sttThreads, idleMs: 120_000, autostart: config.sttAutostart });
+  const betterEar = path.join(path.dirname(config.sttModel), 'ggml-small.en.bin'); // (always our own one, also when he set STT_URL)
+  const lectureStt = deps.stt || !fs.existsSync(betterEar) ? null : createStt({ fullSpeed, bin: config.sttBin, model: betterEar, threads: config.sttThreads, idleMs: 120_000, autostart: config.sttAutostart });
   const lectures = createLectures({
     dir: config.dataDir, log: (m) => console.warn(m), think: deps.lectureThink ?? first('lecture notes'),
     async transcribe(wav, more) { if (lectureStt && os.freemem() > 1.5e9) { try { return await lectureStt.transcribe(wav, more); } catch (err) { if (more.signal?.aborted) throw err; console.warn(`[lecture] the better hearing: ${err.message}`); } } return stt.transcribe(wav, more); },

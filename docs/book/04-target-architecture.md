@@ -583,7 +583,7 @@ natively with node --env-file=.env server.js, so no dotenv dependency is needed.
  RUN_MAX_MINUTES=20
 
  # ---- voice (P5) ----
- STT_URL=http://127.0.0.1:8080
+ # STT_URL=            (only for a whisper server of your own; without it Jarvis starts his own on a free port)
  TTS_VOICE=af_heart
 
  # ---- cloud tier (P6, optional) ----

@@ -16,7 +16,7 @@ const byChapter = Map.groupBy(fs.readdirSync(PCM).filter((f) => words.has(f)).so
 for (const [chapter, files] of byChapter) { const who = chapter.split('-')[0]; if (speakers.has(who) || pieces.length >= most) continue; speakers.add(who); let x = []; const said = []; for (const f of files) { const s = read(f); if (x.length + s.length > 55 * RATE) break; x = x.concat(s); said.push(words.get(f)); } if (x.length > 25 * RATE) pieces.push({ chapter, x, said: said.join(' ') }); }
 const result = { pieces: pieces.length, minutes: Number((pieces.reduce((n, p) => n + p.x.length, 0) / RATE / 60).toFixed(1)) };
 for (const name of ['small.en', 'base.en']) {
-  const stt = createStt({ url: 'http://127.0.0.1:8098', bin: 'D:\\whisper\\Release\\whisper-server.exe', model: `D:\\whisper\\models\\ggml-${name}.bin`, log: { log() {}, warn() {}, error() {} } }); await stt.transcribe(makeWav(new Int16Array(RATE)), {}).catch(() => {}); // (the first one loads the model)
+  const stt = createStt({ bin: 'D:\\whisper\\Release\\whisper-server.exe', model: `D:\\whisper\\models\\ggml-${name}.bin`, log: { log() {}, warn() {}, error() {} } }); await stt.transcribe(makeWav(new Int16Array(RATE)), {}).catch(() => {}); // (the first one loads the model)
   for (const room of ['quiet', 'noisy']) {
     let right = 0; let all = 0; let ms = 0; let least = 1;
     for (const [i, p] of pieces.entries()) { const y = room === 'quiet' ? p.x : withNoise(p.x, 12, i + 1); const wav = makeWav(Int16Array.from(y, (v) => Math.max(-32768, Math.min(32767, v * 32767)))); const t = Date.now(); const { text } = await stt.transcribe(wav, {}); ms += Date.now() - t; const n = p.said.split(' ').length; const r = wordsRight(p.said, text); right += r * n; all += n; least = Math.min(least, r); }

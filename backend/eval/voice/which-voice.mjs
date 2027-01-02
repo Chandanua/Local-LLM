@@ -35,7 +35,7 @@ function wrongWords(a, b) { // how many words were added, lost or changed
 const QUIET = 0.005; const db = (v) => 20 * Math.log10(v || 1e-9); const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n; const sorted = (list) => [...list].sort((a, b) => a - b); const part = (list, p) => sorted(list)[Math.min(list.length - 1, Math.floor(list.length * p))];
 
 const tts = createTts({ cacheDir: 'D:\\kokoro', modelFile: 'D:\\kokoro\\onnx-community\\Kokoro-82M-v1.0-ONNX\\onnx\\model_quantized.onnx', threads: 4, fullSpeed: createFullSpeed({ log() {} }), log() {} });
-const stt = createStt({ url: 'http://127.0.0.1:8099', bin: 'D:\\whisper\\Release\\whisper-server.exe', model: arg('model', 'D:\\whisper\\models\\ggml-small.en.bin'), threads: 8, log: { log() {}, warn() {}, error() {} } });
+const stt = createStt({ bin: 'D:\\whisper\\Release\\whisper-server.exe', model: arg('model', 'D:\\whisper\\models\\ggml-small.en.bin'), threads: 8, log: { log() {}, warn() {}, error() {} } });
 const hear = async (x) => (await stt.transcribe(makeWav(Int16Array.from(x, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32767)))), 16000))).text;
 const out = {}; const misses = [];
 try {

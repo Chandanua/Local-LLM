@@ -18,7 +18,7 @@ export const portFree = (port) => new Promise((resolve) => {
 
 // env: extra settings (strings). secrets: values that must never stand in the log. netLog: a file that gets every connection he opens (net-log.mjs).
 // -> { base, token, pid, log(), waitFor(re, ms), stop() }
-export async function startTestBackend({ port = 3002, dataDir, env = {}, secrets = [], netLog = null, logFile, waitWarmMs = 90000 } = {}) {
+export async function startTestBackend({ port = 3002, dataDir, env = {}, secrets = [], netLog = null, logFile, waitWarmMs = 90000, dir = BACKEND_DIR /* another copy of the backend, like the one in the packed app */ } = {}) {
   if (port === 3001) throw new Error('3001 is the live app');
   assertTestPath(dataDir, 'DATA_DIR');
   if (!(await portFree(port))) throw new Error(`port ${port} is in use: stop that backend first`);
@@ -43,7 +43,7 @@ export async function startTestBackend({ port = 3002, dataDir, env = {}, secrets
   };
   for (const [k, v] of Object.entries(childEnv)) if (typeof v !== 'string') throw new Error(`env ${k} must be a string`);
   if (netLog) fs.writeFileSync(netLog, '');
-  const child = spawn(process.execPath, [...(netLog ? ['--import', new URL('./net-log.mjs', import.meta.url).href] : []), 'server.js'], { cwd: BACKEND_DIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(process.execPath, [...(netLog ? ['--import', new URL('./net-log.mjs', import.meta.url).href] : []), 'server.js'], { cwd: dir, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const sleepAgain = stayAwake(); child.once('exit', sleepAgain);
   let log = '';
   const out = logFile ? fs.createWriteStream(logFile, { flags: 'a' /* a restart in the same run keeps what stood there */ }) : null;

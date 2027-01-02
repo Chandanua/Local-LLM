@@ -38,7 +38,7 @@ for (const f of files) { // one long stream, as in a room: the detectors are onl
   for (let i = 0; i < x.length; i += 1600) if (wake.feed(x.subarray(i, i + 1600))) { maybe.push({ f, at: i }); wake.reset(); }
 }
 const apps = (await createStartApps().list()).map((a) => a.name); const prompt = hisWords({ names: ['Jarvis'], apps });
-const stt = createStt({ url: 'http://127.0.0.1:8099', bin: 'D:\\whisper\\Release\\whisper-server.exe', model, log: { log() {}, warn() {}, error() {} } });
+const stt = createStt({ bin: 'D:\\whisper\\Release\\whisper-server.exe', model, log: { log() {}, warn() {}, error() {} } });
 const ear = await openEar(); let woke = 0; const through = []; const heard = [];
 for (const { f, at } of maybe) { // from 4 s before the place to 20 s after it, with a second of silence at the end
   const s = read(f); const from = Math.max(0, at - 4 * RATE); const cut = s.subarray(from, at + 20 * RATE); const x = new Int16Array(cut.length + RATE * 1.5); x.set(cut);

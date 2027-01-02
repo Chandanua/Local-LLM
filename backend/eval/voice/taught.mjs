@@ -17,7 +17,7 @@ import { COMMANDS, NEAR } from './words.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
 const config = loadConfig({ ...process.env, API_TOKEN: 'made-up-token-for-this-check-0123456789abcdef' }); const model = arg('model', 'D:\\whisper\\models\\ggml-base.en.bin'); const voices = arg('voices', 'hf_alpha,hm_psi,bm_lewis,af_nicole').split(',');
-const stt = createStt({ url: 'http://127.0.0.1:8097', bin: config.sttBin, model, threads: config.sttThreads, log: { log() {}, warn() {}, error() {} } }); const say = await openVoice({ threads: 4 }); const prompt = hisWords({ names: ['Jarvis'] });
+const stt = createStt({ bin: config.sttBin, model, threads: config.sttThreads, log: { log() {}, warn() {}, error() {} } }); const say = await openVoice({ threads: 4 }); const prompt = hisWords({ names: ['Jarvis'] });
 const wav = (x) => withSilence(makeWav(Float32Array.from(x, (v) => Math.max(-32768, Math.min(32767, v * 32767))), 16000), 300);
 const loud = (x, k) => x.map((v) => v * k);
 const WAY = { close: (x) => x, far: (x, i) => withNoise(loud(x, 0.2), 18, i + 1), soft: (x) => loud(x, 0.3), music: (x, i) => withNoise(x, 10, i + 50), line: (x) => x };
