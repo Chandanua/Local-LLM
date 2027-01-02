@@ -91,12 +91,14 @@ export function createStt({
   const ensure = () => { starting ??= start().finally(() => { starting = null; }); return starting; };
 
   // wav: a Buffer that parseWav accepted. -> { text, ms } (ms = what the server needed, excluding a cold start)
-  async function transcribe(wav, { signal } = {}) {
+  // prompt: words it may expect (his apps and folders); they change how a sound is written, they are never an order.
+  async function transcribe(wav, { signal, prompt } = {}) {
     await ensure();
     const form = new FormData();
     form.append('file', new Blob([wav], { type: 'audio/wav' }), 'audio.wav');
     form.append('response_format', 'verbose_json'); // segments carry avg_logprob and no_speech_prob: the confidence of a spoken yes/no (P5.3)
     form.append('temperature', '0.0');
+    if (prompt) form.append('prompt', prompt);
     const t0 = Date.now();
     let res;
     try {

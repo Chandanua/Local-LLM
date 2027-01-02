@@ -210,8 +210,21 @@ export function createHost({ apps = {}, openFolders = [], blockedDomains = [], c
   };
 
   // ---- the actions
+  // I6: the names on his PC for the voice (what the speech model may expect, and matching by sound), the ones he used last in front.
+  let names = { of: null, list: [] };
+  async function spokenNames() {
+    if (!starts) return Object.keys(apps).map((name) => ({ name }));
+    const list = await starts.list();
+    if (names.of !== list) {
+      const when = await used(list.map((a) => a.appId)).catch(() => new Map());
+      names = { of: list, list: [...list].sort((a, b) => Number(when.get(b.appId) ?? 0) - Number(when.get(a.appId) ?? 0)) };
+    }
+    return names.list;
+  }
+
   return {
     appNames: () => Object.keys(apps),
+    spokenNames,
     canOpenApps: () => Boolean(starts) || Object.keys(apps).length > 0,
     openFolders: () => [...folders],
     checkTarget,

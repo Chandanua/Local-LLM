@@ -118,6 +118,7 @@ import { createNotifier } from './src/jobs/notify.js';
 import { createNotificationHub } from './src/notify/hub.js';
 import { createBriefing } from './src/briefing/briefing.js';
 import { createHost, defaultApps, parseAppAllowlist } from './src/sandbox/host.js';
+import { appSaid, callOf, hisWords } from './src/voice/name.js';
 import { createHostTools } from './src/tools/host.js';
 import { createSkills } from './src/skills/skills.js';
 import { createStore as createTeachStore, nameFor } from './src/teach/store.js';
@@ -1667,6 +1668,16 @@ export function createApp(config, deps = {}) {
 
   // --- P5.1 speech to text: one WAV (16 kHz, 16-bit, mono, up to 60 s, 5 MB) in field "audio" -> { text, ms, audioMs }.
   // The audio is only held in memory while it is transcribed; nothing is stored.
+  // I6: his own words for the speech model, and his apps to match by sound. A list that is not there yet never holds up what he says.
+  let spoken = { apps: [] }; let asking = null;
+  const hisSpokenWords = async () => {
+    if (host?.spokenNames) {
+      asking ??= host.spokenNames().then((apps) => { spoken = { apps }; }, () => {}).finally(() => { asking = null; });
+      let t; await Promise.race([asking, new Promise((r) => { t = setTimeout(r, spoken.apps.length ? 30 : 400); })]); clearTimeout(t);
+    }
+    const names = [...new Set(['Jarvis', look.get().ai])];
+    return { names, apps: spoken.apps, prompt: hisWords({ names, folders: hisFolders.list().slice(0, 10).map((f) => path.win32.basename(f.path)), apps: spoken.apps.map((a) => a.name) }) };
+  };
   const sttUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AUDIO_BYTES, files: 1, fields: 4 } }).single('audio');
   app.post('/api/stt', (req, res, next) => sttUpload(req, res, (err) => {
     if (err) return sendError(res, err.code === 'LIMIT_FILE_SIZE' ? 413 : 400, err.code === 'LIMIT_FILE_SIZE' ? 'TOO_LARGE' : 'BAD_REQUEST', err.code === 'LIMIT_FILE_SIZE' ? 'Audio is larger than 5 MB' : 'Send one WAV file in the field "audio"');
@@ -1678,8 +1689,11 @@ export function createApp(config, deps = {}) {
     const controller = new AbortController();
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
     try {
-      const out = await stt.transcribe(req.file.buffer, { signal: controller.signal });
-      return res.json({ text: out.text, ms: out.ms, audioMs: wav.durationMs, confidence: out.confidence ?? null, noSpeechProb: out.noSpeechProb ?? null });
+      const his = await hisSpokenWords();
+      const out = await stt.transcribe(req.file.buffer, { signal: controller.signal, prompt: his.prompt });
+      const call = req.query.name === '1' ? callOf(out.text, his.names) : null; // the sentence that woke him: is his name really in it?
+      const said = appSaid(call ? call.text : out.text, his.apps);
+      return res.json({ text: said.text, ms: out.ms, audioMs: wav.durationMs, confidence: out.confidence ?? null, noSpeechProb: out.noSpeechProb ?? null, ...(call ? { named: call.named } : {}), ...(said.maybe ? { maybe: said.maybe } : {}) });
     } catch (err) {
       if (err instanceof SttError) return sendError(res, err.code === 'STT_DOWN' ? 503 : 502, err.code, err.message);
       if (controller.signal.aborted) return undefined;
