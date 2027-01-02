@@ -3,7 +3,7 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **5. Voice and 7. Later list** (3 is done; 2 waits only for its big model test; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" stays switched off until it is measured. The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear is done; now the 17 tests, the teaching test, foreign skills, think hard; then false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
+| **5. Voice and 7. Later list** (3 is done; 2 waits only for its big model test; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" stays switched off until it is measured. The ear now hears "Jarvis" said alone by Indian-sounding voices too (62 of 64, made-up voices; `docs/design/voice.md`) | see `git log -1` | Docker is back since 2 January, afternoon. The ear and the 17 tests are done; the teaching test is running, then foreign skills, think hard; then false wakes, light, choose the voice, lecture hearing, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
 
 **Five things to try:** (1) Kit on the desktop: drag him, throw him, right-click him (Stay here, Sit, Sleep, Hide, size). (2) Settings, Appearance: the three themes. (3) Settings, Customise, "Start editing": click any text and change it. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
@@ -29,7 +29,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 ## Real numbers
 | What | Number |
 |---|---|
-| Backend tests, 2 January | 5624 of 5641. The 17 others run a command in the Linux box, which hangs with Docker; with a stand-in for the box they pass too (162 of 162 in those six files) |
+| Backend tests, 2 January | 5624 of 5641. The 17 others needed the Linux box; since Docker is back they pass for real (162 of 162 in those six files). The whole suite on Windows comes again before the next pack |
 | New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at |
 | New look in the real app (screen locked) | ready in 1.9 s, 132 pictures a second (slowest 1 in 100: 115), 1.1% processor at rest, not on the NVIDIA chip |
 | Everyday exam, Offline, laptop model only, no screen jobs (24 December) | 14 of 17 jobs, 6 of 9 traps, at most 1 card in a job, middle 4 s, longest 68 s |
