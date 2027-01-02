@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => {
   const port = env.PORT || '3001';
   return {
     plugins: [react(), serveVad(), notDesktop()],
-    build: { rollupOptions: { input: { index: path.join(here, 'index.html'), kit: path.join(here, 'kit.html') } } }, // kit.html: the small window of Kit on the desktop (MASTER I5)
+    build: { rollupOptions: { input: { index: path.join(here, 'index.html'), kit: path.join(here, 'kit.html'), glow: path.join(here, 'glow.html') } } }, // the two see-through windows of the app: Kit on the desktop (MASTER I5), the light round the screen (I6)
     server: {
       headers: { 'X-Frame-Options': 'DENY' }, // no other page may lay Jarvis under its own buttons
       proxy: {

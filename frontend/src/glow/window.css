@@ -1,0 +1,10 @@
+/* The window of the light: see-through, over the whole screen, only light and the capsule */
+@import '@fontsource-variable/geist';
+@import '../look/tokens.css';
+@import '../look/wake.css';
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;font-family:"Geist Variable",sans-serif;color:var(--ink)}
+*{box-sizing:border-box}
+.grow{flex:1;min-width:0}
+.wakes{bottom:64px}
+@media (prefers-reduced-motion:reduce){.wakes{animation:none}.edge{transition:none}}
+[data-motion=Off] .wakes{animation:none}

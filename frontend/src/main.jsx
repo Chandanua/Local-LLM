@@ -7,6 +7,7 @@ import '@fontsource-variable/geist-mono';
 import '@fontsource-variable/sora';
 import './index.css';
 import './look/shell.css';
+import './look/wake.css';
 import './look/look.js';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
