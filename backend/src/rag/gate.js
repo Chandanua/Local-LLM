@@ -101,4 +101,22 @@ const LABEL = /[ \t]*\[((?:no|without) sources?[^\]\n]{0,40}|[^\][\n]{1,120}\.(?
 // "[moon-distance.org]" that nobody looked up; fact: he asked a question, so "[physics]" at the end of a sentence is a made-up source too (in a letter "[your name]" is a place to fill in)
 const SITE = /[ \t]*\[((?:https?:\/\/)?[a-z0-9][\w-]*(?:\.[\w-]+)*\.(?:org|com|net|edu|gov|io|in|info)(?:\/[^\]\s]*)?)\](?!\()/gi;
 const TOPIC = /[ \t]*\[([a-z][a-z' -]{2,40})\](?=[.!?](?:\s|$))(?!\()/gi;
-export const onlyRealLabels = (reply, given = '', { fact = false } = {}) => String(reply ?? '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : [LABEL, SITE, ...(fact ? [TOPIC] : [])].reduce((t, re) => t.replace(re, (all, label) => (given.includes(re === SITE ? label : `[${label}]`) ? all : '')), part))).join('');
+const BEHIND = /(?<=[.!?])[ \t]+\[([a-z][a-z' -]{2,40})\](?=[ \t]*(?:\n|$))(?!\()/gi; // "29 days in a leap year. [General Fact]"
+const SAYS = /^[ \t]*\[([^\][\n]{1,120})\](?!\()[ \t]+(?:says|states)[ \t]*:[ \t]*/gim; // "[battery.org] says: ...", and nobody read it
+export const onlyRealLabels = (reply, given = '', { fact = false } = {}) => String(reply ?? '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : [...(fact ? [SAYS] : []), LABEL, SITE, ...(fact ? [TOPIC, BEHIND] : [])].reduce((t, re) => t.replace(re, (all, label) => (given.includes(re === SITE ? label : `[${label}]`) ? all : '')), part))).join('');
+
+// "You can read more about it at [NASA](https://...)": in a plain answer nobody opened a page, so an address that stands nowhere in this talk is made up (5 of 24 simple questions,
+// 2 January 2027). The sentence that only points there goes; in any other sentence the words stay and the address goes. He asks for a page himself: then nothing is touched.
+const WANTS_LINK = /\b(?:links?|urls?|web ?sites?|web ?pages?|address|sources?|where (?:can|do|could) i|home ?page|sites?)\b/i;
+const POINTS = /\b(?:read|find|learn|see|check|look|more|details?|source|visit)\b/i; const TO = /\[([^\][\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
+const POINTER = /(^|[.!?][ \t]+|\n)([^.!?\n]*(?:\[[^\][\n]*\]\(https?:\/\/[^)\s]+\)[^.!?\n]*)+(?:[.!?]+|(?=\n|$)))/g;
+export function onlyRealLinks(reply, given = '', asked = '') {
+  const text = String(reply ?? ''); const made = (url) => !given.includes(url.replace(/\/$/, ''));
+  if (WANTS_LINK.test(asked)) return text;
+  const clean = (dropPointers) => text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
+    if (i % 2 || ![...part.matchAll(TO)].some((m) => made(m[2]))) return part;
+    const kept = dropPointers ? part.replace(POINTER, (all, before, line) => (POINTS.test(line.replace(TO, '')) && [...line.matchAll(TO)].every((m) => made(m[2])) ? before.trimEnd() : all)) : part;
+    return kept.replace(TO, (all, label, url) => (made(url) ? label.replace(/^https?:\/\/\S+$/, '') : all));
+  }).join('');
+  const out = clean(true); return out === text ? text : (out.trim() || clean(false)).replace(/\n{3,}/g, '\n\n').trim();
+}

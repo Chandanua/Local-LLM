@@ -1,0 +1,179 @@
+{
+ "typed": false,
+ "right": 24,
+ "of": 24,
+ "long": 0,
+ "odd": 0,
+ "letters": 86,
+ "pass": true,
+ "rows": [
+  {
+   "ask": "How many days does February have in a leap year?",
+   "answer": "A leap year has 29 days in February.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Who wrote the play Hamlet?",
+   "answer": "William Shakespeare wrote *Hamlet*. [auth-flow.pdf p.3]",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How do I keep a laptop battery healthy?",
+   "answer": "Turn off fast charging if your laptop supports it to stop the battery from staying at 100% for too long. Keep it between 40 and 60 percent when not in use to reduce chemical stress on the cells.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the capital of Karnataka?",
+   "answer": "Bangalore is the capital of Karnataka.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the boiling point of water in Celsius?",
+   "answer": "At one atmosphere pressure, water boils at 100 degrees Celsius.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How many minutes are in three hours?",
+   "answer": "There are 180 minutes in three hours.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What does CPU stand for?",
+   "answer": "CPU stands for Central Processing Unit. It's the main part of your computer that does all the work.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Why is the sky blue?",
+   "answer": "The sky looks blue because sunlight scatters off air molecules more when hitting shorter blue wavelengths. This happens all over Earth, not just where you are right now.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Which planet is the largest in our solar system?",
+   "answer": "Jupiter is the largest planet in our solar system. You can find more details at NASA's website.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is fifteen percent of two hundred?",
+   "answer": "Fifteen percent of two hundred is thirty.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Who was the first prime minister of India?",
+   "answer": "The first Prime Minister of India was Jawaharlal Nehru. He led the country from independence in 1947 until his death in 1964.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the past tense of the word go?",
+   "answer": "The past tense of \"go\" is \"went\".",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What gas do plants take in for photosynthesis?",
+   "answer": "Plants take in carbon dioxide for photosynthesis.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How many bits are in a byte?",
+   "answer": "A byte contains 8 bits.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the opposite of ancient?",
+   "answer": "The opposite of ancient is modern or contemporary.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "In which year did India become independent?",
+   "answer": "India became independent in 1947.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the square root of 144?",
+   "answer": "The square root of 144 is 12. I chose to calculate this directly because it's a simple fact.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What does a stack do in programming, in one sentence?",
+   "answer": "A stack is a data structure that stores items in a last-in-first-out order, meaning the most recently added item is the first one you can remove.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How many grams are in a kilogram?",
+   "answer": "There are 1,000 grams in a kilogram.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Explain what gravity is.",
+   "answer": "Gravity is the force that pulls objects toward each other, like how Earth pulls you down to the ground. It keeps planets in orbit and makes things fall when you drop them.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Which ocean is the largest?",
+   "answer": "The Pacific Ocean is the largest. I can give you a link to verify this if you'd like.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Give me a tip against being nervous before a talk.",
+   "answer": "Try breathing in for four seconds, holding for four, and exhaling for eight to calm your body quickly.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the freezing point of water in Fahrenheit?",
+   "answer": "The freezing point of water is 32 degrees Fahrenheit. Since you are in Calcutta right now, this is a standard value used everywhere on Earth.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is HTML used for?",
+   "answer": "HTML is the standard markup language for creating web pages and applications. It provides the structure and content that browsers display to users.",
+   "right": true,
+   "long": false,
+   "odd": false
+  }
+ ]
+}

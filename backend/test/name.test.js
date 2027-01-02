@@ -54,6 +54,12 @@ describe('the words the speech model may expect', () => {
     await stt.transcribe(Buffer.alloc(50), { prompt: 'Jarvis.' }); await stt.transcribe(Buffer.alloc(50));
     expect(seen).toEqual(['Jarvis.', null]); stt.stop();
   });
+  it('the speech model is told how much there is to hear, so a short sentence does not wait for thirty seconds of nothing', async () => {
+    const seen = []; const fetchImpl = vi.fn(async (url, o) => { if (o?.body) seen.push(o.body.get('audio_ctx')); return { ok: true, status: 200, json: async () => ({ text: 'hi' }) }; });
+    const stt = createStt({ url: 'http://127.0.0.1:1', bin: 'x', model: 'x', fetchImpl, log: {} });
+    for (const s of [1, 3, 9, 10, 10.1, 28]) await stt.transcribe(Buffer.alloc(44 + 32_000 * s));
+    expect(seen).toEqual(['512', '512', '578', '628', null, null]); stt.stop(); // 50 steps a second and room behind the last word; a long one gets the whole window
+  });
   it('his last used apps come first', async () => {
     const host = createHost({ run: async () => '', platform: () => true, startApps: { list: async () => APPS }, lastUsedAt: async () => new Map([['x.Word', 5], ['x.Notepad', 9]]) });
     expect((await host.spokenNames()).slice(0, 3).map((a) => a.name)).toEqual(['Notepad', 'Word', 'WhatsApp Beta']);

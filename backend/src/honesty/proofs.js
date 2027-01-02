@@ -15,7 +15,7 @@ function readBy(tool, r, own) {
 
 // run: { steps } from runs.get(id) -> proofs, plus saved: [{ name, path, place }] and workspace.
 export function proofsOfRun(run) {
-  const proofs = { opened: [], files: [], changed: [], looked: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, renamed: 0, windows: 0, movedTo: [], texts: [] };
+  const proofs = { opened: [], files: [], changed: [], looked: false, web: false, found: false, scheduled: 0, remembered: false, saved: [], downloaded: [], installed: [], back: [], took: [], given: [], sources: [], deleted: 0, pushed: 0, renamed: 0, windows: 0, movedTo: [], texts: [] };
   const steps = run?.steps ?? [];
   const final = parse(steps.filter((s) => s.kind === 'final').at(-1)?.result_json) ?? {};
   const own = new Set(); // what the brain wrote itself proves nothing when it reads it again
@@ -32,6 +32,8 @@ export function proofsOfRun(run) {
     const r = row.result;
     if (['write_file', 'apply_patch'].includes(step.tool)) own.add(plainPath(r.path));
     const text = readBy(step.tool, r, own); if (text) proofs.texts.push(text);
+    if (/^(?:browser_|web_search$|download$)/.test(step.tool)) proofs.web = true;
+    if (proofs.web || text || /^(?:read_|list_|look_|search_|grep$|memory_search$|http)/.test(step.tool)) proofs.found = true;
     if (step.tool === 'use_app' && r.did) { proofs.windows += 1; if (r.sent) proofs.sent = true; }
     if ((step.tool === 'send_message' || step.tool === 'send_mail') && r.sent && r.seen) proofs.sent = true;
     if (step.tool === 'sign_in' && r.opened) proofs.opened.push(r.site);

@@ -46,15 +46,15 @@ export function splitLong(text, max = 350) {
 // firstMinChars: the first spoken piece may end earlier (at a comma too, after 24+ characters) so that sound starts sooner; 0 turns this off.
 // Sizes: speech is made at about half the speed it is played (measured: real-time factor 0.52), so a piece must not be much longer than the one
 // before it, or the sound runs dry while it is being made. The first piece is at most firstMaxChars; every later piece at most `ramp` times the
-// one before (never under firstMaxChars, never over maxChars). A longer sentence is cut at its last clause end, else its last space.
-export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24, firstMaxChars = 48, maxChars = 220, ramp = 1.4, idleMs = 1200, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+// one before (never under nextMaxChars, never over maxChars). A longer sentence is cut at its last clause end, else its last space.
+export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 20, firstMaxChars = 36, nextMaxChars = 48, maxChars = 220, ramp = 1.4, idleMs = 1200, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let buf = '';
   let spoken = false; // has anything been emitted for this reply yet
   let lastLen = 0; // length of the piece before
   let inCode = false;
   let timer = null;
   const say = (raw) => { const t = cleanForSpeech(raw); if (t) { spoken = true; lastLen = t.length; emit(t); } };
-  const limit = () => (spoken ? Math.min(maxChars, Math.max(firstMaxChars, Math.round(lastLen * ramp))) : firstMaxChars);
+  const limit = () => (spoken ? Math.min(maxChars, Math.max(Math.max(firstMaxChars, nextMaxChars), Math.round(lastLen * ramp))) : firstMaxChars);
   const SENT = /[.!?]["')\]]*\s(?=\S)/g; // a finished sentence, followed by more text
   const FIRST = /[.!?,;:]["')\]]*\s(?=\S)/g; // for the first piece a clause end counts as well
 
@@ -79,7 +79,7 @@ export function createSentenceChunker(emit, { minChars = 40, firstMinChars = 24,
     if (len(text.length) <= lim + 10) return -1; // short enough: wait for the sentence to finish
     if (openMarkup(text) && text.length < lim * 4) return -1; // a link or code is still arriving: its length is not known yet
     // Too long: cut at the last clause end (if it is at least half way) or the last space that still fits.
-    const soft = Math.min(min, 24);
+    const soft = Math.min(min, 20);
     let space = -1;
     let clause = -1;
     for (let m = /[ ,;:](?=\S)/g.exec(text), re = /[ ,;:](?=\S)/g; m; m = re.exec(text)) {

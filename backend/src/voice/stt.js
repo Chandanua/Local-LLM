@@ -14,6 +14,10 @@ export class SttError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
+// whisper always works through 30 seconds (1500 steps of 20 ms), also when he said three words: 0.88 s of waiting. Told how much there is, it needs 0.31 s and hears the same
+// (62 clips, quiet and noisy, 2 January 2027: 61 and 61 right, before 61 and 59). A bit of room behind the last word, never under 512; anything longer than ten seconds gets the whole window.
+export const windowOf = (wav) => { const ms = ((wav?.length ?? 0) - 44) / 32; return ms > 0 && ms <= 10_000 ? Math.max(512, Math.ceil(ms / 20) + 128) : null; }; // WAV: 16 kHz, 16 bit, mono = 32 bytes for each ms
+
 // whisper writes "[BLANK_AUDIO]", "(music)", "[ Silence ]" for sound without speech: that is no transcript.
 // { confidence, noSpeechProb } from whisper.cpp's verbose_json: confidence = e^(mean avg_logprob) in 0..1 (1 = certain), noSpeechProb = the largest
 // no-speech probability of any segment. Both null when the server sent no segments (then nothing may rely on them).
@@ -99,6 +103,8 @@ export function createStt({
     form.append('response_format', 'verbose_json'); // segments carry avg_logprob and no_speech_prob: the confidence of a spoken yes/no (P5.3)
     form.append('temperature', '0.0');
     if (prompt) form.append('prompt', prompt);
+    const room = windowOf(wav);
+    if (room) form.append('audio_ctx', String(room));
     const t0 = Date.now();
     let res;
     try {

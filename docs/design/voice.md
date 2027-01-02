@@ -23,7 +23,7 @@ Before the name the sound exists only in the 2-second loop in the memory of the 
 | Light after the end of the word | 300 ms | not run yet |
 | CPU of the ear while waiting | 3 % | 2.57 % |
 | Spoken commands written down right | 18 of 20 | 20 clean, 19 noisy |
-| First sound of the answer | goal 2 s, middle value never above 3 s | waits for the laptop model (Docker) |
+| First sound of the answer | goal 2 s, middle value never above 3 s | 2.78 s (12 questions, `eval/voice/first-sound.mjs`, 2 January; 2.1 fastest, 8.2 slowest: twelve new talks in 90 seconds filled the model server and it was loaded again; in one talk that does not happen). Hearing 0.28, first word 0.5, making the first piece 1.4 to 1.7. No pause over 0.6 s at 32 joins |
 | Sound files left on disk | 0 | not run yet |
 
 Honest note: the name rule (`name.js`) was written while looking at the same 496 made-up clips, so its numbers are a little too kind. Real speech decides.
@@ -34,6 +34,8 @@ Honest note: the name rule (`name.js`) was written while looking at the same 496
 | Name found, clean | 94.6 (old rule), 99.7 (new rule) | 99.7 (old rule) |
 | Commands right, clean | 20 of 20 (new rule) | 20 of 20 |
 | Time for one sentence, middle / slowest 1 in 20 | 0.91 s / 0.96 s | 3.25 s / 3.52 s |
+
+Since 2 January the speech model is told how long the sound is (`windowOf` in `src/voice/stt.js`): `base.en` needs 0.37 s in the whole chain instead of 0.91 s and gets 99.5 of 100 commands right (before 98.9), 20 of 20 commands, 1 of 46 words that only sound like the name gets through.
 
 `small.en` alone takes longer than the whole first sound may take, so `base.en` listens in a talk and `small.en` writes the lectures.
 

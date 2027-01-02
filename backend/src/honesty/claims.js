@@ -59,6 +59,9 @@ const DONE_WORDS = "(?:done|all done|all set|all finished|finished|completed?|ta
 const DONE_ALONE = new RegExp(`^(?:(?:ok(?:ay)?|sure|great|alright|all right|perfect|yes|yep|right|and|so)[,!.]*\\s+)?${DONE_WORDS}(?:[,\\s]+(?:sir|ji|boss|now|already|for you|bhai|madam|ma'am))*$`);
 const DONE_LEAD = /^(?:done|all done|all set|ho gaya)\s*[,!:—–-]\s*\S/;
 const DONE_LIST = /\bhere(?:'s| is) what i(?:'ve| have)? (?:did|done)\b|\bi(?:'ve| have)? done the (?:following|needful)\b|\bi did the (?:following|needful)\b|\bi(?:'ve| have) (?:completed|finished|done) (?:the|your|it|everything|all|that|this)\b|\bi (?:completed|finished) (?:the|your) (?:task|job|request|work)\b/;
+const DID = String.raw`\bi(?:'ve| have)?\s+(?:just\s+|also\s+|even\s+|quickly\s+|already\s+)*`;
+const ONLINE = new RegExp(`${DID}(?:(?:double-?\\s?checked|checked|verified|confirmed|looked|searched|researched|found (?:it|this|that|them))\\b[^.!?;]{0,40}?\\b(?:online|on the (?:web|internet)|(?:with|by|via|through|using) (?:a |an |the )?(?:quick |short )?(?:web |online |internet |google )?search)\\b|(?:searched|browsed|checked) (?:the )?(?:web|internet|google)\\b|googled\\b)`);
+const LOOKED_UP = new RegExp(`${DID}looked\\s+(?:(?:it|this|that|them|these|those)\\s+up\\b|up\\s+(?:the|this|that|your|some|a few|every|each)\\s+(?!(?:sky|ceiling|stairs|hill)\\b))`);
 const LOOK = /\b(?:i(?:'ve| have)?\s+(?:just\s+|also\s+)?(?:took|taken|captured|grabbed|snapped)\s+(?:a\s+|another\s+)?(?:quick\s+|fresh\s+|new\s+)?(?:screenshot|screen\s?shot|screen capture|picture of your screen|look at your screen)|i(?:'ve| have)?\s+(?:just\s+|also\s+)?(?:looked|checked|glanced|peeked)\s+at\s+your\s+screen|(?:looking|having looked) at your screen|i can (?:now\s+)?see (?:on |from )?your screen|(?:on|from) your screen,?\s+i (?:can\s+)?see|your screen (?:shows|is showing|currently shows|right now shows|displays|is displaying|has|contains))\b/;
 // promises that are only true if something is set up already: "I'll remind you in 3 minutes", "I'll remember that"
 const REMIND = /\b(?:i(?:'ll| will| shall)|i'm going to|i am going to)\s+(?:(?:be sure to|definitely|also|gently|then|surely)\s+)?(?:remind|ping|nudge|buzz|notify|alert)\s+you\b|\bi(?:'ll| will)\s+(?:let you know|tell you|message you|text you|call you|wake you(?: up)?)\b.*\b(?:in (?:\d+|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:minutes?|mins?|hours?|seconds?|secs?)|at \d|tomorrow|tonight|every|daily|weekdays?|morning|evening)\b|\byou(?:'ll| will)\s+(?:get|receive|hear)\s+(?:a\s+|your\s+|the\s+)?(?:reminder|notification|alert|ping|nudge|alarm)\b|\byou(?:'ll| will)\s+be\s+(?:reminded|notified|alerted)\b/;
@@ -376,6 +379,8 @@ function claimsIn(c, names, hasCode) {
   // 7. his screen: "I took a screenshot", "your screen shows ..."
   const look = LOOK.exec(l);
   if (look && free(look.index, look.index + look[0].length, true)) add('look', 'looked');
+  // "I looked it up to confirm", "I checked this online": in a plain answer nobody did (2 January 2027)
+  for (const re of [ONLINE, LOOKED_UP]) { const up = re.exec(l); if (up && !history && free(up.index, up.index + up[0].length)) { add(re === ONLINE ? 'online' : 'lookup', 'looked up'); break; } }
   // 8. promises
   if (!PROMISE_COND.test(l)) {
     const r = REMIND.exec(l);

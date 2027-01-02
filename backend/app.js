@@ -55,7 +55,7 @@ import { chunkBySourceKind, inferSourceKind } from './src/rag/chunk.js';
 import { cosineSimilarity } from './src/rag/score.js';
 import { identifierHits, queryIdentifiers } from './src/rag/lexical.js';
 import { rrf } from './src/rag/rrf.js';
-import { contextMessage, decideInjection, isDirected, onlyRealLabels } from './src/rag/gate.js';
+import { contextMessage, decideInjection, isDirected, onlyRealLabels, onlyRealLinks } from './src/rag/gate.js';
 import { createSqlIndexStore, INDEX_FORMAT, isFileId } from './src/rag/sql-index-store.js';
 import { importJsonIndexes } from './src/db/import-json-index.js';
 import { prefixFor } from './src/rag/prefix.js';
@@ -2669,7 +2669,7 @@ export function createApp(config, deps = {}) {
     // P5.2: with speak: true every finished sentence is synthesised in order and sent as an `audio` event. A failure ends the sound only.
     // I1 (3.2): this answer has no hands, so a claim needs a proof from earlier work in this chat, and only when he asks about it.
     const earlier = chatSoFar.slice(0, -1);
-    const proofs = !turn ? {} : asksBack(message) ? chatProofs(chatId, earlier) : keptProofs(chatId, earlier);
+    const proofs = { ...(!turn ? {} : asksBack(message) ? chatProofs(chatId, earlier) : keptProofs(chatId, earlier)) }; if (contextText) proofs.found = true;
     const speaker = speak ? createSpeaker({
       fix: (sentence) => honestReply(sentence, proofs).text,
       tts, voice: rawTtsVoice ?? config.ttsVoice, speed: config.ttsSpeed, signal: stopped.signal,
@@ -2796,7 +2796,7 @@ export function createApp(config, deps = {}) {
         if (!bigBrain && final.prompt_eval_count >= NUM_CTX - NUM_PREDICT) flags.truncated = true;
       }
 
-      const labelled = onlyRealLabels(reply, `${contextText ?? ''}\n${question}`, { fact: /\?\s*$/.test(asked) });
+      const real = `${contextText ?? ''}\n${question}`; const labelled = onlyRealLinks(onlyRealLabels(reply, real, { fact: /\?\s*$/.test(asked) }), `${real}\n${messagesForOllama.map((m) => m.content).join('\n')}`, asked);
       const his = taught?.rules.length ? taught.fix(labelled) : labelled; // what code can keep of his rules, it keeps
       if (his !== reply) { reply = his; sse.send('replace', { text: reply }); }
       const honest = honestReply(reply, proofs);

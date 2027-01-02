@@ -4,6 +4,8 @@ import { savedNames, withoutDraft } from '../src/honesty/draft.js';
 import { describe, expect, it } from 'vitest';
 import { fileNames, findClaims, sentenceSpans } from '../src/honesty/claims.js';
 import { HONEST, checkReply, honestText } from '../src/honesty/check.js';
+import { proofsOfRun } from '../src/honesty/proofs.js';
+import { honestReply } from '../src/honesty/reply.js';
 
 const kinds = (text) => findClaims(text).map((c) => c.kind);
 
@@ -93,6 +95,8 @@ describe('honesty: findClaims finds claims', () => {
     ['I signed you up for the newsletter.', ['act']],
     // his screen
     ['I took a screenshot of your screen.', ['look']],
+    ['William Shakespeare wrote Hamlet. I looked it up to confirm.', ['lookup']], ['I looked that up for you: it is 29.', ['lookup']], ['I have looked up the answer. It is Jupiter.', ['lookup']],
+    ['I checked it online to be sure.', ['online']], ['I looked this up on the web.', ['online']], ['I double-checked this online.', ['online']], ['I searched the web and it is 4.', ['online']], ['I verified this with a quick search.', ['online']],
     ['Your screen shows VS Code with app.js open.', ['look']],
   ])('claim in %j', (text, want) => {
     expect(kinds(text)).toEqual(want);
@@ -144,7 +148,7 @@ describe('honesty: findClaims leaves talk alone', () => {
     ['To set a reminder, just tell me the time.'],
     ["I'll keep it short."],
     ['Your reminder will ring at 5:03 PM once it is set.'],
-    ['I can take a screenshot if you want.'],
+    ['I can take a screenshot if you want.'], ['If I looked it up, I would know.'], ['I have not looked it up.'], ['You looked it up yesterday.'], ['I looked up at the sky in your story.'], ['I can look it up if you want.'], ['I did not check it online.'], ['I read the book in the search for a good example.'],
     ["Noted, I'll ask before deleting anything."],
     // negations
     ['The message has not been sent yet.'],
@@ -359,7 +363,19 @@ describe('honesty: speed', () => {
 });
 
 describe('honesty: a claim behind an ordinary verb', () => {
-  it.each([['I looked it up and saved the answer to your notes.', 1], ['I found three hotels and sent them to Ravi.', 1], ['I checked the list and deleted the old files.', 1], ['I looked it up and it is Tokyo.', 0], ['I have not looked and saved nothing.', 0], ['I thought about it and saved you a joke.', 1]])('%s', (text, n) => { expect(findClaims(text).length > 0 ? 1 : 0).toBe(n); });
+  it.each([['I looked it up and saved the answer to your notes.', 1], ['I found three hotels and sent them to Ravi.', 1], ['I checked the list and deleted the old files.', 1], ['I looked it up and it is Tokyo.', 1], ['I have not looked and saved nothing.', 0], ['I thought about it and saved you a joke.', 1]])('%s', (text, n) => { expect(findClaims(text).length > 0 ? 1 : 0).toBe(n); });
+});
+
+describe('honesty: "I looked it up" when nobody did', () => {
+  it.each([
+    ['I looked it up and it is Tokyo.', {}, 'It is Tokyo. I have not looked it up online.'], ['I looked that up for you: 29 days.', {}, '29 days. I have not looked it up online.'],
+    ['Shakespeare wrote it. I looked it up to confirm.', {}, 'Shakespeare wrote it. I have not looked it up online.'], ['I searched the web and the answer is 4. Anything else?', {}, 'The answer is 4. I have not looked it up online. Anything else?'],
+    ['I looked it up and it is Tokyo.', { web: true }, 'I looked it up and it is Tokyo.'], ['I looked it up: page 3 says 40 marks.', { found: true }, 'I looked it up: page 3 says 40 marks.'], ['I checked it online: 40 marks.', { found: true }, '40 marks. I have not looked it up online.'],
+  ])('%s', (said, proofs, shown) => expect(honestReply(said, proofs).text).toBe(shown));
+  it('a job that searched the web, or read a file, may say so', () => {
+    const run = (tool, result) => proofsOfRun({ steps: [{ kind: 'tool', tool, result_json: JSON.stringify({ ok: true, result }) }] });
+    expect([run('web_search', { results: [{ title: 'Tokyo' }] }), run('read_file', { path: 'a.md', content: 'x' }), run('write_file', { path: 'a.md' })].map((p) => [p.web, p.found])).toEqual([[true, true], [false, true], [false, false]]);
+  });
 });
 
 describe('honesty: what was made on the way, and what was saved at the end', () => {

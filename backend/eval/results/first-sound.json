@@ -1,0 +1,163 @@
+{
+ "questions": 12,
+ "middleMs": 2777,
+ "fastestMs": 2119,
+ "slowestMs": 8174,
+ "hearMiddleMs": 277,
+ "joins": 32,
+ "smooth": 100,
+ "pass": true,
+ "rows": [
+  {
+   "ask": "Good morning Jarvis, how are you today?",
+   "heard": "Good morning Jarvis. How are you today?",
+   "hearMs": 293,
+   "firstWordMs": 251,
+   "firstSoundMs": 2119,
+   "gaps": [
+    0,
+    0
+   ],
+   "answer": "I'm ready to help, user. Just tell me what needs doing.\n\nThe oldest battle on the internet, and you walked right into it"
+  },
+  {
+   "ask": "What is the capital of Karnataka?",
+   "heard": "What is the capital of Karnataka?",
+   "hearMs": 289,
+   "firstWordMs": 491,
+   "firstSoundMs": 3123,
+   "gaps": [],
+   "answer": "The capital of Karnataka is Bengaluru."
+  },
+  {
+   "ask": "Explain photosynthesis in two sentences.",
+   "heard": "Explain photosynthesis in two sentences.",
+   "hearMs": 276,
+   "firstWordMs": 509,
+   "firstSoundMs": 2678,
+   "gaps": [
+    0,
+    0,
+    0
+   ],
+   "answer": "Photosynthesis is how plants turn sunlight into energy using water and carbon dioxide. They release oxygen as a byproduc"
+  },
+  {
+   "ask": "Why is the sky blue?",
+   "heard": "Why is the sky blue?",
+   "hearMs": 277,
+   "firstWordMs": 551,
+   "firstSoundMs": 2541,
+   "gaps": [
+    0,
+    0,
+    0
+   ],
+   "answer": "The sky looks blue because sunlight scatters off air molecules more when hitting shorter blue wavelengths."
+  },
+  {
+   "ask": "Give me a tip for an oral exam.",
+   "heard": "Give me a tip for an oral exam.",
+   "hearMs": 291,
+   "firstWordMs": 619,
+   "firstSoundMs": 2842,
+   "gaps": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "answer": "Practice speaking out loud until you can explain the topic without your notes. Focus on clear structure and confidence r"
+  },
+  {
+   "ask": "What is the difference between RAM and storage?",
+   "heard": "What is the difference between RAM and storage?",
+   "hearMs": 269,
+   "firstWordMs": 479,
+   "firstSoundMs": 3139,
+   "gaps": [
+    0,
+    0,
+    0
+   ],
+   "answer": "RAM is fast temporary memory for active tasks, while storage holds all your files permanently. You need both: RAM for sp"
+  },
+  {
+   "ask": "Who wrote the play Hamlet?",
+   "heard": "Who wrote the play Hamlet.",
+   "hearMs": 253,
+   "firstWordMs": 599,
+   "firstSoundMs": 2853,
+   "gaps": [
+    78
+   ],
+   "answer": "William Shakespeare wrote Hamlet.\n\nYou might check that tab to see if Shakespeare actually existed."
+  },
+  {
+   "ask": "How do I keep a laptop battery healthy?",
+   "heard": "How do I keep a laptop battery healthy?",
+   "hearMs": 276,
+   "firstWordMs": 521,
+   "firstSoundMs": 2608,
+   "gaps": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "answer": "Turn off fast charging features in your settings to stop the battery from staying at 100% too long. Avoid letting it dra"
+  },
+  {
+   "ask": "What is a prime number?",
+   "heard": "What is a prime number?",
+   "hearMs": 279,
+   "firstWordMs": 492,
+   "firstSoundMs": 2711,
+   "gaps": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "answer": "A prime number is a natural number greater than one that has no positive divisors other than one and itself. For example"
+  },
+  {
+   "ask": "Tell me one interesting fact about elephants.",
+   "heard": "Tell me one interesting fact about elephants.",
+   "hearMs": 258,
+   "firstWordMs": 6100,
+   "firstSoundMs": 8174,
+   "gaps": [
+    0,
+    0,
+    0
+   ],
+   "answer": "Elephants are the only mammals known to mourn their dead. They also have the largest brains of any land animal.\n\nYou're "
+  },
+  {
+   "ask": "How many days does February have in a leap year?",
+   "heard": "How many days does February have in a leap year?",
+   "hearMs": 279,
+   "firstWordMs": 2336,
+   "firstSoundMs": 5087,
+   "gaps": [
+    0
+   ],
+   "answer": "February has 29 days in a leap year.\n\nFebruary just got a day extension, and you knew it."
+  },
+  {
+   "ask": "What should I cook with rice and eggs?",
+   "heard": "What should I cook with rice and eggs?",
+   "hearMs": 256,
+   "firstWordMs": 569,
+   "firstSoundMs": 2470,
+   "gaps": [
+    0,
+    0,
+    0
+   ],
+   "answer": "You can make fried rice with leftover eggs or an omelet wrapped in the rice. It's quick and uses ingredients you likely "
+  }
+ ]
+}

@@ -22,6 +22,8 @@ export const HONEST = Object.freeze({
   change: 'I have not changed any files.',
   merge: 'I have not changed any files.',
   look: 'I have not looked at your screen.',
+  online: 'I have not looked it up online.',
+  lookup: 'I have not looked it up online.',
   act: 'I have not done that: I cannot book, buy or call.',
   done: 'It is not done yet.',
 });
@@ -124,6 +126,8 @@ function proven(claim, proofs) {
     case 'send': return proofs.sent === true;
     case 'push': return count(proofs.pushed);
     case 'look': return proofs.looked === true;
+    case 'online': return proofs.web === true;
+    case 'lookup': return proofs.web === true || proofs.found === true; // in a file, a folder or a page
     default: return false;
   }
 }
@@ -136,7 +140,7 @@ const NOT_DONE = /\b(?:to|will|must|should|shall|can|cannot|could|may|might|woul
 const ENDS = /[.!?](?=\s)(?<!\b(?:prof|dr|mr|mrs|ms|rs|no|vs)\.)|\n\s*(?:\n|(?:[-*•#]|\d+[.)])\s)/g;
 const stems = (s) => (String(s).toLowerCase().match(/\p{L}{4,}|\d+/gu) ?? []).map((x) => (/\d/.test(x) ? x : x.slice(0, 5)));
 function retold(claim, texts) {
-  if (claim.names?.length || ['done', 'look', 'memory'].includes(claim.kind) || OWN.test(claim.sentence)) return false;
+  if (claim.names?.length || ['done', 'look', 'online', 'lookup', 'memory'].includes(claim.kind) || OWN.test(claim.sentence)) return false;
   const verb = String(claim.verb).toLowerCase(); const said = new Set(stems(verb));
   const words = [...new Set(stems(claim.sentence))].filter((x) => !said.has(x) && !SMALL.has(x)); if (words.length < 3) return false;
   const date = claim.kind === 'schedule'; const reach = claim.sentence.length + 60; const key = date ? words.reduce((a, b) => (b.length > a.length ? b : a)) : verb;
@@ -171,6 +175,9 @@ export function checkReply(text, proofs = {}) {
 const honestFor = (claim) => (claim.planned ? 'Nothing is planned for that time.' : claim.kind === 'install' && /\buninstalled\b/i.test(claim.sentence) ? 'Nothing was uninstalled.' : HONEST[claim.kind] ?? HONEST.done);
 
 // The same text with each unproven sentence replaced; a repeat of an honest sentence is dropped, with its empty list line.
+// "I looked it up and it is Tokyo": Tokyo stays, only the looking up was not true
+const FACT_BEHIND = /^.*?\b(?:up|online|web|internet|search|google|googled)\b[^:;]*?(?:\s+and\s+(?=(?:it|that|this|these|they|he|she|there|the)\b)|[:;]\s+|\s+[–—-]\s+)(\S.{2,})$/is;
+const factOf = (c) => { const f = ['lookup', 'online'].includes(c.kind) ? FACT_BEHIND.exec(String(c.sentence ?? '').trim())?.[1] : ''; return f ? f[0].toUpperCase() + f.slice(1) : ''; };
 export function honestText(text, claims = []) {
   const src = String(text ?? '');
   const bad = claims.filter((c) => c.proven === false);
@@ -187,7 +194,7 @@ export function honestText(text, claims = []) {
       if (start < 0) continue;
     }
     if (!edits.has(start)) edits.set(start, { start, end, lines: new Set() });
-    edits.get(start).lines.add(honestFor(c));
+    edits.get(start).lines.add(honestFor(c)); edits.get(start).fact = edits.get(start).lines.size === 1 ? factOf(c) : '';
   }
   const said = new Set();
   let out = '';
@@ -198,8 +205,8 @@ export function honestText(text, claims = []) {
     fresh.forEach((l) => said.add(l));
     out += src.slice(pos, e.start);
     pos = e.end;
-    if (fresh.length) {
-      out += fresh.join(' ');
+    if (fresh.length || e.fact) {
+      out += [e.fact, ...fresh].filter(Boolean).join(' ');
       continue;
     }
     // nothing new to say: take the gap away too

@@ -1,0 +1,179 @@
+{
+ "typed": true,
+ "right": 24,
+ "of": 24,
+ "long": 1,
+ "odd": 0,
+ "letters": 134,
+ "pass": true,
+ "rows": [
+  {
+   "ask": "How many days does February have in a leap year?",
+   "answer": "February has 29 days in a leap year.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Who wrote the play Hamlet?",
+   "answer": "Shakespeare wrote *Hamlet*. He is generally credited as the sole author, though some scholars suggest possible collaboration with other contemporaries.\n\nYou're probably just checking Wikipedia to avoid reading the page again.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How do I keep a laptop battery healthy?",
+   "answer": "To keep your laptop battery healthy, stop charging it above 80% when plugged in and avoid letting it drop below 20%.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the capital of Karnataka?",
+   "answer": "The capital of Karnataka is Bengaluru. You can verify this on Wikipedia or through India's government website.\n\nYou can now win exactly one quiz about Karnataka's history.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the boiling point of water in Celsius?",
+   "answer": "At standard atmospheric pressure, water boils at 100°C. If you need a link to verify this or check for pressure variations, let me know.\n\nNow you're thinking about science instead of checking your email.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How many minutes are in three hours?",
+   "answer": "There are 180 minutes in three hours.\n\nYou just did math, not code.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What does CPU stand for?",
+   "answer": "**CPU** stands for **Central Processing Unit**. It's the brain of your computer that executes instructions and performs calculations.\n\nI can't tell you what I found, so here is the answer from my knowledge: The term was coined by IBM in 1957 to describe the main processing component of a computer system.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Why is the sky blue?",
+   "answer": "The sky appears blue because sunlight scatters off Earth's atmosphere, with shorter blue wavelengths scattering more than longer red ones. This process, known as Rayleigh scattering, is why we see that color during the day.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Which planet is the largest in our solar system?",
+   "answer": "Jupiter is the largest planet in our solar system. You can find more details about its size and characteristics at NASA's official website.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is fifteen percent of two hundred?",
+   "answer": "15% of 200 is 30.\n\nYou'll likely stare at that number like a terminal.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Who was the first prime minister of India?",
+   "answer": "The first Prime Minister of India was Jawaharlal Nehru. He served in office from 1947 until 1964, leading the country immediately after its independence from British rule.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the past tense of the word go?",
+   "answer": "The past tense of \"go\" is \"went\".\n\nYou might be thinking of \"went\" as \"gone\".",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What gas do plants take in for photosynthesis?",
+   "answer": "Plants take in carbon dioxide for photosynthesis. You can verify this with any biology textbook or educational resource.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How many bits are in a byte?",
+   "answer": "There are 8 bits in a byte.\n\nYou can now win exactly one quiz.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the opposite of ancient?",
+   "answer": "The opposite of ancient is modern.\n\nYou just defined \"modern\" without opening a dictionary.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "In which year did India become independent?",
+   "answer": "India became independent in 1947.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the square root of 144?",
+   "answer": "The square root of 144 is 12.\n\nI didn't actually open tabs or see any specific ones you mentioned.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What does a stack do in programming, in one sentence?",
+   "answer": "A stack stores items in a last-in-first-out order so you can easily remove the most recent one first.\n\nYou might have been scrolling through my stack trace history too long.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "How many grams are in a kilogram?",
+   "answer": "There are 1000 grams in a kilogram.\n\nYou can now convert exactly one kilogram to grams in your head.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Explain what gravity is.",
+   "answer": "Gravity is the force that pulls objects toward each other, like Earth pulling us down. It's what keeps planets in orbit and makes things fall when you drop them..",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Which ocean is the largest?",
+   "answer": "The Pacific Ocean is the largest.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "Give me a tip against being nervous before a talk.",
+   "answer": "Try breathing slowly and rehearsing your points out loud to calm down before speaking.\n\nYou might start by opening a second tab to practice.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is the freezing point of water in Fahrenheit?",
+   "answer": "The freezing point of water is 32°F.\n\nYou can now freeze exactly one tab forever.",
+   "right": true,
+   "long": false,
+   "odd": false
+  },
+  {
+   "ask": "What is HTML used for?",
+   "answer": "HTML is the standard markup language used to structure content on the web. It defines elements like headings, paragraphs, and links so browsers can render them correctly. You typically pair it with CSS for styling and JavaScript for interactivity.\n\nYou've been staring at browser history longer than that page was written.",
+   "right": true,
+   "long": true,
+   "odd": false
+  }
+ ]
+}

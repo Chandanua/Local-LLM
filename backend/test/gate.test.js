@@ -1,6 +1,6 @@
 // P2.7 document-directed gate (book 8.7.6). First draft by the local worker (qwen3.5:4b), fixed and checked by hand.
 import { describe, expect, it } from 'vitest';
-import { contextMessage, decideInjection, isDirected, onlyRealLabels } from '../src/rag/gate.js';
+import { contextMessage, decideInjection, isDirected, onlyRealLabels, onlyRealLinks } from '../src/rag/gate.js';
 
 describe('isDirected', () => {
   it('plain coding questions are not about the files', () => {
@@ -125,5 +125,25 @@ describe('labels the brain made up', () => {
   it('a site nobody looked up, a topic behind an answer; a place to fill in stays', () => {
     expect(onlyRealLabels('About 384,400 km [moon-distance.org].')).toBe('About 384,400 km.'); expect(onlyRealLabels('See [who.int] and [nasa.gov].', 'read: nasa.gov')).toBe('See [who.int] and [nasa.gov].');
     expect(onlyRealLabels('It is blue [physics]. So it is.', '', { fact: true })).toBe('It is blue. So it is.'); expect(onlyRealLabels('405,000 km at apogee [NASA Fact Sheet].', '', { fact: true })).toBe('405,000 km at apogee.'); expect(onlyRealLabels('I live at [your address].')).toBe('I live at [your address].'); expect(onlyRealLabels('`a[index]`. x [link](http://a.b)', '', { fact: true })).toBe('`a[index]`. x [link](http://a.b)');
+  });
+});
+
+describe('links out of his head (5 of 24 simple questions, 2 January 2027)', () => {
+  it.each([
+    ['a sentence that only points to a page goes', 'The Pacific Ocean is the largest. You can read more about it at [NOAA](https://www.noaa.gov/).', '', '', 'The Pacific Ocean is the largest.'],
+    ['also in the middle', 'Jupiter is the largest planet. You can find more details at [NASA](https://solarsystem.nasa.gov/planets/). You could have asked me that.', '', '', 'Jupiter is the largest planet. You could have asked me that.'],
+    ['also with a bare address as its name, on its own line', 'In **1947**.\n\nRead more here: [https://b.example/x](https://b.example/x)', '', '', 'In **1947**.'],
+    ['words with a made-up address keep the words', 'The [Pacific Ocean](https://p.example/) covers a third of the Earth.', '', '', 'The Pacific Ocean covers a third of the Earth.'],
+    ['a page from this talk stays', 'Read more at [NOAA](https://www.noaa.gov/).', 'he sent https://www.noaa.gov/ before', '', 'Read more at [NOAA](https://www.noaa.gov/).'],
+    ['he asks for a page: nothing is touched', 'It is [NPTEL](https://nptel.ac.in/).', '', 'What is the website of NPTEL?', 'It is [NPTEL](https://nptel.ac.in/).'],
+    ['code stays as it is', '```md\nRead more at [a](https://a.example/).\n```', '', '', '```md\nRead more at [a](https://a.example/).\n```'],
+    ['an answer that is only a pointer keeps its words', 'Look at [NOAA](https://www.noaa.gov/).', '', '', 'Look at NOAA.'],
+    ['nothing to do', 'It is 4.5 km.  Fine.\n', '', '', 'It is 4.5 km.  Fine.\n'],
+  ])('%s', (_what, reply, given, asked, clean) => expect(onlyRealLinks(reply, given, asked)).toBe(clean));
+  it('a made-up label behind the full stop, or in front of "says", goes too; a place to fill in stays', () => {
+    const fact = { fact: true };
+    expect(onlyRealLabels('February has 29 days in a leap year. [General Fact]\n\nOld story.', '', fact)).toBe('February has 29 days in a leap year.\n\nOld story.');
+    expect(onlyRealLabels('[battery.org] says: "Keep it cool."', '', fact)).toBe('"Keep it cool."'); expect(onlyRealLabels('[a.pdf p.1] says: "Yes."', '[a.pdf p.1] Yes.', fact)).toBe('[a.pdf p.1] says: "Yes."');
+    expect(onlyRealLabels('Thank you.\n[your name]', '', {})).toBe('Thank you.\n[your name]');
   });
 });

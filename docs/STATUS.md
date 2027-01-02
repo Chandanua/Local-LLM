@@ -43,7 +43,8 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | "Jarvis" heard, made-up voices the numbers were not chosen on | 100 of 100 clean, 98.5 with noise; 2.57% processor while waiting. Said alone by Indian-sounding voices: 62 of 64 through the whole chain (13 of 24 by the ear before) |
 | Woken by mistake by other people's speech / words right in a lecture | 0 times in 5.4 hours (goal: 1 in 8 hours) / 97 of 100, 96 in a noisy room (goal 90) |
 | A whole talk on the real page (stand-in brain) | 24 of 24 checks, ends by itself after 7 s of silence |
-| Speaking | 3.9 times faster than before: Windows slowed Jarvis down when he was in the background |
+| Time from your last word to his first sound, laptop model | middle of 12 questions **2.8 s** (limit 3, goal 2; 3.7 s this morning, 3.8 to 4.2 s in December); no pause over 0.6 s at 32 joins. Hearing a sentence: 0.3 s, before 0.9 s |
+| Simple questions answered right, spoken / typed | 24 of 24 / 24 of 24; no made-up link, no "I looked it up" without having looked |
 | Kit (screen locked) | 15 of 15 checks; 1.1% processor sitting, 1.5% running, 8.9 ms behind the mouse |
 
 ## Known faults
