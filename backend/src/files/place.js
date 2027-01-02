@@ -25,11 +25,25 @@ export function plainPath(raw) {
 }
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+// His Windows folder is "Ann  B" with two blanks, and a small brain writes one. When a part of the path is not there, and exactly one thing in that folder has the same
+// name apart from how many blanks (and which kind), that one is meant. Anything else stays refused.
+const blanks = (t) => t.normalize('NFC').replace(/\s+/gu, ' ').toLowerCase();
+function butForBlanks(wanted, fsImpl) {
+  let at = wanted.slice(0, 3);
+  for (const p of wanted.slice(3).split('\\').filter(Boolean)) {
+    let names; try { names = fsImpl.readdirSync(at); } catch { return null; }
+    const exact = names.find((n) => same(n, p)); const like = exact ? [exact] : names.filter((n) => blanks(n) === blanks(p));
+    if (like.length !== 1) return null;
+    at = path.win32.join(at, exact ? p : like[0]);
+  }
+  return at;
+}
 // -> { path, isFolder, stat }. It exists, and its real place is exactly what the words say: no link, no short name, no other drive behind it. lock(path, { write }) -> null or { reason }
 export function realPlace(raw, { lock = () => null, write = false, fsImpl = fs } = {}) {
-  const wanted = plainPath(raw);
+  let wanted = plainPath(raw);
   const early = lock(wanted, { write }); if (early) no(early.reason, 'LOCKED');
   let stat; let real;
+  if (/\s/u.test(wanted) && !fsImpl.existsSync(wanted)) wanted = butForBlanks(wanted, fsImpl) ?? wanted;
   try { stat = fsImpl.lstatSync(wanted); real = fsImpl.realpathSync.native(wanted); } catch (err) { no(err.code === 'ENOENT' || err.code === 'ENOTDIR' ? `${wanted} is not there` : `${wanted} cannot be opened (${err.code ?? err.message})`, 'NOT_FOUND'); }
   if (stat.isSymbolicLink() || !same(real.replace(/\\$/, ''), wanted.replace(/\\$/, ''))) no(`${wanted} is only a link or a short name for another place`, 'LINK');
   const late = lock(real, { write }); if (late) no(late.reason, 'LOCKED');

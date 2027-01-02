@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { realPlace } from '../files/place.js';
+import { hisPlace } from '../files/his-place.js';
 import { doPush, pushFacts } from '../files/push.js';
 import { fromOutside, parseRun, programOfRun, runProgram } from '../windows/projects.js';
 import { defineTool, errorResult } from './registry.js';
@@ -18,7 +18,7 @@ const checked = (find) => {
 };
 
 // models: llm/models.js. mayEdit(path): folders he opened for editing. mayRun(): is running code allowed at all? offline(): did he choose Offline. ownCode: Jarvis's own source. runs, push: a test puts its own here.
-export function createBigTools({ models, replace = null, lock = () => null, mayEdit = () => false, mayRun = () => true, offline = () => false, ownCode = [], runs = runProgram, push = doPush }) {
+export function createBigTools({ models, replace = null, knownFolders = null, lock = () => null, mayEdit = () => false, mayRun = () => true, offline = () => false, ownCode = [], runs = runProgram, push = doPush }) {
   const isOwn = (top) => ownCode.some((d) => { const rel = path.relative(d.toLowerCase(), top.toLowerCase()); return !rel.startsWith('..') && !path.isAbsolute(rel); });
 
   const deleteModel = defineTool({
@@ -61,7 +61,7 @@ export function createBigTools({ models, replace = null, lock = () => null, mayE
     return null;
   };
   const project = async ({ project: raw, commit = false, message = null }, ctx) => {
-    let at; try { at = realPlace(raw, { lock }); } catch (err) { return { problem: { code: err.code ?? 'NOT_FOUND', message: err.message } }; }
+    let at; try { at = await hisPlace(raw, { knownFolders, lock }); } catch (err) { return { problem: { code: err.code ?? 'NOT_FOUND', message: err.message } }; }
     const dir = at.isFolder ? at.path : path.dirname(at.path);
     const f = await pushFacts(dir, { commit, message, signal: ctx?.signal, onlyHere: (top) => (isOwn(top) ? 'I do not commit in the folder of my own program. Commit there yourself; pushing it is fine.' : null) });
     if (f.problem) return f;

@@ -81,12 +81,12 @@ function wideKey(word) {
 const takesKeys = (commands) => commands.some((c) => programOf(c.words[0]) === 'reg' && /^delete$/i.test(c.words[1] ?? '') && !c.words.some((w) => /^\/v$/i.test(w)) && wideKey(c.words[2]))
   || (commands.some((c) => TAKES_KEYS.has(programOf(c.words[0]).toLowerCase())) && commands.some((c) => c.words.some(wideKey)));
 
-export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], blockedDomains = () => [], env = process.env, realOf = realPlace } = {}) {
+export function createLocks({ dataDirs = [], shut = [] /* a test with made-up folders: his real ones */, ruleFiles = [], ownCode = [], blockedDomains = () => [], env = process.env, realOf = realPlace } = {}) {
   const variables = new Map(Object.entries(env).map(([k, v]) => [k.toLowerCase(), v]));
   const home = variables.get('userprofile') ?? '';
   const root = (variables.get('systemroot') ?? variables.get('windir') ?? 'C:\\Windows').toLowerCase();
   const low = (p) => path.win32.resolve(p).toLowerCase().replace(/(?<!:)\\+$/, '');
-  const closed = dataDirs.filter(Boolean).map(low);
+  const closed = dataDirs.filter(Boolean).map(low); const fenced = shut.filter(Boolean).map(low);
   const rules = ruleFiles.filter(Boolean).map(low);
   const own = ownCode.filter(Boolean).map(low);
   const programs = ['programfiles', 'programfiles(x86)', 'programw6432'].map((k) => variables.get(k)).filter(Boolean).map(low);
@@ -99,6 +99,7 @@ export function createLocks({ dataDirs = [], ruleFiles = [], ownCode = [], block
     const parts = p.split('\\').filter(Boolean);
     const name = parts.at(-1) ?? '';
     if (closed.some((d) => inside(d, p))) return /\.(?:sqlite|db)(?:-\w+)?$/.test(name) && write ? lockFor('log') : lockFor('secrets', 'That is Jarvis’s own data.');
+    if (fenced.some((d) => inside(d, p))) return { lock: 'secrets', reason: 'This is a test: his own folders stay shut.' };
     if (SECRET_FOLDER.test(p) || parts.some((s) => SECRET_NAME.test(s))) return lockFor('secrets');
     if (parts.some((s, i) => i > 0 && DEVICE.test(s)) || DEVICE.test(name)) return lockFor('windows');
     if (inside(root, p) || AT_DRIVE_ROOT.test(p) || /^[a-z]:\\windows(?:\\|$)/.test(p)) return lockFor('windows');

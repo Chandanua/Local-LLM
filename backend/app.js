@@ -152,7 +152,7 @@ import { createSignInTool } from './src/tools/sign-in.js';
 import { createBin } from './src/windows/bin.js';
 import { createCommands } from './src/windows/run.js';
 import { createDeliverTools } from './src/tools/deliver.js';
-import { FOLDER_ENV, createKnownFolders } from './src/sandbox/known-folders.js';
+import { FOLDER_ENV, createKnownFolders, shutInTests } from './src/sandbox/known-folders.js';
 import { parseDoRequest, parseOpenApp } from './src/chat/intent.js';
 import { route, routeWithModel } from './src/chat/router.js';
 import { createBigWishes } from './src/chat/big-wish.js';
@@ -433,7 +433,7 @@ export function createApp(config, deps = {}) {
   const openAnswers = new Set(); // the chat answers that are being written now, for "Stop everything"
   const ownSource = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
   const ownCode = [ownSource, config.sourceDir].filter(Boolean); // the packed app runs a copy: both are his program
-  const locks = createLocks({ dataDirs: [DATA_DIR], ruleFiles: [config.policyFile], ownCode, blockedDomains: () => blockedList });
+  const locks = createLocks({ dataDirs: [DATA_DIR], shut: shutInTests(process.env, { test: Boolean(deps.knownFolders) || process.env.NODE_ENV === 'test' }), ruleFiles: [config.policyFile], ownCode, blockedDomains: () => blockedList });
   // The desktop app takes the pictures of the screen (Electron desktopCapturer): it keeps a stream open here and answers each capture request.
   const captureBridge = deps.captureBridge ?? createCaptureBridge();
   // P5.6: the Windows actions. Fixed PowerShell templates (src/sandbox/host.js); policy.json asks before open_path, open_app, clipboard and screenshot.
@@ -491,7 +491,7 @@ export function createApp(config, deps = {}) {
   ...(apps.hands ? [createMessageTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, open: host ? (name, signal) => (control.level('apps') > 0 ? host.openApp({ name }, { signal }) : Promise.reject(new Error('“Open my apps” is switched off in Control'))) : null, lock: lockPath, copy: host ? copyFiles : null, ...deps.message })] : []),
   ...(host ? [createMailTool({ hands: apps.hands, stopped: apps.stopped, onStopped: apps.tookOver, port: PORT, mayPress: () => control.level('hand') > 0, open: (url, signal) => host.openMail({ url }, { signal }), program: async () => host.mailProgram?.() ?? '', lock: lockPath, copy: copyFiles, ...deps.mail }),
     createSignInTool({ open: (url, signal) => host.openPath({ target: url }, { signal }), checkUrl: (url) => host.checkTarget(url) })] : []),
-  ...createBigTools({ models, replace, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? ownCode, ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? ownCode, copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
+  ...createBigTools({ models, replace, knownFolders, lock: lockPath, mayEdit: (p) => hisFolders.mayEdit(p), mayRun: () => control.level('cmd') > 0, offline: isOffline, ownCode: deps.ownCode ?? ownCode, ...deps.big }), ...(host ? createHostTools(host) : []), ...(config.hostActions || deps.windows ? createWindowsTools({ lock: lockPath, knownFolders, closed: closedCommand, undo, mayEdit: (p) => hisFolders.mayEdit(p), ownCode: deps.ownCode ?? ownCode, copied: (ws, dir) => folders.changedCopy(ws, dir), ...onWindows }) : [])], { exposeFor: (mode) => policy.get().modes[mode]?.exposeTools ?? [] });
   // P4.5: the browser and filesystem tools come from MCP servers; they start with the first act or auto run.
   const mcp = deps.mcp?.(registry) ?? (config.mcp ? createMcpManager({
     servers: readMcpConfig(config.mcpFile),

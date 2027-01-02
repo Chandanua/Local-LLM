@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { listFiles } from '../files/copy.js';
-import { realPlace } from '../files/place.js';
+import { hisPlace } from '../files/his-place.js';
 import { createBin } from '../windows/bin.js';
 import { describe, wayBack } from '../windows/change.js';
 import { createLevels } from '../windows/levels.js';
@@ -19,7 +19,7 @@ const MOST = 500; // files on one card that he can still look through
 const INSTEAD = { pc: 'Files are read with look_in_folder and work_on.', del: 'Use delete_files: it goes to the Recycle Bin.', inst: 'Use install_program or remove_program.', pow: 'Use the tool power.', dl: 'Use the tool download.', any: 'Do not write files with a command. Use write_file and save_to.', web: 'Use the browser tools.', clip: 'Use clipboard_read.' };
 const ADMIN = /access(?: to .{1,200})? (?:is |was )?denied|requires elevation|administrator|not have (?:sufficient|enough) (?:privileges|rights)/i;
 
-export function createWindowsTools({ lock = () => null, closed = () => null, undo = null, bin = createBin(), command = createCommands(), levels = createLevels(), programs = createPrograms(), toPdf = createOffice(), runs = runProgram, mayEdit = () => false, ownCode = [], copied = async () => false, platform = process.platform } = {}) {
+export function createWindowsTools({ lock = () => null, knownFolders = null, closed = () => null, undo = null, bin = createBin(), command = createCommands(), levels = createLevels(), programs = createPrograms(), toPdf = createOffice(), runs = runProgram, mayEdit = () => false, ownCode = [], copied = async () => false, platform = process.platform } = {}) {
   if (platform !== 'win32') return [];
   const note = (ctx, steps) => (undo && ctx.runId ? undo.note({ id: ctx.runId, title: ctx.wish ?? '', chatId: ctx.chatId ?? null, steps }) : null);
 
@@ -32,7 +32,7 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
       const files = []; const names = []; let count = 0; let size = 0;
       for (const raw of [...new Set(paths)]) {
         try {
-          const at = realPlace(raw, { lock, write: true });
+          const at = await hisPlace(raw, { knownFolders, lock, write: true });
           if (files.some((f) => at.path === f.path || at.path.toLowerCase().startsWith(`${f.path.toLowerCase()}\\`))) continue;
           if (!at.isFolder) { files.push({ path: at.path, size: at.stat.size }); count += 1; size += at.stat.size; names.push(at.path); continue; }
           const { files: inIt, more } = await listFiles(at.path, { untilMs: 8000, all: true });
@@ -176,7 +176,7 @@ export function createWindowsTools({ lock = () => null, closed = () => null, und
   // His own projects, on Windows itself. What Jarvis changed there is run after one question per job: he wrote it, not the owner.
   const project = async ({ path: raw, run }, ctx) => {
     const r = parseRun(run); if (r.problem) return { problem: r.problem, code: 'NOT_THIS_COMMAND' };
-    let at; try { at = realPlace(raw, { lock, write: true }); } catch (err) { return { problem: err.message, code: err.code ?? 'NOT_FOUND' }; }
+    let at; try { at = await hisPlace(raw, { knownFolders, lock, write: true }); } catch (err) { return { problem: err.message, code: err.code ?? 'NOT_FOUND' }; }
     if (!at.isFolder) return { problem: 'Give the folder of the project.', code: 'NOT_A_FOLDER' };
     const inBox = 'Use work_on and run it with run_shell in the box.';
     if (!mayEdit(at.path)) return { problem: `He has not opened this folder for editing (“+”, Work in a folder, Read and edit). ${inBox}`, code: 'NOT_OPENED' };

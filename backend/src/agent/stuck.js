@@ -91,7 +91,8 @@ export function mendOf({ name, args, result }, { here = () => false, find = () =
 }
 
 // ---- the watch over one job ------------------------------------------------------------------------------------------------------------------------
-const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : typeof v === 'string' ? v.trim().replace(/[ \t]+/g, ' ') : v);
+// (blanks count only outside of commands: "C:\Users\Ann  B" is another path than the one with one blank, and the right one)
+const stable = (v, key = '') => (Array.isArray(v) ? v.map((x) => stable(x)) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k], k)])) : typeof v === 'string' ? (key === 'command' ? v.trim().replace(/[ \t]+/g, ' ') : v.trim()) : v);
 const keyOf = (call) => `${call.name} ${JSON.stringify(stable(call.args ?? {}))}`;
 // which thing he is trying to get done: for a command the program and the first file or word after it, else the tool
 const thingOf = (call) => {

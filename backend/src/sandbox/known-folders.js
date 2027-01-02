@@ -4,6 +4,7 @@
 // instead; once any of them is set, PowerShell never runs, so a test can never reach a real folder by mistake.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const PLACES = Object.freeze(['desktop', 'documents', 'downloads']);
@@ -12,6 +13,17 @@ export const FOLDER_ENV = Object.freeze({ desktop: 'DESKTOP_DIR', documents: 'DO
 const MORE = Object.freeze({ pictures: 'PICTURES_DIR', music: 'MUSIC_DIR', videos: 'VIDEOS_DIR' });
 // "my Pictures folder" -> 'pictures', "Desktop" -> 'desktop', anything else -> null
 export const placeWord = (raw) => { const w = String(raw ?? '').trim().toLowerCase().replace(/^(?:my|the) /, '').replace(/ folder$/, '').replace(/^photos$/, 'pictures'); return PLACES.includes(w) || Object.hasOwn(MORE, w) ? w : null; };
+
+// "downloads/marks.csv", "my Desktop", and the way a brain guesses it: "C:\Users\<him>\Desktop\x.txt" (on this laptop Windows keeps his Desktop in OneDrive).
+// known: { desktop: 'C:\...' , ... } -> the full path in that known folder, or null when the words name none of them
+export function inKnown(raw, known, { home = os.homedir() } = {}) {
+  const text = String(raw ?? '').trim().replace(/[\\/]+/g, '\\').replace(/\\$/, ''); const squeeze = (t) => t.replace(/\s+/g, ' ').toLowerCase();
+  const at = squeeze(text); const own = squeeze(home.replace(/[\\/]+/g, '\\')); let rest = /^[a-z]:\\/i.test(text) ? null : text;
+  if (rest === null && at.startsWith(`${own}\\`)) rest = text.split('\\').slice(home.split(/[\\/]+/).length).join('\\');
+  if (rest === null) return null;
+  const [first, ...more] = rest.replace(/^onedrive[^\\]*\\/i, '').split('\\'); const dir = known?.[placeWord(first)];
+  return dir ? [dir.replace(/[\\/]+$/, ''), ...more].join('\\') : null; // (not path.join: it would quietly follow “..”)
+}
 
 // Desktop and Documents from .NET (OneDrive-aware); Downloads has no .NET name, so it is the known folder
 // FOLDERID_Downloads through SHGetKnownFolderPath. Prints one line: {"desktop":...,"documents":...,"downloads":...}.
@@ -44,6 +56,14 @@ export function parseScriptOutput(stdout) {
   const last = String(stdout ?? '').split(/\r?\n/).map((l) => l.replace(/^\uFEFF/, '').trim()).filter(Boolean).at(-1);
   if (!last) throw new Error('PowerShell printed nothing');
   return JSON.parse(last);
+}
+
+// A test or an exam works with made-up folders (one of DESKTOP_DIR ... is set, or it brings its own): then his real ones stay shut, also for a brain that guesses "C:\Users\<him>\Downloads".
+export function shutInTests(env = process.env, { test = false, home = env?.USERPROFILE ?? os.homedir() } = {}) {
+  const made = PLACES.map((p) => env?.[FOLDER_ENV[p]]).filter(isSet); if (!test && !made.length) return [];
+  let drives = []; try { drives = fs.readdirSync(home).filter((n) => /^onedrive/i.test(n)); } catch { /* no such folder on this computer */ }
+  const inside = (dir, p) => { const r = path.relative(dir.toLowerCase(), p.toLowerCase()); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  return ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos', ...drives].map((n) => path.join(home, n)).filter((d) => !made.some((m) => inside(d, m)));
 }
 
 // Runs one fixed script with exactly the environment given. -> the parsed answer.

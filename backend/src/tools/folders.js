@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { asBranch } from '../files/branch.js';
 import { copyOne, listFiles, makeCopy, sha, whatChanged } from '../files/copy.js';
 import { kindNamed, kindOf } from '../files/kinds.js';
-import { insidePlace, PlaceError, realPlace } from '../files/place.js';
+import { hisPlace } from '../files/his-place.js';
+import { insidePlace, PlaceError } from '../files/place.js';
 import { sameFiles } from '../files/same.js';
 import { isSecretPath } from '../permissions/secret-names.js';
 import { placeWord } from '../sandbox/known-folders.js';
@@ -30,12 +31,14 @@ export function createFolders({ lock = () => null, knownFolders, undo, ownCode =
     if ((rel === own || rel.startsWith(`${own}/`)) && !fs.existsSync(path.join(root, own))) rel = rel.slice(own.length + 1);
     const at = rel ? insidePlace(root, rel) : root;
     const closed = lock(at, { write: false }); if (closed) throw new PlaceError('LOCKED', closed.reason);
-    let stat; try { stat = fs.lstatSync(at); } catch { throw new PlaceError('NOT_FOUND', `"${raw}" is not in your work folder. A folder of his needs its full path, like E:\\Photos.`); }
+    let stat; try { stat = fs.lstatSync(at); } catch { throw new PlaceError('NOT_HERE', `"${raw}" is not in your work folder. His folders are desktop, documents and downloads (like "downloads/list.csv"), or give a full path like E:\\Photos.`); }
     return { path: at, isFolder: stat.isDirectory(), stat };
   };
   const placeOf = async (raw, workspace) => {
     const text = String(raw ?? '').trim(); const word = placeWord(text); const root = workspace ? fs.realpathSync.native(workspace) : null;
-    const at = word ? realPlace((await knownFolders.get())?.[word], { lock }) : root && text && !/^(?:[a-z]:|[\\/])/i.test(text) ? placeInJob(text, root) : realPlace(raw, { lock });
+    const his = () => hisPlace(raw, { knownFolders, lock }); let at;
+    if (word || !root || !text || /^(?:[a-z]:|[\\/])/i.test(text)) at = await his();
+    else try { at = placeInJob(text, root); } catch (err) { if (err.code !== 'NOT_HERE') throw err; at = await his().catch((e) => { throw e.code === 'NOT_FOUND' ? new PlaceError('NOT_FOUND', err.message) : e; }); } // (not in the work folder: "downloads/list.csv" is his)
     return root && inside(root.toLowerCase(), at.path.toLowerCase()) ? { ...at, own: path.relative(root, at.path).split(path.sep).join('/') || '.' } : at;
   };
   const failed = (err) => errorResult(err.code ?? 'NOT_FOUND', err.message);
