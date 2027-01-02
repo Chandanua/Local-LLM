@@ -23,6 +23,8 @@ import { readBackendSettings } from './lib/env.mjs';
 import { mimeOf, resolveStatic } from './lib/files.mjs';
 import { createKeyDoor } from './lib/keydoor.mjs';
 import { createKeyStore } from './lib/keys.mjs';
+import { createEarControl, usesMic } from './lib/ear.mjs';
+import { createGlow } from './lib/glow.mjs';
 import { createKitWindow } from './lib/kit.mjs';
 import { cleanNotification, createRateLimiter, hashFor } from './lib/notify.mjs';
 import { CSP, FORWARD_METHODS, forwardHeaders, isApiPath, proxyTarget } from './lib/proxy.mjs';
@@ -61,6 +63,8 @@ let quickShownAt = 0;
 let connector = null; // his connected services (lib/connect.mjs)
 let keyWin = null;
 let kit = null; // Kit on the desktop (lib/kit.mjs)
+let ear = null; // "Jarvis" wakes him (lib/ear.mjs)
+let glow = null; // the light round the screen (lib/glow.mjs)
 let pausedJobs = null; // ids of the jobs the tray's "Pause jobs" paused, so "Resume" touches only those
 const pendingHashes = [];
 const shownNotes = new Set();
@@ -211,31 +215,64 @@ function installKeySession() {
 }
 
 // --- part 4: Kit on the desktop. Its page lives in its own session too: one page and its drawings, no /api/, no network, no token.
-const KIT_PAGE = 'app://kit/';
+// The light round the screen (part 5) is the same kind of page: name = kit | glow.
 const KIT_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-function installKitSession() {
-  const ses = session.fromPartition('kit');
+function installDrawnSession(name) {
+  const ses = session.fromPartition(name);
   ses.protocol.handle('app', async (request) => {
     const u = new URL(request.url);
-    const file = u.host === 'kit' && request.method === 'GET' && (u.pathname === '/kit.html' || u.pathname.startsWith('/assets/')) ? resolveStatic(frontendRoot, u.pathname) : null;
+    const file = u.host === name && request.method === 'GET' && (u.pathname === `/${name}.html` || u.pathname.startsWith('/assets/')) ? resolveStatic(frontendRoot, u.pathname) : null;
     const data = file ? await fs.promises.readFile(file).catch(() => null) : null;
     if (!data) return new Response('Not found', { status: 404 });
     return new Response(data, { headers: { 'content-type': mimeOf(file), 'content-security-policy': KIT_CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } });
   });
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
-  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(KIT_PAGE) }));
+  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(`app://${name}/`) }));
 }
 // Kit wears the look of the page (theme, fur, name, size); the backend says when it changes.
-async function readLook() { const look = await backendApi('GET', '/api/settings/look').catch((err) => { log(`look: ${err.message}`); return null; }); if (look) kit?.look(look); }
+async function readLook() { const look = await backendApi('GET', '/api/settings/look').catch((err) => { log(`look: ${err.message}`); return null; }); if (look) { kit?.look(look); glow?.look(look); } }
 async function saveLook(patch) {
   const done = await backendApi('PUT', '/api/settings/look', patch).catch((err) => { log(`look: ${err.message}`); return null; });
   if (done) for (const w of [win, quickWin]) if (w && !w.isDestroyed()) w.webContents.executeJavaScript("window.dispatchEvent(new Event('jarvis:look'))").catch(() => {});
 }
 function startKit() {
   if (!fs.existsSync(path.join(frontendRoot, 'kit.html'))) { log('kit: no kit.html in the built frontend'); return; }
-  kit = createKitWindow({ electron: { BrowserWindow, Menu, screen, powerMonitor, ipcMain }, file: path.join(app.getPath('userData'), 'kit.json'), preload: path.join(appDir, 'src', 'kit-preload.cjs'), url: `${KIT_PAGE}kit.html`, log,
+  kit = createKitWindow({ electron: { BrowserWindow, Menu, screen, powerMonitor, ipcMain }, file: path.join(app.getPath('userData'), 'kit.json'), preload: path.join(appDir, 'src', 'kit-preload.cjs'), url: 'app://kit/kit.html', log,
     openMain: () => showMain(), openSettings: () => showMain('#view=settings'), saveLook, popUp: (menu, point) => tray.popUpContextMenu(menu, point), changed: () => buildTrayMenu() });
+}
+
+// --- part 5: "Jarvis" wakes him with the window closed. The microphone page has a session of its own: three files, no address, and the only page here that may open the microphone by itself.
+const EAR_PAGE = 'app://ear/';
+const EAR_FILES = new Set(['ear.html', 'ear.js', 'worklet.js']);
+const EAR_CSP = "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+function installEarSession() {
+  const ses = session.fromPartition('ear');
+  ses.protocol.handle('app', async (request) => {
+    const u = new URL(request.url);
+    const name = u.pathname.slice(1);
+    if (u.host !== 'ear' || request.method !== 'GET' || !EAR_FILES.has(name)) return new Response('Not found', { status: 404 });
+    return new Response(await fs.promises.readFile(path.join(appDir, 'src', 'ear', name)), { headers: { 'content-type': mimeOf(name), 'content-security-policy': EAR_CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } });
+  });
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) => callback(permission === 'media' && String(details?.requestingUrl ?? '').startsWith(EAR_PAGE) && (details.mediaTypes ?? []).every((t) => t === 'audio')));
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) => permission === 'media' && String(details?.requestingUrl ?? origin).startsWith(EAR_PAGE) && details?.mediaType !== 'video');
+  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(EAR_PAGE) }));
+}
+const MIC_LIST = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone';
+const inCall = () => new Promise((done) => { execFile('reg', ['query', MIC_LIST, '/s', '/v', 'LastUsedTimeStop'], { windowsHide: true, timeout: 3000 }, (err, out) => done(!err && usesMic(out, process.execPath).length > 0)); }); // only reads
+const mainInFront = () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused());
+function startEar() {
+  if (fs.existsSync(path.join(frontendRoot, 'glow.html'))) glow = createGlow({ electron: { BrowserWindow, screen, ipcMain }, preload: path.join(appDir, 'src', 'glow-preload.cjs'), url: 'app://glow/glow.html', inFront: mainInFront, log });
+  for (const e of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) win.on(e, () => glow?.again());
+  // a test app (its own settings folder) never opens the real microphone by itself: it names the folder of the word model, or there is no ear
+  const models = process.env.JARVIS_EAR || (process.env.JARVIS_USER_DATA ? '' : 'D:\\sherpa');
+  const script = path.join(startOpts.backendDir, 'src', 'voice', 'ear-worker.mjs');
+  ear = createEarControl({
+    electron: { BrowserWindow, ipcMain, powerMonitor }, file: path.join(app.getPath('userData'), 'ear.json'), preload: path.join(appDir, 'src', 'ear-preload.cjs'), url: `${EAR_PAGE}ear.html`, log, inCall,
+    openProcess: () => (models && fs.existsSync(models) && fs.existsSync(script) ? spawn(startOpts.nodePath, [script, models], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }) : null),
+    tell: (e) => { if (!win || win.isDestroyed()) return; if (e.type === 'wake') win.webContents.setBackgroundThrottling(false); else if (e.type === 'end') win.webContents.setBackgroundThrottling(true); win.webContents.send('desktop:ear', e); },
+    light: (on, more) => glow?.light(on, more), changed: () => buildTrayMenu(),
+  });
 }
 
 function openKeyWindow({ onClosed }) {
@@ -416,6 +453,7 @@ function buildTrayMenu() {
     { label: 'Voice mode', click: () => showMain('#voice=1') },
     { label: `Stop everything${stopHotkey ? `  (${stopHotkey})` : ''}`, click: stopEverything },
     { label: 'Pause jobs', type: 'checkbox', checked: pausedJobs !== null, click: (item) => { setJobsPaused(item.checked); } },
+    { label: 'Mute the microphone', type: 'checkbox', enabled: ear !== null, checked: ear?.get().muted ?? false, click: (item) => ear?.change({ muted: item.checked }) },
     { label: 'Show Kit', type: 'checkbox', enabled: kit !== null, checked: kit?.isOn() ?? false, click: (item) => kit?.change({ kit: item.checked }) },
     { label: 'Call Kit', enabled: kit?.isOn() ?? false, click: () => kit?.call() },
     { type: 'separator' },
@@ -487,13 +525,20 @@ function installSecurity() {
     contents.on('will-redirect', (e, url) => { if (!isOwnUrl(url, DEV_ORIGIN)) { e.preventDefault(); outside(url); } });
     contents.on('will-attach-webview', (e) => e.preventDefault());
     const page = contents.id; // a page that is gone or opens again says nothing to Kit any more
-    for (const gone of ['destroyed', 'render-process-gone', 'did-navigate']) contents.on(gone, () => kit?.forget(page));
+    for (const gone of ['destroyed', 'render-process-gone', 'did-navigate']) contents.on(gone, () => { kit?.forget(page); if (contents === win?.webContents) { ear?.pageGone(); glow?.words(null); } });
     contents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
   });
   const fromOurPage = (event) => isOwnUrl(event.senderFrame?.url ?? '', DEV_ORIGIN);
   ipcMain.on('desktop:notify', (event, payload) => { if (fromOurPage(event)) showNotification(payload, { fromPage: true }); });
   ipcMain.on('desktop:open-settings', (event) => { if (fromOurPage(event)) showMain('#view=settings'); });
   ipcMain.on('desktop:kit-state', (event, mood) => { if (fromOurPage(event)) kit?.mood(event.sender.id, mood); });
+  // the voice belongs to the main window: its talk, its switches
+  const ourFrame = (event) => Boolean(win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && fromOurPage(event));
+  ipcMain.handle('desktop:ear-state', (event) => (ourFrame(event) ? ear?.get() ?? null : null));
+  // opening the microphone again takes a real click; closing it never does
+  ipcMain.handle('desktop:ear-change', (event, patch) => { if (!ourFrame(event) || !ear) return null; return (patch?.muted === false || patch?.wake === true) && !clicks.take() ? ear.get() : ear.change(patch); });
+  ipcMain.on('desktop:ear-order', (event, order) => { if (!ourFrame(event)) return; ear?.order(order); if (order === 'go') win.webContents.setBackgroundThrottling(true); });
+  ipcMain.on('desktop:glow', (event, words) => { if (ourFrame(event)) glow?.words(words); });
   const notNow = { ok: false, error: 'Connecting does not work right now. Start Jarvis again.' };
   ipcMain.handle('desktop:connect-brain', (event, request) => (fromOurPage(event) && connector ? connector.connect(request) : notNow));
   // I2: only the top frame of the main window, only our own page, only right after a real click
@@ -525,7 +570,6 @@ function installSecurity() {
       return res.ok ? { ok: true, folder: body.chosen } : { ok: false, error: String(body?.error?.message ?? 'That did not work.').slice(0, 200) };
     } catch { return { ok: false, error: 'The backend did not answer.' }; }
   };
-  const ourFrame = (event) => win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && fromOurPage(event);
   let asking = false;
   const oneFolder = async (dir) => { if (asking) return { ok: false }; asking = true; try { return await addFolder(dir); } finally { asking = false; } };
   ipcMain.handle('desktop:choose-folder', (event) => (ourFrame(event) && clicks.take() ? oneFolder(null) : { ok: false, error: 'Only your own click opens this. Try again.' }));
@@ -564,6 +608,8 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
     sseAbort.abort();
     kit?.stop();
+    ear?.stop();
+    glow?.stop();
     if (stopped) return;
     event.preventDefault();
     backend.stop().catch(() => {}).finally(() => { stopped = true; app.quit(); });
@@ -599,7 +645,9 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('app', handleAppRequest);
     installSecurity();
     installKeySession();
-    installKitSession();
+    installDrawnSession('kit');
+    installDrawnSession('glow');
+    installEarSession();
 
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
     tray.on('click', () => showMain());
@@ -616,6 +664,7 @@ if (!app.requestSingleInstanceLock()) {
     createQuickWindow();
     started = true;
     startKit();
+    startEar();
     if (pendingOpen === 'quick') toggleQuick(); // asked for while starting (hotkey, tray or a second launch)
     pendingOpen = null;
     listenForNotifications();

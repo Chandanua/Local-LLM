@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   titleColours: (c) => { ipcRenderer.send('desktop:title-colours', { back: String(c?.back ?? ''), ink: String(c?.ink ?? '') }); },
   // what Kit on the desktop shows of this page; null: nothing
   kitState: (m) => { ipcRenderer.send('desktop:kit-state', ['ask', 'listen', 'work', 'happy', 'bad'].includes(m) ? m : null); },
+  // "Jarvis" wakes him: the switches { wake, muted, after, on, problem } (null: this app has no ear), one change, one word to the ear, and what it hears
+  earState: () => ipcRenderer.invoke('desktop:ear-state'),
+  changeEar: (patch) => ipcRenderer.invoke('desktop:ear-change', Object.fromEntries(['wake', 'muted', 'after'].filter((k) => typeof patch?.[k] === 'boolean').map((k) => [k, patch[k]]))),
+  earOrder: (word) => { ipcRenderer.send('desktop:ear-order', ['here', 'go', 'hold', 'strict', 'normal'].includes(word) ? word : 'here'); },
+  onEar: (f) => { if (typeof f === 'function') ipcRenderer.on('desktop:ear', (_event, e) => f(e)); },
+  // the light round the screen during a talk, and the words in it { mode, label, heard, spoken, bad }; null: the talk is over
+  glow: (w) => { ipcRenderer.send('desktop:glow', w && typeof w === 'object' ? { mode: w.mode, label: w.label, heard: w.heard, spoken: w.spoken, bad: w.bad === true } : null); },
   // is his start script for Docker there? and: open it, right after a real click -> { ok: true } | { ok: false, error }
   canStartBrain: () => ipcRenderer.invoke('desktop:can-start-brain'),
   startBrain: () => ipcRenderer.invoke('desktop:start-brain'),
