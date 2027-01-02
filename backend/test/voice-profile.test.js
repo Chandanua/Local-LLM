@@ -123,7 +123,6 @@ describe('/api/voice/profile', () => {
   const send = (id, text, buf = word()) => { heard = text; return as(request(app).post(`/api/voice/profile/${id}`)).attach('audio', buf, { filename: 'a.wav', contentType: 'audio/wav' }); };
   const stt = async (text) => { heard = text; return (await as(request(app).post('/api/stt?name=1')).attach('audio', word(), { filename: 'a.wav', contentType: 'audio/wav' })).body; };
   it('needs the token', async () => { expect((await request(app).get('/api/voice/profile').set('Host', HOST)).status).toBe(401); });
-  it.todo('then his way of saying the name counts, until he lets it forget (comes with the learnt spellings in name.js)');
   it('takes the steps one by one and finishes, until he lets it forget', async () => {
     expect((await as(request(app).get('/api/voice/profile'))).body).toMatchObject({ done: [], result: null, working: false });
     expect((await send('nothing', 'Jarvis')).status).toBe(404);
@@ -132,6 +131,7 @@ describe('/api/voice/profile', () => {
     for (const s of STEPS) expect((await send(s.id, s.kind === 'name' ? 'Java is.' : s.say)).body, s.id).toMatchObject({ ok: true });
     const done = (await as(request(app).post('/api/voice/profile/finish'))).body; expect(done.result).toMatchObject({ names: 20, woke: 20, written: 20, spellings: ['java is'] });
     expect(JSON.stringify(done)).not.toMatch(/wav|Temp/i);
+    expect(await stt('Java is.')).toMatchObject({ named: true, text: '' }); // his way of saying the name counts now
     expect((await as(request(app).delete('/api/voice/profile'))).body).toMatchObject({ done: [], result: null });
     expect((await stt('Java is.')).named).toBe(false);
   }, 20000);

@@ -18,8 +18,14 @@ describe('is his name in the sentence?', () => {
   it.each([
     ['Jarvis, open Notepad.', 'Open Notepad.'], ['Hey Jarvis what time is it?', 'What time is it?'], ['Jervis - stop', 'Stop'], ['Jar vis, play music', 'Play music'],
     ['Javas, open Notepad', 'Open Notepad'], ['Jarvis.', ''], ['Open Notepad, Jarvis', ''],
+    ['Java is open Notepad.', 'Open Notepad.'], ['Drive us set a timer', 'Set a timer'], ['Java stop everything', 'Stop everything'], ['Drive is what is the time?', 'What is the time?'], // an Indian "Jarvis", and an order at once
   ])('%s', (said, rest) => expect(callOf(said)).toEqual({ named: true, text: rest }));
-  it.each(['So I told him about the service.', 'Harvest the corn.', 'Drivers, open WhatsApp.', 'Java is a language.', 'His nervous system', '', 'you'])('not in: %s', (said) => expect(callOf(said).named).toBe(false));
+  it.each(['So I told him about the service.', 'Harvest the corn.', 'Drivers, open WhatsApp.', 'Java is a language.', 'Drive is full', 'Drive us home please', 'Service is what we do', 'Java open source projects', 'His nervous system', '', 'you'])('not in: %s', (said) => expect(callOf(said).named).toBe(false));
+  it('the way the speech model writes it when he says it, learnt from his voice', () => {
+    const his = { learnt: ['java is', 'drive us'] };
+    for (const [said, rest] of [['Java is.', ''], ['Java is, a new chat please', 'A new chat please'], ['Hey drive us!', '']]) { expect(callOf(said, ['Jarvis'], his)).toEqual({ named: true, text: rest }); expect(callOf(said).named).toBe(false); }
+    for (const said of ['Java is a language.', 'Drive us home please', 'I think Java is.']) expect(callOf(said, ['Jarvis'], his).named, said).toBe(false);
+  });
   it('his own name for Jarvis works too', () => {
     expect(callOf('Friday, what is new?', ['Jarvis', 'Friday'])).toEqual({ named: true, text: 'What is new?' });
     expect(callOf('Friday, what is new?').named).toBe(false);
@@ -27,7 +33,7 @@ describe('is his name in the sentence?', () => {
 });
 
 describe('the names of his apps, by sound', () => {
-  it.each([["Open what's app beta.", 'Open WhatsApp Beta.'], ['please open note pad', 'Please open Notepad'], ['Launch o b s studio please', 'Launch OBS Studio please'], ['Close the calculator.', 'Close Calculator.']])('%s', (a, b) => expect(appSaid(a, APPS)).toEqual({ text: b }));
+  it.each([["Open what's app beta.", 'Open WhatsApp Beta.'], ["Open. What's app beta?", 'Open WhatsApp Beta?'], ['please open note pad', 'Please open Notepad'], ['Launch o b s studio please', 'Launch OBS Studio please'], ['Close the calculator.', 'Close Calculator.']])('%s', (a, b) => expect(appSaid(a, APPS)).toEqual({ text: b }));
   it.each([['Open order beta.', 'WhatsApp Beta'], ['Open crome', 'Google Chrome'], ['Open vias code', 'Visual Studio Code'], ['Start calculate her', 'Calculator']])('not sure: %s', (said, name) => {
     expect(appSaid(said, APPS)).toMatchObject({ text: said, maybe: { name } });
   });
