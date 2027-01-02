@@ -3,7 +3,7 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **5. Voice** (3 is done; 2 waits only for its big model test; 4 is built, packed, its checks with a real mouse wait for an unlocked, unused PC) | "Jarvis" wakes him, the talk, the light round the screen, the Voice page: built and tested. Now: which speech model hears better, false wakes in 5 hours of speech | see `git log -1` | choose the speech model, choose the voice, whole suite, pack; then part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the wake word) |
+| **5. Voice and 7. Later list** (3 is done; 2 waits only for its big model test; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" stays switched off until it is measured. Now: the numbers of the voice | see `git log -1` | false wakes, light, choose the voice, whole suite, pack; then the rest of part 6 | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
 
 **Five things to try:** (1) Kit on the desktop: drag him, throw him, right-click him (Stay here, Sit, Sleep, Hide, size). (2) Settings, Appearance: the three themes. (3) Settings, Customise, "Start editing": click any text and change it. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
 
@@ -11,12 +11,11 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 
 ## Decided for you (1 and 2 January)
 - **Docker got stuck at 23:55** (WSL crashed, Docker's own repair hangs, every WSL command hangs). I do not restart it, that is yours. So the teaching test (12 things, 10 rules) has no valid number yet; I do everything that needs no model first and look again after each piece.
-- Keeping a job as a skill is asked once per kind of job, as a Yes/No.
-- Right after you gave a file, "make the text bigger" means that file, unless you name the app.
-- A correction ("no, I meant ...") becomes a rule only when the same words come twice, for two different wishes. Once is an accident.
 - Voice: "Jarvis" is on at the start, as in your preview; the switch and Mute are on the Voice page and in the tray. While the PC is locked the microphone is closed. In a call you see only a small silent sign, and nothing said in a call is carried out.
 - One voice, British and calm (bm_george for now); the others are behind "Change voice". A voice you chose before is set back once.
 - Rules you taught him go along with a question to an online brain (only when you allow online brains), cleaned of names, mails, phone numbers and secrets. Offline nothing leaves the laptop.
+- The small, quick speech model stays for talking (0.9 s; the bigger one needs 3.3 s and is hardly better). Lectures use the bigger one.
+- Keys that work in every app: hold Ctrl+Alt+D to dictate, Ctrl+Alt+S for marked text. Both can be changed or switched off (Settings, Voice). Marked text is read by the laptop brain only.
 - Later for Kit: orders by chat or voice ("Kit, come here"), dropping a file on him, a list of apps to hide in, a hotkey.
 
 ## Waiting for you (nothing here stops the work)
@@ -55,5 +54,5 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 - Never answered through the new code yet: a real paid service (fake server only).
 
 ## Later (not built, on purpose)
-- Part 7 tonight takes these one by one: "Teach Jarvis my voice", looks from pictures and web pages, practice at night, sharing skills (design: `docs/design/sharing-skills.md`), dictate anywhere, lecture notes, help with selected text, think hard.
+- "Think hard" (two free brains alone, a third compares) is built but off: it must first beat one brain on 20 hard questions, and the free brains are not reachable while Docker is down. To measure: in `backend`, `node eval/brain/hard.mjs`; PASS = set `THINK_HARD=1`, else it stays out.
 - I7, the other extras of I8, the model contest, three-run tests, reports on old phases.

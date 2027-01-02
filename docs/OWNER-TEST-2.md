@@ -1,4 +1,4 @@
-# Your test of Jarvis (20 checks, about 30 minutes)
+# Your test of Jarvis (20 checks, about 30 minutes, and 8 new things)
 
 **Open everything:** 1. Start Docker as always and wait until its whale stands still. 2. Right-click the old Jarvis in the tray, Quit. 3. Open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe`.
 Write "ok" or what went wrong behind each line. Nothing here deletes a file of yours; use the small test files it makes.
@@ -25,5 +25,18 @@ Write "ok" or what went wrong behind each line. Nothing here deletes a file of y
 | 18 | Skills page | What you taught him is there and can be changed or thrown away |
 | 19 | Type: `every day at 8 tell me my tasks for the day` | It stands under Routines and can be switched off |
 | 20 | Control page | What he did, what he may do, and one button that stops everything |
+
+**New things, when you like (each about 2 minutes):**
+
+| # | Do this | You should see |
+|---|---|---|
+| 21 | Settings, Voice, "Teach Jarvis my voice": read the 30 lines | At the end he says how often he heard you. "Forget my voice" throws it all away |
+| 22 | Settings, Customise: give him a picture or the address of a web page whose colours you like | He shows the look first; you keep it or not |
+| 23 | Settings, Brain: "Practise at night" on, charger in, leave the PC on overnight | In the morning he says what he practised. What you taught him is practised too |
+| 24 | Skills page, share a skill, then add it again from that file | The file has no name, mail or number of yours in it; a skill from outside is looked at before it is used |
+| 25 | Open Notepad, hold Ctrl+Alt+D, speak, let go | Your words stand in Notepad. In a password field nothing is written |
+| 26 | Lectures, press Record, talk for a minute, stop | The text, a summary and quiz cards. The recording is gone unless you keep it |
+| 27 | Mark some text in any program, press Ctrl+Alt+S | A small window: Explain, Translate, Shorten, Answer, and Copy |
+| 28 | Settings, Voice, "Keys that work in every app" | You can change both keys or switch them off |
 
 Happy with it? Say "master i passed". Only then the version gets its tag and goes to `main`.
