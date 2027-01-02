@@ -12,6 +12,8 @@ Done by reading the code of each part and by trying bad examples on it. Nothing 
 | Marked text that closes its own frame in the question | possible | not possible | `help-selected.test.js` |
 | A password manager's text on the clipboard ("do not keep") | was put back without that mark after Ctrl+Alt+S | such a clipboard is left alone | `selected.test.js` |
 | Marked text without an end | went to the help window whole | cut at 20,000 letters | `selected.test.js` |
+| Another program on port 8080 | got his speech, and its answer was taken for his words | he starts his own speech program on a free port; Windows says whose port it is before any sound goes there | `voice.test.js`, `eval/voice/own-ear.mjs` |
+| A page or program made with somebody else's skill that can reach the internet | was handed over without a word | comes with one plain line that says so; code reads the file, no brain decides | `reaches.test.js`, `chat-do.test.js` |
 | Dictation with a list of files in front | would have typed there | writes only into real text fields | `eval/page/dictate.mjs --window` |
 
 ## Part by part
