@@ -1,5 +1,6 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url'; import { afterAll, describe, expect, it } from 'vitest';
+import { createMarks } from '../src/permissions/marks.js'; import { createSkills } from '../src/skills/skills.js'; import { fromOutside } from '../src/tools/deliver.js';
 import { createAdder } from '../src/teach/add.js'; import { NO_SKILL_HERE, createTeacher, needless } from '../src/teach/teacher.js'; import { createStore } from '../src/teach/store.js'; import { shareSkill } from '../src/teach/share.js'; import { readSkill } from '../src/teach/skill.js'; import { writeZip } from '../src/teach/zip.js';
 // What an added skill does in a chat and in a job, and what it may not
 
@@ -43,4 +44,13 @@ describe('in the chat and on the page', () => {
     const a = await world(); a.teacher.listen('My lab records always have: Aim, Tools, Steps, Result.'); const s = a.teacher.skills()[0]; const z = shareSkill({ store: a.store, skill: s, script: (f) => `# ${f}`, owner: {} });
     const b = await world(); await b.adder.add({ name: z.file, data: z.data }); const j = b.teacher.forJob('Make a lab record on sorting'); expect(j).toMatchObject({ outside: readSkill(b.store, j.skill.name).title, withOurs: false }); expect(j.text).toMatch(/^He taught you how he wants this/); expect(b.teacher.one(j.skill.name)).toMatchObject({ canPractise: true, share: null });
   });
+});
+
+describe('what it may not', () => {
+  it('a program of it is not saved on his PC, what it made is', async () => {
+    const ws = path.join(root, 'ws'); const at = (f, text) => { const p = path.join(ws, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+    at('.skills/added/seat-plan/scripts/seats.py', 'print("seats")\n'); expect(await fromOutside(at('mine.py', 'print("seats")\r\n\r\n'), ws)).toBe(true); expect(await fromOutside(at('own.py', 'print("other")\n'), ws)).toBe(false); expect(await fromOutside(at('seats.csv', 'print("seats")\n'), ws)).toBe(false); expect(await fromOutside(at('x.py', 'print(1)'), path.join(root, 'none'))).toBe(false);
+  });
+  it('a card says that it was read', () => { const m = createMarks({ wish: 'Make a seat plan' }); m.foreign('Seat plan'); expect(m.after()).toBe('the skill \u201cSeat plan\u201d'); expect(m.view()).toEqual({ outside: ['the skill \u201cSeat plan\u201d'], private: [] }); });
+  it('the common words of our own skills are known', () => { const w = createSkills({ dir: fileURLToPath(new URL('../skills/', import.meta.url)), own: path.join(root, 'own'), state: { get: () => ({}), set: () => {} } }).words(); expect(w.size).toBeGreaterThan(20); expect(w.has('pdf')).toBe(true); });
 });

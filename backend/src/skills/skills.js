@@ -85,5 +85,5 @@ export function createSkills({ dir, own, state, log = () => {} }) {
   }
   // a script that came with Jarvis, for a skill that he taught
   const script = (file) => [...all.values()].flatMap((s) => s.scripts).find((f) => f.name === file)?.text ?? null;
-  return { list: () => [...all.values()].map(view), match, give, set, script, names: () => [...all.keys()] };
+  return { list: () => [...all.values()].map(view), match, give, set, script, names: () => [...all.keys()], words: () => new Set([...all.values()].flatMap((s) => s.when).flatMap((p) => p.toLowerCase().split(/[ -]+/)).filter(Boolean)) }; // words: the common ones, which no skill from outside may take for itself alone
 }

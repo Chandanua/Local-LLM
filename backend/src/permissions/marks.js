@@ -102,6 +102,7 @@ export function createMarks({ wish = '', folder = null, root = folder, zone = fr
   return {
     heard(text) { said += `\n${text ?? ''}`; collect(text); },
     given(names) { for (const n of names) add(outside, fileLabel(n)); attached = attached || names.length > 0; }, // what he attached in the chat
+    foreign(title) { add(outside, fileLabel(title).replace('the file', 'the skill')); }, // a skill from outside leads this job
     view: () => ({ outside: [...outside], private: [...personal] }),
     // for the small letters on a card: where the last thing from outside came from
     after: () => outside.at(-1) ?? null,

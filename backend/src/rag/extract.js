@@ -27,7 +27,7 @@ for (const ext of ['.mp3', '.wav', '.mp4', '.mov', '.avi', '.mkv', '.flac', '.og
 for (const ext of ['.exe', '.dll', '.msi', '.bin', '.iso', '.so', '.dylib']) NOT_YET[ext] = 'Programs and disk images cannot be read';
 
 // Files a job can work on although the chat cannot read them (MASTER I 3.5): they are kept as they are.
-const WORK_EXT = new Set(['.xlsx', '.pptx', '.odt', '.ods', '.odp', '.rtf', '.zip']);
+const WORK_EXT = new Set(['.xlsx', '.pptx', '.odt', '.ods', '.odp', '.rtf', '.zip', '.skill']);
 export const onlyForWork = (name) => WORK_EXT.has(extensionOf(name));
 
 export function extensionOf(name) {

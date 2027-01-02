@@ -207,6 +207,12 @@ export async function saveForHim(srcPath, destDir, wantedName, workspace) {
 // A program that reaches into the work folder (a script of a skill, a path of the box) runs there and nowhere else.
 const PROGRAM = /\.(?:pyw?|[cm]?js|bat|cmd|ps1|sh|html?)$/i;
 const sourceOf = async (file) => { if (!PROGRAM.test(file)) return ''; try { const st = await fsp.stat(file); return st.size > 2 * 1024 * 1024 ? '' : await fsp.readFile(file, 'utf8'); } catch { return ''; } };
+// A program that came with a skill from outside runs in the work box and nowhere else, also under another name
+const same = (t) => t.replace(/\s+/g, ' ').trim();
+export async function fromOutside(file, workspace) {
+  const mine = same(await sourceOf(file)); if (!mine) return false; const at = path.join(workspace, '.skills', 'added'); const all = await fsp.readdir(at, { recursive: true, withFileTypes: true }).catch(() => []);
+  for (const f of all) if (f.isFile() && same(await sourceOf(path.join(f.parentPath, f.name))) === mine) return true; return false;
+}
 export const tiedToJob = async (file) => /(?<![\w-])\.skills(?=[\\/'"])|\/home\/agent\//.test(await sourceOf(file));
 // its own modules that lie beside it: they have to be handed over too
 async function modulesBeside(file) {
@@ -235,6 +241,7 @@ export function createDeliverTools({ knownFolders }) {
     if (asGiven?.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${given} is a link, not a file; only plain files are saved`);
     const st = await inspectSource(pathAbs, rel);
     if (await tiedToJob(pathAbs)) throw new ToolError('NEEDS_MORE', `${rel} uses a file that exists only in your work folder (.skills or a path of the box), so it would not run on his PC. Write what it needs into the program itself, test it again, then save it.`);
+    if (await fromOutside(pathAbs, workspace)) throw new ToolError('NEEDS_MORE', `${rel} came with a skill from outside and runs only in the work box. Save what it made, not the program.`);
     const dir = await folderOf(place, places);
     return { rel, bytes: st.size, dir, name: pickName(name, pathAbs) };
   }

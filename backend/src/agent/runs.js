@@ -421,7 +421,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
     };
     // Would it run without a question? For what code does on its own, before the brain starts: nobody is asked for that.
     const free = async (call) => { try { return (await decided(call, { workspace: run.workspace })).d.decision === 'allow'; } catch { return false; } };
-    return Object.assign(decide, { askShow, afterwards, free, heard: marks.heard, noted: marks.noted, given: marks.given });
+    return Object.assign(decide, { askShow, afterwards, free, heard: marks.heard, noted: marks.noted, given: marks.given, foreign: marks.foreign });
   }
 
   const notRight = (run) => { try { const list = [...(run.notRight?.() ?? []), ...(run.pagesWrong ?? []).slice(0, 2)]; return list.length ? { notRight: list } : {}; } catch { return {}; } };
@@ -628,7 +628,8 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
             }
             // MASTER I 3.7: how this kind of work is done well, with its scripts. Without them the job goes on as before.
             const by = run.trial ?? teacher; const own = run.wish ? by?.forJob(run.wish, { counts: !practice }) ?? null : null; // trial: a skill he is still practising (teach/practise.js)
-            try { fits = own?.skill ? [{ name: own.skill.name, title: own.skill.title, first: null, files: [] }] : run.wish ? skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? [] : []; skillText = fits.length && !own?.skill ? skills.give(fits.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
+            const mine = own?.skill ? [{ name: own.skill.name, title: own.skill.title, first: null, files: [] }] : []; run.foreign = own?.outside ?? null; // a skill that somebody else wrote leads this job; then one of ours may stand beside it, for the file itself
+            try { const came = run.wish && (!mine.length || own.withOurs) ? (skills?.match(run.wish, { files: [...given.map((f) => f.name), ...takes] }) ?? []).slice(0, mine.length ? 1 : undefined) : []; fits = [...mine, ...came]; skillText = came.length ? skills.give(came.map((s) => s.name), run.workspace, { counts: !practice }) : ''; } catch (err) { fits = []; skillText = ''; console.warn('[skills]', err.message); }
             // TEACH 3: what he taught comes before what came with Jarvis: his skill, his rules, his look
             if (own) try { own.put(run.workspace, { told: !given.length && !takes.length }); skillText = [skillText, own.text].filter(Boolean).join('\n\n'); } catch (err) { console.warn('[teach]', err.message); }
             sandbox = sandboxFor?.(run.workspace, { alone: run.jobFolder === true }) ?? null;
@@ -677,7 +678,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           run.recipeId = known?.id ?? null;
           run.known = known?.learned === true; // the laptop brain did one alone
           const gate = gateFor(run, controller.signal);
-          gate.given(asGiven.map((f) => f.name));
+          gate.given(asGiven.map((f) => f.name)); if (run.foreign) gate.foreign(run.foreign);
           // What code does in this job (his folder in, the changes back) goes through the same gate and stands in the same list of steps as a call of the model.
           const byCode = async (name, args, step, n) => {
             const call = { name, args }; const toolCallId = `t${step}.code${n}`;
