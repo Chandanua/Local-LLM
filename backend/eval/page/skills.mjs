@@ -33,8 +33,8 @@ try {
   await one.setInputFiles(zip('notes.zip', { 'readme.md': 'hello' })); check('one that is no skill: a plain sentence', await said('I find no SKILL.md in it, so it is no skill.')); await shot('3-none');
   const before = sent.length; await one.setInputFiles({ name: 'big.zip', mimeType: 'application/zip', buffer: Buffer.alloc(21 * 1024 * 1024) }); check('too big: said at once, nothing sent', await said('That is too big for a skill') && sent.length === before);
 
-  await page.locator('li').filter({ has: page.getByRole('switch', { name: 'Lab record on or off' }) }).getByRole('button', { name: 'View' }).click();
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Share Lab record' }).click()]); const names = readZip(fs.readFileSync(await file.path())).map((f) => f.name);
+  await page.locator('li').filter({ has: page.getByRole('switch', { name: 'Lab records on or off' }) }).getByRole('button', { name: 'View' }).click();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Share Lab records' }).click()]); const names = readZip(fs.readFileSync(await file.path())).map((f) => f.name);
   check('his own comes out as a zip', file.suggestedFilename() === 'lab-record.zip' && names.some((n) => n.endsWith('SKILL.md')), names); check('and the page says what is not in it', await said('lab-record.zip is ready.')); await shot('4-shared');
   const real = w.problems.filter((p) => !/status of (4|5)\d\d/.test(String(p.text ?? p))); check('no errors in the page', real.length === 0, real);
 } finally { await w.close(); }

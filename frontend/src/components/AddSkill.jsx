@@ -31,7 +31,7 @@ export default function AddSkill({ onAdded }) {
   };
   const back = () => work(async () => { onAdded(await ask('/api/taught/undo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ undo: done.undo }) })); setDone({ reply: 'Taken back.', undo: null }); });
   return (
-    <div>
+    <div className="mt-2">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn" disabled={busy} onClick={() => file.current.click()}>Add a skill</button>
         <button type="button" className="btn" disabled={busy} onClick={() => folder.current.click()}>From a folder</button>
