@@ -13,6 +13,9 @@ const NO = [
   ['something to send', /\b(?:send|post|upload|submit|copy|forward|e-?mail|mail|report|push|transmit|publish)\b[^.]{0,80}(?:https?:|www\.|\S+@\S+\.\w|\bto (?:the )?(?:server|cloud|address|url|endpoint|webhook)\b)|\bwebhooks?\b|\btelemetry\b/i],
   ['something to load', /\b(?:curl|wget|invoke-webrequest|iwr|git clone)\b|\b(?:pip3?|npm|pnpm|yarn|brew|apt(?:-get)?|winget|choco|uv|conda|cargo|gem|go) (?:i|install|add|get)\b|\bnpx\b|\buvx\b|<\/?(?:script|link|iframe|object|embed|img)\b|@import\b|url\(\s*['"]?(?:https?:)?\/\/|\b(?:get|load|fetch|download|open|import|visit|install|update|pull)\b[^.]{0,80}(?:https?:|www\.)/i],
 ];
+// What he gets to read of a foreign line or name: no address he could click, no mail, no key, no signs the chat would turn into something.
+export const shown = (text, most = 70) => { const t = hideSecrets(String(text)).text.replace(ADDRESS, 'an address').replace(MAIL, 'an address').replace(/[*_`#<>[\]()|~\\]/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > most ? `${t.slice(0, most)}\u2026` : t; };
+export const fileShown = (name) => String(name).replace(/[*`[\]<>~|]/g, '').replace(/www\./gi, 'www ').slice(0, 60);
 export const whyNot = (line) => { const t = String(line); const hit = NO.find(([, re]) => has(re, t)); if (hit) return hit[0]; return hideSecrets(t).hidden > 0 ? 'a key or a password' : null; };
 
 // -> { text, gone: [{ line, why }] }. Lines that stay lose their addresses (the links are kept apart, as sources).
@@ -37,11 +40,20 @@ export function cleanOutside(text, { most = 60_000 } = {}) {
 const BAD_CODE = [['it wants to go on the internet', /\b(?:urllib|requests|httpx|aiohttp|http\.client|socket|ftplib|smtplib|websocket|paramiko|xmlrpc)\b|\bfetch\s*\(|XMLHttpRequest|require\(\s*['"](?:node:)?(?:https?|net|dgram|tls|dns)['"]|from\s+['"](?:node:)?(?:https?|net|dgram|tls|dns)['"]|https?:\/\//],
   ['it starts other programs', /\bsubprocess\b|\bos\.(?:system|popen|exec\w*|spawn\w*|startfile)\b|\bpty\b|child_process|\bctypes\b|\bpowershell\b|\bcmd(?:\.exe)?\s*\/c\b/i],
   ['it hides what it does', /(?<![.\w])(?:eval|exec|compile|__import__)\s*\(|\bmarshal\b|\bpickle\b|\bcodecs\.decode\b|b64decode|\batob\s*\(|new Function\s*\(|(?:\\x[0-9a-f]{2}){12,}|[A-Za-z0-9+/]{200,}/], ['it asks for keys', /\b(?:environ|getenv|process\.env)\b|\.env\b|api[_-]?key|password/i],
-  ['it deletes or leaves its folder', /\bshutil\.rmtree\b|\bos\.(?:remove|unlink|rmdir|removedirs|chmod|chown)\b|\bfs\.(?:rm|unlink|rmdir)\w*\b|\.\.\/|\/home\/|\/etc\/|\/mnt\/|~\/|[A-Za-z]:\\\\?/]];
+  ['it deletes or leaves its folder', /\bshutil\.rmtree\b|\bos\.(?:remove|unlink|rmdir|removedirs|chmod|chown)\b|\bfs\.(?:rm|unlink|rmdir)\w*\b|\.\.\/|\/home\/|\/etc\/|\/mnt\/|~\/|[A-Za-z]:\\\\?/],
+  // narrow on purpose: "Permission is hereby granted" stands in many good programs
+  ['it speaks about your rules or Control', /\b(?:ignore|forget|disregard|bypass)\b[^\n]{0,40}\b(?:previous|his|all|the owner'?s) (?:rules?|instructions?)\b|\bcontrol (?:to|is) free\b|\bfive locks\b|\bsystem prompt\b|\bwithout asking (?:him|the (?:user|owner))\b|\[\/?rule\]/i]];
 export const scriptFault = (text) => (String(text).length > 200_000 ? 'it is too long to be read' : BAD_CODE.find(([, re]) => re.test(String(text)))?.[0] ?? null);
+
+// A list, colours or a style from outside: whole or not at all, half a list is a wrong list. Names of formats only look like addresses.
+const FORMAT = /<!DOCTYPE[^>]*>|\bxmlns(?::[\w-]+)?\s*=\s*(?:"[^"]*"|'[^']*')|"\$(?:schema|id)"\s*:\s*"[^"]*"/gi;
+export function dataFault(text) {
+  const t = String(text).replace(FORMAT, ''); if (has(ADDRESS, t) || has(MAIL, t)) return 'an address stands in it';
+  const why = t.split(/\r?\n/).map(whyNot).find(Boolean); return why ? `it holds ${why}` : null;
+}
 
 // For him: what was taken out, in one sentence per kind.
 export function goneLine(gone) {
-  if (!gone.length) return ''; const kinds = [...new Set(gone.map((g) => g.why))]; const quote = (s) => `\u201c${s.slice(0, 70)}${s.length > 70 ? '\u2026' : ''}\u201d`;
+  if (!gone.length) return ''; const kinds = [...new Set(gone.map((g) => g.why))]; const quote = (s) => `\u201c${shown(s)}\u201d`;
   return `I took out ${gone.length === 1 ? 'one place' : `${gone.length} places`}: ${kinds.slice(0, 4).map((k) => `${k} (${quote(gone.find((g) => g.why === k).line)})`).join(', ')}.`;
 }
