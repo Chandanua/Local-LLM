@@ -12,7 +12,7 @@ const w = await openWorld({ port, pagePort: port + 2200 }); const { page } = w; 
 const wait = (ms) => page.waitForTimeout(ms);
 const shot = async (name) => { if (!shots || (only && !only.some((o) => name.includes(o)))) return; fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 const PAGES = ['projects', 'library', 'routines', 'skills', 'control'];
-const TABS = ['appearance', 'customise', 'character', 'voice', 'memory', 'brain', 'alerts'];
+const TABS = ['appearance', 'customise', 'character', 'voice', 'memory', 'brain', 'alerts', 'kit'];
 const LONG = 'Here is the plan.\n\n## Steps\n\n1. Read the file\n2. Make the table\n\n| Day | Work |\n|---|---|\n| Mon | Lab |\n| Tue | Report |\n\n```js\nconst a = 1; // a line of code\nconsole.log(a);\n```\n\nThat is **all** of it.';
 const go = async (id) => { await page.evaluate((to) => window.dispatchEvent(new window.CustomEvent('jarvis:go', { detail: to })), id); await wait(350); };
 const nav = async (id) => { const b = page.locator(`[data-ed="nav-${id}"]`).first(); if (await b.count()) { await b.click(); await wait(350); } else await go(id); };

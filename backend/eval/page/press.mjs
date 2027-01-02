@@ -76,7 +76,7 @@ const PLACES = {
   home: { go: () => reload(), within: null },
   pane: { go: async () => { await reload(); await nav('library'); await wait(450); await page.locator('.main button.plain').first().click(); await wait(500); }, within: '.pane' },
   ...Object.fromEntries(['projects', 'library', 'routines', 'skills', 'control'].map((id) => [id, { go: async () => { await reload(); await nav(id); await wait(450); }, within: '.main' }])),
-  ...Object.fromEntries(['appearance', 'customise', 'character', 'voice', 'memory', 'brain', 'alerts'].map((id) => [`set-${id}`, { go: async () => { await reload(); await tab(id); }, within: 'dialog.set' }])),
+  ...Object.fromEntries(['appearance', 'customise', 'character', 'voice', 'memory', 'brain', 'alerts', 'kit'].map((id) => [`set-${id}`, { go: async () => { await reload(); await tab(id); }, within: 'dialog.set' }])),
   // (after the Library: its Undo takes the file away)
   chat: { go: async () => { await reload(); await page.locator('.rec .it').filter({ hasText: 'plan my week' }).first().click(); await wait(500); }, within: '.main' },
   search: { go: async () => { await reload(); await page.keyboard.press('Control+k'); await wait(250); }, within: 'dialog, .pal' },

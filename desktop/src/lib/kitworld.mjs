@@ -31,7 +31,7 @@ export const hidesFor = (full, area) => full === true || Boolean(full && full.l 
 // Two pages (the window and the small window) say what Jarvis is doing. A question comes first, then listening, then work.
 const ORDER = ['ask', 'listen', 'work'];
 export const isMood = (m) => m === null || ['ask', 'listen', 'work', 'happy', 'bad'].includes(m);
-export const topMood = (moods) => ORDER.find((m) => [...moods].includes(m)) ?? null;
+export const topMood = (moods) => { const all = [...moods]; return ORDER.find((m) => all.includes(m)) ?? null; }; // moods can be a list that is read only once
 
 // The place he was dragged to, from a file that anybody could have changed
 export const cleanPlace = (p) => (p && num(p.x) && num(p.y) && Math.abs(p.x) < 50000 && Math.abs(p.y) < 50000 ? { x: Math.round(p.x), y: Math.round(p.y) } : null);
