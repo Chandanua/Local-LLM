@@ -19,12 +19,12 @@ const DULL = new Set(('file document text data page user task thing work content
 export function whenOf({ name, title = '', description = '', given = [], generic = new Set(), taken = [] }) {
   const out = []; const used = new Set(taken.map((t) => String(t).toLowerCase()));
   const dull = (w) => [w, w.replace(/s$/, '')].some((x) => x.length < 3 || DULL.has(x) || generic.has(x));
-  const add = (raw, { most = 3, whole = false, cut = true } = {}) => {
+  const add = (raw, { most = 3, whole = false, cut = true, told = false } = {}) => { // told: another Jarvis learned these words from its owner, so two everyday words together ("weekly report") are enough
     let t = String(raw).replace(/\s+/g, ' ').trim().toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); if (cut) t = t.replace(LEAD, '').replace(TAIL, '').trim();
-    const words = t.split(' '); if (!/^[\p{L}\p{N} '&+-]{4,48}$/u.test(t) || words.length > most || t.split(/[ -]/).every(dull) || used.has(t)) return;
+    const words = t.split(' '); if (!/^[\p{L}\p{N} '&+-]{4,48}$/u.test(t) || words.length > most || (told && words.length > 1 ? words.every((w) => generic.has(w)) : t.split(/[ -]/).every(dull)) || used.has(t)) return;
     if (words.length === 1 && !(whole && t.length >= 5)) return; used.add(t); out.push(t);
   };
-  given.forEach((g) => add(g, { most: 5, whole: true, cut: false })); if (out.length) return out.slice(0, 8);
+  given.forEach((g) => add(g, { most: 5, whole: true, cut: false, told: true })); if (out.length) return out.slice(0, 8);
   add(name.replace(ENDING, '').replace(/-/g, ' '), { most: 5, whole: true, cut: false }); add(title.replace(ENDING, ''), { most: 5, cut: false });
   for (const m of description.matchAll(/["\u201c]([^"\u201d\n]{3,60})["\u201d]/g)) add(m[1]);
   for (const m of description.matchAll(/\(([^()\n]{3,240})\)/g)) m[1].split(/[,;/]|\band\b/i).forEach((x) => add(x));
