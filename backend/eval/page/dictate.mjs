@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHands } from '../../../desktop/src/lib/hands.mjs';
 import { withSilence } from '../../src/voice/wav.js';
+import { FRONT } from './front.mjs';
 
 /* global window, navigator */
 let bad = 0; const check = (name, ok, more = '') => { if (!ok) bad += 1; console.log(`${ok ? 'ok ' : 'NOT'} ${name}${more !== '' ? ` (${typeof more === 'string' ? more : JSON.stringify(more)})` : ''}`); };
@@ -38,11 +39,12 @@ async function pageHalf() {
 }
 
 // A window of our own, in front for a few seconds. It tells on its output what stands in each field.
-const FORM = `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'Dictation test'; $f.Width = 420; $f.Height = 220; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'
-$b = @(); foreach ($i in 0..2) { $t = New-Object Windows.Forms.TextBox; $t.Left = 20; $t.Top = 20 + 45 * $i; $t.Width = 360; $f.Controls.Add($t); $b += $t }; $b[1].UseSystemPasswordChar = $true; $b[2].ReadOnly = $true
+const FORM = `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'Dictation test'; $f.Width = 420; $f.Height = 300; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'
+$b = @(); foreach ($i in 0..2) { $t = New-Object Windows.Forms.TextBox; $t.Left = 20; $t.Top = 20 + 45 * $i; $t.Width = 360; $f.Controls.Add($t); $b += $t }; $b[1].UseSystemPasswordChar = $true; $b[2].ReadOnly = $true; $v = New-Object Windows.Forms.ListView; $v.View = 'Details'; $null = $v.Columns.Add('Name', 300); $v.LabelEdit = $true; $v.Left = 20; $v.Top = 155; $v.Width = 360; $v.Height = 90; $null = $v.Items.Add('a file'); $null = $v.Items.Add('kilo'); $f.Controls.Add($v); $b += $v
 $q = [Collections.Concurrent.ConcurrentQueue[string]]::new(); $ps = [PowerShell]::Create().AddScript({ param($q) while (($l = [Console]::In.ReadLine()) -ne $null) { $q.Enqueue($l) }; $q.Enqueue('end') }).AddArgument($q); $null = $ps.BeginInvoke()
-$m = New-Object Windows.Forms.Timer; $m.Interval = 30; $m.Add_Tick({ $l = ''; while ($q.TryDequeue([ref]$l)) { if ($l -eq 'end') { $f.Close() } elseif ($l -match '^focus (\\d)') { $f.Activate(); $null = $b[[int]$Matches[1]].Focus(); [Console]::Out.WriteLine('focused') } elseif ($l -eq 'read') { [Console]::Out.WriteLine((($b | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Text)) }) -join '|')) } } }); $m.Start()
-$f.Add_Shown({ $f.Activate(); [Console]::Out.WriteLine('shown') }); [Windows.Forms.Application]::Run($f)`;
+$m = New-Object Windows.Forms.Timer; $m.Interval = 30; $m.Add_Tick({ $l = ''; while ($q.TryDequeue([ref]$l)) { if ($l -eq 'end') { $f.Close() } elseif ($l -match '^focus (\\d)') { Front; $k = [int]$Matches[1]; $f.ActiveControl = $b[$k]; $null = $b[$k].Focus(); if ($Matches[1] -eq '3') { $b[3].Items[0].Selected = $true; $b[3].Items[0].Focused = $true }; [Console]::Out.WriteLine('focused') } elseif ($l -eq 'read') { [Console]::Out.WriteLine((($b[0..2] | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Text)) }) -join '|')) } } }); $m.Start()
+${FRONT}
+$f.Add_Shown({ Front; [Console]::Out.WriteLine($f.Handle.ToInt64()) }); [Windows.Forms.Application]::Run($f)`;
 async function windowHalf() {
   const ps = (c) => execFileSync('powershell.exe', ['-NoProfile', '-Command', c], { encoding: 'utf8', windowsHide: true }).trim();
   const [locked, idle] = ps("Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class I { [StructLayout(LayoutKind.Sequential)] struct L { public uint s, t; } [DllImport(\"user32.dll\")] static extern bool GetLastInputInfo(ref L l); public static uint Idle() { L l = new L(); l.s = 8; GetLastInputInfo(ref l); return ((uint)Environment.TickCount - l.t) / 1000; } }'; $s = (Get-Process -Id $PID).SessionId; \"$(@(Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $s).Count) $([I]::Idle())\"").split(' ').map(Number);
@@ -51,8 +53,9 @@ async function windowHalf() {
   const next = async () => { for (let i = 0; i < 300 && !lines.length; i += 1) await wait(50); return lines.shift() ?? ''; }; const ask = async (q) => { c.stdin.write(`${q}\n`); return next(); }; const fields = async () => (await ask('read')).split('|').map((t) => Buffer.from(t, 'base64').toString('utf8'));
   const h = createHands({ log: (m) => console.log(m) });
   try {
-    await next(); await wait(400); await ask('focus 0'); await wait(200); let at = await h.look(); const win = at.win; check('a text field is a field', at.is === 'field', at); const text = 'Grüße, 5 kg of rice for ₹250 – “thanks” 👍. '.repeat(4); const t0 = Date.now(); check('written', await h.type(win, text) === 'typed', `${Date.now() - t0} ms`); await wait(300); check('letter for letter', (await fields())[0] === text, (await fields())[0].slice(0, 60));
-    await ask('focus 1'); await wait(200); at = await h.look(); check('a password field is seen', at.is === 'password', at); check('nothing is written there', await h.type(win, 'secret') === 'password'); await ask('focus 2'); await wait(200); at = await h.look(); check('a read-only field is none', at.is === 'none', at); check('nothing is written there either', await h.type(win, 'nothing') === 'none'); check('another window: not written', await h.type('1', 'nothing') === 'moved');
+    const own = await next(); await wait(400); await ask('focus 0'); await wait(200); let at = await h.look(); const win = at.win; if (win !== own) { bad += 1; console.log('NOT my window is in front: nothing written'); return; } // never a letter into a window that is not ours
+    check('a text field is a field', at.is === 'field', at); const text = 'Grüße, 5 kg of rice for ₹250 – “thanks” 👍. '.repeat(4); const t0 = Date.now(); check('written', await h.type(win, text) === 'typed', `${Date.now() - t0} ms`); await wait(300); check('letter for letter', (await fields())[0] === text, (await fields())[0].slice(0, 60));
+    await ask('focus 1'); await wait(200); at = await h.look(); check('a password field is seen', at.is === 'password', at); check('nothing is written there', await h.type(win, 'secret') === 'password'); await ask('focus 2'); await wait(200); at = await h.look(); check('a read-only field is none', at.is === 'none', at); check('nothing is written there either', await h.type(win, 'nothing') === 'none'); await ask('focus 3'); await wait(200); at = await h.look(); check('a list of files is no text field', at.win === own && at.is === 'none', at); check('another window: not written', await h.type('1', 'nothing') === 'moved');
     await wait(300); const end = await fields(); check('password and read-only field are empty', end[1] === '' && end[2] === '');
   } finally { h.stop(); c.stdin.end(); setTimeout(() => c.kill(), 2000).unref(); }
 }

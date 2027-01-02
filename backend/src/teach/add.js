@@ -1,28 +1,15 @@
 import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path';
 import { sniff } from '../rag/extract.js'; import { sanitizeFileName } from '../tools/deliver.js';
 import { LICENCE, dropNamed, shortOf, whenOf } from './brief.js'; import { cleanOutside, dataFault, fileShown, goneLine, scriptFault, shown, whyNot } from './outside.js';
-import { AWAY, lookOnly } from './share.js'; import { readHead, readSkill, scriptsFor, writeHead } from './skill.js'; import { NAME, nameFor } from './store.js'; import { LIMITS, NoSkill, TOO_BIG, checkNames, isJunk, readZip } from './zip.js';
+import { SHUT, officeFault } from './office.js'; import { AWAY, lookOnly } from './share.js'; import { readHead, readSkill, scriptsFor, writeHead } from './skill.js'; import { NAME, nameFor } from './store.js'; import { LIMITS, NoSkill, TOO_BIG, checkNames, isJunk, readZip } from './zip.js';
 // A skill from somebody else (a zip, a .skill file, a folder). It is read and judged by code, whole, before one letter of it is kept. No brain reads it here and nothing of it is run.
 
 const PROSE = /\.(?:md|markdown|txt|rst)$/i; const PROGRAM = /\.(?:py|js|mjs|cjs)$/i; const DATA = /\.(?:json|csv|tsv|ya?ml|toml|xml|html?|css)$/i; const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i; const OFFICE = /\.(?:docx|pptx|xlsx)$/i;
 const OTHER = /\.(?:sh|bash|bat|cmd|ps1|exe|dll|msi|com|scr|vbs|jar|rb|pl|php|go|rs|tsx?|jsx|java|c|cpp|pyw)$/i; const MINE = /^(?:short\.md|look\.json|template\.[^/]*|logo\.png|example\.png)$/i;
-const LONG = 'it is too long to be read'; const SHUT = 'it cannot be opened'; const AWAY_FROM = 'it gets something from elsewhere when it is opened'; const SECONDS = 60;
+const LONG = 'it is too long to be read';  const SECONDS = 60;
 const WANTS = [['LibreOffice', /\b(?:libreoffice|soffice)\b/i, 'soffice'], ['pandoc', /\bpandoc\b/i, 'pandoc'], ['Poppler', /\bpoppler\b|\bpdfto(?:text|ppm|cairo|html)\b/i, 'pdftotext'], ['QPDF', /\bqpdf\b/i, 'qpdf'], ['pdftk', /\bpdftk\b/i, 'pdftk'], ['Tesseract', /\b(?:py)?tesseract\b/i, 'tesseract'], ['ImageMagick', /\bimagemagick\b|\bmagick\b/i, 'magick'], ['FFmpeg', /\bffmpeg\b/i, 'ffmpeg'], ['LaTeX', /\b(?:pdf|xe|lua)?latex\b/i, 'pdflatex'], ['Playwright', /\bplaywright\b/i, null], ['Docker', /\bdocker\b/i, 'docker'], ['Java', /\bjava\b/i, 'java'], ['R', /\bRscript\b/, 'Rscript'], ['Go', /\bgo (?:run|build)\b/, 'go'], ['Rust', /\bcargo\b/, 'cargo'], ['.NET', /\bdotnet\b/i, 'dotnet'], ['GitHub\u2019s gh', /\bgh (?:pr|issue|repo|api|run|release|auth)\b/, 'gh']];
 
 const letters = (data) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return null; } };
-const plain = (data) => { const t = letters(data); return t === null || t.includes('\0') ? null : t.replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (_, h, d) => { const n = h ? parseInt(h, 16) : Number(d); return n <= 0x10ffff ? String.fromCodePoint(n) : ''; }); };
-export function officeFault(data) { // a Word, PowerPoint or Excel file is a zip with programs, links and other files in it
-  let parts; try { parts = readZip(data, LIMITS, { names: false }); } catch { return SHUT; } if (!parts.some((p) => p.name === '[Content_Types].xml')) return SHUT;
-  if (parts.some((p) => /vbaProject|activeX|(?:^|\/)embeddings\/|externalLink|connections\.xml|customUI/i.test(p.name) || (/\.bin$/i.test(p.name) && !/printerSettings\d*\.bin$/i.test(p.name)))) return 'a program or another file sits inside it';
-  for (const p of parts.filter((x) => /\.(?:rels|xml)$/i.test(x.name))) {
-    const xml = plain(p.data); if (xml === null) return SHUT;
-    if (/\.rels$/i.test(p.name)) { for (const [tag] of xml.matchAll(/<(?:\w+:)?Relationship\s(?:[^>"']|"[^"]*"|'[^']*')*>/g)) { const at = (k) => new RegExp(`\\s${k}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag)?.slice(1).find((v) => v !== undefined) ?? ''; if (/external/i.test(at('TargetMode')) && !(/\/hyperlink$/.test(at('Type')) && /^(?:https?:|mailto:|#)/i.test(at('Target')))) return AWAY_FROM; } continue; }
-    const sums = /^word\//.test(p.name) ? [[...xml.matchAll(/<w:instrText\b[^>]*>([^<]*)/g)].map((m) => m[1]).join(''), ...[...xml.matchAll(/\bw:instr\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => m[1] ?? m[2])] : /^xl\//.test(p.name) ? [...xml.matchAll(/<(?:f|definedName|formula\d?)\b[^>]*>([^<]*)/g)].map((m) => m[1]) : [];
-    if (sums.some((s) => /DDE(?:AUTO)?\b|INCLUDE(?:TEXT|PICTURE)|WEBSERVICE|\bRTD\b|\|[^!]{0,200}!/i.test(s))) return AWAY_FROM;
-  }
-  return null;
-}
-
 // ---- what he gave -> the files of the one skill in it
 function unpack({ name = '', path: at = null, data = null, files = null }) {
   let all;

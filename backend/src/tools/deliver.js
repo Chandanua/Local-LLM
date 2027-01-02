@@ -13,6 +13,7 @@ import { ToolError, relativeTo } from './workspace.js';
 import { PLACES, isFullPath } from '../sandbox/known-folders.js';
 import { copyInternetMark } from '../files/internet-mark.js';
 import { onePage } from '../files/one-page.js';
+import { onOpening } from '../teach/office.js';
 
 const fsp = fs.promises; // looked up on every call, so a test can stage a race by replacing fs.promises.open
 
@@ -194,8 +195,14 @@ export async function saveNewFile(srcPath, destDir, wantedName, { maxBytes = MAX
   }
 }
 
-// The same for him: a web page takes its own style, scripts and pictures along, inside the one file. -> also needs: what still has to lie beside it
+// The same for him, and the one door every file of a job goes through: a program of a skill from outside stays in the box, an Office file is looked at (the copy he gets, so that nobody
+// can change it in between), and a web page takes its own style, scripts and pictures along, inside the one file. -> also needs: what still has to lie beside it
 export async function saveForHim(srcPath, destDir, wantedName, workspace) {
+  if (workspace && await fromOutside(srcPath, workspace)) throw new ToolError('NEEDS_MORE', `${path.basename(srcPath)} ${FROM_OUTSIDE}`);
+  if (workspace && (OFFICE.test(srcPath) || OFFICE.test(wantedName ?? ''))) {
+    const name = pickName(wantedName, srcPath); const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'jarvis-office-'));
+    try { const copy = (await saveNewFile(srcPath, tmp, name)).path; await staysHere(copy, name, workspace); return { ...(await saveNewFile(copy, destDir, name)), needs: [] }; } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+  }
   const page = workspace ? onePage(srcPath, workspace) : null; if (!page?.took.length) return { ...(await saveNewFile(srcPath, destDir, wantedName)), needs: page?.left ?? [] };
   const name = pickName(wantedName, srcPath); const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'jarvis-page-')); const whole = path.join(tmp, 'page.html');
   try {
@@ -208,10 +215,17 @@ export async function saveForHim(srcPath, destDir, wantedName, workspace) {
 const PROGRAM = /\.(?:pyw?|[cm]?js|bat|cmd|ps1|sh|html?)$/i;
 const sourceOf = async (file) => { if (!PROGRAM.test(file)) return ''; try { const st = await fsp.stat(file); return st.size > 2 * 1024 * 1024 ? '' : await fsp.readFile(file, 'utf8'); } catch { return ''; } };
 // A program that came with a skill from outside runs in the work box and nowhere else, also under another name
+const FROM_OUTSIDE = 'came with a skill from outside and runs only in the work box. Save what it made, not the program.';
 const same = (t) => t.replace(/\s+/g, ' ').trim();
 export async function fromOutside(file, workspace) {
   const mine = same(await sourceOf(file)); if (!mine) return false; const at = path.join(workspace, '.skills', 'added'); const all = await fsp.readdir(at, { recursive: true, withFileTypes: true }).catch(() => []);
   for (const f of all) if (f.isFile() && same(await sourceOf(path.join(f.parentPath, f.name))) === mine) return true; return false;
+}
+// The work box has no internet, but Word and Excel on his PC have: a file that gets a picture, a template or a number from somewhere when he opens it could carry his text out in the address.
+const OFFICE = /\.(?:do[ct][xm]?|pp[st][xm]?|pot[xm]|xl[st][xmb]?)$/i; const looked = new Map(); // what was looked at already: a save asks three times
+async function staysHere(file, rel, workspace) {
+  const s = await fsp.stat(file); const key = `${file}|${s.size}|${s.mtimeMs}`; if (!looked.has(key)) { if (looked.size > 20) looked.clear(); looked.set(key, onOpening(await fsp.readFile(file))); } const out = looked.get(key);
+  if (out === 'away' || (out && fs.existsSync(path.join(workspace, '.skills', 'added')))) throw new ToolError('REACHES_OUT', `${rel} ${out === 'away' ? 'gets something from the internet or from another program when it is opened' : 'has a macro in it or cannot be looked at'}. Put the pictures and the numbers into the file itself (no linked picture, no linked template, no WEBSERVICE or DDE, no macro), then save it.`);
 }
 export const tiedToJob = async (file) => /(?<![\w-])\.skills(?=[\\/'"])|\/home\/agent\//.test(await sourceOf(file));
 // its own modules that lie beside it: they have to be handed over too
@@ -241,7 +255,8 @@ export function createDeliverTools({ knownFolders }) {
     if (asGiven?.isSymbolicLink()) throw new ToolError('NOT_A_FILE', `${given} is a link, not a file; only plain files are saved`);
     const st = await inspectSource(pathAbs, rel);
     if (await tiedToJob(pathAbs)) throw new ToolError('NEEDS_MORE', `${rel} uses a file that exists only in your work folder (.skills or a path of the box), so it would not run on his PC. Write what it needs into the program itself, test it again, then save it.`);
-    if (await fromOutside(pathAbs, workspace)) throw new ToolError('NEEDS_MORE', `${rel} came with a skill from outside and runs only in the work box. Save what it made, not the program.`);
+    if (await fromOutside(pathAbs, workspace)) throw new ToolError('NEEDS_MORE', `${rel} ${FROM_OUTSIDE}`);
+    if (OFFICE.test(pathAbs) || OFFICE.test(name ?? '')) await staysHere(pathAbs, rel, workspace);
     const dir = await folderOf(place, places);
     return { rel, bytes: st.size, dir, name: pickName(name, pathAbs) };
   }

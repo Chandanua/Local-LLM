@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHands } from '../../../desktop/src/lib/hands.mjs';
+import { FRONT } from './front.mjs';
 /* global window, navigator */
 
 let bad = 0; const check = (name, ok, more = '') => { if (!ok) bad += 1; console.log(`${ok ? 'ok ' : 'NOT'} ${name}${more !== '' ? ` (${typeof more === 'string' ? more : JSON.stringify(more)})` : ''}`); }; const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -30,8 +31,9 @@ async function pageHalf() {
 const FORM = `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'Marked text test'; $f.Width = 420; $f.Height = 180; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'
 $b = @(); foreach ($i in 0..1) { $t = New-Object Windows.Forms.TextBox; $t.Left = 20; $t.Top = 20 + 45 * $i; $t.Width = 360; $f.Controls.Add($t); $b += $t }; $b[1].UseSystemPasswordChar = $true; $b[0].Text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(`${TEXT} ₹ – “é” 👍`, 'utf8').toString('base64')}')); $b[1].Text = 'secret'
 $q = [Collections.Concurrent.ConcurrentQueue[string]]::new(); $ps = [PowerShell]::Create().AddScript({ param($q) while (($l = [Console]::In.ReadLine()) -ne $null) { $q.Enqueue($l) }; $q.Enqueue('end') }).AddArgument($q); $null = $ps.BeginInvoke()
-$m = New-Object Windows.Forms.Timer; $m.Interval = 30; $m.Add_Tick({ $l = ''; while ($q.TryDequeue([ref]$l)) { if ($l -eq 'end') { $f.Close() } elseif ($l -match '^mark (\\d) (\\d)') { $f.Activate(); $x = $b[[int]$Matches[1]]; $null = $x.Focus(); if ($Matches[2] -eq '1') { $x.SelectAll() } else { $x.Select(0, 0) }; [Console]::Out.WriteLine('marked') } } }); $m.Start()
-$f.Add_Shown({ $f.Activate(); [Console]::Out.WriteLine('shown') }); [Windows.Forms.Application]::Run($f)`;
+$m = New-Object Windows.Forms.Timer; $m.Interval = 30; $m.Add_Tick({ $l = ''; while ($q.TryDequeue([ref]$l)) { if ($l -eq 'end') { $f.Close() } elseif ($l -match '^mark (\\d) (\\d)') { Front; $x = $b[[int]$Matches[1]]; $f.ActiveControl = $x; $null = $x.Focus(); if ($Matches[2] -eq '1') { $x.SelectAll() } else { $x.Select(0, 0) }; [Console]::Out.WriteLine('marked') } } }); $m.Start()
+${FRONT}
+$f.Add_Shown({ Front; [Console]::Out.WriteLine($f.Handle.ToInt64()) }); [Windows.Forms.Application]::Run($f)`;
 async function windowHalf() {
   const ps = (c) => execFileSync('powershell.exe', ['-NoProfile', '-STA', '-Command', c], { encoding: 'utf8', windowsHide: true }).trim();
   const [locked, idle] = ps("Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class I { [StructLayout(LayoutKind.Sequential)] struct L { public uint s, t; } [DllImport(\"user32.dll\")] static extern bool GetLastInputInfo(ref L l); public static uint Idle() { L l = new L(); l.s = 8; GetLastInputInfo(ref l); return ((uint)Environment.TickCount - l.t) / 1000; } }'; $s = (Get-Process -Id $PID).SessionId; \"$(@(Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $s).Count) $([I]::Idle())\"").split(' ').map(Number);
@@ -40,7 +42,8 @@ async function windowHalf() {
   const c = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', FORM], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] }); const lines = []; c.stdout.setEncoding('utf8'); c.stdout.on('data', (d) => lines.push(...d.trim().split(/\r?\n/))); const next = async () => { for (let i = 0; i < 300 && !lines.length; i += 1) await wait(50); return lines.shift(); }; const ask = async (q) => { c.stdin.write(`${q}\n`); await next(); await wait(250); };
   const h = createHands({ log: (m) => console.log(m) });
   try {
-    await next(); await wait(400); const before = number(); await ask('mark 0 1'); let t = Date.now(); let a = await h.selected(); const first = Date.now() - t; check('marked text, letter for letter', a.is === 'text' && a.text === `${TEXT} ₹ – “é” 👍`, { is: a.is, first }); t = Date.now(); await h.selected(); check('the second time under 300 ms', Date.now() - t < 300, `${Date.now() - t} ms`);
+    const own = await next(); await wait(400); const before = number(); await ask('mark 0 1'); if ((await h.look()).win !== own) { bad += 1; console.log('NOT my window is in front: nothing read'); return; } // never the marked text of somebody else
+    let t = Date.now(); let a = await h.selected(); const first = Date.now() - t; check('marked text, letter for letter', a.is === 'text' && a.text === `${TEXT} ₹ – “é” 👍`, { is: a.is, first }); t = Date.now(); await h.selected(); check('the second time under 300 ms', Date.now() - t < 300, `${Date.now() - t} ms`);
     await ask('mark 0 0'); a = await h.selected(); check('nothing marked', a.is === 'nothing', a.is); await ask('mark 1 1'); a = await h.selected(); check('the password field is not read', a.is === 'password' && a.text === ''); check('and not copied', await h.copy(a.win) === 'password'); check('the clipboard was not touched', number() === before);
   } finally { h.stop(); c.stdin.end(); setTimeout(() => c.kill(), 2000).unref(); }
 }

@@ -29,9 +29,10 @@ namespace Jarvis { public static class Pen {
     try {
       AutomationElement e = AutomationElement.FocusedElement; if (e == null) return "unknown"; object p;
       if (e.Current.IsPassword) return "password"; if (!e.Current.IsEnabled) return "none";
-      if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p)) return ((ValuePattern)p).Current.IsReadOnly ? "none" : "field";
-      ControlType t = e.Current.ControlType;
-      return t == ControlType.Edit || t == ControlType.Document || e.TryGetCurrentPattern(TextPattern.Pattern, out p) ? "field" : "none";
+      // a place for text: a field, a page, a terminal, a cell of a table. A file in Explorer also has a value (its name), but letters there only jump to another file
+      ControlType t = e.Current.ControlType; if (t == ControlType.ListItem || t == ControlType.TreeItem) return "none";
+      if (t != ControlType.Edit && t != ControlType.Document && e.Current.ClassName != "XLCell" && !e.TryGetCurrentPattern(TextPattern.Pattern, out p)) return "none";
+      return e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && ((ValuePattern)p).Current.IsReadOnly ? "none" : "field";
     } catch { return "unknown"; }
   }
   static bool Free() { for (int n = 0; Down(0x10) || Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C); n++) { if (n > 100) return false; Thread.Sleep(20); } return true; }

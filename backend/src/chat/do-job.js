@@ -94,6 +94,8 @@ const WHY_NOT = {
   no: 'you said no',
   ask: 'Control says to ask you first, and the job did not',
   rules: 'the rules do not allow it',
+  reaches: 'it would get something from the internet or start something when you open it',
+  outside: 'it came with a skill from outside and runs only in my work box',
 };
 
 // What only the job itself can use has no place in his answer: a script of a skill, a tool, the work folder once the file is on his Desktop. And "Done." before the news is no news.
@@ -245,7 +247,7 @@ export function createDoJob({ runs, knownFolders, undo = null }) {
             const s = await saveForHim(file, dir, undefined, final.workspace);
             saved.push({ name: s.name, path: s.path, place });
           } catch (err) {
-            console.warn(`[do-job ${runId}] ${path.basename(file)} was not saved: ${err.message}`);
+            console.warn(`[do-job ${runId}] ${path.basename(file)} was not saved: ${err.message}`); const why = { REACHES_OUT: 'reaches', NEEDS_MORE: 'outside' }[err.code]; if (why) kept = { names: [path.basename(file)], place, why, folder: final.workspace };
           }
         }
       }

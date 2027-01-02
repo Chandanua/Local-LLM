@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Kit's window in the real desktop app (MASTER I I5, part 4 of FINISH.md): made-up backend and data, a made-up mouse inside the app, never the real one.
-//   node eval/page/kit.mjs --shots <folder> [--exe <Jarvis.exe> | --source] [--still 60] [--show]
+//   node eval/page/kit.mjs --shots <folder> [--exe <Jarvis.exe> | --source] [--still 60] [--now: he said the PC is free | --show]
 // See-through, takes no keyboard focus, no way to the backend, 100 places beside him belong to the app behind, 20 on him are his, Stay does not move a dot,
 // he comes when the mouse calls, processor use sitting and running, hides and comes back. Gates stand in the lines below.
 import { execFileSync, spawn } from 'node:child_process';
@@ -18,7 +18,7 @@ const arg = (name, other) => { const i = process.argv.indexOf(`--${name}`); retu
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const shots = arg('shots', os.tmpdir()); const source = process.argv.includes('--source'); const still = Number(arg('still', 60));
 const exe = source ? path.join(REPO, 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe') : arg('exe', path.join(REPO, 'desktop', 'dist-next', 'win-unpacked', 'Jarvis.exe'));
-const idle = await idleSeconds(); if (!process.argv.includes('--show') && (idle === null || idle < 300)) { console.error(`not now: the PC was used ${idle} s ago`); process.exit(1); }
+const idle = await idleSeconds(); if (!process.argv.includes('--show') && (idle === null || idle < (process.argv.includes('--now') ? 10 : 300))) { console.error(`not now: the PC was used ${idle} s ago`); process.exit(1); }
 fs.mkdirSync(shots, { recursive: true });
 
 const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, encoding: 'utf8', maxBuffer: 2 ** 24 });
@@ -44,6 +44,8 @@ let app = null;
 try {
   await api('PUT', '/api/settings/look', { does: 'Roam', sound: false });
   app = await electron.launch({ executablePath: exe, args: source ? [path.join(REPO, 'desktop')] : [], env, timeout: 60000 });
+  // he is back at his PC: the test window goes at once, the rest is run another time
+  if (!process.argv.includes('--show')) setInterval(async () => { const s = await idleSeconds().catch(() => null); if (s !== null && s < 4) { console.log('stopped: the PC is in use again'); asker.kill(); await Promise.race([app.evaluate(({ app: a }) => a.quit()).catch(() => {}), wait(3000)]); process.exit(2); } }, 3000).unref();
   // the made-up mouse, far away from him and just used
   await app.evaluate(({ screen, powerMonitor }) => { globalThis.fake = { x: 5, y: 300 }; screen.getCursorScreenPoint = () => globalThis.fake; powerMonitor.getSystemIdleTime = () => 0; });
   const pageOf = async () => { for (let i = 0; i < 300; i += 1) { const p = app.windows().find((x) => x.url().startsWith('app://kit/')); if (p) return p; await wait(100); } throw new Error('Kit has no window within 30 s'); };

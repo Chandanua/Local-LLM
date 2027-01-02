@@ -201,6 +201,10 @@ describe('in the chat', () => {
     expect(fs.readFileSync(path.join(desktop, 'note.txt'), 'utf8')).toBe('his own');
     expect(fs.readFileSync(path.join(desktop, 'note (2).txt'), 'utf8')).toBe('from the job\n');
   });
+  it('forgotten, and it would get something from the internet when he opens it: it stays in the work folder, and he is told', async () => {
+    const t = { status: 'finished', final: { finishStatus: 'done', summary: 'The sheet is ready.' }, proofs: { changed: ['sum.xlsx'], saved: [], took: [], back: [], ran: [] }, saved: [] };
+    expect(jobReply({ ...t, kept: { names: ['sum.xlsx'], place: 'desktop', why: 'reaches', folder: 'W' } })).toMatch(/^sum\.xlsx is finished, but not on your Desktop: it would get something from the internet or start something when you open it\. It is in my work folder: W/);
+  });
   it('a job that makes nothing does not say it did', async () => {
     const lie = { tool_calls: [toolCall('finish', { status: 'done', summary: 'I created qr.py on your Desktop!', changed_files: ['qr.py'], evidence: [], verification: 'none' })] };
     stub.state.agentScript.push(lie, lie, lie);

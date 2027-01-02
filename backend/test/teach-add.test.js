@@ -1,7 +1,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { THINGS } from '../eval/teach/things.mjs'; import * as T from '../eval/teach/traps.mjs';
-import { createAdder, officeFault } from '../src/teach/add.js'; import { hear } from '../src/teach/hear.js'; import { shareSkill } from '../src/teach/share.js';
+import { createAdder } from '../src/teach/add.js'; import { officeFault } from '../src/teach/office.js'; import { hear } from '../src/teach/hear.js'; import { shareSkill } from '../src/teach/share.js';
 import { isText, partsOf, readHead, readSkill, sumsIn, writeSkill } from '../src/teach/skill.js'; import { createStore } from '../src/teach/store.js'; import { NoSkill, writeZip } from '../src/teach/zip.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'teach-add-')); afterAll(() => fs.rmSync(root, { recursive: true, force: true })); let n = 0;
