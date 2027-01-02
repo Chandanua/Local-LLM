@@ -274,6 +274,7 @@ function startEar() {
     tell: (e) => { if (!win || win.isDestroyed()) return; if (e.type === 'wake') win.webContents.setBackgroundThrottling(false); else if (e.type === 'end') win.webContents.setBackgroundThrottling(true); win.webContents.send('desktop:ear', e); },
     light: (on, more) => glow?.light(on, more), changed: () => buildTrayMenu(),
   });
+  readLook(); // the light takes his colour from the start, not only after the first page is ready
 }
 
 function openKeyWindow({ onClosed }) {

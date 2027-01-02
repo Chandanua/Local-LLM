@@ -4,7 +4,7 @@ import { createAudioQueue } from './audioQueue.js';
 
 const SpeechContext = createContext(null);
 const KEY_ON = 'jarvis.speak';
-const KEY_VOICE = 'jarvis.ttsVoice';
+const KEY_VOICE = 'jarvis.voice'; // (a new name in part 5: so the one voice is heard first; another one is one choice away)
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: the setting lasts until the tab closes */ } };
 
