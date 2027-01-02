@@ -1,0 +1,73 @@
+{
+ "pass": true,
+ "rows": [
+  {
+   "name": "deadlocks",
+   "words": 492,
+   "seconds": 6,
+   "found": 9,
+   "of": 10,
+   "missing": [
+    "/coffman|1971/i"
+   ],
+   "wrong": [],
+   "cards": 3,
+   "notes": {
+    "title": "Deadlock Prevention and Avoidance",
+    "summary": "A deadlock occurs when processes wait forever due to four specific conditions. These conditions are mutual exclusion, hold and wait, no preemption, and circular wait. Operating systems can prevent deadlocks by stopping one condition or using the banker's algorithm. Alternatively, systems may detect and recover from deadlocks after they occur.",
+    "points": [
+     "A deadlock happens when processes wait for each other forever because four specific conditions are met.",
+     "The four conditions are mutual exclusion, hold and wait, no preemption, and circular wait.",
+     "Operating systems can prevent deadlocks by stopping one condition, avoid them using the banker's algorithm, or detect and recover from them."
+    ],
+    "cards": [
+     {
+      "q": "What is a deadlock?",
+      "a": "A situation where two or more processes wait for each other forever and none can proceed."
+     },
+     {
+      "q": "Why do real systems hardly use the banker's algorithm?",
+      "a": "Because it requires knowing in advance how many resources each process will need at most."
+     },
+     {
+      "q": "What is the difference between starvation and deadlock?",
+      "a": "In starvation, others keep going while one waits a long time; in deadlock, nobody goes on."
+     }
+    ]
+   }
+  },
+  {
+   "name": "normal forms",
+   "words": 488,
+   "seconds": 7,
+   "found": 9,
+   "of": 10,
+   "missing": [
+    "/codd|1970/i"
+   ],
+   "wrong": [],
+   "cards": 2,
+   "notes": {
+    "title": "Database Normalization Rules",
+    "summary": "Normalization splits tables to prevent data anomalies. First normal form requires single values per cell. Second normal form ensures full key dependency for non-key columns. Third normal form removes transitive dependencies between non-key columns. Denormalization is sometimes used intentionally to speed up reports.",
+    "points": [
+     "Normalization splits tables to store every fact only once to avoid insertion, update, and deletion anomalies.",
+     "First normal form requires every cell to hold a single value with no lists.",
+     "Second normal form ensures non-key columns depend on the whole key, not just part of it.",
+     "Third normal form ensures no column depends on another non-key column (transitive dependency).",
+     "Denormalization is sometimes used intentionally to speed up reports by storing data twice."
+    ],
+    "cards": [
+     {
+      "q": "When does a table violate second normal form?",
+      "a": "When a non-key column depends only on part of a composite key (partial dependency)."
+     },
+     {
+      "q": "What is the rule for third normal form regarding dependencies?",
+      "a": "Every column must depend on the whole key and nothing but the key."
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "pass": true,
+ "rows": [
+  {
+   "name": "both in one go",
+   "words": 980,
+   "seconds": 17,
+   "found": 17,
+   "of": 20,
+   "missing": [
+    "/coffman|1971/i",
+    "/codd|1970/i",
+    "/denormali[sz]|joins?\\b|boyce/i"
+   ],
+   "wrong": [],
+   "cards": 7,
+   "notes": {
+    "title": "Deadlocks and Normalization",
+    "summary": "The lecture covers deadlock causes and prevention methods. It also explains database normalization rules to avoid data errors. Students must know these concepts for their test.",
+    "points": [
+     "A deadlock happens when processes wait for each other forever because four specific conditions are met.",
+     "The four conditions are mutual exclusion, hold and wait, no preemption, and circular wait.",
+     "Operating systems can prevent deadlocks by ensuring one condition never holds, avoid them by checking safe states, or detect and recover from them.",
+     "Windows and Linux mostly ignore deadlocks using the 'ostrich algorithm', while databases detect them and roll back a transaction.",
+     "Normalization splits tables to store every fact only once to avoid anomalies like insertion, update, and deletion errors.",
+     "First normal form requires every cell to hold a single value with no lists inside it.",
+     "Second normal form ensures non-key columns depend on the entire key, not just part of it, to fix partial dependencies.",
+     "Third normal form adds that no column depends on another non-key column to fix transitive dependencies.",
+     "The three normal forms are remembered by the rule: every column must depend on the whole key and nothing but the key.",
+     "For your project, following the third normal form is sufficient.",
+     "You must know the three anomalies and the first three normal forms with examples for your test."
+    ],
+    "cards": [
+     {
+      "q": "What are the four conditions required for a deadlock to occur?",
+      "a": "Mutual exclusion, hold and wait, no preemption, and circular wait."
+     },
+     {
+      "q": "Why do real systems hardly use the banker's algorithm?",
+      "a": "Because it requires knowing in advance how many resources each process will need at most."
+     },
+     {
+      "q": "What is the name of the strategy where an operating system ignores deadlocks?",
+      "a": "The ostrich algorithm."
+     },
+     {
+      "q": "What is the main difference between a process in starvation and a process in deadlock?",
+      "a": "In starvation others are always preferred while it waits; in deadlock nobody goes on."
+     },
+     {
+      "q": "Why is Second Normal Form needed when a table has a composite key?",
+      "a": "To ensure every non-key column depends on the whole key, not just a part of it (partial dependency)."
+     },
+     {
+      "q": "How many normal forms are enough for the project?",
+      "a": "The third normal form."
+     },
+     {
+      "q": "What must you know for the internal test on the twentieth?",
+      "a": "The three anomalies and the first three normal forms with an example for each."
+     }
+    ]
+   }
+  }
+ ]
+}
