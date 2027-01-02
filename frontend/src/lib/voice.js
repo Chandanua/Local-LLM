@@ -54,6 +54,34 @@ export async function startPushToTalk() {
   };
 }
 
+// "Teach Jarvis my voice": the microphone stays open for the whole lesson. one({ ms }) records that long; without ms it ends by itself one second after he has finished,
+// at the latest after 12 seconds. end() ends the running piece now, close() lets go of the microphone.
+export async function startLesson() {
+  const stream = await navigator.mediaDevices.getUserMedia(MIC);
+  const ctx = new AudioContext(); const meter = ctx.createAnalyser(); meter.fftSize = 2048; ctx.createMediaStreamSource(stream).connect(meter);
+  const wave = new Float32Array(meter.fftSize); const loud = () => { meter.getFloatTimeDomainData(wave); let sum = 0; for (const v of wave) sum += v * v; return Math.sqrt(sum / wave.length); };
+  let now = null; // { recorder, tick }
+  const end = () => { if (!now) return; clearInterval(now.tick); if (now.recorder.state !== 'inactive') now.recorder.stop(); now = null; };
+  return {
+    end,
+    one({ ms = 0, onLevel } = {}) {
+      end();
+      return new Promise((resolve) => {
+        const recorder = new MediaRecorder(stream); const chunks = []; const begun = performance.now(); let spoke = 0; let last = begun; let floor = 1;
+        const tick = setInterval(() => {
+          const t = performance.now(); const v = loud(); floor = Math.min(floor * 1.01, Math.max(v, 0.001)); onLevel?.(v);
+          if (v > Math.max(0.006, floor * 3)) { spoke += 1; last = t; }
+          if (ms ? t - begun >= ms : (spoke >= 4 && t - last >= 1000) || t - begun >= 12000) end();
+        }, 50);
+        recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+        recorder.onstop = async () => { if (!chunks.length) return resolve(null); try { return resolve(await to16kMono(await new Blob(chunks).arrayBuffer())); } catch { return resolve(null); } }; // "Done" pressed at once leaves a piece that cannot be read: nothing was said
+        recorder.start(); now = { recorder, tick };
+      });
+    },
+    close() { end(); stream.getTracks().forEach((t) => t.stop()); ctx.close().catch(() => {}); },
+  };
+}
+
 // Hands-free: speech starts a segment, 400 ms of silence ends it. -> { stop() }
 // P5.3: the returned setThresholds({ positiveSpeechThreshold, negativeSpeechThreshold }) makes the detector harder or easier to trigger while the
 // speaker plays (echo guard).

@@ -74,7 +74,7 @@ export function createVoiceProfile({ dir, transcribe, listen = null, prompt = as
       const wav = parseWav(buffer); if (!wav.ok) return { ok: false, again: wav.error };
       const bad = goodSound(buffer, { soft: step.way === 'soft' || step.way === 'far' }); if (bad) return { ok: false, again: bad };
       const { text } = await transcribe(buffer, { prompt: await prompt() });
-      if (step.kind === 'line' && wordsRight(step.say, text) < 0.3) return { ok: false, heard: text, again: text ? `I heard “${text}”. Once more, please.` : 'I did not understand a word. Once more, please.' };
+      if (step.kind === 'line' && wordsRight(step.say, text) < 0.3) return { ok: false, heard: text, again: text ? `I heard “${text.replace(/[.!?]+$/, '')}”. Once more, please.` : 'I did not understand a word. Once more, please.' };
       fs.mkdirSync(clips, { recursive: true }); fs.writeFileSync(clip(id), buffer);
       const p = read(); p.heard[id] = text; p.result = null; write(p);
       return { ok: true, heard: text, left: STEPS.length - status().done.length };

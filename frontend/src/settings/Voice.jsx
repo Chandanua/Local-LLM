@@ -6,6 +6,7 @@ import { useSpeech } from '../lib/SpeechContext.jsx';
 import { changeEar, useEar } from '../lib/ear.js';
 import { call } from '../lib/store.js';
 import { Opt, Switch } from '../look/parts.jsx';
+import TeachVoice from './TeachVoice.jsx';
 
 const WRONG = {
   'no-model': 'The files that listen for his name are not on this PC, so only the microphone button works.',
@@ -24,6 +25,7 @@ function Listening() {
       {ear.wake && !ear.muted && WRONG[ear.problem] && <p role="alert" className="bad-word">{WRONG[ear.problem]}</p>}
       <Opt name="Mute the microphone" small="Really lets go of it: Windows shows it as not in use. The microphone button waits too."><Switch label="Mute the microphone" on={ear.muted} onChange={(muted) => changeEar({ muted })} /></Opt>
       <Opt name="Keep listening after an answer" small="For 8 seconds, so you can just go on talking."><Switch label="Keep listening after an answer" on={ear.after} onChange={(after) => changeEar({ after })} /></Opt>
+      <TeachVoice />
     </>
   );
 }
