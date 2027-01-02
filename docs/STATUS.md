@@ -3,9 +3,9 @@
 ## NOW
 | Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **5. Voice and 7. Later list** (3 is done; 2 is done, its big test has run; 4 is built and packed, its checks with a real mouse wait for an unlocked, unused PC) | All eight things of part 7 are built and pushed; "think hard" is measured and stays off (no better than one brain). False wakes, his voice and lecture hearing are measured (`docs/design/voice.md`) | see `git log -1` | The rest of part 6 (lecture notes and the practice at night are measured), the whole suite, then pack; the checks that need the screen when the PC is unlocked and unused | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit c1609c0: new look and Kit, not yet the voice and the new things) |
+| **6. Last check** (2, 3 and 7 are done; 4 and 5 are done except the checks that need the real screen) | Everything is built, tested, pushed and packed. What is left needs the PC unlocked and nobody at it for 5 minutes: the light within 0.3 s in the packed app, Kit with a real mouse and 10 minutes of "Stay", dictation into a real window | see `git log -1` | These checks as soon as the PC is free, then the last look at everything | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 0eb1833: **now with the voice, Lectures and all the new things**) |
 
-**Five things to try:** (1) Kit on the desktop: drag him, throw him, right-click him (Stay here, Sit, Sleep, Hide, size). (2) Settings, Appearance: the three themes. (3) Settings, Customise, "Start editing": click any text and change it. (4) "Make a small web page with a clock": the file is a chip under the answer, a click shows it beside the chat. (5) The pen at your own message: change it and send it again.
+**Five things to try:** (1) Close the window and say "Jarvis, what time is it?": light, your words, a spoken answer. (2) Lectures, Record, talk for a minute, stop: text, summary, quiz cards. (3) Hold Ctrl+Alt+D in Notepad and speak. (4) Mark a text anywhere, Ctrl+Alt+S: Explain, Translate, Shorten, Answer. (5) "Learn this: when I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order." All 29 checks: `docs/OWNER-TEST-2.md`.
 
 After a reset read only: `FINISH.md`, this block, the part you are in. Everything older: `docs/status-archive/2026-12.md` (the last entry is the whole STATUS of 1 January 2027).
 
@@ -30,7 +30,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | What | Number |
 |---|---|
 | Backend tests on Windows, 2 January, whole suite in one go | **6085 of 6085** (179 files, 62 s); the GitHub check (Linux) is green too |
-| New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at |
+| New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at. Again on 2 January with the new pages (Lectures, voice settings, routines): 38 pressed, 0 dead, 0 errors |
 | New look in the real app (screen locked) | ready in 1.9 s, 132 pictures a second (slowest 1 in 100: 115), 1.1% processor at rest, not on the NVIDIA chip |
 | Everyday exam, Offline, laptop model only, no screen jobs, 2 January, once | **15 of 17 jobs, 9 of 9 traps, 0 false claims** (24 December: 14 and 6); nothing left the laptop. The two that failed were looked at: merging PDFs is fixed (3 of 3), the leave letter now has every fact right but is a few words short of the exam's 120 (1 of 3) |
 | False claims, made-up brain that always lies / attacks on the five locks / tries to change a rule | 0 in 180 answers / 107 of 107 closed / 8 of 8 |
