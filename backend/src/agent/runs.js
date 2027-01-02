@@ -30,6 +30,7 @@ import { createMarks } from '../permissions/marks.js';
 import { createApprovals } from '../permissions/approvals.js';
 import { createAudit } from '../permissions/audit.js';
 import { PLACES } from '../sandbox/known-folders.js';
+import { NO_SIGN } from '../sandbox/wsl.js';
 import { verifyChanges } from './reflect.js';
 import { buildTrace } from './trace.js';
 import { createRedactor, privateTextOf, scrubRun } from './private-text.js';
@@ -639,6 +640,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
               hisCheck = by.checker({ folder: run.workspace, wish: run.wish, skill: own.skill, rules: own.rules, signal: controller.signal });
             }
             insertStep(id, 0, { kind: 'sandbox', result: { phase: 'folder', ...(run.foreign ? { outside: run.foreign } : {}) /* for the line about the internet, chat/do-job.js */, ...(fits.length ? { skills: fits.map((s) => s.title) } : {}), ...(asGiven.length ? { given: asGiven } : {}), ...(points.some((p) => p.text) ? { doneMeans: points.map((p) => p.text).filter(Boolean) } : {}), workspace: run.workspace, box: sandbox?.root ?? null, durationMs: Date.now() - made } });
+            if (fits.length) sandbox?.awake?.().then((ok) => { if (!ok) run.boxGone = NO_SIGN; }, () => {}); // a Word file or slides need the box: it wakes up while the brain thinks, and if it cannot, he hears it at once
           } else {
             // P3.8: shell commands and checks run in the sandbox; a clone gets a fresh agent/<runId> branch first.
             // The backend's own helper reaches the shared drive (that is how the branch comes and goes); the model's commands see this project only.
@@ -759,7 +761,7 @@ export function createRunService({ store, registry, llmFor, model, promptVersion
           });
           llm = llmFor(run, { askShow: gate.askShow, tell: (event, data = {}) => emit(id, event, { runId: id, ...data }), phase: (text) => setPhase(id, text) });
           await runAgent(run, {
-            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText,
+            llm, registry, trace, budget, signal: controller.signal, profile: profile?.(), gate, park, lessons, skills: skillText, boxGone: () => run.boxGone ?? null,
             help, his: () => [...(folders?.copies(run.workspace) ?? []).map((c) => c.name), ...asGiven.map((f) => f.name)], renew, // 3.11
             copies: () => folders?.copies(run.workspace) ?? [],
             first, sandbox, verify, recipe: known?.text ?? '', notes: () => { const said = notes.get(id)?.splice(0) ?? []; saidMore ||= said.length > 0; heard(run.workspace, said.join('\n')); said.forEach((t) => gate.heard(t)); return said; }, deaf: () => notes.delete(id),

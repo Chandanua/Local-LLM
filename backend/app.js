@@ -70,7 +70,7 @@ import { readPublic } from './src/net/public-fetch.js';
 import { READ_ONLY_TOOLS, todo } from './src/tools/readonly.js';
 import { WRITE_TOOLS } from './src/tools/write.js';
 import { runShell } from './src/tools/shell.js';
-import { createSandbox } from './src/sandbox/wsl.js';
+import { askBox, boxState, createSandbox } from './src/sandbox/wsl.js';
 import { createClone } from './src/sandbox/clone.js';
 import { createAgentLlm } from './src/agent/llm.js';
 import { createOpenAiClient } from './src/brain/openai.js';
@@ -1400,8 +1400,13 @@ export function createApp(config, deps = {}) {
 
   // P1.3: a dependency being down is reported in the body, never as a 5xx.
   app.get('/api/health', asyncRoute(async (req, res) => {
-    res.json({ ...(await getHealth(config)), mcp: mcp?.status() ?? [], stt: await stt.status(), tts: tts.status() });
+    res.json({ ...(await getHealth(config)), box: (deps.boxState ?? boxState)(), mcp: mcp?.status() ?? [], stt: await stt.status(), tts: tts.status() });
   }));
+  // server.js calls this once: the work box is asked for a sign of life when the brain is up, so a box that hangs is said on the page before he gives a job. Every two minutes again while it is down.
+  app.locals.watchBox = () => {
+    const look = async () => { let next = 60_000; try { if (!config.wslDistro) return; if ((await getHealth(config)).ollama?.reachable) next = await askBox({ distro: config.wslDistro, user: config.wslUser }) ? 0 : 120_000; } catch { /* asked again */ } if (next) setTimeout(look, next).unref(); };
+    setTimeout(look, 30_000).unref();
+  };
 
   // --- P5.4 notifications for the desktop app. The stream is read by the Electron main process (which holds the token) and every item
   // becomes a native notification there. POST makes one by hand (tests, scripts that know the token).

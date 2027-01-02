@@ -63,7 +63,7 @@ const boxRoots = [];
 const shell = defineTool({
   name: 'run_shell', description: 'shell (test tool)', inputSchema: z.object({ command: z.string() }), readOnly: false, risk: 'high',
   execute: ({ command }, ctx) => {
-    boxRoots.push(ctx.sandbox?.root ?? null);
+    boxRoots.push(ctx.sandbox?.root ?? null); if (command === 'no box') return { error: { code: 'SANDBOX_DOWN', message: 'My work box (the Linux part of Windows) does not answer.' } };
     return { exitCode: 0, status: 'ok', changedFiles: ['qr.png'], summary: `${command} -> exit 0` };
   },
 });
@@ -294,6 +294,13 @@ describe('a job without a project (I1, B5)', () => {
     expect(failing.runs.get(third.runId)).toMatchObject({ status: 'provider_error', phase: { text: 'Failed' } });
     expect(failing.textsOf(third.runId).at(-1)).toBe('Failed');
     failing.store.close();
+  });
+
+  it('a work box that does not answer ends the job at the first command, with the reason; the brain does not try on for minutes', async () => {
+    const { store, runs, llm } = service('job8b', [calls(toolCall('run_shell', { command: 'no box' })), calls(toolCall('run_shell', { command: 'python other.py' })), calls(toolCall('finish', finishArgs()))]);
+    const { runId } = runs.start({ goal: 'make a chart', mode: 'auto', planFirst: false }); await runs.idle();
+    expect(runs.get(runId).status).toBe('sandbox_error'); expect(llm.seen).toHaveLength(1);
+    expect(JSON.parse(runs.get(runId).steps.findLast((s) => s.kind === 'final').result_json).error).toContain('does not answer'); store.close();
   });
 
   it('without a jobs folder set up, a run without a workspace ends at once as sandbox_error, before any model call', async () => {

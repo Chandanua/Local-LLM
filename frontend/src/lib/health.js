@@ -6,6 +6,7 @@ export function describeHealth(health) {
   const get = (model) => `docker exec ollama-local ollama pull ${model.name}`;
   if (health.chatModel && !health.chatModel.present) return { kind: 'model', severity: 'error', message: `My brain runs, but the model ${health.chatModel.name} is not on this laptop. This gets it:`, code: get(health.chatModel) };
   if (health.embedModel && !health.embedModel.present) return { kind: 'files', severity: 'warning', message: 'I cannot search in your files yet, one small model is missing. This gets it:', code: get(health.embedModel) };
+  if (health.box === 'down') return { kind: 'box', severity: 'warning', message: 'My work box (the Linux part of Windows) does not answer. I can talk, but I cannot make Word, Excel, PowerPoint or PDF files or run programs. Restart the PC and start Docker as always.' };
   return null;
 }
 

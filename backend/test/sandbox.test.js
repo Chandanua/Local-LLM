@@ -119,6 +119,22 @@ describe('WSL command construction (book 8.5.2)', () => {
     expect(well.calls[0].args).toEqual(['-d', DISTRO, '--user', 'agent', '--exec', '/bin/true']);
   });
 
+  // 3 January 2027, 00:13: WSL hung in another way. wsl.exe ended by itself after 30 s with an error, that counted as "it answered", and a Word job went on trying for 5 minutes.
+  it('a box whose start ends in an error of Windows is down too: nothing is started in it, a quick one gets a second try, a missing one says so itself', async () => {
+    let clock = 0; const now = () => clock; const where = { distro: DISTRO, user: 'agent' }; const gone = { out: ['The operation timed out because a response was not received from the virtual machine or container.\r\nError code: Wsl/Service/CreateInstance/HCS_E_CONNECTION_TIMEOUT\r\n'], code: 4294967295 };
+    const dead = fakeSpawn(gone); const pulse = createPulse({ spawnImpl: dead.spawnImpl, now, againMs: 5 }); const real = fakeSpawn({ out: ['hi'] });
+    expect(pulse.state()).toBe('unknown'); const r = await runInWsl('ls', where, { spawnImpl: real.spawnImpl, pulse }); expect(r).toMatchObject({ status: 'sandbox_error', stderr: NO_SIGN }); expect([pulse.state(), real.calls.length]).toEqual(['down', 0]); expect(dead.calls[0].opts.env.WSL_UTF8).toBe('1');
+    const well = createPulse({ spawnImpl: fakeSpawn({}).spawnImpl, now }); const twice = fakeSpawn(gone); const out = await runInWsl('ls', where, { spawnImpl: twice.spawnImpl, pulse: well });
+    expect(out.status).toBe('sandbox_error'); expect(out.stderr).toContain(NO_SIGN); expect(out.stderr).toContain('HCS_E_CONNECTION_TIMEOUT'); expect([twice.calls.length, well.state()]).toEqual([2, 'down']);
+    let k = 0; const second = fakeSpawn({ out: ['hi'] }); const first = fakeSpawn(gone); const ok = await runInWsl('ls', where, { spawnImpl: (...a) => ((k += 1) === 1 ? first : second).spawnImpl(...a), pulse: createPulse({ spawnImpl: fakeSpawn({}).spawnImpl, now }) }); expect(ok).toMatchObject({ status: 'ok', stdout: 'hi' });
+    const missing = fakeSpawn({ out: ['There is no distribution with the supplied name.\r\nError code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n'], code: 4294967295 }); const p2 = createPulse({ spawnImpl: missing.spawnImpl, now }); const none = await runInWsl('ls', where, { spawnImpl: missing.spawnImpl, pulse: p2 }); expect(none).toMatchObject({ status: 'sandbox_error', stdout: expect.stringContaining('no distribution') }); expect(p2.state()).not.toBe('down');
+  });
+  it('a box that was down is asked again, but nobody waits long for the answer; when it is back, it is used', async () => {
+    let clock = 0; const now = () => clock; const where = { distro: DISTRO, user: 'agent' }; let how = { hang: true }; const pulse = createPulse({ spawnImpl: (...a) => fakeSpawn(how).spawnImpl(...a), now, waitMs: 400, againMs: 10 });
+    pulse.gone(); clock = 31000; const t0 = performance.now(); expect(await pulse.ok(where)).toBe(false); expect(performance.now() - t0).toBeLessThan(300);
+    await new Promise((r) => { setTimeout(r, 450); }); how = {}; clock = 65000; expect(await pulse.ok(where)).toBe(true); expect(pulse.state()).toBe('ok');
+  });
+
   it('only a \\\\wsl.localhost workspace of the configured distro gets a sandbox; exec runs at its root', async () => {
     expect(createSandbox('E:\\Projects\\Local-LLM', { distro: DISTRO, user: 'agent' })).toBeNull();
     expect(createSandbox('\\\\wsl.localhost\\Ubuntu\\home\\x', { distro: DISTRO, user: 'agent' })).toBeNull();
@@ -191,6 +207,8 @@ describe('run_shell (book 8.5.2)', () => {
     const out = await registry.call('run_shell', { command: 'ls' }, { workspace: ws, sandbox: sb });
     expect(out.result.error).toMatchObject({ code: 'SANDBOX_DOWN' });
     expect(sb.log).toHaveLength(1);
+    const later = mapped((c) => (/mktemp/.test(c) ? { stdout: '/tmp/agent-mark.abc\n' } : { exitCode: 4294967295, stderr: NO_SIGN })); // it went away between the two
+    expect((await registry.call('run_shell', { command: 'ls' }, { workspace: ws, sandbox: later })).result.error).toMatchObject({ code: 'SANDBOX_DOWN', message: NO_SIGN });
   });
 
   it('long output is cut in the middle for the model', () => {

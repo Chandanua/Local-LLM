@@ -111,21 +111,37 @@ export function classifyExit(code) {
 // Seen on 1 January 2027: WSL hung, so every command waited its whole time limit and the answer was only "it took too long". Before a command, a box that was quiet
 // for a minute is asked for a sign of life first. No sign in 30 s (a cold start takes about 5) = said at once, and the next commands do not wait again for 30 s.
 export const NO_SIGN = 'My work box (the Linux part of Windows) does not answer. Restart the PC and start Docker as always, then ask me again.';
-export function createPulse({ spawnImpl = spawn, now = Date.now, waitMs = 30000, freshMs = 60000, downMs = 30000 } = {}) {
+// 3 January: another way to hang. wsl.exe ends by itself after 30 s and says that the start of the box failed: that is no sign of life either.
+// A box that was down is asked again in the background, and a command waits at most againMs for that answer.
+const NOT_STARTED = /Wsl\/Service\/(?:CreateInstance|CreateVm|CreateLxProcess|RegisterDistro)|HCS_E_|E_UNEXPECTED|Catastrophic failure/i;
+const notStarted = (code, text) => (code < 0 || code > 255) && NOT_STARTED.test(text);
+function windowsEnv() {
+  const env = { WSL_UTF8: '1' }; // wsl.exe prints its own messages in UTF-16 otherwise
+  for (const k of WINDOWS_ENV) if (process.env[k] !== undefined) env[k] = process.env[k];
+  return env;
+}
+export function createPulse({ spawnImpl = spawn, now = Date.now, waitMs = 30000, freshMs = 60000, downMs = 30000, againMs = 6000 } = {}) {
   let alive = -Infinity; let down = -Infinity; let asking = null;
   const ask = (distro, user) => new Promise((resolve) => {
-    let child; let timer = null;
-    const end = (ok) => { clearTimeout(timer); asking = null; if (ok) alive = now(); else down = now(); resolve(ok); };
-    try { child = spawnImpl('wsl.exe', ['-d', distro, '--user', user, '--exec', '/bin/true'], { windowsHide: true, stdio: 'ignore' }); } catch { end(true); return; }
+    let child; let timer = null; let said = '';
+    const end = (ok) => { clearTimeout(timer); asking = null; if (ok) alive = now(); else { down = now(); alive = -Infinity; } resolve(ok); };
+    try { child = spawnImpl('wsl.exe', ['-d', distro, '--user', user, '--exec', '/bin/true'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: windowsEnv() }); } catch { end(true); return; }
+    for (const s of [child.stdout, child.stderr]) s?.on('data', (d) => { if (said.length < 4000) said += d; });
     timer = setTimeout(() => { child.kill(); end(false); }, waitMs);
-    child.on('error', () => end(true)); child.on('close', () => end(true)); // it answered, if only with an error: the command itself then says what is wrong
+    child.on('error', () => end(true)); child.on('close', (code) => end(!notStarted(code, said))); // any other error: the command itself then says what is wrong
   });
   return {
     answered() { alive = now(); },
-    async ok({ distro, user }) { if (now() - alive < freshMs) return true; if (now() - down < downMs) return false; asking ??= ask(distro, user); return asking; },
+    gone() { down = now(); alive = -Infinity; },
+    state: () => (down > alive ? 'down' : alive > -Infinity ? 'ok' : 'unknown'),
+    async ok({ distro, user }) {
+      if (now() - alive < freshMs) return true; if (now() - down < downMs) return false;
+      const was = down > alive; asking ??= ask(distro, user); return was ? Promise.race([asking, new Promise((resolve) => { setTimeout(() => resolve(false), againMs); })]) : asking;
+    },
   };
 }
 const ownPulse = createPulse();
+export const boxState = () => ownPulse.state(); export const askBox = (where) => ownPulse.ok(where);
 
 // -> { exitCode, status, timedOut, stdout, stderr, truncated, durationMs }. Never throws.
 export async function runInWsl(command, opts = {}, { spawnImpl = spawn, pulse = spawnImpl === spawn ? ownPulse : null } = {}) {
@@ -141,10 +157,10 @@ export async function runInWsl(command, opts = {}, { spawnImpl = spawn, pulse = 
     return done(-1, '', err.message, false);
   }
   if (pulse && !signal?.aborted && !(await pulse.ok(opts))) return done(-1, '', NO_SIGN, false);
-  const env = { WSL_UTF8: '1' }; // wsl.exe prints its own messages in UTF-16 otherwise
-  for (const k of WINDOWS_ENV) if (process.env[k] !== undefined) env[k] = process.env[k];
+  const env = windowsEnv();
+  const noStart = (r) => notStarted(r.exitCode, r.stdout + r.stderr);
 
-  return new Promise((resolve) => {
+  const once = () => new Promise((resolve) => {
     let child;
     try {
       child = spawnImpl('wsl.exe', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env });
@@ -177,11 +193,15 @@ export async function runInWsl(command, opts = {}, { spawnImpl = spawn, pulse = 
       resolve(done(code, text('stdout'), text('stderr') + extraErr, truncated, status));
     }
     // The Linux-side timeout ends the command; this only covers a wsl.exe that hangs.
-    guard = setTimeout(() => { child.kill(); finish(124, '\n[wsl.exe did not exit; stopped by the backend]'); }, (timeoutSec + 15) * 1000);
+    guard = setTimeout(() => { child.kill(); pulse?.gone(); finish(124, '\n[wsl.exe did not exit; stopped by the backend]'); }, (timeoutSec + 15) * 1000);
     if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
     child.on('error', (err) => finish(-1, String(err?.message ?? err)));
-    child.on('close', (code) => { if (!finished) pulse?.answered(); finish(code); });
+    child.on('close', (code) => { if (!finished && !notStarted(code, text('stdout') + text('stderr'))) pulse?.answered(); finish(code); });
   });
+  // The box could not start, so the command never ran: once more, if that was not already a long wait (a full memory in the virtual machine looks like this, seen twice on 2 January).
+  let r = await once(); if (noStart(r) && Date.now() - started < 20000 && !signal?.aborted) r = await once();
+  if (!noStart(r)) return r;
+  pulse?.gone(); return done(r.exitCode, '', `${NO_SIGN}\n${(r.stdout + r.stderr).trim().split(/\r?\n/).at(-1)}`, false);
 }
 
 // The part of `p` below `base` (Windows paths, any letter case), or null when p is not inside base.
@@ -236,6 +256,7 @@ export function createSandbox(workspace, { distro, user, home, mounts = [], run 
   return {
     distro, user, home: homeDir, root, transfer, toLinux, toWindows,
     addsPackages: alone, // add_package puts Python packages into <job>/.packages
+    awake: () => (run === runInWsl ? ownPulse.ok({ distro, user }) : Promise.resolve(true)), // wakes it while the brain still thinks
     exec: (command, opts = {}) => run(command, { distro, user, home: homeDir, cwd: root, ...opts, ...(alone && opts.network !== true ? { extraEnv: { PYTHONPATH: `${root}/.packages`, ...opts.extraEnv } } : {}), ...jail }),
   };
 }

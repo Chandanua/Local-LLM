@@ -18,6 +18,7 @@ app.listen(port, host, () => {
   console.log(`Backend listening on http://${host}:${port} (loopback only, token required)`);
   console.log('[config]', JSON.stringify(redactedSummary(config)));
   runStartupChecks(config).catch((err) => console.error('[startup] checks failed:', err));
+  app.locals.watchBox();
   const missing = missingLanguageData(tessdataDir, ocrLang);
   if (missing.length) {
     console.warn(`[startup] WARNING: OCR language data missing in ${tessdataDir}. Fix: put ${missing.map((l) => `${l}.traineddata`).join(', ')} there (see README). Images cannot be read until then.`);

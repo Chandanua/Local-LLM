@@ -33,6 +33,7 @@ describe('what is wrong right now', () => {
     expect(describeHealth({ ...well, db: { ok: false } }).kind).toBe('disk');
     expect(describeHealth({ ...well, chatModel: { name: 'x:1', present: false } })).toMatchObject({ kind: 'model', code: 'docker exec ollama-local ollama pull x:1' });
     expect(describeHealth({ ...well, embedModel: { name: 'e', present: false } })).toMatchObject({ kind: 'files', severity: 'warning' });
+    expect(describeHealth({ ...well, box: 'down' })).toMatchObject({ kind: 'box', severity: 'warning', message: expect.stringMatching(/Word, Excel.*Restart the PC/) }); for (const box of ['ok', 'unknown']) expect(describeHealth({ ...well, box })).toBeNull();
   });
   it('tells him what to do when there is no button', () => {
     expect(brainWords('off', true)).toBe('My brain is off.');

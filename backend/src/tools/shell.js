@@ -55,6 +55,7 @@ export const runShell = defineTool({
       return { error: { code: 'SANDBOX_DOWN', message: `The sandbox did not start: ${(mark.stderr || mark.stdout).trim().slice(0, 300)}` } };
     }
     const r = await sb.exec(args.command, { cwd, timeoutSec: args.timeoutSec ?? 120, signal: ctx.signal });
+    if (r.status === 'sandbox_error') return { error: { code: 'SANDBOX_DOWN', message: (r.stderr || r.stdout).trim().slice(0, 300) } };
     let changedFiles;
     if (mark.status === 'ok') {
       const c = await sb.exec(CHANGED_SINCE, { timeoutSec: 30, extraEnv: { MARK: mark.stdout.trim() } });
