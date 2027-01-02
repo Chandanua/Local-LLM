@@ -128,6 +128,7 @@ import { createSkills } from './src/skills/skills.js';
 import { createStore as createTeachStore, nameFor } from './src/teach/store.js';
 import { createFindOut } from './src/teach/find-out.js';
 import { createLearner } from './src/teach/learn.js';
+import { createNight } from './src/teach/night.js';
 import { createPractice } from './src/teach/practise.js';
 import { createTeacher } from './src/teach/teacher.js';
 import { createOffice } from './src/windows/office.js';
@@ -724,7 +725,9 @@ export function createApp(config, deps = {}) {
   });
   const homework = createHomework({
     recipes, runs, scores, foreground, jobsRoot: JOBS_ROOT, boxFor: (folder) => boxFor(folder, { alone: true }), enabled: () => brainSetting('brain_homework', true) === true, ownToo: config.laptopHelp.includes('examples'),
-    soon: config.jobs, generate: (prompt, { signal } = {}) => laptopSays(prompt, { signal }), pc: deps.pc ?? (() => captureBridge.pc()), ...(deps.homework ?? {}), log: (m) => console.log(m),
+    soon: config.jobs, generate: (prompt, { signal } = {}) => laptopSays(prompt, { signal }), pc: deps.pc ?? (() => captureBridge.pc()),
+    taught: createNight({ skills: teacher.view, note: teacher.note, log: (m) => console.log(m), practise: (s, { signal }) => startDrill(teacher.skills().find((x) => x.name === s.name), signal)?.out ?? null }),
+    ...(deps.homework ?? {}), log: (m) => console.log(m),
   });
   // ... and the good examples for a training of the model itself, counted here and written out only when he asks
   const examples = createExamples({
@@ -947,7 +950,7 @@ export function createApp(config, deps = {}) {
   const briefing = createBriefing({
     gather: ({ held: heldRows }) => gatherFacts({
       tz: ownerZone(), db, jobs: { list: jobList }, runs, listPendingFacts: () => memory.listFacts({ status: 'pending' }),
-      workspaces: config.workspaces, boxed: config.agentWsWindows, ollama, held: heldRows,
+      workspaces: config.workspaces, boxed: config.agentWsWindows, ollama, held: heldRows, skills: teacher.view(),
     }),
     askModel: (system) => memoryGenerate(`${system}\n\nWrite the briefing now.`, undefined, { numPredict: 500 }),
     chatStore, notify, getProfile: () => profileStore.get(), held, presence: () => focusedAt, tz: ownerZone, joke: character.joke,
@@ -1421,14 +1424,29 @@ export function createApp(config, deps = {}) {
     return out.problem ? sendError(res, 400, 'BAD_REQUEST', out.problem) : res.json({ skill: out });
   });
   // TEACH 3.3: what he taught. Every change gives an id that takes it back.
-  let drill = null; // the practice started on the page: { name, phase, reply, undo, running, stop }
+  let drill = null; // the practice at work, started on the page or in a quiet hour of the night: { name, phase, reply, undo, running, stop }
+  // -> { out } (how it went), or null while another one is at work
+  function startDrill(skill, signal = null) {
+    if (drill?.running) return null;
+    const stop = new AbortController(); const mine = { name: skill.name, phase: 'Getting ready', reply: null, undo: null, running: true, stop }; drill = mine;
+    const out = learner.again(skill, { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, phase: (p) => { mine.phase = String(p); } }).then(
+      (r) => { mine.reply = r.reply; mine.undo = r.undo ?? null; return r; },
+      (err) => {
+        const stopped = stop.signal.aborted || signal?.aborted; mine.reply = stopped ? 'Stopped. Nothing was changed.' : 'The practice broke off. Nothing was changed.';
+        if (!stopped) console.warn(`[teach] practice: ${err.message}`);
+        throw stop.signal.aborted ? Object.assign(new Error('he stopped it'), { byHim: true }) : err;
+      },
+    ).finally(() => { mine.running = false; });
+    return { out };
+  }
   app.put('/api/taught/rules/:id', (req, res) => {
     const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim(); const bad = teacher.badRule(text); if (bad) return sendError(res, 400, 'BAD_REQUEST', bad);
     const undo = teacher.changeRule(req.params.id, text); return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'There is no such rule');
   });
   app.delete('/api/taught/rules/:id', (req, res) => { const undo = teacher.dropRule(req.params.id); return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'There is no such rule'); });
   app.post('/api/taught/undo', (req, res) => {
-    const done = teacher.undo(String(req.body?.undo ?? '')); // (the store looks at the id itself)
+    const id = String(req.body?.undo ?? ''); const done = teacher.undo(id); // (the store looks at the id itself)
+    const night = done && teacher.view().find((s) => s.night?.undo === id); if (night) teacher.note(night.name, { night: { ...night.night, undo: null, undone: true } });
     return done ? res.json(taughtPage()) : sendError(res, 404, 'NOT_FOUND', 'That one is too old to take back');
   });
   app.post('/api/taught/practice/stop', (req, res) => { drill?.stop?.abort(); res.json(taughtPage()); });
@@ -1440,11 +1458,8 @@ export function createApp(config, deps = {}) {
     return undo ? res.json({ undo, ...taughtPage() }) : sendError(res, 404, 'NOT_FOUND', 'That version is gone');
   });
   app.post('/api/taught/:taught/practise', (req, res) => {
-    if (drill?.running) return sendError(res, 409, 'CONFLICT', 'I am practising already. One thing at a time.');
-    const mine = { name: req.taught.name, phase: 'Getting ready', reply: null, undo: null, running: true, stop: new AbortController() }; drill = mine;
-    learner.again(req.taught, { signal: mine.stop.signal, phase: (p) => { mine.phase = String(p); } })
-      .then((out) => { mine.reply = out.reply; mine.undo = out.undo ?? null; }, (err) => { mine.reply = mine.stop.signal.aborted ? 'Stopped. Nothing was changed.' : 'The practice broke off. Nothing was changed.'; if (!mine.stop.signal.aborted) console.warn(`[teach] practice: ${err.message}`); })
-      .finally(() => { mine.running = false; });
+    const begun = startDrill(req.taught); if (!begun) return sendError(res, 409, 'CONFLICT', 'I am practising already. One thing at a time.');
+    begun.out.catch(() => {}); // the page reads how it went from `drill`
     return res.status(202).json(taughtPage());
   });
   // --- P5.5 quiet hours, presence ("at the desk") and the held-back notifications.

@@ -17,7 +17,7 @@ export default function HomeworkCard({ homework }) {
   const waiting = recipes.some((r) => r.status === 'new' || r.status === 'ready');
   return (
     <div className="mt-3">
-      <Opt name="Practise at night" small="When a bigger brain had to do a job, this laptop keeps how it was done and practises it while you are away. That makes it better at your jobs, not as clever as a brain a hundred times its size. A job it did well by itself is kept as an example too.">
+      <Opt name="Practise at night" small="When a bigger brain had to do a job, this laptop keeps how it was done and practises it while you are away. That makes it better at your jobs, not as clever as a brain a hundred times its size. A job it did well by itself is kept as an example too. What you taught him is practised in the same quiet hour.">
         <Switch on={on} onChange={(v) => saveBrain({ homework: v })} label="Practise at night" />
       </Opt>
       {atWork && <p role="status" className="mt-2 text-xs text-acc">Practising now: {atWork.wish}</p>}

@@ -41,7 +41,7 @@ function inBox(dir, boxed) {
   return !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-export async function gatherFacts({ now = Date.now(), tz = 'UTC', db, jobs, runs, listPendingFacts = () => [], workspaces = [], boxed = null, diskRoots = ['C:\\', 'D:\\', 'E:\\'], ollama, held = [], git = gitState, statfs = fs.statfsSync, exists = fs.existsSync }) {
+export async function gatherFacts({ now = Date.now(), tz = 'UTC', db, jobs, runs, listPendingFacts = () => [], workspaces = [], boxed = null, diskRoots = ['C:\\', 'D:\\', 'E:\\'], ollama, held = [], skills = [], git = gitState, statfs = fs.statfsSync, exists = fs.existsSync }) {
   const since = new Date(now - DAY).toISOString();
   const today = zonedParts(now, tz);
   const endOfToday = zonedToMs({ y: today.y, m: today.m, d: today.d, h: 23, mi: 59 }, tz);
@@ -88,11 +88,15 @@ export async function gatherFacts({ now = Date.now(), tz = 'UTC', db, jobs, runs
     date: new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: tz }).format(new Date(now)),
     runs: runRows, approvals, reminders, pendingFacts: listPendingFacts().length, repos, disks, ollama: ollamaState, failedJobs,
     held: held.map((h) => ({ title: clip(h.title, 80), body: clip(h.body, 120), at: h.created_at })),
+    // what he taught and Jarvis practised since yesterday (teach/night.js)
+    practised: skills.filter((s) => s.night && now - s.night.at < DAY).map((s) => ({ title: clip(s.title, 80), right: s.night.right, tried: s.night.tried, better: Boolean(s.night.undo) })),
   };
 }
 
 const none = (list, fn, empty) => (list.length ? list.map(fn).join('\n') : empty);
 const clock = (iso, tz) => { const p = zonedParts(Date.parse(iso), tz); return `${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`; };
+
+const drilled = (f) => (f.practised?.length ? `Practised what he taught while he was away: ${f.practised.map((p) => `${p.title} ${p.right} of ${p.tried} right${p.better ? ' (the steps are better now)' : ''}`).join(', ')}` : null);
 
 // The values for the placeholders of briefing.md (book 9.12), one short line per fact.
 export function renderFacts(f, tz = 'UTC') {
@@ -105,7 +109,8 @@ export function renderFacts(f, tz = 'UTC') {
     system: [
       f.disks.length ? `Free disk space: ${f.disks.map((d) => `${d.drive} ${d.freeGb} GB`).join(', ')}` : 'Free disk space: unknown',
       f.ollama.up ? `Ollama: running${f.ollama.model ? `, model ${f.ollama.model} is on the ${f.ollama.onGpu ? 'GPU' : 'CPU'}` : ', no model loaded'}` : 'Ollama: NOT running',
-    ].join('\n'),
+      drilled(f),
+    ].filter(Boolean).join('\n'),
     failed_jobs: none(f.failedJobs, (j) => `- ${j.title}: ${j.error}`, 'none'),
     held: none(f.held, (h) => `- ${h.title}: ${h.body}`, 'none'),
   };
@@ -129,6 +134,7 @@ export function fallbackBriefing(f, tz = 'UTC') {
   for (const j of f.failedJobs.slice(0, 3)) lines.push(`- Failing job ${j.title}: ${j.error}`);
   if (f.pendingFacts) lines.push(`- ${f.pendingFacts} ${f.pendingFacts === 1 ? 'fact is' : 'facts are'} waiting for you to confirm`);
   for (const h of f.held.slice(0, 4)) lines.push(`- Held overnight: ${h.title}`);
+  if (f.practised?.length) lines.push(`- I practised while you were away: ${f.practised.slice(0, 3).map((p) => `${p.title}, ${p.right} of ${p.tried} right`).join('; ')}`);
   if (f.disks.length) lines.push(`- Free disk space: ${f.disks.map((d) => `${d.drive} ${d.freeGb} GB`).join(', ')}`);
   return lines.join('\n');
 }

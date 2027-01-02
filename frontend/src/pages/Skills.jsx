@@ -76,7 +76,8 @@ function Taught({ skill, practising, act }) {
     <li>
       <div className="line">
         <Icon name="star" />
-        <div><b>{skill.title}</b><small>{skill.about}</small><small>{times(skill.used)}{skill.tried ? `, ${skill.right} of ${skill.tried} right in practice` : ''}</small></div>
+        <div><b>{skill.title}</b><small>{skill.about}</small><small>{times(skill.used)}{skill.tried ? `, ${skill.right} of ${skill.tried} right in practice` : ''}</small>{skill.night && <small>Practised {day(skill.night.at)}, while you were away: {skill.night.right} of {skill.night.tried} right.{skill.night.undo ? ' He does it a little differently now, because more came out right.' : ''}{skill.night.undone ? ' You took his change back.' : ''}</small>}</div>
+        {skill.night?.undo && <button type="button" className={BTN} title="Go back to how he did it before" onClick={() => act('POST', '/api/taught/undo', { undo: skill.night.undo })}>Undo</button>}
         <button type="button" className={BTN} aria-expanded={open} aria-controls={`${id}-more`} onClick={() => { setOpen(!open); setSure(false); }}>{open ? 'Close' : 'View'}</button>
         <Switch on={skill.on} label={`${skill.title} on or off`} onChange={(on) => act('PUT', at, { on })} />
       </div>

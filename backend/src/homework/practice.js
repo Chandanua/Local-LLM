@@ -1,7 +1,7 @@
 // MASTER I 1B.8: homework. After a job that a bigger brain had to do: keep the way it worked as a recipe and repeat it in the box. In a quiet hour, from
 // the next night on, the laptop brain does a job of the same kind alone, with the recipe, and code looks at what came out. It passes: its score goes
 // up and jobs like it stay at home. It is only practice: nothing reaches his folders, nobody is asked anything, and it stops the moment he needs the
-// laptop.
+// laptop. In the same quiet hour it practises what he taught (taught: teach/night.js).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,7 +60,7 @@ export async function judge(run, recipe, { sandbox, signal }) {
 
 // recipes: createRecipes(). generate(prompt, { signal }) asks the laptop brain. pc() -> { idleSeconds, battery } or null when nobody can tell (the desktop
 // app is not open). enabled(): his switch. ownToo (3.11): a job the laptop brain finished alone is kept as an example as well. boxFor(folder): the box of a job in its own folder. soon: a new recipe is repeated in the box right after the job.
-export function createHomework({ recipes, runs, scores, foreground, generate, pc, boxFor, jobsRoot, enabled = () => true, ownToo = false, soon = true, freeBytes = os.freemem, now = () => new Date(), log = () => {} }) {
+export function createHomework({ recipes, runs, scores, foreground, generate, pc, boxFor, jobsRoot, enabled = () => true, ownToo = false, soon = true, taught = null, freeBytes = os.freemem, now = () => new Date(), log = () => {} }) {
   const closing = new AbortController();
   let atWork = null; // { wish, since }: what is practised right now
   let folders = 0;
@@ -148,7 +148,8 @@ export function createHomework({ recipes, runs, scores, foreground, generate, pc
     async quietHour({ signal, force = false, progress = () => {} } = {}) {
       if (!enabled() && !force) return { skipped: 'switched off' };
       const list = recipes.due(force);
-      if (!list.length) return { skipped: 'nothing to practise' };
+      const skills = !force && taught?.due().length > 0; // "Practise now" on the Brain page is about the recipes; a skill has its own button
+      if (!list.length && !skills) return { skipped: 'nothing to practise' };
       const why = force ? null : await quiet();
       if (why) return { skipped: why };
       const until = now().getTime() + MINUTES * 60000;
@@ -167,7 +168,9 @@ export function createHomework({ recipes, runs, scores, foreground, generate, pc
         if (!(err instanceof Yielded)) throw err;
         return { practised: done, stopped: 'he needed the laptop' };
       }
-      return { practised: done };
+      if (!skills) return { practised: done };
+      const more = await taught.run({ signal, quiet, until, progress });
+      return { practised: [...done, ...more.done], ...(more.stopped && { stopped: more.stopped }) };
     },
   };
 }

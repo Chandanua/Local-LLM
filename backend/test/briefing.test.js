@@ -215,6 +215,7 @@ describe('the briefing facts', () => {
       listPendingFacts: () => [1, 2, 3], workspaces: ['E:\\nowhere'], diskRoots: ['C:\\'], exists: (p) => p === 'C:\\', statfs: () => ({ bavail: 120 * 1024, bsize: 1024 ** 2 }),
       git: async () => ({}), ollama: { version: async () => ({ ok: true }), ps: async () => ({ ok: true, json: async () => ({ models: [{ name: 'qwen3.5:4b', size: 100, size_vram: 100 }] }) }) },
       held: [{ title: 'Disk E: is almost full', body: '8.0 GB free', created_at: iso(now - 7 * 3600000) }],
+      skills: [{ title: 'Lab record', night: { at: now - 5 * 3600000, right: 3, tried: 3, undo: 'lab/2' } }, { title: 'Recipe card', night: { at: now - 3 * 86400000, right: 1, tried: 3 } }, { title: 'Quotation', night: null }],
     });
     expect(f.runs).toEqual([{ goal: 'Fix the login bug', status: 'finished', summary: null }]); // the 3-day-old run is not "yesterday"
     expect(f.reminders).toHaveLength(1); // only what is due today, in the owner's time zone
@@ -226,7 +227,8 @@ describe('the briefing facts', () => {
     expect(v.runs).toBe('- Fix the login bug: finished');
     expect(v.reminders).toBe('- 11:30 call the bank');
     expect(v.approvals).toBe('- Should I write the file notes.txt?');
-    expect(v.system).toBe('Free disk space: C: 120 GB\nOllama: running, model qwen3.5:4b is on the GPU');
+    expect(v.system).toBe('Free disk space: C: 120 GB\nOllama: running, model qwen3.5:4b is on the GPU\nPractised what he taught while he was away: Lab record 3 of 3 right (the steps are better now)');
+    expect(renderFacts({ ...f, practised: undefined }, IST).system).not.toContain('Practised');
     expect(v.failed_jobs).toBe('- Nightly: failed 2 tests');
     expect(v.held).toBe('- Disk E: is almost full: 8.0 GB free');
     const text = fallbackBriefing(f, IST);
@@ -234,6 +236,7 @@ describe('the briefing facts', () => {
     expect(text.split('\n')[0]).toBe('1 action waits for your OK; 1 scheduled job is failing');
     expect(text).toMatch(/Reminder at 11:30: call the bank/);
     expect(text).toMatch(/Held overnight: Disk E: is almost full/);
+    expect(text).toMatch(/I practised while you were away: Lab record, 3 of 3 right/);
   });
 });
 
