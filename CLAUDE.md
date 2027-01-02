@@ -1,9 +1,9 @@
 # Local-LLM: rules for Claude Code
 
-## The current job (from 2027-01-01)
-- `docs/prompts/FINISH.md` is the whole job: the night rules on top, then parts 2 to 7, in order, no stop between parts and no waiting for "continue". It replaces the order of work in MASTER-I.md and TEACH.md.
-- After any reset, compaction or new session: read only `FINISH.md`, the NOW block at the top of `docs/STATUS.md` and the part you are in, then go on. From MASTER-I.md only the section FINISH.md names; its section 3 (the rules that never bend) stays valid.
-- Where FINISH.md and this file differ, FINISH.md wins, except the safety rules below: nothing loosens those.
+## The current job (from 2027-01-02, 23:10)
+- `docs/prompts/NIGHT.md` is the whole job: parts 1 to 5 in order, no stop between parts, nobody answers. All parts of `docs/prompts/FINISH.md` are done; its rules (night rules and token rules) stay valid, and so does section 3 of MASTER-I.md (the rules that never bend).
+- After any reset, compaction or new session: read only `NIGHT.md`, the NOW block at the top of `docs/STATUS.md` and the table `docs/night/WISHES.md`, then go on where it says.
+- Where NIGHT.md and this file differ, NIGHT.md wins, except the safety rules below: nothing loosens those.
 - Stop and ask only for money or an account, a system or security setting, something destructive or impossible to undo, a tag or `main`, or a choice only the owner can make. Even then: write the question in STATUS with a suggested answer and go on with other items.
 
 ## Working mode

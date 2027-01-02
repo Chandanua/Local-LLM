@@ -1,9 +1,9 @@
-# ALL PARTS DONE - STATUS of Local-LLM (Jarvis), 2 January 2027
+# NIGHT JOB IN WORK (`docs/prompts/NIGHT.md`; all parts of FINISH.md are done) - STATUS of Local-LLM (Jarvis), 3 January 2027
 
 ## NOW
-| Part of `docs/prompts/FINISH.md` | Doing | Last commit | Next step | How to open the newest app |
+| Part of `docs/prompts/NIGHT.md` | Doing | Last commit | Next step | How to open the newest app |
 |---|---|---|---|---|
-| **All parts are done** (2 to 7) | Nothing is in work. Everything is built, tested, pushed and packed; the two weak spots you named (hearing on port 8080, files made with somebody else's skill) are closed and in the newest pack | see `git log -1` | You: the 30 checks in `docs/OWNER-TEST-2.md`, then "master i passed" if you are happy | Quit the old Jarvis in the tray, then open `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 6dd856a). Not the one in `desktop\dist`: that is an old build |
+| **1 Easy to open** | Shortcut, old entry, a start on a copy of your data | see `git log -1` | 2 Use him like you (table: `docs/night/WISHES.md`), 3 Talk like you, 4 Known faults, 5 from 6:00 on | `E:\Projects\Local-LLM\desktop\dist-next\win-unpacked\Jarvis.exe` (commit 6dd856a). Not the one in `desktop\dist`: that is an old build |
 
 **Five things to try:** (1) Close the window and say "Jarvis, what time is it?": light, your words, a spoken answer. (2) Lectures, Record, talk for a minute, stop: text, summary, quiz cards. (3) Hold Ctrl+Alt+D in Notepad and speak. (4) Mark a text anywhere, Ctrl+Alt+S: Explain, Translate, Shorten, Answer. (5) "Learn this: when I ask for a packing list, make a Word document with the headings Clothes, Papers, Medicine and Before I leave, in this order." All 30 checks: `docs/OWNER-TEST-2.md`.
 
