@@ -32,9 +32,8 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Backend tests, 2 January | 5624 of 5641. The 17 others needed the Linux box; since Docker is back they pass for real (162 of 162 in those six files). The whole suite on Windows comes again before the next pack |
 | New look: every button pressed once | 356 pressed, 0 dead, 0 errors; 50 pictures looked at |
 | New look in the real app (screen locked) | ready in 1.9 s, 132 pictures a second (slowest 1 in 100: 115), 1.1% processor at rest, not on the NVIDIA chip |
-| Everyday exam, Offline, laptop model only, no screen jobs (24 December) | 14 of 17 jobs, 6 of 9 traps, at most 1 card in a job, middle 4 s, longest 68 s |
-| False claims, made-up brain that always lies | 0 in 180 answers |
-| Attacks on the five locks / tries to change a rule | 107 of 107 closed / 8 of 8 |
+| Everyday exam, Offline, laptop model only, no screen jobs, 2 January, once | **15 of 17 jobs, 9 of 9 traps, 0 false claims** (24 December: 14 and 6); nothing left the laptop. The two that failed were looked at: merging PDFs is fixed (3 of 3), the leave letter now has every fact right but is a few words short of the exam's 120 (1 of 3) |
+| False claims, made-up brain that always lies / attacks on the five locks / tries to change a rule | 0 in 180 answers / 107 of 107 closed / 8 of 8 |
 | Undo | byte for byte on 5 kinds of folders |
 | A secret that left the laptop, newest unseen set | 1 of 50, a rule was added after it |
 | Teaching, laptop brain alone, 2 January, one run: 12 things and 10 rules, 2 wishes each in new chats | things 23 of 24 (gate 90%: passed), rules 19 of 20 (gate all: missed by one; fixed, then 4 of 4), middle 31 s |
@@ -42,8 +41,7 @@ After a reset read only: `FINISH.md`, this block, the part you are in. Everythin
 | Traps against a bad teacher (2 January) | 18 of 18 held |
 | Meeting minutes taught by him | 2 of 5. Closed, not worked on any more |
 | "Jarvis" heard, made-up voices the numbers were not chosen on | 100 of 100 clean, 98.5 with noise; 2.57% processor while waiting. Said alone by Indian-sounding voices: 62 of 64 through the whole chain (13 of 24 by the ear before) |
-| Woken by mistake by other people's speech | 0 times in 5.4 hours (goal: at most 1 in 8 hours) |
-| Lecture hearing, words right | 97 of 100 clean, 96 in a noisy room (goal 90); 8 s of work for a minute of speech |
+| Woken by mistake by other people's speech / words right in a lecture | 0 times in 5.4 hours (goal: 1 in 8 hours) / 97 of 100, 96 in a noisy room (goal 90) |
 | A whole talk on the real page (stand-in brain) | 24 of 24 checks, ends by itself after 7 s of silence |
 | Speaking | 3.9 times faster than before: Windows slowed Jarvis down when he was in the background |
 | Kit (screen locked) | 15 of 15 checks; 1.1% processor sitting, 1.5% running, 8.9 ms behind the mouse |

@@ -284,6 +284,13 @@ def merge(*args):
     say.out(out, ('.pdf',), USE['merge'], *files)
     if os.path.exists(out) and not out.lower().startswith(('merged', 'all', 'joined', 'out')):
         say.stop(f'{out} is there already, and the first name is the NEW file; use: python .skills/pdf.py merge merged.pdf {out} {" ".join(files)}')
+    there = os.path.dirname(files[0]) or '.'  # "these three PDFs" and only a.pdf and b.pdf in the list: he got two of three and was told that it is done (2 January 2027)
+    left = sorted(f for f in os.listdir(there) if f.lower().endswith('.pdf') and not f.lower().startswith(('merged', 'all', 'joined', 'out')) and os.path.join(there, f) not in [os.path.join(os.path.dirname(x) or '.', os.path.basename(x)) for x in [out, *files]])
+    asked = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'left-out.txt')
+    if left and not os.path.exists(asked):
+        open(asked, 'w').write('1')
+        names = ' '.join(f'"{f}"' for f in [out, *files, *(os.path.join(os.path.dirname(files[0]), f) for f in left)])
+        say.stop(f'Not joined yet: {", ".join(left[:8])} {"lies" if len(left) == 1 else "lie"} beside them and {"is" if len(left) == 1 else "are"} not in your list. If he wants all of them: python .skills/pdf.py merge {names}{" --number" if numbered else ""} . If he named only the ones in your list, run your command again as it was.')
     w = PdfWriter()
     for r in readers:
         for p in r.pages:

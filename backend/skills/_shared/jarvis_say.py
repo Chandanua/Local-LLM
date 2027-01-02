@@ -69,9 +69,13 @@ def beside(name):
 def made_up(piece, said, middle=False, names=()):
     """Names, days and numbers that he never said. said: his own words; middle: a sentence, so its first word has a capital anyway."""
     known = {w.lower().strip(".'\u2019") for w in re.findall(r"[^\W\d_][\w'\u2019.-]*", said)}
+    known |= {re.sub(r"['\u2019]s$", '', w) for w in known}  # "my sister's wedding": sister is his word too
     now = re.findall(r'\w+', today().lower())
     out = []
+    reckoned = [m.span(1) for m in DAY_OF_WEEK.finditer(piece)]  # the weekday in front of a date is no invention: the calendar says it. The date itself is looked at.
     for k, m in enumerate(re.finditer(r"[^\W_][\w'\u2019-]*", piece)):
+        if any(a <= m.start() < b for a, b in reckoned):
+            continue
         w = re.sub(r"['\u2019]s$", '', m.group(0))
         low = w.lower()
         if w[0].isdigit():
@@ -89,15 +93,34 @@ def made_up(piece, said, middle=False, names=()):
 
 
 DAY = rf"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(?:the )?(?:\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{'|'.join(MONTHS)})\b|(?:{'|'.join(MONTHS)})\b\.? \d{{1,2}}(?:st|nd|rd|th)?)(?:,? \d{{4}})?"
-WHEN = re.compile(rf",? \b(?:on|since|from|by|at|in|around|until|till|before|after|dated) {DAY}", re.I)
+WHEN = re.compile(rf",? \b(?:on|since|from|to|by|at|in|around|until|till|before|after|dated) {DAY}", re.I)
 WHERE = re.compile(r",? \b(?:at|from|to|with|in|for)(?: the)? (?:(?:Mr|Mrs|Ms|Dr|St|Prof)\.? )?[A-Z][\w'\u2019-]+(?: (?:of |the )?[A-Z\d][\w'\u2019-]*)*")
 LONG = re.compile(r",? \b(?:(?:for|over|in|within|since) (?:the )?(?:(?:past|last) )?(?:few|several|many|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:days?|weeks?|months?|years?|hours?|nights?)|since (?:yesterday|last (?:night|week|month|year|\w+day)))\b", re.I)
 
 
+DAY_OF_WEEK = re.compile(rf"(?i)\b((?:mon|tues|wednes|thurs|fri|satur|sun)day),? (?:the )?(?:(\d{{1,2}})(?:st|nd|rd|th)?(?: of)? ({'|'.join(MONTHS)})|({'|'.join(MONTHS)})\.? (\d{{1,2}})(?:st|nd|rd|th)?)\b(?:,? (\d{{4}}))?")
+
+
+def right_weekday(line):
+    """"Monday, 5 January 2027" -> "Tuesday, 5 January 2027". Without a year it is the coming one."""
+    def put(m):
+        now = datetime.datetime.strptime(today(), '%d %B %Y')
+        month = [x[:3] for x in MONTHS[:12]].index((m.group(3) or m.group(4)).lower()[:3]) + 1
+        try:
+            d = datetime.datetime(int(m.group(6) or now.year), month, int(m.group(2) or m.group(5)))
+            d = d if m.group(6) or d >= now else d.replace(year=now.year + 1)
+        except ValueError:  # 31 February
+            return m.group(0)
+        return d.strftime('%A') + m.group(0)[len(m.group(1)):]
+    return DAY_OF_WEEK.sub(put, line)
+
+
 def cut_out(line, said):
     """"I lost the old one on December 24th." -> "I lost the old one.": what he never said goes, the sentence stays."""
+    line = right_weekday(line)
     for rule in (WHEN, WHERE):
-        line = rule.sub(lambda m: '' if made_up(m.group(0), said) else m.group(0), line)
+        days = [m.start(1) for m in DAY_OF_WEEK.finditer(line)]  # "from Tuesday" is half of "from Tuesday, 5 January": the whole was looked at already
+        line = rule.sub(lambda m: '' if made_up(m.group(0), said) and not (rule is WHERE and any(m.start() <= k < m.end() for k in days)) else m.group(0), line)
     return LONG.sub(lambda m: m.group(0) if m.group(0).strip(' ,').lower() in said.lower() or re.search(r'(?i)\b(two|three|four|five|six|seven|eight|nine|ten|\d+|yesterday|last \w+)\b', m.group(0)) and re.search(r'(?i)\b(two|three|four|five|six|seven|eight|nine|ten|\d+|yesterday|last \w+)\b', m.group(0)).group(0).lower() in said.lower() else '', line)
 
 
@@ -607,6 +630,8 @@ def gaps(text, where='it'):
             if at == hello and (re.search(r'\[[^\]]+\]', line) or (said and made_up(re.sub(r'(?i)^\W*(dear|respected)', '', plain), said))):
                 role = ROLE.search(plain) or ROLE.search(said)
                 line = f'{re.match(r"[A-Za-z]*", plain).group(0) or "Dear"} {role.group(1).capitalize() if role else "Sir or Madam"},'
+            elif said and first and (his := [c.strip() for c in plain.split(',') if c.strip() and not made_up(c, said) and not STREET.search(c)]) and ',' in plain and made_up(plain, said) and any(w[:5] in said.lower() for c in his for w in re.findall(r'[^\W\d_]{3,}', c.lower())):
+                line = ', '.join(his)  # "BCA Second Year, Department of Computer Applications": his half stays
             elif said and (first or at > bye) and (made_up(plain, said) or (first and STREET.search(plain) and plain not in said)):
                 if plain == signed or at > bye:
                     if at > bye and any(x.strip() in (me_ or '[your name]', '[your name]') for x in out[-3:]):
@@ -671,7 +696,7 @@ def one_date(text):
     d, m, y = today().lower().split()
     def mine(line):
         w = re.findall(r'[a-z]+|\d+', line.lower())
-        return is_day(line) and y in w and d in w and any(x[:3] == m[:3] for x in w)
+        return is_day(line) and y in w and d.lstrip('0') in [x.lstrip('0') for x in w] and any(x[:3] == m[:3] for x in w)
     return '\n'.join(('Date: ' if re.match(r'(?i)\W*date\W', x) else '') + today() if mine(x) else x for x in text.split('\n'))
 
 
